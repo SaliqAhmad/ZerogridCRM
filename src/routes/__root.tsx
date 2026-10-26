@@ -37,25 +37,59 @@ function NotFoundComponent() {
 }
 
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
-  console.error(error);
+  console.error("Root route error:", error);
   const router = useRouter();
+  const errorMessage = error instanceof Error ? error.message : String(error ?? "");
+  const isEnvError =
+    errorMessage.includes("Supabase configuration") ||
+    errorMessage.includes("VITE_SUPABASE") ||
+    errorMessage.includes("SUPABASE_URL");
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
+      <div className="max-w-lg text-center">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
           This page didn't load
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
           Something went wrong on our end. You can try refreshing or head back home.
         </p>
+
+        {isEnvError && (
+          <div className="mt-4 rounded-md border border-amber-500/30 bg-amber-500/10 p-4 text-left text-xs text-amber-900 dark:text-amber-200">
+            <p className="font-semibold text-sm mb-1 text-amber-600 dark:text-amber-400">
+              Missing Environment Variables
+            </p>
+            <p className="mb-2">
+              The application requires Supabase environment variables to be configured in your Vercel Project Settings:
+            </p>
+            <code className="block rounded bg-background/80 p-2 font-mono text-[11px] leading-relaxed border border-border">
+              VITE_SUPABASE_URL<br />
+              VITE_SUPABASE_ANON_KEY<br />
+              SUPABASE_URL<br />
+              SUPABASE_SERVICE_ROLE_KEY
+            </code>
+          </div>
+        )}
+
+        {errorMessage && !isEnvError && (
+          <details className="mt-4 text-left text-xs text-muted-foreground border border-border rounded-md p-3 bg-muted/40">
+            <summary className="cursor-pointer font-medium text-foreground">
+              Error details
+            </summary>
+            <pre className="mt-2 whitespace-pre-wrap font-mono text-[11px] overflow-auto max-h-36">
+              {errorMessage}
+            </pre>
+          </details>
+        )}
+
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
               router.invalidate();
               reset();
             }}
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 cursor-pointer"
           >
             Try again
           </button>
