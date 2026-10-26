@@ -1,0 +1,162 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  ALL_PERMISSIONS,
+  DEFAULT_ROLES,
+  resolveOrgRoles,
+  type PermissionKey,
+  type RoleDefinition,
+} from "@/lib/permissions";
+
+export type OrgAccessConfig = {
+  custom_roles: RoleDefinition[];
+  member_roles: Record<string, string>; // userId -> roleId
+  proposal_access?: Record<string, boolean>; // userId -> allowed to generate proposals
+};
+
+/**
+ * Loads role definitions and member role assignments from the organization settings.
+ */
+export async function getOrgAccessConfig(
+  supabase: SupabaseClient,
+  orgId: string,
+): Promise<OrgAccessConfig> {
+  const { data: org, error } = await supabase
+    .from("organizations")
+    .select("theme")
+    .eq("id", orgId)
+    .maybeSingle();
+
+  if (error || !org) {
+    return {
+      custom_roles: DEFAULT_ROLES,
+      member_roles: {},
+      proposal_access: {},
+    };
+  }
+
+  const theme = (org["theme"] as Record<string, unknown> | null) ?? {};
+  const customRolesRaw = (theme["custom_roles"] as RoleDefinition[] | null) ?? null;
+  const memberRoles = (theme["member_roles"] as Record<string, string> | null) ?? {};
+  const proposalAccess = (theme["proposal_access"] as Record<string, boolean> | null) ?? {};
+
+  return {
+    custom_roles: resolveOrgRoles(customRolesRaw),
+    member_roles: memberRoles,
+    proposal_access: proposalAccess,
+  };
+}
+
+/**
+ * Persists role definitions and/or member assignments to the organization settings.
+ */
+export async function saveOrgAccessConfig(
+  admin: SupabaseClient,
+  orgId: string,
+  update: Partial<OrgAccessConfig>,
+): Promise<OrgAccessConfig> {
+  const { data: org, error } = await admin
+    .from("organizations")
+    .select("theme")
+    .eq("id", orgId)
+    .single();
+
+  if (error || !org) throw new Error("Organization not found");
+
+  const currentTheme = (org["theme"] as Record<string, unknown> | null) ?? {};
+  const nextTheme = {
+    ...currentTheme,
+    ...(update.custom_roles !== undefined ? { custom_roles: update.custom_roles } : {}),
+    ...(update.member_roles !== undefined
+      ? {
+          member_roles: {
+            ...((currentTheme["member_roles"] as Record<string, string> | null) ?? {}),
+            ...update.member_roles,
+          },
+        }
+      : {}),
+    ...(update.proposal_access !== undefined
+      ? {
+          proposal_access: {
+            ...((currentTheme["proposal_access"] as Record<string, boolean> | null) ?? {}),
+            ...update.proposal_access,
+          },
+        }
+      : {}),
+  };
+
+  const { error: updateError } = await admin
+    .from("organizations")
+    .update({ theme: nextTheme })
+    .eq("id", orgId);
+
+  if (updateError) {
+    throw new Error(`Failed to save role configuration: ${updateError.message}`);
+  }
+
+  return {
+    custom_roles: resolveOrgRoles(nextTheme["custom_roles"] as RoleDefinition[]),
+    member_roles: (nextTheme["member_roles"] as Record<string, string>) ?? {},
+    proposal_access: (nextTheme["proposal_access"] as Record<string, boolean>) ?? {},
+  };
+}
+
+/**
+ * Returns the effective role definition and permission keys for a user in an org.
+ */
+export async function getUserRoleAndPermissions(
+  supabase: SupabaseClient,
+  orgId: string,
+  userId: string,
+): Promise<{
+  roleId: string;
+  roleDef: RoleDefinition;
+  permissions: PermissionKey[];
+  baseRole: "admin" | "sales";
+}> {
+  const [{ data: member }, config] = await Promise.all([
+    supabase
+      .from("organization_members")
+      .select("role")
+      .eq("org_id", orgId)
+      .eq("user_id", userId)
+      .maybeSingle(),
+    getOrgAccessConfig(supabase, orgId),
+  ]);
+
+  if (!member) {
+    throw new Error("User is not a member of this organization");
+  }
+
+  const assignedRoleId = config.member_roles[userId] || (member["role"] as string);
+  const roleDef: RoleDefinition =
+    config.custom_roles.find((r) => r.id === assignedRoleId) ||
+    DEFAULT_ROLES.find((r) => r.id === member["role"]) ||
+    DEFAULT_ROLES[0]!;
+
+  const explicitProposalAccess = config.proposal_access?.[userId];
+  let effectivePermissions = [...roleDef.permissions];
+
+  if (roleDef.id === "admin" || roleDef.baseRole === "admin" || (member["role"] as string) === "admin") {
+    // Admins always have full permissions across all modules
+    effectivePermissions = [...ALL_PERMISSIONS];
+  } else if (explicitProposalAccess === true) {
+    if (!effectivePermissions.includes("proposals.create")) {
+      effectivePermissions.push("proposals.create");
+    }
+    if (!effectivePermissions.includes("proposals.view")) {
+      effectivePermissions.push("proposals.view");
+    }
+  } else if (explicitProposalAccess === false) {
+    effectivePermissions = effectivePermissions.filter((p) => p !== "proposals.create");
+  }
+
+  return {
+    roleId: roleDef.id,
+    roleDef: {
+      ...roleDef,
+      permissions: effectivePermissions,
+    },
+    permissions: effectivePermissions,
+    baseRole: roleDef.baseRole,
+  };
+}

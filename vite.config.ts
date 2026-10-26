@@ -1,0 +1,30 @@
+// Vite & TanStack Start build configuration
+import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+
+export default defineConfig({
+  tanstackStart: {
+    // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
+    // nitro/vite builds from this
+    server: { entry: "server" },
+  },
+  vite: {
+    // Pre-bundle UI primitives up front so the first page that uses one doesn't
+    // trigger a mid-session dependency re-optimization (stale dynamic-import crash).
+    optimizeDeps: {
+      include: [
+        "@radix-ui/react-checkbox",
+        "@radix-ui/react-tabs",
+        "@radix-ui/react-select",
+        "@radix-ui/react-dialog",
+        "@radix-ui/react-dropdown-menu",
+        "@radix-ui/react-popover",
+        "@radix-ui/react-tooltip",
+        "@radix-ui/react-switch",
+        "@radix-ui/react-alert-dialog",
+        "@radix-ui/react-avatar",
+        "@radix-ui/react-label",
+        "@radix-ui/react-slot",
+      ],
+    },
+  },
+});
