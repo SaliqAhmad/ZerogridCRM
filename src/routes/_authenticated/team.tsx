@@ -106,11 +106,15 @@ function TeamPage() {
   const { data: members, isLoading: membersLoading } = useQuery({
     queryKey: ["members", activeOrg.org_id],
     queryFn: () => fetchMembers({ data: { orgId: activeOrg.org_id } }),
+    staleTime: 60_000,
+    placeholderData: (prev) => prev,
   });
 
   const { data: roles } = useQuery({
     queryKey: ["roles", activeOrg.org_id],
     queryFn: () => fetchRoles({ data: { orgId: activeOrg.org_id } }),
+    staleTime: 60_000,
+    placeholderData: (prev) => prev,
   });
 
   const proposalAccessMutation = useMutation({

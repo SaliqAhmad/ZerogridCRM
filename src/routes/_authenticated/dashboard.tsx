@@ -39,7 +39,7 @@ import {
 import { countLabel } from "@/lib/count-label";
 import { formatActivityTime } from "@/lib/lead-activity";
 import { listMyTasks } from "@/lib/tasks.functions";
-import { useWorkspace, ListSkeleton } from "@/components/app/workspace";
+import { useWorkspace, ListSkeleton, CircularLoader } from "@/components/app/workspace";
 import { NewLeadDialog, StatusBadge } from "@/components/app/leads-ui";
 import { TaskRow, todayLocal } from "@/components/app/tasks-ui";
 import { formatCurrency, formatDate } from "@/lib/active-org";
@@ -113,6 +113,8 @@ function DashboardPage() {
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["dashboard", activeOrg.org_id, today],
     queryFn: () => fetchDashboard({ data: { orgId: activeOrg.org_id, today } }),
+    staleTime: 60_000,
+    placeholderData: (previousData) => previousData,
   });
 
   const operations = data?.operations;
@@ -170,7 +172,12 @@ function DashboardPage() {
           </Button>
         </div>
       ) : isLoading || !data || !operations ? (
-        <ListSkeleton rows={6} />
+        <div className="rounded-xl border border-border/70 bg-card/50 p-8 shadow-xs">
+          <CircularLoader
+            size="lg"
+            message="Loading operations & actionable work queue..."
+          />
+        </div>
       ) : (
         <>
           {/* Primary Tab Navigation */}

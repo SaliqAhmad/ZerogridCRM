@@ -41,6 +41,7 @@ function CustomersPage() {
   const { data, isLoading } = useQuery({
     queryKey: ["customers", activeOrg.org_id, page],
     queryFn: () => fetchLeads({ data: { orgId: activeOrg.org_id, page, wonOnly: true } }),
+    staleTime: 60_000,
     placeholderData: keepPreviousData,
   });
 
@@ -52,7 +53,7 @@ function CustomersPage() {
       <PageHeader title="Customers" description={`${total} won ${countLabel(total, "deal")}`} />
       <div className="space-y-4 p-8">
         {isLoading && !data ? (
-          <ListSkeleton />
+          <ListSkeleton message="Loading customer records..." />
         ) : total === 0 ? (
           <EmptyState
             title="No customers yet"

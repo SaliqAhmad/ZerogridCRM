@@ -78,7 +78,8 @@ function ProposalsPage() {
       return fetchProposals({ data: { orgId: activeOrg.org_id } });
     },
     enabled: Boolean(activeOrg?.org_id),
-    staleTime: 30_000,
+    staleTime: 60_000,
+    placeholderData: (prev) => prev,
   });
 
   const deleteMutation = useMutation({
@@ -213,8 +214,8 @@ function ProposalsPage() {
       </div>
 
       {/* Main Content */}
-      {isLoading ? (
-        <ListSkeleton />
+      {isLoading && !proposals.length ? (
+        <ListSkeleton message="Loading proposals..." />
       ) : isError ? (
         <EmptyState
           title="Could not load proposals"

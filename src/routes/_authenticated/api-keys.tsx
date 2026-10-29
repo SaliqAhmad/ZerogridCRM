@@ -61,6 +61,8 @@ function ApiKeysPage() {
     queryKey: ["api-keys", activeOrg.org_id],
     queryFn: () => fetchKeys({ data: { orgId: activeOrg.org_id } }),
     enabled: isAdmin,
+    staleTime: 60_000,
+    placeholderData: (prev) => prev,
   });
 
   const createMutation = useMutation({
@@ -213,8 +215,8 @@ Content-Type: application/json
           </CardContent>
         </Card>
 
-        {isLoading || !data ? (
-          <ListSkeleton rows={3} />
+        {isLoading && !data ? (
+          <ListSkeleton message="Loading API keys..." />
         ) : data.length === 0 ? (
           <EmptyState
             title="No API keys"

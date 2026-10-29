@@ -129,6 +129,7 @@ function InboxPage() {
           ...(search ? { search } : {}),
         },
       }),
+    staleTime: 60_000,
     placeholderData: keepPreviousData,
   });
 

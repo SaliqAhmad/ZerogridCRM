@@ -49,7 +49,11 @@ export function useToggleTask(orgId: string) {
   const toggle = useServerFn(setTaskDone);
   return useMutation({
     mutationFn: (input: { taskId: string; done: boolean }) => toggle({ data: { orgId, ...input } }),
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["tasks", orgId] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard", orgId] });
+      queryClient.invalidateQueries({ queryKey: ["lead", orgId] });
+    },
     onError: () => toast.error("Could not update the task"),
   });
 }
@@ -150,7 +154,9 @@ function EditTaskDialog({
       }),
     onSuccess: () => {
       toast.success("Task saved");
-      queryClient.invalidateQueries();
+      queryClient.invalidateQueries({ queryKey: ["tasks", orgId] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard", orgId] });
+      queryClient.invalidateQueries({ queryKey: ["lead", orgId] });
       onClose();
     },
     onError: (e: Error) => toast.error(e.message || "Could not save the task"),
@@ -160,7 +166,9 @@ function EditTaskDialog({
     mutationFn: () => remove({ data: { orgId, taskId: task.id } }),
     onSuccess: () => {
       toast.success("Task deleted");
-      queryClient.invalidateQueries();
+      queryClient.invalidateQueries({ queryKey: ["tasks", orgId] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard", orgId] });
+      queryClient.invalidateQueries({ queryKey: ["lead", orgId] });
       onClose();
     },
     onError: (e: Error) => toast.error(e.message || "Could not delete the task"),
@@ -272,7 +280,9 @@ export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string
       }),
     onSuccess: () => {
       setTitle("");
-      queryClient.invalidateQueries();
+      queryClient.invalidateQueries({ queryKey: ["tasks", orgId] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard", orgId] });
+      queryClient.invalidateQueries({ queryKey: ["lead", orgId] });
     },
     onError: (e: Error) => toast.error(e.message || "Could not add the task"),
   });

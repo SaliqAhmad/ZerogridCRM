@@ -101,7 +101,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       if (!result || !Array.isArray(result.memberships)) return null;
       return result as Awaited<ReturnType<typeof fetchSession>>;
     },
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
     retry: 1,
   });
 
@@ -196,11 +197,10 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
   if (isLoading || !session) {
     return (
-      <div className="flex min-h-screen">
-        <div className="hidden w-64 bg-sidebar md:block" />
-        <div className="flex-1 space-y-4 p-8">
-          <Skeleton className="h-8 w-48" />
-          <Skeleton className="h-40 w-full" />
+      <div className="flex min-h-screen bg-background">
+        <div className="hidden w-64 border-r border-sidebar-border bg-sidebar md:block" />
+        <div className="flex flex-1 items-center justify-center p-8">
+          <CircularLoader size="lg" message="Loading workspace..." />
         </div>
       </div>
     );
@@ -344,7 +344,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               )}
             >
               <span>Powered by</span>
-              <span className="font-semibold text-sidebar-foreground">evecture</span>
+              <span className="font-semibold text-sidebar-foreground">servn</span>
             </div>
           ) : null}
 
@@ -464,14 +464,64 @@ export function EmptyState({
   );
 }
 
-export function ListSkeleton({ rows = 5 }: { rows?: number }) {
+export function CircularLoader({
+  message,
+  className,
+  size = "default",
+}: {
+  message?: string;
+  className?: string;
+  size?: "sm" | "default" | "lg";
+}) {
   return (
-    <div className="space-y-2">
-      {Array.from({ length: rows }).map((_, i) => (
-        <Skeleton key={i} className="h-14 w-full" />
-      ))}
+    <div
+      role="status"
+      aria-live="polite"
+      className={cn(
+        "flex flex-col items-center justify-center text-muted-foreground",
+        size === "sm" ? "py-6" : size === "lg" ? "py-20" : "py-12",
+        className,
+      )}
+    >
+      <div className="relative flex items-center justify-center">
+        <div
+          className={cn(
+            "rounded-full border-2 border-muted border-t-primary animate-spin",
+            size === "sm" && "h-5 w-5 border-2",
+            size === "default" && "h-8 w-8 border-[2.5px]",
+            size === "lg" && "h-10 w-10 border-3",
+          )}
+        />
+      </div>
+      {message ? (
+        <p className="mt-3 text-xs md:text-sm font-medium text-muted-foreground animate-pulse">
+          {message}
+        </p>
+      ) : null}
     </div>
   );
+}
+
+export function ListSkeleton({
+  rows = 5,
+  message = "Loading records...",
+  mode = "circular",
+}: {
+  rows?: number;
+  message?: string;
+  mode?: "circular" | "skeleton";
+}) {
+  if (mode === "skeleton") {
+    return (
+      <div className="space-y-2">
+        {Array.from({ length: rows }).map((_, i) => (
+          <Skeleton key={i} className="h-14 w-full" />
+        ))}
+      </div>
+    );
+  }
+
+  return <CircularLoader message={message} />;
 }
 
 /** Organization logo from storage, falling back to the default Servn logo or building icon. */

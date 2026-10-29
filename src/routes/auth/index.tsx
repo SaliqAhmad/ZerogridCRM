@@ -85,7 +85,7 @@ function AuthPage() {
         </div>
 
         <p className="relative font-mono text-[11px] font-medium uppercase tracking-[0.25em] text-[#f4f3ec]/60">
-          © 2026 ZeroGrid · Powered by evecture
+          © 2026 ZeroGrid · Powered by servn
         </p>
       </div>
 

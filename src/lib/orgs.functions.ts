@@ -224,8 +224,7 @@ export const getDashboard = createServerFn({ method: "GET" })
     const [
       leadsRes,
       tasksRes,
-      workflowConfig,
-      leadWorkflows,
+      orgThemeRes,
       profilesRes,
       recentRes,
     ] = await Promise.all([
@@ -241,8 +240,11 @@ export const getDashboard = createServerFn({ method: "GET" })
         .eq("status", "open")
         .order("due_date", { ascending: true })
         .limit(100),
-      getOrgWorkflowConfig(supabase, data.orgId),
-      getOrgLeadWorkflows(supabase, data.orgId),
+      supabase
+        .from("organizations")
+        .select("theme")
+        .eq("id", data.orgId)
+        .maybeSingle(),
       supabase.from("profiles").select("id, full_name, email"),
       supabase
         .from("lead_activities")
@@ -253,6 +255,17 @@ export const getDashboard = createServerFn({ method: "GET" })
         .order("created_at", { ascending: false })
         .limit(10),
     ]);
+
+    const orgTheme = (orgThemeRes.data?.["theme"] as Record<string, unknown> | null) ?? {};
+    const rawWorkflowConfig = orgTheme["workflow_config"] as Record<string, any> | undefined;
+    const workflowConfig = rawWorkflowConfig
+      ? {
+          stages: rawWorkflowConfig.stages?.length ? rawWorkflowConfig.stages : DEFAULT_INSTALLATION_STAGES,
+          leadStatuses: rawWorkflowConfig.leadStatuses?.length ? rawWorkflowConfig.leadStatuses : LEAD_STATUSES,
+          deadlines: rawWorkflowConfig.deadlines ?? {},
+        }
+      : { stages: DEFAULT_INSTALLATION_STAGES, leadStatuses: LEAD_STATUSES, deadlines: {} };
+    const leadWorkflows = (orgTheme["lead_workflows"] as Record<string, any> | undefined) ?? {};
 
     if (leadsRes.error) {
       console.error("Dashboard leads lookup failed", {
@@ -313,11 +326,14 @@ export const getDashboard = createServerFn({ method: "GET" })
         estimated_value: (r["estimated_value"] as number | null) ?? null,
       }));
 
-    // Only resolve IDs from this organization's activity; authenticated profile RLS still applies.
-    const actors = await loadActivityActors(
-      supabase,
-      (recent ?? []).map((r) => r["actor_id"] as string | null),
-    );
+    // Resolve actor names directly from profileMap to save an extra roundtrip
+    const actors = new Map<string, string>();
+    for (const r of recent ?? []) {
+      const actorId = r["actor_id"] as string | null;
+      if (actorId && !actors.has(actorId)) {
+        actors.set(actorId, profileMap[actorId] || "Team member");
+      }
+    }
 
     const statuses: LeadStatus[] = [...LEAD_STATUSES];
 

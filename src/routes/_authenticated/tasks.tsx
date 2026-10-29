@@ -33,6 +33,8 @@ function TasksPage() {
   const { data, isLoading, error } = useQuery({
     queryKey: ["tasks", activeOrg.org_id, scope, today],
     queryFn: () => fetchTasks({ data: { orgId: activeOrg.org_id, scope, today } }),
+    staleTime: 60_000,
+    placeholderData: (prev) => prev,
   });
 
   return (
@@ -50,8 +52,8 @@ function TasksPage() {
         }
       />
       <div className="space-y-6 p-8">
-        {isLoading ? (
-          <ListSkeleton rows={4} />
+        {isLoading && !data ? (
+          <ListSkeleton message="Loading task queue..." />
         ) : error ? (
           <EmptyState title="Could not load tasks" description="Try refreshing the page." />
         ) : data?.unavailable ? (

@@ -92,6 +92,7 @@ function LeadsPage() {
           ...(owner !== "all" ? { owner } : {}),
         },
       }),
+    staleTime: 60_000,
     placeholderData: keepPreviousData,
   });
 
@@ -245,7 +246,7 @@ function LeadsPage() {
         </div>
 
         {isLoading && !data ? (
-          <ListSkeleton />
+          <ListSkeleton message="Loading leads pipeline..." />
         ) : error ? (
           <EmptyState
             title="Could not load leads"
