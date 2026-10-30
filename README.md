@@ -25,6 +25,13 @@ Copy `.env.example` to `.env` and fill in your Supabase project keys:
 cp .env.example .env
 ```
 
+Set server-side `APP_URL` to your application's canonical origin in each environment
+(for example, `http://localhost:8080` locally and your deployed HTTPS origin in
+production). Run `db/migrations/0008_manual_team_invitations.sql` in your Supabase SQL
+Editor to enable secure, copyable manual invitation links without SMTP.
+See [authentication and domain setup](docs/auth-and-domains.md) for deployment,
+manual invitation, future email setup and custom-domain migration steps.
+
 ### Installation & Development
 
 ```sh

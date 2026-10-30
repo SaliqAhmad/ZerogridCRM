@@ -100,6 +100,34 @@ export async function saveOrgAccessConfig(
   };
 }
 
+/** Delete assignments explicitly; saveOrgAccessConfig intentionally merges maps. */
+export async function removeOrgMemberAccess(
+  admin: SupabaseClient,
+  orgId: string,
+  userId: string,
+): Promise<void> {
+  const { data: org, error } = await admin
+    .from("organizations")
+    .select("theme")
+    .eq("id", orgId)
+    .single();
+  if (error || !org) throw new Error("Could not load member access settings");
+  const theme = (org["theme"] as Record<string, unknown> | null) ?? {};
+  const memberRoles = { ...((theme["member_roles"] as Record<string, string> | null) ?? {}) };
+  const proposalAccess = {
+    ...((theme["proposal_access"] as Record<string, boolean> | null) ?? {}),
+  };
+  delete memberRoles[userId];
+  delete proposalAccess[userId];
+  const { data: saved, error: saveError } = await admin
+    .from("organizations")
+    .update({ theme: { ...theme, member_roles: memberRoles, proposal_access: proposalAccess } })
+    .eq("id", orgId)
+    .select("id")
+    .maybeSingle();
+  if (saveError || !saved) throw new Error("Could not clear member access settings");
+}
+
 /**
  * Returns the effective role definition and permission keys for a user in an org.
  */
@@ -136,7 +164,11 @@ export async function getUserRoleAndPermissions(
   const explicitProposalAccess = config.proposal_access?.[userId];
   let effectivePermissions = [...roleDef.permissions];
 
-  if (roleDef.id === "admin" || roleDef.baseRole === "admin" || (member["role"] as string) === "admin") {
+  if (
+    roleDef.id === "admin" ||
+    roleDef.baseRole === "admin" ||
+    (member["role"] as string) === "admin"
+  ) {
     // Admins always have full permissions across all modules
     effectivePermissions = [...ALL_PERMISSIONS];
   } else if (explicitProposalAccess === true) {

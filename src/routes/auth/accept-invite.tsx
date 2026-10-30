@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useState, useRef } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import type { z } from "zod";
+import { ManualInvitePage } from "@/components/app/manual-invite";
 
 import { supabase } from "@/integrations/supabase/client";
 import { setPasswordSchema } from "@/lib/schemas";
@@ -25,10 +26,21 @@ export const Route = createFileRoute("/auth/accept-invite")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "robots", content: "noindex" },
+      { name: "referrer", content: "no-referrer" },
     ],
   }),
-  component: AcceptInvitePage,
+  component: InvitationPage,
 });
+
+function InvitationPage() {
+  const [manualToken, setManualToken] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    setManualToken(hash.has("invite") ? (hash.get("invite") ?? "") : null);
+  }, []);
+  if (manualToken === undefined) return <p className="p-8">Checking invitation…</p>;
+  return manualToken !== null ? <ManualInvitePage token={manualToken} /> : <AcceptInvitePage />;
+}
 
 type FormValues = z.infer<typeof setPasswordSchema>;
 
@@ -124,8 +136,10 @@ function AcceptInvitePage() {
 
         // 4. Check for OTP / token_hash (?token_hash=...&type=invite)
         const tokenHash = searchParams.get("token_hash");
-        const type = (searchParams.get("type") as any) || "invite";
+        const type = searchParams.get("type") || "invite";
         if (tokenHash) {
+          if (type !== "invite" && type !== "recovery")
+            throw new Error("Unsupported invitation link type");
           const { data, error } = await supabase.auth.verifyOtp({
             token_hash: tokenHash,
             type,
@@ -243,13 +257,19 @@ function AcceptInvitePage() {
             {loading ? (
               <div className="flex flex-col items-center justify-center py-8 text-center space-y-3">
                 <Loader2 className="h-8 w-8 text-primary animate-spin" />
-                <p className="text-sm font-medium text-foreground">Verifying invitation credentials...</p>
-                <p className="text-xs text-muted-foreground">Please wait a moment while we set up your access.</p>
+                <p className="text-sm font-medium text-foreground">
+                  Verifying invitation credentials...
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Please wait a moment while we set up your access.
+                </p>
               </div>
             ) : isSuccess ? (
               <div className="flex flex-col items-center justify-center py-6 text-center space-y-3">
                 <CheckCircle2 className="h-12 w-12 text-emerald-500 animate-bounce" />
-                <p className="text-sm font-medium text-foreground">Account activated successfully</p>
+                <p className="text-sm font-medium text-foreground">
+                  Account activated successfully
+                </p>
                 <p className="text-xs text-muted-foreground">Redirecting to your workspace...</p>
               </div>
             ) : !ready ? (
@@ -262,11 +282,13 @@ function AcceptInvitePage() {
                     {linkError ? "Invitation Issue" : "Invitation Invalid or Expired"}
                   </p>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    {linkError || "This invitation link is invalid, expired, or has already been used."}
+                    {linkError ||
+                      "This invitation link is invalid, expired, or has already been used."}
                   </p>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Please ask your organization administrator to resend your invite link, or sign in if you have already set up your account.
+                  Please ask your organization administrator to resend your invite link, or sign in
+                  if you have already set up your account.
                 </p>
                 <div className="pt-2 flex flex-col gap-2">
                   <Button asChild variant="outline" className="w-full">

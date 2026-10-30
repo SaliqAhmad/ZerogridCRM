@@ -1,12 +1,20 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { requireOrgMembership, ensureUserInOrg } from "@/lib/org.server";
+import { requireOrgMembership } from "@/lib/org.server";
+import {
+  createOrganizationInvitation,
+  listManualInvitations,
+  rotateManualInvitation,
+} from "@/lib/invitations.server";
+import { requireInvitableRole } from "@/lib/invitation-policy";
+import { removeOrganizationMember, revokeOrganizationInvitation } from "@/lib/team-removal.server";
 import { memberInviteSchema } from "@/lib/schemas";
 import { getOrgAccessConfig, saveOrgAccessConfig } from "@/lib/roles.server";
 import { DEFAULT_ROLES, type PermissionKey, type RoleDefinition } from "@/lib/permissions";
 
 export type Member = {
+  invitation_id?: string;
   id: string;
   user_id: string;
   role: string; // custom or system role id
@@ -59,7 +67,7 @@ export const listMembers = createServerFn({ method: "GET" })
 
     const ownerId = (org?.["owner_id"] as string | null) ?? null;
 
-    return memberList.map((row) => {
+    const members: Member[] = memberList.map((row) => {
       const memberUserId = row["user_id"] as string;
       const p = profileMap.get(memberUserId);
 
@@ -92,101 +100,119 @@ export const listMembers = createServerFn({ method: "GET" })
         can_generate_proposals: canGenerateProposals,
       };
     });
+    const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { invitations } = await listManualInvitations(getSupabaseAdmin(), data.orgId);
+    for (const invitation of invitations) {
+      const role = config.custom_roles.find((r) => r.id === invitation.role_id);
+      members.push({
+        id: invitation.id,
+        invitation_id: invitation.id,
+        user_id: "",
+        role: invitation.role_id,
+        role_name: role?.name ?? invitation.role_id,
+        email: invitation.email,
+        full_name: invitation.full_name,
+        joined_at: null,
+        invited_at: invitation.created_at,
+        is_owner: false,
+        status: "pending",
+        can_generate_proposals: role?.permissions.includes("proposals.create") ?? false,
+      });
+    }
+    return members.filter(
+      (member) =>
+        member.invitation_id ||
+        member.status === "active" ||
+        !invitations.some((invitation) => invitation.email === member.email.toLowerCase()),
+    );
   });
 
 export const inviteMember = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
-    z
-      .object({ orgId: z.string().uuid(), member: memberInviteSchema, origin: z.string().url() })
-      .parse(input),
+    z.object({ orgId: z.string().uuid(), member: memberInviteSchema }).parse(input),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "team.invite");
+    const actor = await requireOrgMembership(supabase, userId, data.orgId, "team.invite");
+    const config = await getOrgAccessConfig(supabase, data.orgId);
+    const role = requireInvitableRole(actor, config.custom_roles, data.member.role);
 
     const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const result = await ensureUserInOrg({
+    const result = await createOrganizationInvitation({
       admin: getSupabaseAdmin(),
       email: data.member.email,
       fullName: data.member.full_name,
       orgId: data.orgId,
-      roleId: data.member.role,
-      redirectTo: `${data.origin}/auth/accept-invite`,
+      role,
+      invitedBy: userId,
     });
 
     return result;
   });
 
-/** Re-sends the invite email to a member who has not joined yet, returning direct invite link */
+/** Generate a fresh manual link; rotating it invalidates the previous link. */
 export const resendInvite = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
     z
       .object({
         orgId: z.string().uuid(),
-        memberUserId: z.string().uuid(),
-        origin: z.string().url(),
+        memberUserId: z.string().uuid().optional(),
+        invitationId: z.string().uuid().optional(),
       })
+      .refine(
+        (input) => Boolean(input.memberUserId) !== Boolean(input.invitationId),
+        "Select one invitation",
+      )
       .parse(input),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "team.invite");
+    const actor = await requireOrgMembership(supabase, userId, data.orgId, "team.invite");
+    const config = await getOrgAccessConfig(supabase, data.orgId);
+    const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = getSupabaseAdmin();
+    if (data.invitationId) {
+      const { data: invitation, error } = await admin
+        .from("organization_invitations")
+        .select("role_id")
+        .eq("org_id", data.orgId)
+        .eq("id", data.invitationId)
+        .is("accepted_at", null)
+        .is("revoked_at", null)
+        .maybeSingle();
+      if (error || !invitation) throw new Error("Pending invitation not found");
+      requireInvitableRole(actor, config.custom_roles, invitation.role_id as string);
+      return rotateManualInvitation(admin, data.orgId, data.invitationId, userId);
+    }
 
-    const { data: member } = await supabase
+    const { data: member, error } = await supabase
       .from("organization_members")
-      .select("joined_at, invited_email")
+      .select("joined_at, invited_email, role")
       .eq("org_id", data.orgId)
-      .eq("user_id", data.memberUserId)
+      .eq("user_id", data.memberUserId!)
       .maybeSingle();
 
+    if (error) throw new Error("Could not load invitation");
     if (!member) throw new Error("Member not found");
     if (member["joined_at"]) throw new Error("This person has already joined");
     const email = member["invited_email"] as string | null;
     if (!email) throw new Error("No invite email on file");
 
-    const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const admin = getSupabaseAdmin();
-    const redirectTo = `${data.origin}/auth/accept-invite`;
-
-    let emailSent = false;
-    let emailMessage = "";
-
-    // 1. Trigger email sending
-    const { error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, { redirectTo });
-    if (!inviteError) {
-      emailSent = true;
-      emailMessage = "Invitation email sent.";
-    } else {
-      // If already registered/pending in auth.users, send password setup link email
-      const { error: resetError } = await admin.auth.resetPasswordForEmail(email, { redirectTo });
-      if (!resetError) {
-        emailSent = true;
-        emailMessage = "Invitation email resent via activation link.";
-      } else {
-        emailMessage = resetError.message;
-      }
-    }
-
-    // 2. Generate direct action link
-    const { data: linkData } = await admin.auth.admin.generateLink({
-      type: "invite",
+    const role = requireInvitableRole(
+      actor,
+      config.custom_roles,
+      config.member_roles[data.memberUserId!] || (member["role"] as string),
+    );
+    return createOrganizationInvitation({
+      admin,
+      orgId: data.orgId,
       email,
-      options: { redirectTo },
+      fullName: email.split("@")[0]!,
+      role,
+      invitedBy: userId,
     });
-
-    let inviteLink = linkData?.properties?.action_link;
-    if (!inviteLink) {
-      const { data: resetData } = await admin.auth.admin.generateLink({
-        type: "recovery",
-        email,
-        options: { redirectTo },
-      });
-      inviteLink = resetData?.properties?.action_link;
-    }
-
-    return { ok: true, inviteLink, emailSent, emailMessage };
   });
 
 /** Revokes a pending invitation */
@@ -196,32 +222,26 @@ export const revokeInvite = createServerFn({ method: "POST" })
     z
       .object({
         orgId: z.string().uuid(),
-        memberUserId: z.string().uuid(),
+        memberUserId: z.string().uuid().optional(),
+        invitationId: z.string().uuid().optional(),
       })
+      .refine(
+        (input) => Boolean(input.memberUserId) !== Boolean(input.invitationId),
+        "Select one invitation",
+      )
       .parse(input),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "team.invite");
 
-    const { error } = await supabase
-      .from("organization_members")
-      .delete()
-      .eq("org_id", data.orgId)
-      .eq("user_id", data.memberUserId)
-      .is("joined_at", null);
-
-    if (error) throw new Error("Could not revoke the invitation");
-
     const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
     const admin = getSupabaseAdmin();
-    const config = await getOrgAccessConfig(admin, data.orgId);
-    if (config.member_roles[data.memberUserId]) {
-      const nextMemberRoles = { ...config.member_roles };
-      delete nextMemberRoles[data.memberUserId];
-      await saveOrgAccessConfig(admin, data.orgId, { member_roles: nextMemberRoles });
+    if (data.invitationId) {
+      await revokeOrganizationInvitation(admin, data.orgId, data.invitationId);
+    } else {
+      await removeOrganizationMember(admin, data.orgId, data.memberUserId!, true);
     }
-
     return { ok: true };
   });
 
@@ -301,41 +321,8 @@ export const removeMember = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "team.manage_roles");
 
-    const { data: org } = await supabase
-      .from("organizations")
-      .select("owner_id")
-      .eq("id", data.orgId)
-      .maybeSingle();
-
-    if ((org?.["owner_id"] as string | null) === data.memberUserId) {
-      throw new Error("You cannot remove the organization owner");
-    }
-
-    const { error } = await supabase
-      .from("organization_members")
-      .delete()
-      .eq("org_id", data.orgId)
-      .eq("user_id", data.memberUserId);
-
-    if (error) throw new Error("Could not remove the member");
-
-    // Clean up custom role mapping
     const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const admin = getSupabaseAdmin();
-    const config = await getOrgAccessConfig(admin, data.orgId);
-    if (config.member_roles[data.memberUserId]) {
-      const nextMemberRoles = { ...config.member_roles };
-      delete nextMemberRoles[data.memberUserId];
-      await saveOrgAccessConfig(admin, data.orgId, { member_roles: nextMemberRoles });
-    }
-
-    // Their leads in this org become unassigned.
-    await supabase
-      .from("leads")
-      .update({ assigned_to: null })
-      .eq("org_id", data.orgId)
-      .eq("assigned_to", data.memberUserId);
-
+    await removeOrganizationMember(getSupabaseAdmin(), data.orgId, data.memberUserId);
     return { ok: true };
   });
 

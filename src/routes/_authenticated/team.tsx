@@ -31,12 +31,23 @@ import {
 import { listRoles, type RoleWithCount } from "@/lib/roles.functions";
 import { setUserProposalAccess } from "@/lib/proposals.functions";
 import { memberInviteSchema } from "@/lib/schemas";
+import { canInviteRole } from "@/lib/invitation-policy";
 import { useWorkspace, PageHeader, ListSkeleton } from "@/components/app/workspace";
 import { formatDate } from "@/lib/active-org";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
@@ -80,7 +91,7 @@ export const Route = createFileRoute("/_authenticated/team")({
 type InviteValues = z.infer<typeof memberInviteSchema>;
 
 function TeamPage() {
-  const { activeOrg, isAdmin, hasPermission, session } = useWorkspace();
+  const { activeOrg, isAdmin, hasPermission, session, permissions } = useWorkspace();
   const queryClient = useQueryClient();
 
   const canInvite = isAdmin || hasPermission("team.invite");
@@ -94,6 +105,10 @@ function TeamPage() {
   const revoke = useServerFn(revokeInvite);
   const resend = useServerFn(resendInvite);
   const setProposalAccess = useServerFn(setUserProposalAccess);
+  const [pendingRemoval, setPendingRemoval] = useState<{
+    action: "remove" | "revoke";
+    member: Member;
+  } | null>(null);
 
   const [linkModalData, setLinkModalData] = useState<{
     email: string;
@@ -149,19 +164,21 @@ function TeamPage() {
       resend({
         data: {
           orgId: activeOrg.org_id,
-          memberUserId: member.user_id,
-          origin: window.location.origin,
+          ...(member.invitation_id
+            ? { invitationId: member.invitation_id }
+            : { memberUserId: member.user_id }),
         },
       }),
     onSuccess: (result, member) => {
-      if (result.emailSent) {
-        toast.success("Invitation email dispatched!");
-      } else {
-        toast.warning("Supabase email rate limit reached (3/hr). Use direct link below.");
+      if (result.unavailable) {
+        toast.error(result.emailMessage);
+        return;
       }
+      toast.success("New invitation link created. Copy it and share it privately.");
+      queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] });
       setLinkModalData({
         email: member.email,
-        link: result.inviteLink,
+        link: result.inviteLink ?? undefined,
         title: "Invitation Link Ready",
         emailSent: result.emailSent,
         emailMessage: result.emailMessage,
@@ -171,10 +188,20 @@ function TeamPage() {
   });
 
   const revokeMutation = useMutation({
-    mutationFn: (memberUserId: string) =>
-      revoke({ data: { orgId: activeOrg.org_id, memberUserId } }),
+    mutationFn: (member: Member) =>
+      revoke({
+        data: {
+          orgId: activeOrg.org_id,
+          ...(member.invitation_id
+            ? { invitationId: member.invitation_id }
+            : { memberUserId: member.user_id }),
+        },
+      }),
     onSuccess: () => {
       toast.success("Invitation revoked");
+      setPendingRemoval(null);
+    },
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] });
       queryClient.invalidateQueries({ queryKey: ["roles", activeOrg.org_id] });
     },
@@ -182,10 +209,12 @@ function TeamPage() {
   });
 
   const removeMutation = useMutation({
-    mutationFn: (memberUserId: string) =>
-      kick({ data: { orgId: activeOrg.org_id, memberUserId } }),
+    mutationFn: (memberUserId: string) => kick({ data: { orgId: activeOrg.org_id, memberUserId } }),
     onSuccess: () => {
       toast.success("Member removed");
+      setPendingRemoval(null);
+    },
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] });
       queryClient.invalidateQueries({ queryKey: ["roles", activeOrg.org_id] });
     },
@@ -201,12 +230,14 @@ function TeamPage() {
           canInvite && roles ? (
             <InviteDialog
               orgId={activeOrg.org_id}
-              roles={roles}
+              roles={roles.filter((role) =>
+                canInviteRole({ role: isAdmin ? "admin" : "sales", permissions }, role),
+              )}
               onInviteSuccess={(email, link, emailSent, emailMessage) => {
                 setLinkModalData({
                   email,
                   link,
-                  title: emailSent ? "Team Member Invited" : "Invitation Link Ready",
+                  title: "Invitation Link Ready",
                   emailSent,
                   emailMessage,
                 });
@@ -249,7 +280,7 @@ function TeamPage() {
                     <TableCell className="text-muted-foreground">{member.email}</TableCell>
 
                     <TableCell>
-                      {canManageRoles && !member.is_owner && roles ? (
+                      {canManageRoles && !member.is_owner && roles && !member.invitation_id ? (
                         <Select
                           value={member.role}
                           onValueChange={(newRole) =>
@@ -283,14 +314,23 @@ function TeamPage() {
                     <TableCell>
                       <button
                         type="button"
-                        disabled={!canManageRoles || member.is_owner || proposalAccessMutation.isPending}
+                        disabled={
+                          !canManageRoles ||
+                          member.is_owner ||
+                          Boolean(member.invitation_id) ||
+                          proposalAccessMutation.isPending
+                        }
                         onClick={() => {
                           proposalAccessMutation.mutate({
                             targetUserId: member.user_id,
                             allowed: !member.can_generate_proposals,
                           });
                         }}
-                        className={canManageRoles && !member.is_owner ? "cursor-pointer" : "cursor-default opacity-80"}
+                        className={
+                          canManageRoles && !member.is_owner
+                            ? "cursor-pointer"
+                            : "cursor-default opacity-80"
+                        }
                         title={
                           canManageRoles && !member.is_owner
                             ? `Click to ${member.can_generate_proposals ? "revoke" : "grant"} proposal generation access`
@@ -339,7 +379,7 @@ function TeamPage() {
                     <TableCell className="text-muted-foreground text-xs">
                       {member.joined_at
                         ? formatDate(member.joined_at)
-                        : `Sent ${formatDate(member.invited_at)}`}
+                        : `Invited ${formatDate(member.invited_at)}`}
                     </TableCell>
 
                     {canPerformActions ? (
@@ -355,7 +395,7 @@ function TeamPage() {
                                 onClick={() => resendMutation.mutate(member)}
                               >
                                 <Send className="h-3 w-3" />
-                                Resend
+                                New link
                               </Button>
 
                               <Button
@@ -363,11 +403,7 @@ function TeamPage() {
                                 size="sm"
                                 className="h-8 text-xs text-destructive hover:text-destructive hover:bg-destructive/10 gap-1"
                                 disabled={revokeMutation.isPending}
-                                onClick={() => {
-                                  if (confirm(`Revoke invitation for ${member.email}?`)) {
-                                    revokeMutation.mutate(member.user_id);
-                                  }
-                                }}
+                                onClick={() => setPendingRemoval({ action: "revoke", member })}
                               >
                                 <XCircle className="h-3 w-3" />
                                 Revoke
@@ -375,21 +411,16 @@ function TeamPage() {
                             </>
                           ) : null}
 
-                          {member.is_owner || member.user_id === session.userId || !canManageRoles ? null : (
+                          {member.invitation_id ||
+                          member.is_owner ||
+                          member.user_id === session.userId ||
+                          !canManageRoles ? null : (
                             <Button
                               variant="ghost"
                               size="sm"
                               className="h-8 text-xs text-muted-foreground hover:text-destructive"
                               disabled={removeMutation.isPending}
-                              onClick={() => {
-                                if (
-                                  confirm(
-                                    `Are you sure you want to remove ${member.full_name || member.email} from ${activeOrg.name}?`,
-                                  )
-                                ) {
-                                  removeMutation.mutate(member.user_id);
-                                }
-                              }}
+                              onClick={() => setPendingRemoval({ action: "remove", member })}
                             >
                               Remove
                             </Button>
@@ -404,6 +435,49 @@ function TeamPage() {
           </div>
         )}
       </div>
+
+      <AlertDialog
+        open={Boolean(pendingRemoval)}
+        onOpenChange={(open) => {
+          if (!open && !removeMutation.isPending && !revokeMutation.isPending)
+            setPendingRemoval(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pendingRemoval?.action === "revoke" ? "Revoke invitation?" : "Remove team member?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingRemoval?.action === "revoke"
+                ? `Cancel the pending invitation for ${pendingRemoval.member.email} in ${activeOrg.name}.`
+                : `Remove ${pendingRemoval?.member.full_name || pendingRemoval?.member.email} from ${activeOrg.name} and revoke their outstanding invitations to this workspace.`}{" "}
+              Their account and access to other workspaces will be kept.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removeMutation.isPending || revokeMutation.isPending}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={removeMutation.isPending || revokeMutation.isPending}
+              onClick={(event) => {
+                event.preventDefault();
+                if (!pendingRemoval) return;
+                if (pendingRemoval.action === "revoke")
+                  revokeMutation.mutate(pendingRemoval.member);
+                else removeMutation.mutate(pendingRemoval.member.user_id);
+              }}
+            >
+              {removeMutation.isPending || revokeMutation.isPending
+                ? "Please wait…"
+                : pendingRemoval?.action === "revoke"
+                  ? "Revoke invitation"
+                  : "Remove member"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Direct Invitation Link Modal */}
       {linkModalData && (
@@ -436,30 +510,30 @@ function InviteDialog({
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
   const invite = useServerFn(inviteMember);
+  const defaultRoleId = roles.find((role) => role.id === "sales")?.id ?? roles[0]?.id ?? "";
 
   const form = useForm<InviteValues>({
     resolver: zodResolver(memberInviteSchema) as never,
-    defaultValues: { email: "", full_name: "", role: "sales" },
+    defaultValues: { email: "", full_name: "", role: defaultRoleId },
   });
 
   const selectedRoleId = form.watch("role");
   const selectedRole = roles.find((r) => r.id === selectedRoleId) || roles[0];
 
   const mutation = useMutation({
-    mutationFn: (values: InviteValues) =>
-      invite({ data: { orgId, member: values, origin: window.location.origin } }),
+    mutationFn: (values: InviteValues) => invite({ data: { orgId, member: values } }),
     onSuccess: (result, values) => {
-      if (result.emailSent) {
-        toast.success("Invitation created and email sent!");
-      } else {
-        toast.warning("Invitation created. Supabase email limit reached; link ready.");
+      if (result.unavailable) {
+        toast.error(result.emailMessage);
+        return;
       }
+      toast.success("Invitation link created. Copy it and send it to your teammate.");
       setOpen(false);
       const email = values.email;
-      form.reset({ email: "", full_name: "", role: "sales" });
+      form.reset({ email: "", full_name: "", role: defaultRoleId });
       queryClient.invalidateQueries({ queryKey: ["members", orgId] });
       queryClient.invalidateQueries({ queryKey: ["roles", orgId] });
-      onInviteSuccess(email, result.inviteLink, result.emailSent, result.emailMessage);
+      onInviteSuccess(email, result.inviteLink ?? undefined, result.emailSent, result.emailMessage);
     },
     onError: (e: Error) => toast.error(e.message || "Could not send the invite"),
   });
@@ -489,15 +563,9 @@ function InviteDialog({
         >
           <div className="space-y-2">
             <Label htmlFor="full_name">Full Name *</Label>
-            <Input
-              id="full_name"
-              placeholder="e.g. Alex Morgan"
-              {...form.register("full_name")}
-            />
+            <Input id="full_name" placeholder="e.g. Alex Morgan" {...form.register("full_name")} />
             {form.formState.errors.full_name ? (
-              <p className="text-xs text-destructive">
-                {form.formState.errors.full_name.message}
-              </p>
+              <p className="text-xs text-destructive">{form.formState.errors.full_name.message}</p>
             ) : null}
           </div>
 
@@ -538,6 +606,11 @@ function InviteDialog({
               </SelectContent>
             </Select>
 
+            {roles.length === 0 && (
+              <p className="text-xs text-muted-foreground">
+                Your role cannot invite any available team roles.
+              </p>
+            )}
             {selectedRole && (
               <div className="rounded-md bg-muted/60 p-2.5 text-xs text-muted-foreground mt-1 space-y-1">
                 <p className="font-medium text-foreground">{selectedRole.description}</p>
@@ -553,8 +626,12 @@ function InviteDialog({
           <Button variant="outline" onClick={() => setOpen(false)}>
             Cancel
           </Button>
-          <Button type="submit" form="invite-form" disabled={mutation.isPending}>
-            {mutation.isPending ? "Sending invitation…" : "Send Invite"}
+          <Button
+            type="submit"
+            form="invite-form"
+            disabled={mutation.isPending || roles.length === 0}
+          >
+            {mutation.isPending ? "Creating link…" : "Create Invite Link"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -581,10 +658,14 @@ function InviteLinkDialog({
 
   function copyToClipboard() {
     if (!data.link) return;
-    navigator.clipboard.writeText(data.link);
-    setCopied(true);
-    toast.success("Invite link copied to clipboard");
-    setTimeout(() => setCopied(false), 2500);
+    navigator.clipboard
+      .writeText(data.link)
+      .then(() => {
+        setCopied(true);
+        toast.success("Invitation link copied to clipboard");
+        setTimeout(() => setCopied(false), 2500);
+      })
+      .catch(() => toast.error("Could not copy. Select and copy the link manually."));
   }
 
   return (
@@ -613,10 +694,11 @@ function InviteLinkDialog({
             <div className="rounded-md bg-amber-500/10 border border-amber-500/25 p-3 text-xs text-amber-800 dark:text-amber-300 space-y-1">
               <div className="flex items-center gap-1.5 font-semibold text-amber-900 dark:text-amber-200">
                 <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-                <span>Supabase Email Limit Reached (3 emails/hour)</span>
+                <span>Share this link manually</span>
               </div>
               <p className="text-[11px] leading-relaxed text-amber-800/90 dark:text-amber-300/90">
-                Supabase limits its built-in email service to 3 emails per hour. The invitation is created and you can copy the direct activation link below to share with your teammate right now.
+                {data.emailMessage ||
+                  "Copy the link below and send it privately to the invited person. No email was sent."}
               </p>
             </div>
           )}
@@ -624,7 +706,7 @@ function InviteLinkDialog({
           {data.link ? (
             <div className="space-y-2">
               <Label className="text-xs text-muted-foreground">
-                Direct Invitation Link (share directly or copy):
+                Invitation link (expires in 7 days):
               </Label>
               <div className="flex items-center gap-2">
                 <Input
@@ -653,8 +735,9 @@ function InviteLinkDialog({
                 </Button>
               </div>
               <p className="text-[11px] text-muted-foreground">
-                The invitee can open this link to set their password and immediately join your
-                workspace.
+                Send only to the intended person. New users can create their account; existing users
+                must sign in with the invited email. The link works once. Use New link to replace
+                it.
               </p>
             </div>
           ) : null}

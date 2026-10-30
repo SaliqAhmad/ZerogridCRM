@@ -4,6 +4,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowRight } from "lucide-react";
 import { useState } from "react";
 import type { z } from "zod";
+import { useServerFn } from "@tanstack/react-start";
+import { getPasswordResetRedirect } from "@/lib/auth.functions";
 
 import { supabase } from "@/integrations/supabase/client";
 import { forgotPasswordSchema } from "@/lib/schemas";
@@ -31,6 +33,7 @@ export const Route = createFileRoute("/auth/forgot-password")({
 type FormValues = z.infer<typeof forgotPasswordSchema>;
 
 function ForgotPasswordPage() {
+  const fetchResetRedirect = useServerFn(getPasswordResetRedirect);
   const [sent, setSent] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const form = useForm<FormValues>({
@@ -40,15 +43,18 @@ function ForgotPasswordPage() {
 
   async function onSubmit(values: FormValues) {
     setServerError(null);
-    const { error } = await supabase.auth.resetPasswordForEmail(values.email, {
-      redirectTo: `${window.location.origin}/auth/reset-password`,
-    });
-    // Same message whether or not the account exists.
-    if (error && /rate|too many/i.test(error.message)) {
-      setServerError("Too many requests. Wait a minute and try again.");
-      return;
+    try {
+      const redirectTo = await fetchResetRedirect();
+      const { error } = await supabase.auth.resetPasswordForEmail(values.email, { redirectTo });
+      // Same message whether or not the account exists.
+      if (error && /rate|too many/i.test(error.message)) {
+        setServerError("Too many requests. Wait a minute and try again.");
+        return;
+      }
+      setSent(true);
+    } catch {
+      setServerError("Password reset is unavailable. Please try again later.");
     }
-    setSent(true);
   }
 
   return (
@@ -71,7 +77,10 @@ function ForgotPasswordPage() {
         {sent ? null : (
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5" noValidate>
             <div className="space-y-2">
-              <Label htmlFor="email" className="font-mono text-xs uppercase tracking-wider text-[#0c2417]">
+              <Label
+                htmlFor="email"
+                className="font-mono text-xs uppercase tracking-wider text-[#0c2417]"
+              >
                 Email
               </Label>
               <Input
