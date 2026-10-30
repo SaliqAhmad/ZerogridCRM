@@ -18,20 +18,11 @@ import {
   Building,
 } from "lucide-react";
 
-import {
-  listLeads,
-  qualifyWebsiteLead,
-  rejectWebsiteLead,
-  type Lead,
-} from "@/lib/leads.functions";
+import { listLeads, qualifyWebsiteLead, rejectWebsiteLead, type Lead } from "@/lib/leads.functions";
 import { countLabel } from "@/lib/count-label";
-import {
-  LEADS_PAGE_SIZE,
-  LEAD_STATUSES,
-  type LeadStatus,
-} from "@/lib/schemas";
+import { LEADS_PAGE_SIZE, LEAD_STATUSES, type LeadStatus } from "@/lib/schemas";
 import { useWorkspace, PageHeader, EmptyState, ListSkeleton } from "@/components/app/workspace";
-import { useOrgMembers, memberName, StatusBadge } from "@/components/app/leads-ui";
+import { useOrgMembers, memberName, StatusBadge, OwnerSelect } from "@/components/app/leads-ui";
 import { ImportLeadsDialog, ExportLeadsButton } from "@/components/app/lead-csv";
 import { formatDate } from "@/lib/active-org";
 import { cn } from "@/lib/utils";
@@ -60,9 +51,15 @@ export const Route = createFileRoute("/_authenticated/inbox")({
   head: () => ({
     meta: [
       { title: "Pre-Leads — ZeroGrid CRM" },
-      { name: "description", content: "Review, qualify, import and triage incoming website inquiries and pre-leads." },
+      {
+        name: "description",
+        content: "Review, qualify, import and triage incoming website inquiries and pre-leads.",
+      },
       { property: "og:title", content: "Pre-Leads — ZeroGrid CRM" },
-      { property: "og:description", content: "Review, qualify, import and triage incoming website inquiries and pre-leads." },
+      {
+        property: "og:description",
+        content: "Review, qualify, import and triage incoming website inquiries and pre-leads.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "robots", content: "noindex" },
@@ -80,7 +77,9 @@ function parseInquiryDetails(notes: string | null) {
   const remainingLines: string[] = [];
 
   for (const line of lines) {
-    const match = line.match(/\[(Inquiry Type|Average Monthly Bill|Property Type|System Interest): ([^\]]+)\]/g);
+    const match = line.match(
+      /\[(Inquiry Type|Average Monthly Bill|Property Type|System Interest): ([^\]]+)\]/g,
+    );
     if (match) {
       match.forEach((m) => {
         const clean = m.replace(/^\[|\]$/g, "");
@@ -91,7 +90,10 @@ function parseInquiryDetails(notes: string | null) {
     }
   }
 
-  const text = remainingLines.join("\n").replace(/^Client Notes:\s*/, "").trim();
+  const text = remainingLines
+    .join("\n")
+    .replace(/^Client Notes:\s*/, "")
+    .trim();
   return { tags, text };
 }
 
@@ -231,7 +233,10 @@ function InboxPage() {
                   {t.id === "pending" && <InboxIcon className="h-3.5 w-3.5" />}
                   <span>{t.label}</span>
                   {isActive && total > 0 && (
-                    <Badge variant="outline" className="h-4.5 px-1.5 text-[10px] bg-white/20 text-white border-transparent">
+                    <Badge
+                      variant="outline"
+                      className="h-4.5 px-1.5 text-[10px] bg-white/20 text-white border-transparent"
+                    >
                       {total}
                     </Badge>
                   )}
@@ -264,9 +269,7 @@ function InboxPage() {
               <CheckCircle2 className="h-7 w-7 text-emerald-600" />
             </div>
             <h3 className="font-display font-semibold text-lg text-foreground">
-              {tab === "pending"
-                ? "Pre-Leads queue is all caught up!"
-                : "No pre-leads found"}
+              {tab === "pending" ? "Pre-Leads queue is all caught up!" : "No pre-leads found"}
             </h3>
             <p className="mt-1 text-sm text-muted-foreground max-w-md mx-auto">
               {tab === "pending"
@@ -310,13 +313,18 @@ function InboxPage() {
                         >
                           {lead.source === "website"
                             ? "Website Inquiry"
-                            : lead.source === "csv-import" || lead.source === "pre-lead" || lead.source === "import"
-                            ? "Imported Pre-Lead"
-                            : lead.source ?? "Pre-Lead"}
+                            : lead.source === "csv-import" ||
+                                lead.source === "pre-lead" ||
+                                lead.source === "import"
+                              ? "Imported Pre-Lead"
+                              : (lead.source ?? "Pre-Lead")}
                         </Badge>
 
                         {lead.lost_reason && (
-                          <Badge variant="outline" className="text-destructive border-destructive/30 text-xs">
+                          <Badge
+                            variant="outline"
+                            className="text-destructive border-destructive/30 text-xs"
+                          >
                             Reason: {lead.lost_reason}
                           </Badge>
                         )}
@@ -390,7 +398,9 @@ function InboxPage() {
                               setQualifyLead(lead);
                               setTargetStatus("qualified");
                               setAssignedTo(lead.assigned_to || "");
-                              setEstimatedValue(lead.estimated_value ? String(lead.estimated_value) : "");
+                              setEstimatedValue(
+                                lead.estimated_value ? String(lead.estimated_value) : "",
+                              );
                             }}
                             className="h-8 gap-1.5 bg-sidebar text-white hover:bg-[#153825] cursor-pointer"
                           >
@@ -409,12 +419,7 @@ function InboxPage() {
                           </Button>
                         </>
                       ) : (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          asChild
-                          className="h-8 gap-1"
-                        >
+                        <Button size="sm" variant="outline" asChild className="h-8 gap-1">
                           <Link to="/leads/$leadId" params={{ leadId: lead.id }}>
                             <span>View in Pipeline</span>
                             <ExternalLink className="h-3 w-3" />
@@ -471,7 +476,8 @@ function InboxPage() {
           <DialogHeader>
             <DialogTitle>Qualify Pre-Lead</DialogTitle>
             <DialogDescription>
-              Accept <strong>{qualifyLead?.name}</strong> and transition into the active leads pipeline.
+              Accept <strong>{qualifyLead?.name}</strong> and transition into the active leads
+              pipeline.
             </DialogDescription>
           </DialogHeader>
 
@@ -493,7 +499,10 @@ function InboxPage() {
                       .map((s) => (
                         <SelectItem key={s.id} value={s.id}>
                           <div className="flex items-center gap-2">
-                            <Badge variant="outline" className={cn("text-[10px] py-0 border", s.color)}>
+                            <Badge
+                              variant="outline"
+                              className={cn("text-[10px] py-0 border", s.color)}
+                            >
                               {s.name}
                             </Badge>
                             {s.description && (
@@ -519,19 +528,12 @@ function InboxPage() {
             {/* Owner Assignment */}
             <div className="space-y-1.5">
               <Label htmlFor="assignee">Assign Sales Representative</Label>
-              <Select value={assignedTo} onValueChange={setAssignedTo}>
-                <SelectTrigger id="assignee">
-                  <SelectValue placeholder="Unassigned" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="">Unassigned</SelectItem>
-                  {members?.map((m) => (
-                    <SelectItem key={m.user_id} value={m.user_id}>
-                      {memberName(m)} ({m.role})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <OwnerSelect
+                id="assignee"
+                orgId={activeOrg.org_id}
+                value={assignedTo}
+                onChange={setAssignedTo}
+              />
             </div>
 
             {/* Estimated Value */}
@@ -580,7 +582,8 @@ function InboxPage() {
           <DialogHeader>
             <DialogTitle>Reject / Archive Inquiry</DialogTitle>
             <DialogDescription>
-              Archive <strong>{rejectLead?.name}</strong>. It will be removed from Inbox without cluttering your sales pipeline.
+              Archive <strong>{rejectLead?.name}</strong>. It will be removed from Inbox without
+              cluttering your sales pipeline.
             </DialogDescription>
           </DialogHeader>
 
@@ -593,8 +596,12 @@ function InboxPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="Spam / Bot submission">Spam / Bot submission</SelectItem>
-                  <SelectItem value="Outside Service Territory">Outside Service Territory</SelectItem>
-                  <SelectItem value="Ineligible Property / Renters">Ineligible Property / Renters</SelectItem>
+                  <SelectItem value="Outside Service Territory">
+                    Outside Service Territory
+                  </SelectItem>
+                  <SelectItem value="Ineligible Property / Renters">
+                    Ineligible Property / Renters
+                  </SelectItem>
                   <SelectItem value="Price Shopping Only">Price Shopping Only</SelectItem>
                   <SelectItem value="Duplicate / Unresponsive">Duplicate / Unresponsive</SelectItem>
                   <SelectItem value="Other">Other</SelectItem>

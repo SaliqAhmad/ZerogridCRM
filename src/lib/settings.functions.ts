@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { requireOrgMembership } from "@/lib/org.server";
 import { orgSettingsSchema, type OrgTheme } from "@/lib/schemas";
 import { resolveOrgTheme } from "@/lib/theme";
+import { mergeBrandingTheme } from "@/lib/branding-theme";
 
 export const getOrgSettings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -57,7 +58,21 @@ export const updateOrgSettings = createServerFn({ method: "POST" })
       logo_url: data.settings.logo_url || null,
     };
     if (data.settings["theme"] !== undefined) {
-      updatePayload["theme"] = data.settings["theme"];
+      const { data: current, error: themeError } = await supabase
+        .from("organizations")
+        .select("theme")
+        .eq("id", data.orgId)
+        .maybeSingle();
+      if (themeError && themeError.code !== "42703" && themeError.code !== "PGRST204") {
+        throw new Error("Could not load existing organization settings");
+      }
+      if (!themeError) {
+        if (!current) throw new Error("Organization not found");
+        updatePayload["theme"] = mergeBrandingTheme(
+          (current["theme"] as Record<string, unknown> | null) ?? null,
+          data.settings["theme"],
+        );
+      }
     }
     const { error } = await supabase
       .from("organizations")

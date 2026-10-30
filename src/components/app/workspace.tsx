@@ -548,11 +548,11 @@ export function OrgLogo({
     );
   }
 
-  if (!fallbackFailed && servnLogo?.url) {
+  if (!fallbackFailed) {
     return (
       <img
-        src={servnLogo.url}
-        alt="Servn logo"
+        src="/icons/logo-dark.png"
+        alt="ZeroGrid logo"
         onError={() => setFallbackFailed(true)}
         className={cn("shrink-0 rounded bg-transparent object-contain p-0.5", className)}
       />

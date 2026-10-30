@@ -41,8 +41,11 @@ export function ManualInvitePage({ token }: { token: string }) {
         setDetails(invitation);
         setSessionEmail(session.data.session?.user.email ?? null);
       })
-      .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "Could not load invitation");
+      .catch(() => {
+        if (active)
+          setError(
+            "This invitation cannot be verified. It may be invalid, expired, revoked or already used. Ask your administrator for a new link.",
+          );
       })
       .finally(() => {
         if (active) setLoading(false);

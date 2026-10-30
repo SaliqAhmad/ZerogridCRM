@@ -73,10 +73,17 @@ export const Route = createFileRoute("/api/public/v1/leads")({
           const apiKeyId = keyRecord.id as string;
           const orgId = keyRecord.org_id as string;
 
-          const { data: allowed } = await admin.rpc("check_rate_limit", {
+          const { data: allowed, error: rateLimitError } = await admin.rpc("check_rate_limit", {
             _api_key_id: apiKeyId,
             _limit: RATE_LIMIT_PER_MINUTE,
           });
+          if (rateLimitError || typeof allowed !== "boolean") {
+            return fail(
+              503,
+              "internal_error",
+              "Request throttling is temporarily unavailable. Try again later.",
+            );
+          }
           if (allowed === false) {
             return fail(
               429,

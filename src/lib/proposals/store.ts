@@ -154,17 +154,20 @@ export function hydrate(serverSettings?: Settings, initialQuote?: Quote | null) 
   enableRandomIds();
 
   if (serverSettings) {
-    state.settings = { ...defaultSettings(), ...serverSettings };
+    state = { ...state, settings: { ...defaultSettings(), ...serverSettings } };
   }
 
   if (initialQuote) {
-    state.quote = { ...defaultQuote(), ...initialQuote };
+    state = { ...state, quote: { ...defaultQuote(), ...initialQuote } };
     hydrated = true;
     emit();
     return;
   }
 
-  if (hydrated) return;
+  if (hydrated) {
+    if (serverSettings) emit();
+    return;
+  }
   hydrated = true;
 
   try {
@@ -176,7 +179,7 @@ export function hydrate(serverSettings?: Settings, initialQuote?: Quote | null) 
         quote: { ...defaultQuote(), ...(p.quote || {}) },
       };
     } else {
-      state.quote = defaultQuote(newNumber());
+      state = { ...state, quote: defaultQuote(newNumber()) };
     }
   } catch {
     storageError = "Draft couldn't be restored from local storage.";
@@ -186,10 +189,10 @@ export function hydrate(serverSettings?: Settings, initialQuote?: Quote | null) 
 }
 
 export const loadQuoteIntoStore = (quote: Quote, settings?: Settings) => {
-  if (settings) {
-    state.settings = { ...defaultSettings(), ...settings };
-  }
-  state.quote = { ...defaultQuote(), ...quote };
+  state = {
+    settings: settings ? { ...defaultSettings(), ...settings } : state.settings,
+    quote: { ...defaultQuote(), ...quote },
+  };
   emit();
 };
 
@@ -215,4 +218,9 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 
-export const useStore = () => useSyncExternalStore(subscribe, () => state, () => initialState);
+export const useStore = () =>
+  useSyncExternalStore(
+    subscribe,
+    () => state,
+    () => initialState,
+  );

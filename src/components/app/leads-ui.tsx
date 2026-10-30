@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { createLead } from "@/lib/leads.functions";
 import { listMembers, type Member } from "@/lib/team.functions";
+import { assignableMembers } from "@/lib/assignable-members";
 import {
   LEAD_STATUSES,
   SERVICE_TYPES,
@@ -78,6 +79,7 @@ export function useOrgMembers(orgId: string) {
   return useQuery({
     queryKey: ["members", orgId],
     queryFn: () => fetchMembers({ data: { orgId } }),
+    select: (members) => assignableMembers(members),
     staleTime: 60_000,
   });
 }
@@ -94,15 +96,17 @@ export function OwnerSelect({
   orgId,
   value,
   onChange,
+  id,
 }: {
   orgId: string;
   value: string;
   onChange: (v: string) => void;
+  id?: string;
 }) {
   const { data: members } = useOrgMembers(orgId);
   return (
     <Select value={value || UNASSIGNED} onValueChange={(v) => onChange(v === UNASSIGNED ? "" : v)}>
-      <SelectTrigger>
+      <SelectTrigger id={id}>
         <SelectValue placeholder="Unassigned" />
       </SelectTrigger>
       <SelectContent>
