@@ -30,13 +30,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table,
@@ -55,7 +49,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { retailFromCost, usd } from "@/lib/proposals/pricing";
-import { defaultProposalSettings } from "@/lib/proposals.server";
+import { defaultSettings as defaultProposalSettings } from "@/lib/proposals/store";
 import { CATEGORY_ORDER } from "@/lib/proposals/catalog";
 import type { Equipment, Settings } from "@/lib/proposals/types";
 
@@ -338,228 +332,326 @@ function ProposalCatalogPage() {
           )}
         </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <TabsList className="bg-muted/70 p-1">
-          <TabsTrigger value="equipment" className="gap-2 text-xs font-medium">
-            <Package className="size-3.5" />
-            Equipment Catalog ({equipmentList.length})
-          </TabsTrigger>
-          <TabsTrigger value="margins" className="gap-2 text-xs font-medium">
-            <Sliders className="size-3.5" />
-            Margins & Rebates
-          </TabsTrigger>
-          <TabsTrigger value="company" className="gap-2 text-xs font-medium">
-            <Building className="size-3.5" />
-            Contractor Info
-          </TabsTrigger>
-        </TabsList>
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+          <TabsList className="bg-muted/70 p-1">
+            <TabsTrigger value="equipment" className="gap-2 text-xs font-medium">
+              <Package className="size-3.5" />
+              Equipment Catalog ({equipmentList.length})
+            </TabsTrigger>
+            <TabsTrigger value="margins" className="gap-2 text-xs font-medium">
+              <Sliders className="size-3.5" />
+              Margins & Rebates
+            </TabsTrigger>
+            <TabsTrigger value="company" className="gap-2 text-xs font-medium">
+              <Building className="size-3.5" />
+              Contractor Info
+            </TabsTrigger>
+          </TabsList>
 
-        {/* TAB 1: Equipment Catalog */}
-        <TabsContent value="equipment" className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="relative min-w-64 flex-1 max-w-sm">
-              <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
-              <Input
-                placeholder="Search models, capacities…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-9 bg-card"
-              />
+          {/* TAB 1: Equipment Catalog */}
+          <TabsContent value="equipment" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="relative min-w-64 flex-1 max-w-sm">
+                <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
+                <Input
+                  placeholder="Search models, capacities…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="pl-9 bg-card"
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                {["all", "bosch", "fujitsu", "custom"].map((b) => (
+                  <Button
+                    key={b}
+                    size="sm"
+                    variant={filterBrand === b ? "secondary" : "ghost"}
+                    onClick={() => setFilterBrand(b)}
+                    className="capitalize text-xs h-8"
+                  >
+                    {b}
+                  </Button>
+                ))}
+              </div>
             </div>
-            <div className="flex items-center gap-1.5">
-              {["all", "bosch", "fujitsu", "custom"].map((b) => (
-                <Button
-                  key={b}
-                  size="sm"
-                  variant={filterBrand === b ? "secondary" : "ghost"}
-                  onClick={() => setFilterBrand(b)}
-                  className="capitalize text-xs h-8"
-                >
-                  {b}
-                </Button>
-              ))}
-            </div>
-          </div>
 
-          <div className="rounded-xl border bg-card shadow-xs overflow-hidden">
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-secondary/40">
-                  <TableHead>Brand & Model</TableHead>
-                  <TableHead>Category</TableHead>
-                  <TableHead>Capacity / Details</TableHead>
-                  <TableHead className="text-right">Wholesale Cost</TableHead>
-                  <TableHead className="text-right">Est. Retail ({marginPct}%)</TableHead>
-                  {canManage && <TableHead className="text-right">Actions</TableHead>}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredEquipment.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={canManage ? 6 : 5} className="py-8 text-center text-muted-foreground text-sm">
-                      No equipment matches your search filter.
-                    </TableCell>
+            <div className="rounded-xl border bg-card shadow-xs overflow-hidden">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-secondary/40">
+                    <TableHead>Brand & Model</TableHead>
+                    <TableHead>Category</TableHead>
+                    <TableHead>Capacity / Details</TableHead>
+                    <TableHead className="text-right">Wholesale Cost</TableHead>
+                    <TableHead className="text-right">Est. Retail ({marginPct}%)</TableHead>
+                    {canManage && <TableHead className="text-right">Actions</TableHead>}
                   </TableRow>
-                ) : (
-                  filteredEquipment.map((eq) => {
-                    const effectiveCost = costOverrides[eq.id] ?? eq.cost;
-                    const retailPrice = retailFromCost(effectiveCost, marginPct);
+                </TableHeader>
+                <TableBody>
+                  {filteredEquipment.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={canManage ? 6 : 5}
+                        className="py-8 text-center text-muted-foreground text-sm"
+                      >
+                        No equipment matches your search filter.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredEquipment.map((eq) => {
+                      const effectiveCost = costOverrides[eq.id] ?? eq.cost;
+                      const retailPrice = retailFromCost(effectiveCost, marginPct);
 
-                    return (
-                      <TableRow key={eq.id} className="hover:bg-muted/30">
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-foreground">{eq.model}</span>
-                            {eq.isCustom ? (
-                              <Badge variant="secondary" className="text-[10px] font-normal">
-                                Custom
-                              </Badge>
-                            ) : (
-                              <Badge variant="outline" className="text-[10px] font-normal">
-                                {eq.brand}
-                              </Badge>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          {eq.category}
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          {eq.description || (eq.btu ? `${eq.btu.toLocaleString()} BTU` : "—")}
-                        </TableCell>
-                        <TableCell className="text-right font-mono text-xs">
-                          {canManage ? (
-                            <input
-                              type="number"
-                              min={0}
-                              className="w-24 rounded border border-input px-2 py-1 text-right font-mono text-xs bg-background focus:outline-none focus:ring-1 focus:ring-primary"
-                              defaultValue={effectiveCost}
-                              onBlur={(e) => {
-                                const val = Number(e.target.value);
-                                if (!isNaN(val) && val >= 0 && val !== effectiveCost) {
-                                  updateCostMutation.mutate({ itemId: eq.id, cost: val });
-                                }
-                              }}
-                            />
-                          ) : (
-                            usd(effectiveCost, true)
-                          )}
-                        </TableCell>
-                        <TableCell className="text-right font-mono font-medium text-xs">
-                          {usd(retailPrice, true)}
-                        </TableCell>
-                        {canManage && (
-                          <TableCell className="text-right">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="size-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                              title="Delete equipment item"
-                              onClick={() => {
-                                if (confirm(`Remove ${eq.model} from catalog?`)) {
-                                  deleteItemMutation.mutate(eq.id);
-                                }
-                              }}
-                            >
-                              <Trash2 className="size-3.5" />
-                            </Button>
+                      return (
+                        <TableRow key={eq.id} className="hover:bg-muted/30">
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <span className="font-semibold text-foreground">{eq.model}</span>
+                              {eq.isCustom ? (
+                                <Badge variant="secondary" className="text-[10px] font-normal">
+                                  Custom
+                                </Badge>
+                              ) : (
+                                <Badge variant="outline" className="text-[10px] font-normal">
+                                  {eq.brand}
+                                </Badge>
+                              )}
+                            </div>
                           </TableCell>
-                        )}
-                      </TableRow>
-                    );
-                  })
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        </TabsContent>
+                          <TableCell className="text-xs text-muted-foreground">
+                            {eq.category}
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground">
+                            {eq.description || (eq.btu ? `${eq.btu.toLocaleString()} BTU` : "—")}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-xs">
+                            {canManage ? (
+                              <input
+                                type="number"
+                                min={0}
+                                className="w-24 rounded border border-input px-2 py-1 text-right font-mono text-xs bg-background focus:outline-none focus:ring-1 focus:ring-primary"
+                                defaultValue={effectiveCost}
+                                onBlur={(e) => {
+                                  const val = Number(e.target.value);
+                                  if (!isNaN(val) && val >= 0 && val !== effectiveCost) {
+                                    updateCostMutation.mutate({ itemId: eq.id, cost: val });
+                                  }
+                                }}
+                              />
+                            ) : (
+                              usd(effectiveCost, true)
+                            )}
+                          </TableCell>
+                          <TableCell className="text-right font-mono font-medium text-xs">
+                            {usd(retailPrice, true)}
+                          </TableCell>
+                          {canManage && (
+                            <TableCell className="text-right">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="size-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                title="Delete equipment item"
+                                onClick={() => {
+                                  if (confirm(`Remove ${eq.model} from catalog?`)) {
+                                    deleteItemMutation.mutate(eq.id);
+                                  }
+                                }}
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            </TableCell>
+                          )}
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          </TabsContent>
 
-        {/* TAB 2: Margins & Rebates */}
-        <TabsContent value="margins" className="space-y-6">
-          <div className="grid gap-6 md:grid-cols-2">
-            <Card className="bg-card shadow-xs">
+          {/* TAB 2: Margins & Rebates */}
+          <TabsContent value="margins" className="space-y-6">
+            <div className="grid gap-6 md:grid-cols-2">
+              <Card className="bg-card shadow-xs">
+                <CardHeader>
+                  <CardTitle className="text-base font-bold flex items-center gap-2">
+                    <DollarSign className="size-4 text-brand" />
+                    Target Margins & Labor
+                  </CardTitle>
+                  <CardDescription>
+                    Applied to calculate retail prices across all proposal tiers.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="margin-pct" className="text-xs font-semibold">
+                      Global Target Gross Margin (%)
+                    </Label>
+                    <Input
+                      id="margin-pct"
+                      type="number"
+                      min={0}
+                      max={95}
+                      value={effectiveSettings.marginPct}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...effectiveSettings,
+                          marginPct: Math.min(95, Math.max(0, Number(e.target.value))),
+                        })
+                      }
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Applied to wholesale equipment costs across all proposal tiers.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="labor-rate" className="text-xs font-semibold">
+                      Labor Hourly Rate ($ / hour)
+                    </Label>
+                    <Input
+                      id="labor-rate"
+                      type="number"
+                      min={0}
+                      value={effectiveSettings.laborRate}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...effectiveSettings,
+                          laborRate: Math.max(0, Number(e.target.value)),
+                        })
+                      }
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Hourly rate charged for equipment installation labor hours.
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card className="bg-card shadow-xs">
+                <CardHeader>
+                  <CardTitle className="text-base font-bold flex items-center gap-2">
+                    <Sliders className="size-4 text-success" />
+                    Mass Save & Incentive Rules
+                  </CardTitle>
+                  <CardDescription>
+                    State rebate and financing parameters for Massachusetts proposals.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="rebate-whole" className="text-xs font-semibold">
+                      Mass Save Whole-Home Rebate ($)
+                    </Label>
+                    <Input
+                      id="rebate-whole"
+                      type="number"
+                      min={0}
+                      value={effectiveSettings.rebates.wholeHome}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...effectiveSettings,
+                          rebates: {
+                            ...effectiveSettings.rebates,
+                            wholeHome: Number(e.target.value) || 0,
+                          },
+                        })
+                      }
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="rebate-partial" className="text-xs font-semibold">
+                        Partial-Home ($ / ton)
+                      </Label>
+                      <Input
+                        id="rebate-partial"
+                        type="number"
+                        min={0}
+                        value={effectiveSettings.rebates.partialPerTon}
+                        onChange={(e) =>
+                          setDraftSettings({
+                            ...effectiveSettings,
+                            rebates: {
+                              ...effectiveSettings.rebates,
+                              partialPerTon: Number(e.target.value) || 0,
+                            },
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="rebate-basic" className="text-xs font-semibold">
+                        Basic Rebate ($ / ton)
+                      </Label>
+                      <Input
+                        id="rebate-basic"
+                        type="number"
+                        min={0}
+                        value={effectiveSettings.rebates.basicPerTon}
+                        onChange={(e) =>
+                          setDraftSettings({
+                            ...effectiveSettings,
+                            rebates: {
+                              ...effectiveSettings.rebates,
+                              basicPerTon: Number(e.target.value) || 0,
+                            },
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="heat-loan-max" className="text-xs font-semibold">
+                      0% HEAT Loan Maximum ($)
+                    </Label>
+                    <Input
+                      id="heat-loan-max"
+                      type="number"
+                      min={0}
+                      value={effectiveSettings.heatLoanMax}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...effectiveSettings,
+                          heatLoanMax: Number(e.target.value) || 0,
+                        })
+                      }
+                    />
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          </TabsContent>
+
+          {/* TAB 3: Company & Contractor Info */}
+          <TabsContent value="company" className="space-y-6">
+            <Card className="max-w-2xl bg-card shadow-xs">
               <CardHeader>
                 <CardTitle className="text-base font-bold flex items-center gap-2">
-                  <DollarSign className="size-4 text-brand" />
-                  Target Margins & Labor
+                  <Building className="size-4 text-brand" />
+                  Massachusetts Contractor & Contract Header
                 </CardTitle>
                 <CardDescription>
-                  Applied to calculate retail prices across all proposal tiers.
+                  These details are displayed on customer proposals and the Massachusetts Home
+                  Improvement Contract.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-1.5">
-                  <Label htmlFor="margin-pct" className="text-xs font-semibold">
-                    Global Target Gross Margin (%)
+                  <Label htmlFor="co-name" className="text-xs font-semibold">
+                    Legal Company Name
                   </Label>
                   <Input
-                    id="margin-pct"
-                    type="number"
-                    min={0}
-                    max={95}
-                    value={effectiveSettings.marginPct}
+                    id="co-name"
+                    value={effectiveSettings.company.name}
                     onChange={(e) =>
                       setDraftSettings({
                         ...effectiveSettings,
-                        marginPct: Math.min(95, Math.max(0, Number(e.target.value))),
-                      })
-                    }
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Applied to wholesale equipment costs across all proposal tiers.
-                  </p>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="labor-rate" className="text-xs font-semibold">
-                    Labor Hourly Rate ($ / hour)
-                  </Label>
-                  <Input
-                    id="labor-rate"
-                    type="number"
-                    min={0}
-                    value={effectiveSettings.laborRate}
-                    onChange={(e) =>
-                      setDraftSettings({
-                        ...effectiveSettings,
-                        laborRate: Math.max(0, Number(e.target.value)),
-                      })
-                    }
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Hourly rate charged for equipment installation labor hours.
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-card shadow-xs">
-              <CardHeader>
-                <CardTitle className="text-base font-bold flex items-center gap-2">
-                  <Sliders className="size-4 text-success" />
-                  Mass Save & Incentive Rules
-                </CardTitle>
-                <CardDescription>
-                  State rebate and financing parameters for Massachusetts proposals.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="rebate-whole" className="text-xs font-semibold">
-                    Mass Save Whole-Home Rebate ($)
-                  </Label>
-                  <Input
-                    id="rebate-whole"
-                    type="number"
-                    min={0}
-                    value={effectiveSettings.rebates.wholeHome}
-                    onChange={(e) =>
-                      setDraftSettings({
-                        ...effectiveSettings,
-                        rebates: {
-                          ...effectiveSettings.rebates,
-                          wholeHome: Number(e.target.value) || 0,
-                        },
+                        company: { ...effectiveSettings.company, name: e.target.value },
                       })
                     }
                   />
@@ -567,41 +659,64 @@ function ProposalCatalogPage() {
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <Label htmlFor="rebate-partial" className="text-xs font-semibold">
-                      Partial-Home ($ / ton)
+                    <Label htmlFor="co-address" className="text-xs font-semibold">
+                      Street Address
                     </Label>
                     <Input
-                      id="rebate-partial"
-                      type="number"
-                      min={0}
-                      value={effectiveSettings.rebates.partialPerTon}
+                      id="co-address"
+                      value={effectiveSettings.company.address}
                       onChange={(e) =>
                         setDraftSettings({
                           ...effectiveSettings,
-                          rebates: {
-                            ...effectiveSettings.rebates,
-                            partialPerTon: Number(e.target.value) || 0,
-                          },
+                          company: { ...effectiveSettings.company, address: e.target.value },
                         })
                       }
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="rebate-basic" className="text-xs font-semibold">
-                      Basic Rebate ($ / ton)
+                    <Label htmlFor="co-city" className="text-xs font-semibold">
+                      City, State & ZIP
                     </Label>
                     <Input
-                      id="rebate-basic"
-                      type="number"
-                      min={0}
-                      value={effectiveSettings.rebates.basicPerTon}
+                      id="co-city"
+                      value={effectiveSettings.company.city}
                       onChange={(e) =>
                         setDraftSettings({
                           ...effectiveSettings,
-                          rebates: {
-                            ...effectiveSettings.rebates,
-                            basicPerTon: Number(e.target.value) || 0,
-                          },
+                          company: { ...effectiveSettings.company, city: e.target.value },
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="co-phone" className="text-xs font-semibold">
+                      Phone Number
+                    </Label>
+                    <Input
+                      id="co-phone"
+                      value={effectiveSettings.company.phone}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...effectiveSettings,
+                          company: { ...effectiveSettings.company, phone: e.target.value },
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="co-email" className="text-xs font-semibold">
+                      Email Address
+                    </Label>
+                    <Input
+                      id="co-email"
+                      value={effectiveSettings.company.email}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...effectiveSettings,
+                          company: { ...effectiveSettings.company, email: e.target.value },
                         })
                       }
                     />
@@ -609,235 +724,117 @@ function ProposalCatalogPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="heat-loan-max" className="text-xs font-semibold">
-                    0% HEAT Loan Maximum ($)
+                  <Label htmlFor="co-license" className="text-xs font-semibold">
+                    Massachusetts Contractor License #
                   </Label>
                   <Input
-                    id="heat-loan-max"
-                    type="number"
-                    min={0}
-                    value={effectiveSettings.heatLoanMax}
+                    id="co-license"
+                    value={effectiveSettings.company.license}
                     onChange={(e) =>
                       setDraftSettings({
                         ...effectiveSettings,
-                        heatLoanMax: Number(e.target.value) || 0,
+                        company: { ...effectiveSettings.company, license: e.target.value },
                       })
                     }
                   />
                 </div>
               </CardContent>
             </Card>
-          </div>
-        </TabsContent>
+          </TabsContent>
+        </Tabs>
 
-        {/* TAB 3: Company & Contractor Info */}
-        <TabsContent value="company" className="space-y-6">
-          <Card className="max-w-2xl bg-card shadow-xs">
-            <CardHeader>
-              <CardTitle className="text-base font-bold flex items-center gap-2">
-                <Building className="size-4 text-brand" />
-                Massachusetts Contractor & Contract Header
-              </CardTitle>
-              <CardDescription>
-                These details are displayed on customer proposals and the Massachusetts Home
-                Improvement Contract.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="co-name" className="text-xs font-semibold">
-                  Legal Company Name
-                </Label>
+        {/* Add Custom Equipment Dialog */}
+        <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Add Custom Equipment</DialogTitle>
+              <DialogDescription>
+                Add a new heat pump or HVAC unit to your organization's proposal catalog.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3 py-2 text-sm">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Brand</Label>
                 <Input
-                  id="co-name"
-                  value={effectiveSettings.company.name}
-                  onChange={(e) =>
-                    setDraftSettings({
-                      ...effectiveSettings,
-                      company: { ...effectiveSettings.company, name: e.target.value },
-                    })
-                  }
+                  placeholder="e.g. Bosch, Mitsubishi, Daikin"
+                  value={newBrand}
+                  onChange={(e) => setNewBrand(e.target.value)}
                 />
               </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="co-address" className="text-xs font-semibold">
-                    Street Address
-                  </Label>
-                  <Input
-                    id="co-address"
-                    value={effectiveSettings.company.address}
-                    onChange={(e) =>
-                      setDraftSettings({
-                        ...effectiveSettings,
-                        company: { ...effectiveSettings.company, address: e.target.value },
-                      })
-                    }
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="co-city" className="text-xs font-semibold">
-                    City, State & ZIP
-                  </Label>
-                  <Input
-                    id="co-city"
-                    value={effectiveSettings.company.city}
-                    onChange={(e) =>
-                      setDraftSettings({
-                        ...effectiveSettings,
-                        company: { ...effectiveSettings.company, city: e.target.value },
-                      })
-                    }
-                  />
-                </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Category</Label>
+                <select
+                  className="w-full rounded-md border border-input bg-card px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+                  value={newCategory}
+                  onChange={(e) => setNewCategory(e.target.value)}
+                >
+                  {CATEGORY_ORDER.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
               </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="co-phone" className="text-xs font-semibold">
-                    Phone Number
-                  </Label>
-                  <Input
-                    id="co-phone"
-                    value={effectiveSettings.company.phone}
-                    onChange={(e) =>
-                      setDraftSettings({
-                        ...effectiveSettings,
-                        company: { ...effectiveSettings.company, phone: e.target.value },
-                      })
-                    }
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="co-email" className="text-xs font-semibold">
-                    Email Address
-                  </Label>
-                  <Input
-                    id="co-email"
-                    value={effectiveSettings.company.email}
-                    onChange={(e) =>
-                      setDraftSettings({
-                        ...effectiveSettings,
-                        company: { ...effectiveSettings.company, email: e.target.value },
-                      })
-                    }
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="co-license" className="text-xs font-semibold">
-                  Massachusetts Contractor License #
-                </Label>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Model Number</Label>
                 <Input
-                  id="co-license"
-                  value={effectiveSettings.company.license}
-                  onChange={(e) =>
-                    setDraftSettings({
-                      ...effectiveSettings,
-                      company: { ...effectiveSettings.company, license: e.target.value },
-                    })
-                  }
+                  placeholder="e.g. MSZ-FS12NA"
+                  value={newModel}
+                  onChange={(e) => setNewModel(e.target.value)}
                 />
               </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
-
-      {/* Add Custom Equipment Dialog */}
-      <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Add Custom Equipment</DialogTitle>
-            <DialogDescription>
-              Add a new heat pump or HVAC unit to your organization's proposal catalog.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 py-2 text-sm">
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold">Brand</Label>
-              <Input
-                placeholder="e.g. Bosch, Mitsubishi, Daikin"
-                value={newBrand}
-                onChange={(e) => setNewBrand(e.target.value)}
-              />
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Description</Label>
+                <Input
+                  placeholder="e.g. 1-ton high-efficiency wall-mounted unit"
+                  value={newDescription}
+                  onChange={(e) => setNewDescription(e.target.value)}
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold">BTU</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={newBtu}
+                    onChange={(e) => setNewBtu(Number(e.target.value) || "")}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold">Wholesale ($)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={newCost}
+                    onChange={(e) => setNewCost(Number(e.target.value) || "")}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold">List Price ($)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={newListPrice}
+                    onChange={(e) => setNewListPrice(Number(e.target.value) || "")}
+                  />
+                </div>
+              </div>
             </div>
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold">Category</Label>
-              <select
-                className="w-full rounded-md border border-input bg-card px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
-                value={newCategory}
-                onChange={(e) => setNewCategory(e.target.value)}
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setAddDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={!newModel.trim() || createItemMutation.isPending}
+                onClick={() => createItemMutation.mutate()}
+                className="bg-brand text-brand-soft hover:bg-brand/90"
               >
-                {CATEGORY_ORDER.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold">Model Number</Label>
-              <Input
-                placeholder="e.g. MSZ-FS12NA"
-                value={newModel}
-                onChange={(e) => setNewModel(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold">Description</Label>
-              <Input
-                placeholder="e.g. 1-ton high-efficiency wall-mounted unit"
-                value={newDescription}
-                onChange={(e) => setNewDescription(e.target.value)}
-              />
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">BTU</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  value={newBtu}
-                  onChange={(e) => setNewBtu(Number(e.target.value) || "")}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">Wholesale ($)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  value={newCost}
-                  onChange={(e) => setNewCost(Number(e.target.value) || "")}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">List Price ($)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  value={newListPrice}
-                  onChange={(e) => setNewListPrice(Number(e.target.value) || "")}
-                />
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setAddDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              disabled={!newModel.trim() || createItemMutation.isPending}
-              onClick={() => createItemMutation.mutate()}
-              className="bg-brand text-brand-soft hover:bg-brand/90"
-            >
-              {createItemMutation.isPending ? "Adding…" : "Add to Catalog"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+                {createItemMutation.isPending ? "Adding…" : "Add to Catalog"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     </>
   );

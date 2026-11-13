@@ -36,6 +36,15 @@ const optionalText = (max: number) =>
     .optional()
     .transform((v) => (v ? v : undefined));
 
+const optionalProjectValue = z.preprocess(
+  (value) => (value === "" || value === null ? undefined : value),
+  z.coerce
+    .number({ message: "Enter a number" })
+    .min(0, "Value cannot be negative")
+    .max(100_000_000, "Value is too large")
+    .optional(),
+);
+
 /** Shared by the /leads form and the public POST /api/public/v1/leads endpoint. */
 export const leadInputSchema = z
   .object({
@@ -46,11 +55,7 @@ export const leadInputSchema = z
     service_type: z.enum(SERVICE_TYPES).default("solar"),
     status: z.enum(LEAD_STATUSES).default("new"),
     source: optionalText(60),
-    estimated_value: z.coerce
-      .number({ message: "Enter a number" })
-      .min(0, "Value cannot be negative")
-      .max(100_000_000, "Value is too large")
-      .optional(),
+    estimated_value: optionalProjectValue,
     notes: optionalText(4000),
     assigned_to: z.string().uuid().optional().or(z.literal("")),
   })
@@ -72,11 +77,7 @@ export const leadUpdateSchema = z
     address: optionalText(300),
     service_type: z.enum(SERVICE_TYPES),
     source: optionalText(60),
-    estimated_value: z.coerce
-      .number({ message: "Enter a number" })
-      .min(0, "Value cannot be negative")
-      .max(100_000_000, "Value is too large")
-      .optional(),
+    estimated_value: optionalProjectValue,
     notes: optionalText(4000),
     assigned_to: z.string().uuid().optional().or(z.literal("")),
   })
@@ -131,6 +132,7 @@ export const taskInputSchema = z.object({
   title: z.string().trim().min(1, "Title is required").max(200),
   due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a due date"),
   assigned_to: z.string().uuid().optional().or(z.literal("")),
+  assignee_ids: z.array(z.string().uuid()).max(50).optional(),
 });
 
 export type LeadUpdate = z.infer<typeof leadUpdateSchema>;

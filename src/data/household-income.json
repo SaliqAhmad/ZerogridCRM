@@ -1,0 +1,5194 @@
+{
+  "version": "pdf-reference-v1",
+  "verification": "unverified",
+  "sourceFile": "zip codes with household income - Sheet1.pdf",
+  "sourceSha256": "9ae23e1633f44469fff5fb0413c4fe32dc38e841c6e1d2164b89da930c848e49",
+  "effectiveYear": null,
+  "program": null,
+  "rows": [
+    {
+      "zip": "02136",
+      "place": "Hyde Park",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02134",
+      "place": "Allston",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02215",
+      "place": "Boston",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02135",
+      "place": "Brighton",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02301",
+      "place": "Brockton",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 75450
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02302",
+      "place": "Brockton",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 75450
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02303",
+      "place": "Brockton",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 75450
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02304",
+      "place": "Brockton",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 75450
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02305",
+      "place": "Brockton",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 75450
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02150",
+      "place": "Chelsea",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02121",
+      "place": "Dorchester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02122",
+      "place": "Dorchester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02125",
+      "place": "Dorchester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02124",
+      "place": "Dorchester Center",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02128",
+      "place": "East Boston",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01054",
+      "place": "Everett",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": true
+    },
+    {
+      "zip": "02149",
+      "place": "Everett",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02720",
+      "place": "Fall River",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 71447
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02721",
+      "place": "Fall River",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 71447
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02722",
+      "place": "Fall River",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 71447
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02723",
+      "place": "Fall River",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 71447
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02724",
+      "place": "Fall River",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 71447
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02115",
+      "place": "Fenway",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01420",
+      "place": "Fitchburg",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01701",
+      "place": "Framingham",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01702",
+      "place": "Framingham",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01703",
+      "place": "Framingham",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01704",
+      "place": "Framingham",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01705",
+      "place": "Framingham",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01840",
+      "place": "Lawrence",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 74800
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01841",
+      "place": "Lawrence",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 74800
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01842",
+      "place": "Lawrence",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 74800
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01843",
+      "place": "Lawrence",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 74800
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01850",
+      "place": "Lowell",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 76750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01851",
+      "place": "Lowell",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 76750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01852",
+      "place": "Lowell",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 76750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01853",
+      "place": "Lowell",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 76750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01854",
+      "place": "Lowell",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 76750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 1,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01901",
+      "place": "Lynn",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01902",
+      "place": "Lynn",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01903",
+      "place": "Lynn",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01904",
+      "place": "Lynn",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01905",
+      "place": "Lynn",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01910",
+      "place": "Lynn",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02148",
+      "place": "Malden",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02126",
+      "place": "Mattapan",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02120",
+      "place": "Mission Hill",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02740",
+      "place": "New Bedford",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02741",
+      "place": "New Bedford",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02742",
+      "place": "New Bedford",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02743",
+      "place": "New Bedford",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02744",
+      "place": "New Bedford",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02745",
+      "place": "New Bedford",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02746",
+      "place": "New Bedford",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01201",
+      "place": "Pittsfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01202",
+      "place": "Pittsfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01203",
+      "place": "Pittsfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02169",
+      "place": "Quincy",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02170",
+      "place": "Quincy",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02171",
+      "place": "Quincy",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02269",
+      "place": "Quincy",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02151",
+      "place": "Revere",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "02119",
+      "place": "Roxbury",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01970",
+      "place": "Salem",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01971",
+      "place": "Salem",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01089",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": true
+    },
+    {
+      "zip": "01090",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": true
+    },
+    {
+      "zip": "01101",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01102",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01103",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01104",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01105",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01106",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01107",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01108",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01109",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 2,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01111",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01115",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01118",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01119",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01128",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01129",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01138",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01139",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01144",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01151",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01152",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01199",
+      "place": "Springfield",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73650
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01801",
+      "place": "Woburn",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01813",
+      "place": "Woburn",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01815",
+      "place": "Woburn",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01888",
+      "place": "Woburn",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 96000
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 109700
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 123400
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01601",
+      "place": "Worcester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01602",
+      "place": "Worcester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01603",
+      "place": "Worcester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01604",
+      "place": "Worcester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01605",
+      "place": "Worcester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01606",
+      "place": "Worcester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01607",
+      "place": "Worcester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01608",
+      "place": "Worcester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01609",
+      "place": "Worcester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01610",
+      "place": "Worcester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01612",
+      "place": "Worcester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01613",
+      "place": "Worcester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01614",
+      "place": "Worcester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01615",
+      "place": "Worcester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01653",
+      "place": "Worcester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    },
+    {
+      "zip": "01655",
+      "place": "Worcester",
+      "ranges": [
+        {
+          "size": 1,
+          "lower": 53586,
+          "upper": 73750
+        },
+        {
+          "size": 2,
+          "lower": 70074,
+          "upper": 93431
+        },
+        {
+          "size": 3,
+          "lower": 86562,
+          "upper": 115415
+        },
+        {
+          "size": 4,
+          "lower": 103050,
+          "upper": 137399
+        },
+        {
+          "size": 5,
+          "lower": 119537,
+          "upper": 159382
+        },
+        {
+          "size": 6,
+          "lower": 136025,
+          "upper": 181366
+        },
+        {
+          "size": 7,
+          "lower": 139117,
+          "upper": 185488
+        },
+        {
+          "size": 8,
+          "lower": 142208,
+          "upper": 189610
+        }
+      ],
+      "sourcePage": 3,
+      "reviewRequired": false
+    }
+  ]
+}

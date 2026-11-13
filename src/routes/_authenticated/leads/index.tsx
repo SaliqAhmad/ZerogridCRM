@@ -1,3 +1,4 @@
+import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -15,6 +16,11 @@ import {
 } from "@/lib/schemas";
 import {
   DEFAULT_INSTALLATION_STAGES,
+  DEFAULT_WORKFLOW_CONFIG,
+  WORKFLOW_TYPES,
+  workflowOptions,
+  WORKFLOW_LABELS,
+  stagesForWorkflow,
   getDeadlineRowClasses,
 } from "@/lib/workflow";
 import { cn } from "@/lib/utils";
@@ -107,6 +113,7 @@ function LeadsPage() {
   const pendingInboxCount = inboxCountData?.count ?? 0;
 
   const stages = data?.config?.stages ?? DEFAULT_INSTALLATION_STAGES;
+  const workflowConfig = data?.config ?? DEFAULT_WORKFLOW_CONFIG;
   const leadStatuses = data?.config?.leadStatuses;
 
   return (
@@ -137,10 +144,17 @@ function LeadsPage() {
           <div className="flex items-center gap-2.5">
             <Inbox className="h-4 w-4 text-amber-600 shrink-0" />
             <span>
-              <strong>{pendingInboxCount}</strong> incoming {countLabel(pendingInboxCount, "pre-lead")} waiting in <strong>Pre-Leads</strong> for review & qualification.
+              <strong>{pendingInboxCount}</strong> incoming{" "}
+              {countLabel(pendingInboxCount, "pre-lead")} waiting in <strong>Pre-Leads</strong> for
+              review & qualification.
             </span>
           </div>
-          <Button asChild size="sm" variant="outline" className="h-7 text-xs font-semibold bg-white/70 border-amber-500/30 text-amber-950 hover:bg-white">
+          <Button
+            asChild
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs font-semibold bg-white/70 border-amber-500/30 text-amber-950 hover:bg-white"
+          >
             <Link to="/inbox">Open Pre-Leads &rarr;</Link>
           </Button>
         </div>
@@ -213,11 +227,14 @@ function LeadsPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All installation stages</SelectItem>
-              {stages.map((s) => (
-                <SelectItem key={s.id} value={s.id}>
-                  {s.name}
-                </SelectItem>
-              ))}
+              <SelectItem value="unassigned">Workflow assignment required</SelectItem>
+              {workflowOptions(workflowConfig).flatMap(({ id: type, name }) =>
+                stagesForWorkflow(workflowConfig, type).map((stage) => (
+                  <SelectItem key={type + ":" + stage.id} value={type + ":" + stage.id}>
+                    {name} · {stage.name}
+                  </SelectItem>
+                )),
+              )}
             </SelectContent>
           </Select>
           <Select
@@ -238,7 +255,14 @@ function LeadsPage() {
                 .filter((m) => m.user_id !== session.userId)
                 .map((m) => (
                   <SelectItem key={m.user_id} value={m.user_id}>
-                    {m.full_name ?? m.email}
+                    <span className="inline-flex items-center gap-2">
+                      <ProfileAvatar
+                        name={m.full_name ?? m.email}
+                        path={m.avatar_path}
+                        className="size-5 text-xs"
+                      />
+                      {m.full_name ?? m.email}
+                    </span>
                   </SelectItem>
                 ))}
             </SelectContent>
@@ -257,7 +281,11 @@ function LeadsPage() {
             }
           />
         ) : total === 0 &&
-          (search || status !== "all" || serviceType !== "all" || installationStage !== "all" || owner !== "all") ? (
+          (search ||
+            status !== "all" ||
+            serviceType !== "all" ||
+            installationStage !== "all" ||
+            owner !== "all") ? (
           <EmptyState
             title="No leads match your filters"
             description="Try a different search or clear the filters."
@@ -304,12 +332,14 @@ function LeadsPage() {
                   {(data?.leads ?? []).map((lead) => {
                     const deadline = lead.deadline_info;
                     const stageObj =
-                      stages.find(
+                      stagesForWorkflow(workflowConfig, lead.workflow_type).find(
                         (s) => s.id === (lead.installation_stage || "not_started"),
                       ) ?? stages[0];
-                    const rowHighlightClass = deadline?.rowClass || (deadline
-                      ? getDeadlineRowClasses(deadline.severity)
-                      : "hover:bg-muted/40 transition-colors");
+                    const rowHighlightClass =
+                      deadline?.rowClass ||
+                      (deadline
+                        ? getDeadlineRowClasses(deadline.severity)
+                        : "hover:bg-muted/40 transition-colors");
 
                     return (
                       <TableRow
@@ -327,6 +357,13 @@ function LeadsPage() {
                           >
                             {lead.name}
                           </Link>
+                          <p className="mt-1 text-[11px] font-normal text-muted-foreground">
+                            {lead.workflow_type
+                              ? (workflowOptions(workflowConfig).find(
+                                  (o) => o.id === lead.workflow_type,
+                                )?.name ?? "Workflow")
+                              : "Workflow assignment required"}
+                          </p>
                           {lead.address ? (
                             <p className="text-[11px] text-muted-foreground truncate max-w-[200px]">
                               {lead.address}
@@ -340,7 +377,13 @@ function LeadsPage() {
                                 <span className="text-foreground">{lead.email}</span>
                               ) : null}
                               {lead.phone ? (
-                                <span className={lead.email ? "text-[11px] text-muted-foreground" : "text-foreground"}>
+                                <span
+                                  className={
+                                    lead.email
+                                      ? "text-[11px] text-muted-foreground"
+                                      : "text-foreground"
+                                  }
+                                >
                                   {lead.phone}
                                 </span>
                               ) : null}
@@ -372,13 +415,19 @@ function LeadsPage() {
                           {deadline &&
                           lead.installation_stage &&
                           lead.installation_stage !== "not_started" &&
-                          lead.installation_stage !== "completed" ? (
+                          !stageObj?.isTerminal ? (
                             <div
                               className="flex items-center gap-1.5 text-xs"
                               title={deadline.label}
                             >
-                              <span className={cn("inline-flex items-center gap-1 font-semibold", deadline.textClass)}>
-                                {deadline.severity === "critical" || deadline.severity === "overdue" ? (
+                              <span
+                                className={cn(
+                                  "inline-flex items-center gap-1 font-semibold",
+                                  deadline.textClass,
+                                )}
+                              >
+                                {deadline.severity === "critical" ||
+                                deadline.severity === "overdue" ? (
                                   <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                                 ) : deadline.severity === "warning" ? (
                                   <Clock className="h-3.5 w-3.5 shrink-0" />
@@ -388,11 +437,11 @@ function LeadsPage() {
                                 {deadline.severity === "warning"
                                   ? `Due in ${deadline.daysRemaining}d`
                                   : deadline.severity === "normal"
-                                  ? "On schedule"
-                                  : `${Math.abs(deadline.daysRemaining ?? 0)}d Overdue`}
+                                    ? "On schedule"
+                                    : `${Math.abs(deadline.daysRemaining ?? 0)}d Overdue`}
                               </span>
                             </div>
-                          ) : lead.installation_stage === "completed" ? (
+                          ) : stageObj?.isTerminal ? (
                             <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
                               <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                               Installed

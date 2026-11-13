@@ -1,0 +1,1 @@
+const leaked = {"id": "BMS500-AAU009-1AHZXD", "cost": 1548.4};

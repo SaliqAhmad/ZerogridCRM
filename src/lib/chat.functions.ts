@@ -1,0 +1,273 @@
+import { createServerFn } from "@tanstack/react-start";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { activityActorProfile, loadActivityProfiles } from "@/lib/activity-actors.server";
+
+const workspaceInput = z.object({ orgId: z.string().uuid() });
+const roomInput = workspaceInput.extend({ roomId: z.string().uuid().nullable() });
+const historyInput = roomInput.extend({
+  before: z.number().int().positive().max(2_147_483_647).nullable(),
+  mentionsOnly: z.boolean(),
+});
+const sendInput = roomInput.extend({
+  body: z.string().trim().min(1).max(4000),
+  mentionedUserIds: z.array(z.string().uuid()).max(20),
+  requestId: z.string().uuid(),
+});
+const messageInput = roomInput.extend({
+  messageId: z.number().int().positive().max(2_147_483_647),
+});
+const editInput = messageInput.extend({
+  ...sendInput.pick({ body: true, mentionedUserIds: true }).shape,
+  expectedEditedAt: z.string().datetime({ offset: true }).nullable(),
+});
+const roomName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(60)
+  .refine((name) => name.toLowerCase() !== "general", "General is already available.");
+const pageSize = 40;
+
+export type ChatRoom = { id: string; name: string };
+export type ChatPerson = { id: string; name: string; avatarPath: string | null };
+export type ChatMessage = {
+  id: number;
+  authorId: string | null;
+  authorName: string;
+  authorAvatarPath: string | null;
+  body: string | null;
+  createdAt: string;
+  editedAt: string | null;
+  deletedAt: string | null;
+  mentions: ChatPerson[];
+};
+
+type ChatMessageRow = {
+  id: number;
+  author_id: string | null;
+  body: string | null;
+  created_at: string;
+  mentioned_user_ids: string[];
+  edited_at?: string | null;
+  deleted_at?: string | null;
+};
+
+const isMissing = (error: { code: string }) =>
+  ["PGRST202", "PGRST205", "42P01", "42883"].includes(error.code);
+
+async function canUseChat(supabase: SupabaseClient, orgId: string) {
+  const { data, error } = await supabase.rpc("can_use_workspace_chat", { p_org_id: orgId });
+  if (error) {
+    if (isMissing(error)) return false;
+    throw new Error("Could not check workspace chat access.");
+  }
+  if (!data) throw new Error("Only active members of this workspace can use chat.");
+  return true;
+}
+
+export const loadChatWorkspace = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator(workspaceInput)
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<{
+      unavailable: boolean;
+      rooms: ChatRoom[];
+      people: ChatPerson[];
+    }> => {
+      const { supabase } = context;
+      const empty = { unavailable: true, rooms: [], people: [] };
+      if (!(await canUseChat(supabase, data.orgId))) return empty;
+      const [rooms, members] = await Promise.all([
+        supabase.from("chat_rooms").select("id, name").eq("org_id", data.orgId).order("name"),
+        supabase
+          .from("organization_members")
+          .select("user_id")
+          .eq("org_id", data.orgId)
+          .not("joined_at", "is", null),
+      ]);
+      if (rooms.error && isMissing(rooms.error)) return empty;
+      if (rooms.error || members.error) throw new Error("Could not load chat rooms and members.");
+      const ids = members.data.map((member) => member.user_id as string);
+      const profiles = await loadActivityProfiles(supabase, ids);
+      const people = ids.map((id) => ({
+        id,
+        ...activityActorProfile(profiles, id, "Workspace member"),
+      }));
+      people.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+      return { unavailable: false, rooms: rooms.data, people };
+    },
+  );
+
+export const listChatMessages = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator(historyInput)
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<{
+      messages: ChatMessage[];
+      nextBefore: number | null;
+      unavailable: boolean;
+      canManageMessages: boolean;
+    }> => {
+      const { supabase, userId } = context;
+      const empty = { messages: [], nextBefore: null, unavailable: true, canManageMessages: false };
+      if (!(await canUseChat(supabase, data.orgId))) return empty;
+      const baseColumns = "id, author_id, body, created_at, mentioned_user_ids";
+      function loadPage(columns: string) {
+        let query = supabase
+          .from("chat_messages")
+          .select(columns)
+          .eq("org_id", data.orgId)
+          .order("id", { ascending: false })
+          .limit(pageSize + 1);
+        query = data.roomId === null ? query.is("room_id", null) : query.eq("room_id", data.roomId);
+        if (data.before !== null) query = query.lt("id", data.before);
+        if (data.mentionsOnly) query = query.contains("mentioned_user_ids", [userId]);
+        return query.overrideTypes<ChatMessageRow[], { merge: false }>();
+      }
+      let canManageMessages = true;
+      let result = await loadPage(baseColumns + ", edited_at, deleted_at");
+      if (result.error?.code === "42703" || result.error?.code === "PGRST204") {
+        canManageMessages = false;
+        result = await loadPage(baseColumns);
+      }
+      const { data: rows, error } = result;
+      if (error) {
+        if (isMissing(error)) return empty;
+        throw new Error("Could not load messages.");
+      }
+      if (!rows) throw new Error("Could not load messages.");
+      const page = rows.slice(0, pageSize);
+      const profiles = await loadActivityProfiles(
+        supabase,
+        page.flatMap((row) => [row.author_id, ...row.mentioned_user_ids]),
+      );
+      return {
+        unavailable: false,
+        canManageMessages,
+        nextBefore: rows.length > pageSize ? page.at(-1)!.id : null,
+        messages: page.map((row) => {
+          const author = activityActorProfile(profiles, row.author_id, "Former member");
+          return {
+            id: row.id,
+            authorId: row.author_id,
+            authorName: author.name,
+            authorAvatarPath: author.avatarPath,
+            body: row.body,
+            createdAt: row.created_at,
+            editedAt: row.edited_at ?? null,
+            deletedAt: row.deleted_at ?? null,
+            mentions: row.mentioned_user_ids.map((id) => ({
+              id,
+              ...activityActorProfile(profiles, id),
+            })),
+          };
+        }),
+      };
+    },
+  );
+
+export const editChatMessage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(editInput)
+  .handler(async ({ data, context }) => {
+    const { data: updated, error } = await context.supabase.rpc("edit_workspace_chat_message", {
+      p_org_id: data.orgId,
+      p_room_id: data.roomId,
+      p_message_id: data.messageId,
+      p_expected_edited_at: data.expectedEditedAt,
+      p_body: data.body,
+      p_mentioned_user_ids: data.mentionedUserIds,
+    });
+    if (error?.code === "40001")
+      throw new Error(
+        "This message was edited in another tab. Cancel and reopen the editor to use the latest version.",
+      );
+    if (error?.code === "23514")
+      throw new Error("Remove mentions of team members who no longer have access.");
+    if (error && isMissing(error)) throw new Error("Message editing requires migration 0013.");
+    if (error || !updated)
+      throw new Error(
+        "This message could not be edited. It may have been deleted or you may have lost access.",
+      );
+    return { ok: true };
+  });
+
+export const deleteChatMessage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(messageInput)
+  .handler(async ({ data, context }) => {
+    const { data: deleted, error } = await context.supabase.rpc("delete_workspace_chat_message", {
+      p_org_id: data.orgId,
+      p_room_id: data.roomId,
+      p_message_id: data.messageId,
+    });
+    if (error && isMissing(error)) throw new Error("Message deletion requires migration 0013.");
+    if (error || !deleted)
+      throw new Error("This message could not be deleted. Refresh the conversation and try again.");
+    return { ok: true };
+  });
+
+export const createChatRoom = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(workspaceInput.extend({ name: roomName }))
+  .handler(async ({ data, context }): Promise<ChatRoom> => {
+    const { supabase, userId } = context;
+    const { data: room, error } = await supabase
+      .from("chat_rooms")
+      .insert({ org_id: data.orgId, name: data.name, created_by: userId })
+      .select("id, name")
+      .single();
+    if (error?.code === "23505") throw new Error("A room with that name already exists.");
+    if (error) throw new Error("Could not create the room.");
+    return room;
+  });
+
+export const sendChatMessage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(sendInput)
+  .handler(async ({ data, context }): Promise<{ id: number }> => {
+    const { supabase, userId } = context;
+    const mentions = [...new Set(data.mentionedUserIds)].sort();
+    const { data: saved, error } = await supabase
+      .from("chat_messages")
+      .insert({
+        org_id: data.orgId,
+        room_id: data.roomId,
+        author_id: userId,
+        request_id: data.requestId,
+        body: data.body,
+        mentioned_user_ids: mentions,
+      })
+      .select("id")
+      .single();
+    if (!error) return saved;
+    if (error.code === "23505") {
+      const { data: existing } = await supabase
+        .from("chat_messages")
+        .select("id, room_id, body, mentioned_user_ids")
+        .eq("org_id", data.orgId)
+        .eq("author_id", userId)
+        .eq("request_id", data.requestId)
+        .maybeSingle();
+      if (
+        existing &&
+        existing.room_id === data.roomId &&
+        existing.body === data.body &&
+        JSON.stringify(existing.mentioned_user_ids) === JSON.stringify(mentions)
+      ) {
+        return { id: existing.id };
+      }
+    }
+    if (error.code === "23514") {
+      throw new Error("Check the message and remove any mentions of former team members.");
+    }
+    throw new Error("Could not send your message. Please try again.");
+  });

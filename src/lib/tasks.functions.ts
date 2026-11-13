@@ -11,11 +11,27 @@ export type Task = {
   title: string;
   due_date: string;
   assigned_to: string | null;
+  assignee_ids: string[];
+  unread_assigned_at?: string;
   status: "open" | "done";
   completed_at: string | null;
 };
 
 const TASK_COLUMNS = "id, lead_id, title, due_date, assigned_to, status, completed_at, leads(name)";
+
+const MULTI_COLUMNS = TASK_COLUMNS + ", assignee_ids";
+
+export function missingTaskAssignees(error: { code?: string; message?: string } | null) {
+  return (
+    !!error &&
+    ["42703", "PGRST204"].includes(error.code ?? "") &&
+    /assignee_ids/i.test(error.message ?? "")
+  );
+}
+
+export function taskAssignees(row: { assigned_to?: string | null; assignee_ids?: string[] }) {
+  return row.assignee_ids ?? (row.assigned_to ? [row.assigned_to] : []);
+}
 
 function mapTask(row: Record<string, unknown>): Task {
   const raw = row["leads"] as unknown;
@@ -27,6 +43,7 @@ function mapTask(row: Record<string, unknown>): Task {
     title: row["title"] as string,
     due_date: row["due_date"] as string,
     assigned_to: (row["assigned_to"] as string | null) ?? null,
+    assignee_ids: taskAssignees(row as Parameters<typeof taskAssignees>[0]),
     status: row["status"] as Task["status"],
     completed_at: (row["completed_at"] as string | null) ?? null,
   };
@@ -35,6 +52,56 @@ function mapTask(row: Record<string, unknown>): Task {
 function tableMissing(message: string | undefined) {
   return /lead_tasks|schema cache|does not exist/i.test(message ?? "");
 }
+
+export const getMyTaskCount = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ orgId: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId);
+    const load = () =>
+      supabase
+        .from("lead_tasks")
+        .select("id", { count: "exact", head: true })
+        .eq("org_id", data.orgId)
+        .eq("status", "open");
+    let result = await load().contains("assignee_ids", [userId]);
+    if (missingTaskAssignees(result.error)) result = await load().eq("assigned_to", userId);
+    if (result.error && !tableMissing(result.error.message))
+      throw new Error("Could not count assigned tasks");
+    const unread = await supabase
+      .from("task_assignment_notifications")
+      .select("task_id, lead_tasks!inner(status)", { count: "exact", head: true })
+      .eq("org_id", data.orgId)
+      .eq("user_id", userId)
+      .is("read_at", null)
+      .eq("lead_tasks.status", "open");
+    return { count: result.count ?? 0, unread: unread.count ?? 0 };
+  });
+
+export const markTaskAssignmentsRead = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      orgId: z.string().uuid(),
+      taskIds: z.array(z.string().uuid()).min(1).max(200),
+      seenThrough: z.string().datetime({ offset: true }),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId);
+    const { error } = await supabase
+      .from("task_assignment_notifications")
+      .update({ read_at: new Date().toISOString() })
+      .eq("org_id", data.orgId)
+      .eq("user_id", userId)
+      .in("task_id", data.taskIds)
+      .is("read_at", null)
+      .lte("assigned_at", data.seenThrough);
+    if (error) throw new Error("Could not mark task assignments as read.");
+    return { ok: true };
+  });
 
 /** Open tasks for the signed-in user (or the whole team), due on or before `today`, plus upcoming. */
 export const listMyTasks = createServerFn({ method: "GET" })
@@ -55,21 +122,46 @@ export const listMyTasks = createServerFn({ method: "GET" })
     }): Promise<{ overdue: Task[]; today: Task[]; upcoming: Task[]; unavailable: boolean }> => {
       const { supabase, userId } = context;
       await requireOrgMembership(supabase, userId, data.orgId);
-      let q = supabase
-        .from("lead_tasks")
-        .select(TASK_COLUMNS)
-        .eq("org_id", data.orgId)
-        .eq("status", "open")
-        .order("due_date", { ascending: true })
-        .limit(200);
-      if (data.scope === "mine") q = q.eq("assigned_to", userId);
-      const { data: rows, error } = await q;
+      const load = (multi: boolean) => {
+        let q = supabase
+          .from("lead_tasks")
+          .select(multi ? MULTI_COLUMNS : TASK_COLUMNS)
+          .eq("org_id", data.orgId)
+          .eq("status", "open")
+          .order("due_date", { ascending: true })
+          .limit(200);
+        if (data.scope === "mine")
+          q = multi ? q.contains("assignee_ids", [userId]) : q.eq("assigned_to", userId);
+        return q;
+      };
+      let result = await load(true);
+      if (missingTaskAssignees(result.error)) result = await load(false);
+      const { data: rows, error } = result;
       if (error) {
         if (tableMissing(error.message))
           return { overdue: [], today: [], upcoming: [], unavailable: true };
         throw new Error("Could not load tasks");
       }
-      const tasks = (rows ?? []).map((r) => mapTask(r as Record<string, unknown>));
+      const tasks = ((rows ?? []) as unknown as Record<string, unknown>[]).map(mapTask);
+      if (data.scope === "mine" && tasks.length) {
+        const { data: notices } = await supabase
+          .from("task_assignment_notifications")
+          .select("task_id, assigned_at")
+          .eq("org_id", data.orgId)
+          .eq("user_id", userId)
+          .is("read_at", null)
+          .in(
+            "task_id",
+            tasks.map((task) => task.id),
+          );
+        const unread = new Map(
+          (notices ?? []).map((notice) => [notice.task_id, notice.assigned_at]),
+        );
+        for (const task of tasks) {
+          const assignedAt = unread.get(task.id);
+          if (assignedAt) task.unread_assigned_at = assignedAt;
+        }
+      }
       return {
         overdue: tasks.filter((t) => t.due_date < data.today),
         today: tasks.filter((t) => t.due_date === data.today),
@@ -87,19 +179,23 @@ export const listLeadTasks = createServerFn({ method: "GET" })
   .handler(async ({ data, context }): Promise<{ tasks: Task[]; unavailable: boolean }> => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId);
-    const { data: rows, error } = await supabase
-      .from("lead_tasks")
-      .select(TASK_COLUMNS)
-      .eq("org_id", data.orgId)
-      .eq("lead_id", data.leadId)
-      .order("status", { ascending: true })
-      .order("due_date", { ascending: true });
+    const load = (multi: boolean) =>
+      supabase
+        .from("lead_tasks")
+        .select(multi ? MULTI_COLUMNS : TASK_COLUMNS)
+        .eq("org_id", data.orgId)
+        .eq("lead_id", data.leadId)
+        .order("status", { ascending: true })
+        .order("due_date", { ascending: true });
+    let result = await load(true);
+    if (missingTaskAssignees(result.error)) result = await load(false);
+    const { data: rows, error } = result;
     if (error) {
       if (tableMissing(error.message)) return { tasks: [], unavailable: true };
       throw new Error("Could not load tasks");
     }
     return {
-      tasks: (rows ?? []).map((r) => mapTask(r as Record<string, unknown>)),
+      tasks: ((rows ?? []) as unknown as Record<string, unknown>[]).map(mapTask),
       unavailable: false,
     };
   });
@@ -113,16 +209,27 @@ export const createTask = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
-    const assignee = data.task.assigned_to || userId;
-    const { error } = await supabase.from("lead_tasks").insert({
-      org_id: data.orgId,
-      lead_id: data.leadId,
-      title: data.task.title,
-      due_date: data.task.due_date,
-      assigned_to: assignee,
-      created_by: userId,
-    });
+    await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
+    const selected = [
+      ...new Set(data.task.assignee_ids ?? (data.task.assigned_to ? [data.task.assigned_to] : [])),
+    ];
+    const assignees = selected.length ? selected : [userId];
+    const insert = (multi: boolean) =>
+      supabase.from("lead_tasks").insert({
+        org_id: data.orgId,
+        lead_id: data.leadId,
+        title: data.task.title,
+        due_date: data.task.due_date,
+        ...(multi ? { assignee_ids: assignees } : { assigned_to: assignees[0] }),
+        created_by: userId,
+      });
+    let result = await insert(true);
+    if (missingTaskAssignees(result.error)) {
+      if (assignees.length > 1) throw new Error("Multiple assignees require migration 0015.");
+      result = await insert(false);
+    }
+    const { error } = result;
+    if (error?.code === "23514") throw new Error("Select active members of this workspace.");
     if (error)
       throw new Error(
         tableMissing(error.message) ? "Tasks are not set up yet" : "Could not create the task",
@@ -133,7 +240,7 @@ export const createTask = createServerFn({ method: "POST" })
       actor_id: userId,
       event_type: "task_created",
       description: `Task added: ${data.task.title} (due ${data.task.due_date})`,
-      metadata: {},
+      metadata: { assignee_ids: assignees },
     });
     return { ok: true };
   });
@@ -147,7 +254,7 @@ export const setTaskDone = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
+    await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
     const { data: row, error } = await supabase
       .from("lead_tasks")
       .update({
@@ -181,18 +288,29 @@ export const updateTask = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
-    const { data: row, error } = await supabase
-      .from("lead_tasks")
-      .update({
-        title: data.task.title,
-        due_date: data.task.due_date,
-        assigned_to: data.task.assigned_to || null,
-      })
-      .eq("org_id", data.orgId)
-      .eq("id", data.taskId)
-      .select("lead_id")
-      .maybeSingle();
+    await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
+    const assignees = [
+      ...new Set(data.task.assignee_ids ?? (data.task.assigned_to ? [data.task.assigned_to] : [])),
+    ];
+    const update = (multi: boolean) =>
+      supabase
+        .from("lead_tasks")
+        .update({
+          title: data.task.title,
+          due_date: data.task.due_date,
+          ...(multi ? { assignee_ids: assignees } : { assigned_to: assignees[0] ?? null }),
+        })
+        .eq("org_id", data.orgId)
+        .eq("id", data.taskId)
+        .select("lead_id")
+        .maybeSingle();
+    let result = await update(true);
+    if (missingTaskAssignees(result.error)) {
+      if (assignees.length > 1) throw new Error("Multiple assignees require migration 0015.");
+      result = await update(false);
+    }
+    const { data: row, error } = result;
+    if (error?.code === "23514") throw new Error("Select active members of this workspace.");
     if (error || !row) throw new Error("Could not save the task");
     await supabase.from("lead_activities").insert({
       org_id: data.orgId,
@@ -200,7 +318,7 @@ export const updateTask = createServerFn({ method: "POST" })
       actor_id: userId,
       event_type: "task_updated",
       description: `Task updated: ${data.task.title} (due ${data.task.due_date})`,
-      metadata: {},
+      metadata: { assignee_ids: assignees },
     });
     return { ok: true };
   });
@@ -212,7 +330,7 @@ export const deleteTask = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
+    await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
     const { data: rows, error } = await supabase
       .from("lead_tasks")
       .delete()

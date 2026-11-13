@@ -1,31 +1,27 @@
+import { DashboardOverviewMetrics } from "@/components/app/dashboard-overview-metrics";
+import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
+import { WORKFLOW_LABELS, type WorkflowType } from "@/lib/workflow";
 import {
   AlertTriangle,
   ArrowRight,
   ArrowUpRight,
-  BadgeCheck,
   Calendar,
   CalendarClock,
   CalendarDays,
-  CalendarPlus,
   CheckCheck,
   CheckCircle2,
   ChevronRight,
-  CircleDollarSign,
   Clock,
-  Contact,
   Flame,
-  Inbox,
   Layers,
   ListChecks,
   Mail,
   Phone,
-  Receipt,
   Sparkles,
-  Target,
   TrendingUp,
   UserCheck,
   Wrench,
@@ -173,15 +169,16 @@ function DashboardPage() {
         </div>
       ) : isLoading || !data || !operations ? (
         <div className="rounded-xl border border-border/70 bg-card/50 p-8 shadow-xs">
-          <CircularLoader
-            size="lg"
-            message="Loading operations & actionable work queue..."
-          />
+          <CircularLoader size="lg" message="Loading operations & actionable work queue..." />
         </div>
       ) : (
         <>
           {/* Primary Tab Navigation */}
-          <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as DashboardTab)} className="w-full">
+          <Tabs
+            value={activeTab}
+            onValueChange={(val) => setActiveTab(val as DashboardTab)}
+            className="w-full"
+          >
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <TabsList className="inline-flex h-auto flex-wrap items-center gap-1.5 rounded-xl border border-border/80 bg-muted/60 p-1.5 text-muted-foreground shadow-xs">
                 {/* Tab 1: Needs Attention */}
@@ -261,7 +258,8 @@ function DashboardPage() {
                 <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border bg-card/60 px-5 py-3.5">
                   <div className="flex items-center gap-2">
                     <p className="text-sm font-semibold text-foreground">
-                      {operations.counts.overdue} {countLabel(operations.counts.overdue, "action")} requiring attention
+                      {operations.counts.overdue} {countLabel(operations.counts.overdue, "action")}{" "}
+                      requiring attention
                     </p>
                     <span className="text-xs text-muted-foreground hidden sm:inline">
                       · Prioritized by deadline urgency
@@ -274,7 +272,9 @@ function DashboardPage() {
                         type="button"
                         onClick={() => setAttentionFilter("all")}
                         className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                          attentionFilter === "all" ? "bg-background text-foreground shadow-xs font-semibold" : "text-muted-foreground hover:text-foreground"
+                          attentionFilter === "all"
+                            ? "bg-background text-foreground shadow-xs font-semibold"
+                            : "text-muted-foreground hover:text-foreground"
                         }`}
                       >
                         All ({operations.counts.overdue})
@@ -283,16 +283,21 @@ function DashboardPage() {
                         type="button"
                         onClick={() => setAttentionFilter("workflow")}
                         className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                          attentionFilter === "workflow" ? "bg-background text-foreground shadow-xs font-semibold" : "text-muted-foreground hover:text-foreground"
+                          attentionFilter === "workflow"
+                            ? "bg-background text-foreground shadow-xs font-semibold"
+                            : "text-muted-foreground hover:text-foreground"
                         }`}
                       >
-                        Workflows ({operations.overdueItems.filter((i) => i.type === "workflow").length})
+                        Workflows (
+                        {operations.overdueItems.filter((i) => i.type === "workflow").length})
                       </button>
                       <button
                         type="button"
                         onClick={() => setAttentionFilter("task")}
                         className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                          attentionFilter === "task" ? "bg-background text-foreground shadow-xs font-semibold" : "text-muted-foreground hover:text-foreground"
+                          attentionFilter === "task"
+                            ? "bg-background text-foreground shadow-xs font-semibold"
+                            : "text-muted-foreground hover:text-foreground"
                         }`}
                       >
                         Tasks ({operations.overdueItems.filter((i) => i.type === "task").length})
@@ -326,7 +331,9 @@ function DashboardPage() {
                 <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border bg-card/60 px-5 py-3.5">
                   <div className="flex items-center gap-2">
                     <p className="text-sm font-semibold text-foreground">
-                      {operations.counts.dueToday} {countLabel(operations.counts.dueToday, "action")} scheduled for completion today
+                      {operations.counts.dueToday}{" "}
+                      {countLabel(operations.counts.dueToday, "action")} scheduled for completion
+                      today
                     </p>
                   </div>
                 </CardHeader>
@@ -354,7 +361,8 @@ function DashboardPage() {
                 <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border bg-card/60 px-5 py-3.5">
                   <div className="flex items-center gap-2">
                     <p className="text-sm font-semibold text-foreground">
-                      {operations.counts.upcoming} upcoming {countLabel(operations.counts.upcoming, "deadline")} in the next 7–14 days
+                      {operations.counts.upcoming} upcoming{" "}
+                      {countLabel(operations.counts.upcoming, "deadline")} in the next 7–14 days
                     </p>
                     <span className="text-xs text-muted-foreground hidden sm:inline">
                       · Chronologically ordered
@@ -423,59 +431,7 @@ function DashboardPage() {
 
             {/* TAB 5: OVERVIEW & ANALYTICS */}
             <TabsContent value="overview" className="mt-4 space-y-6 focus-visible:outline-none">
-              {/* Commercial Stat Cards */}
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <StatCard
-                  icon={TrendingUp}
-                  label="Pipeline value"
-                  value={formatCurrency(data.totals.pipelineValue)}
-                  hint={`${data.totals.open} open ${countLabel(data.totals.open, "lead")}`}
-                  featured
-                />
-                <StatCard
-                  icon={CircleDollarSign}
-                  label="Won value"
-                  value={formatCurrency(data.totals.wonValue)}
-                  hint={`${data.totals.won} won ${countLabel(data.totals.won, "deal")}`}
-                  positive
-                />
-                <StatCard
-                  icon={Contact}
-                  label={`Total ${countLabel(data.totals.leads, "lead")}`}
-                  value={String(data.totals.leads)}
-                  hint={`${data.totals.newLast30} new in the last 30 days`}
-                />
-                <StatCard
-                  icon={Target}
-                  label="Win rate"
-                  value={`${data.totals.winRate}%`}
-                  hint={`${data.totals.won} won · ${data.totals.lost} lost`}
-                />
-              </div>
-
-              {/* Secondary deal size metrics */}
-              <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-xl border border-border bg-card px-5 py-3.5 shadow-xs xl:grid-cols-4">
-                <SmallStat
-                  icon={Inbox}
-                  label={`Open ${countLabel(data.totals.open, "lead")}`}
-                  value={String(data.totals.open)}
-                />
-                <SmallStat
-                  icon={BadgeCheck}
-                  label={`Won ${countLabel(data.totals.won, "deal")}`}
-                  value={String(data.totals.won)}
-                />
-                <SmallStat
-                  icon={Receipt}
-                  label="Avg deal size"
-                  value={formatCurrency(data.totals.avgDealValue)}
-                />
-                <SmallStat
-                  icon={CalendarPlus}
-                  label="New last 30 days"
-                  value={String(data.totals.newLast30)}
-                />
-              </div>
+              <DashboardOverviewMetrics totals={data.totals} />
 
               {/* Pipeline Donut and Sources */}
               <div className="grid gap-5 xl:grid-cols-[1.65fr_1fr]">
@@ -483,8 +439,12 @@ function DashboardPage() {
                 <Card className="dashboard-panel min-w-0">
                   <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0 p-5">
                     <div>
-                      <CardTitle className="text-base font-semibold">Pipeline distribution</CardTitle>
-                      <p className="mt-1 text-xs text-muted-foreground">All leads by current status</p>
+                      <CardTitle className="text-base font-semibold">
+                        Pipeline distribution
+                      </CardTitle>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        All leads by current status
+                      </p>
                     </div>
                     <Button variant="ghost" size="sm" asChild>
                       <Link to="/leads">
@@ -502,7 +462,14 @@ function DashboardPage() {
                           role="img"
                           aria-label={`Pipeline distribution across ${data.totals.leads} ${countLabel(data.totals.leads, "lead")}`}
                         >
-                          <circle cx="80" cy="80" r="64" fill="none" strokeWidth="16" className="stroke-muted" />
+                          <circle
+                            cx="80"
+                            cy="80"
+                            r="64"
+                            fill="none"
+                            strokeWidth="16"
+                            className="stroke-muted"
+                          />
                           {data.pipeline.map((row, index) => {
                             const total = data.totals.leads;
                             const share = total ? row.count / total : 0;
@@ -532,7 +499,9 @@ function DashboardPage() {
                           })}
                         </svg>
                         <div className="absolute inset-0 flex flex-col items-center justify-center">
-                          <span className="text-3xl font-semibold tabular-nums">{data.totals.leads}</span>
+                          <span className="text-3xl font-semibold tabular-nums">
+                            {data.totals.leads}
+                          </span>
                           <span className="mt-0.5 text-xs text-muted-foreground">
                             Total {countLabel(data.totals.leads, "lead")}
                           </span>
@@ -543,13 +512,18 @@ function DashboardPage() {
                           <div key={row.status}>
                             <div className="mb-1 flex items-center justify-between gap-3 text-xs">
                               <span className="flex items-center gap-2 capitalize text-muted-foreground">
-                                <span className={`h-2 w-2 rounded-full ${stageStyle[row.status]?.dot ?? "bg-primary"}`} />
+                                <span
+                                  className={`h-2 w-2 rounded-full ${stageStyle[row.status]?.dot ?? "bg-primary"}`}
+                                />
                                 {row.status}
                               </span>
                               <span className="font-medium tabular-nums">
                                 {row.count}
                                 <span className="ml-2 text-muted-foreground">
-                                  {data.totals.leads ? Math.round((row.count / data.totals.leads) * 100) : 0}%
+                                  {data.totals.leads
+                                    ? Math.round((row.count / data.totals.leads) * 100)
+                                    : 0}
+                                  %
                                 </span>
                               </span>
                             </div>
@@ -572,7 +546,9 @@ function DashboardPage() {
                 <Card className="dashboard-panel min-w-0">
                   <CardHeader className="p-5">
                     <CardTitle className="text-base font-semibold">Leads by source</CardTitle>
-                    <p className="text-xs text-muted-foreground">Where customer acquisition originates</p>
+                    <p className="text-xs text-muted-foreground">
+                      Where customer acquisition originates
+                    </p>
                   </CardHeader>
                   <CardContent className="max-h-60 space-y-3.5 overflow-y-auto p-5 pt-0">
                     {data.bySource.length === 0 ? (
@@ -581,7 +557,9 @@ function DashboardPage() {
                       data.bySource.map((row, index) => (
                         <div key={row.source}>
                           <div className="mb-1.5 flex items-center justify-between gap-2 text-sm">
-                            <span className="break-words capitalize">{row.source.replace(/-/g, " ")}</span>
+                            <span className="break-words capitalize">
+                              {row.source.replace(/-/g, " ")}
+                            </span>
                             <span className="shrink-0 font-medium tabular-nums">{row.count}</span>
                           </div>
                           <div className="h-1.5 overflow-hidden rounded-full bg-muted">
@@ -605,7 +583,9 @@ function DashboardPage() {
                   {/* Top open opportunities */}
                   <Card className="dashboard-panel flex h-96 min-w-0 flex-col overflow-hidden">
                     <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 p-4">
-                      <CardTitle className="text-base font-semibold">Top open opportunities</CardTitle>
+                      <CardTitle className="text-base font-semibold">
+                        Top open opportunities
+                      </CardTitle>
                       <Button asChild variant="ghost" size="sm">
                         <Link to="/leads" aria-label="View all leads">
                           View all
@@ -644,7 +624,9 @@ function DashboardPage() {
                                   </div>
                                 </div>
                                 <span className="shrink-0 font-medium tabular-nums">
-                                  {lead.estimated_value ? formatCurrency(Number(lead.estimated_value)) : "—"}
+                                  {lead.estimated_value
+                                    ? formatCurrency(Number(lead.estimated_value))
+                                    : "—"}
                                 </span>
                                 <ArrowUpRight className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block" />
                               </Link>
@@ -658,19 +640,32 @@ function DashboardPage() {
                   {/* Value by service */}
                   <Card className="dashboard-panel">
                     <CardHeader className="p-4">
-                      <CardTitle className="text-base font-semibold">Value by service</CardTitle>
-                      <p className="text-xs text-muted-foreground">All non-lost leads, including won deals</p>
+                      <CardTitle className="text-base font-semibold">
+                        {data.totals.pipelineValue === null
+                          ? "Leads by service"
+                          : "Value by service"}
+                      </CardTitle>
+                      <p className="text-xs text-muted-foreground">
+                        All non-lost leads, including won deals
+                      </p>
                     </CardHeader>
                     <CardContent className="grid gap-4 p-4 pt-0 sm:grid-cols-3">
                       {data.byService.length === 0 ? (
                         <p className="text-sm text-muted-foreground">No data yet.</p>
                       ) : (
                         data.byService.map((row) => (
-                          <div key={row.service_type} className="min-w-0 border-l-2 border-stage-quoted pl-3">
-                            <p className="text-xs capitalize text-muted-foreground font-medium">{row.service_type}</p>
-                            <p className="mt-1 break-words text-xl font-bold tabular-nums">
-                              {formatCurrency(row.value)}
+                          <div
+                            key={row.service_type}
+                            className="min-w-0 border-l-2 border-stage-quoted pl-3"
+                          >
+                            <p className="text-xs capitalize text-muted-foreground font-medium">
+                              {row.service_type}
                             </p>
+                            {row.value !== null && (
+                              <p className="mt-1 break-words text-xl font-bold tabular-nums">
+                                {formatCurrency(row.value)}
+                              </p>
+                            )}
                             <p className="mt-0.5 text-xs text-muted-foreground">
                               {row.count} {countLabel(row.count, "lead")}
                             </p>
@@ -730,9 +725,16 @@ function DashboardPage() {
                                     {item.note}
                                   </p>
                                 ) : null}
-                                <p className="mt-1.5 break-words text-[11px] text-muted-foreground">
-                                  by {item.actor} ·{" "}
-                                  {["call_logged", "text_logged", "visit_logged"].includes(item.event_type)
+                                <p className="mt-1.5 flex flex-wrap items-center gap-x-1 break-words text-[11px] text-muted-foreground">
+                                  <ProfileAvatar
+                                    name={item.actor}
+                                    path={item.avatarPath}
+                                    className="size-4 text-xs"
+                                  />
+                                  <span>by {item.actor} ·</span>
+                                  {["call_logged", "text_logged", "visit_logged"].includes(
+                                    item.event_type,
+                                  )
                                     ? formatActivityTime(item.occurredAt)
                                     : formatDate(item.created_at)}
                                 </p>
@@ -765,12 +767,12 @@ function ActionItemRow({ item }: { item: DashboardActionItem }) {
   const severityBorder = isCritical
     ? "border-l-4 border-l-rose-600 bg-rose-500/[0.03] dark:bg-rose-950/20"
     : isOverdue
-    ? "border-l-4 border-l-amber-500 bg-amber-500/[0.03] dark:bg-amber-950/20"
-    : isDueToday
-    ? "border-l-4 border-l-primary bg-primary/[0.03]"
-    : item.severity === "warning"
-    ? "border-l-4 border-l-sky-500 bg-sky-500/[0.02]"
-    : "border-l-4 border-l-transparent hover:border-l-muted-foreground/30";
+      ? "border-l-4 border-l-amber-500 bg-amber-500/[0.03] dark:bg-amber-950/20"
+      : isDueToday
+        ? "border-l-4 border-l-primary bg-primary/[0.03]"
+        : item.severity === "warning"
+          ? "border-l-4 border-l-sky-500 bg-sky-500/[0.02]"
+          : "border-l-4 border-l-transparent hover:border-l-muted-foreground/30";
 
   return (
     <li
@@ -782,10 +784,10 @@ function ActionItemRow({ item }: { item: DashboardActionItem }) {
             isCritical
               ? "bg-rose-500/15 text-rose-700 dark:text-rose-400"
               : isOverdue
-              ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
-              : isDueToday
-              ? "bg-primary/15 text-primary"
-              : "bg-muted text-muted-foreground"
+                ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                : isDueToday
+                  ? "bg-primary/15 text-primary"
+                  : "bg-muted text-muted-foreground"
           }`}
         >
           {item.type === "workflow" ? (
@@ -812,27 +814,40 @@ function ActionItemRow({ item }: { item: DashboardActionItem }) {
                 item.type === "workflow"
                   ? "border-primary/30 bg-brand-soft text-primary"
                   : item.type === "task"
-                  ? "border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-400"
-                  : "border-slate-500/30 bg-slate-500/10 text-slate-700 dark:text-slate-400"
+                    ? "border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-400"
+                    : "border-slate-500/30 bg-slate-500/10 text-slate-700 dark:text-slate-400"
               }`}
             >
-              {item.type === "workflow" ? "Workflow Stage" : item.type === "task" ? "Task" : "Follow-up"}
+              {item.type === "workflow"
+                ? "Workflow Stage"
+                : item.type === "task"
+                  ? "Task"
+                  : "Follow-up"}
             </Badge>
           </div>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-foreground/90 font-medium">
             <span>{item.title}</span>
             {item.daysInStage != null && item.daysInStage > 0 ? (
-              <span className="text-[11px] font-normal text-muted-foreground">({item.daysInStage}d in stage)</span>
+              <span className="text-[11px] font-normal text-muted-foreground">
+                ({item.daysInStage}d in stage)
+              </span>
             ) : null}
           </p>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {item.assignedTo ? (
-              <span className="flex items-center gap-1 font-medium text-foreground/80">
-                <span className="grid h-3.5 w-3.5 place-items-center rounded-full bg-muted text-[9px] font-bold">
-                  {item.assignedTo.name.slice(0, 1).toUpperCase()}
+              (item.assignees ?? [item.assignedTo]).map((person) => (
+                <span
+                  key={person.id}
+                  className="flex items-center gap-1 font-medium text-foreground/80"
+                >
+                  <ProfileAvatar
+                    name={person.name}
+                    path={person.avatarPath}
+                    className="size-4 text-xs"
+                  />
+                  {person.name}
                 </span>
-                {item.assignedTo.name}
-              </span>
+              ))
             ) : (
               <span className="text-muted-foreground/70 italic text-[11px]">Unassigned</span>
             )}
@@ -867,10 +882,10 @@ function ActionItemRow({ item }: { item: DashboardActionItem }) {
               isCritical
                 ? "bg-rose-500/15 text-rose-700 dark:text-rose-400"
                 : isOverdue
-                ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                : isDueToday
-                ? "bg-primary/15 text-primary"
-                : "bg-sky-500/15 text-sky-700 dark:text-sky-400"
+                  ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                  : isDueToday
+                    ? "bg-primary/15 text-primary"
+                    : "bg-sky-500/15 text-sky-700 dark:text-sky-400"
             }`}
           >
             {isCritical || isOverdue ? (
@@ -889,7 +904,11 @@ function ActionItemRow({ item }: { item: DashboardActionItem }) {
           ) : null}
         </div>
         <Button variant="ghost" size="sm" asChild className="group-hover:bg-background shadow-xs">
-          <Link to="/leads/$leadId" params={{ leadId: item.leadId }} aria-label={`Open lead ${item.leadName}`}>
+          <Link
+            to="/leads/$leadId"
+            params={{ leadId: item.leadId }}
+            aria-label={`Open lead ${item.leadName}`}
+          >
             <span className="hidden sm:inline font-medium text-xs">Take Action</span>
             <ArrowRight className="h-3.5 w-3.5 sm:ml-1" />
           </Link>
@@ -899,9 +918,13 @@ function ActionItemRow({ item }: { item: DashboardActionItem }) {
   );
 }
 
-/** Visual Installation Workflow Progression Tracker across the 8 stages. */
 function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }) {
-  const activeStages = stages.filter((s) => s.id !== "not_started");
+  const [selected, setSelected] = useState<WorkflowType | "legacy">("legacy");
+  const types = [...new Set(stages.map((stage) => stage.workflowType ?? "legacy"))];
+  const current = types.includes(selected) ? selected : (types[0] ?? "legacy");
+  const activeStages = stages.filter(
+    (s) => s.id !== "not_started" && (s.workflowType ?? "legacy") === current,
+  );
   const totalInWorkflow = activeStages.reduce((sum, s) => sum + s.count, 0);
 
   return (
@@ -913,12 +936,17 @@ function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }
               <Layers className="h-4 w-4 text-primary" />
               Installation Workflow Progression
             </CardTitle>
-            <Badge variant="outline" className="text-xs font-semibold border-primary/30 bg-brand-soft text-primary">
-              {totalInWorkflow} active in workflow
+            <Badge
+              variant="outline"
+              className="text-xs font-semibold border-primary/30 bg-brand-soft text-primary"
+            >
+              {totalInWorkflow} in workflow
             </Badge>
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Heat pump milestone progress from initial qualification to final utility sign-off.
+            {current === "legacy"
+              ? "Workflow assignment required"
+              : (activeStages[0]?.workflowLabel ?? WORKFLOW_LABELS[current] ?? "Workflow")}
           </p>
         </div>
         <Button variant="ghost" size="sm" asChild>
@@ -929,10 +957,29 @@ function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }
         </Button>
       </CardHeader>
       <CardContent className="p-4 pt-0">
+        {types.length > 1 && (
+          <Tabs
+            value={current}
+            onValueChange={(value) => setSelected(value as typeof selected)}
+            className="mb-3"
+          >
+            <TabsList className="h-auto flex-wrap">
+              {types.map((type) => (
+                <TabsTrigger key={type} value={type}>
+                  {type === "legacy"
+                    ? "Workflow assignment required"
+                    : (stages.find((s) => s.workflowType === type)?.workflowLabel ??
+                      WORKFLOW_LABELS[type] ??
+                      "Workflow")}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        )}
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-8">
           {activeStages.map((stage, idx) => {
             const hasLeads = stage.count > 0;
-            const isCompleted = stage.id === "completed";
+            const isCompleted = stage.isTerminal;
             return (
               <Link
                 key={stage.id}
@@ -952,7 +999,9 @@ function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }
                     {hasLeads ? (
                       <span
                         className={`inline-grid h-4.5 min-w-4.5 place-items-center rounded-full px-1 text-[10px] font-bold ${
-                          isCompleted ? "bg-emerald-600 text-white" : "bg-primary text-primary-foreground"
+                          isCompleted
+                            ? "bg-emerald-600 text-white"
+                            : "bg-primary text-primary-foreground"
                         }`}
                       >
                         {stage.count}
@@ -961,10 +1010,14 @@ function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }
                       <span className="text-muted-foreground/60">0</span>
                     )}
                   </div>
-                  <p className="mt-1.5 text-xs font-bold leading-tight line-clamp-2">{stage.name}</p>
+                  <p className="mt-1.5 text-xs font-bold leading-tight line-clamp-2">
+                    {stage.name}
+                  </p>
                 </div>
                 <div className="mt-2.5 flex items-center justify-between text-[10px] text-muted-foreground font-semibold">
-                  <span>{hasLeads ? `${stage.count} ${countLabel(stage.count, "lead")}` : "0 leads"}</span>
+                  <span>
+                    {hasLeads ? `${stage.count} ${countLabel(stage.count, "lead")}` : "0 leads"}
+                  </span>
                   <ChevronRight className="h-3 w-3 opacity-60" />
                 </div>
               </Link>
@@ -1037,68 +1090,5 @@ function MyTasksCard({ orgId }: { orgId: string }) {
         )}
       </CardContent>
     </Card>
-  );
-}
-
-function StatCard({
-  icon: Icon,
-  label,
-  value,
-  hint,
-  featured = false,
-  positive = false,
-}: {
-  icon: LucideIcon;
-  label: string;
-  value: string;
-  hint: string;
-  featured?: boolean;
-  positive?: boolean;
-}) {
-  return (
-    <Card
-      className={`dashboard-panel min-w-0 ${
-        featured ? "border-primary/30 bg-brand-soft" : positive ? "border-stage-won/40" : ""
-      }`}
-    >
-      <CardContent className="p-4">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{label}</p>
-          <span
-            className={`grid h-8 w-8 shrink-0 place-items-center rounded-md ${
-              featured
-                ? "bg-primary text-primary-foreground"
-                : positive
-                ? "bg-positive-soft text-positive"
-                : "bg-muted text-foreground"
-            }`}
-          >
-            <Icon className="h-4 w-4" />
-          </span>
-        </div>
-        <p className="mt-2.5 break-words text-2xl font-bold tabular-nums text-foreground">{value}</p>
-        <p className="mt-1.5 text-xs font-medium text-muted-foreground">{hint}</p>
-      </CardContent>
-    </Card>
-  );
-}
-
-function SmallStat({
-  icon: Icon,
-  label,
-  value,
-}: {
-  icon: LucideIcon;
-  label: string;
-  value: string;
-}) {
-  return (
-    <div className="flex min-w-0 items-center gap-3">
-      <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0">
-        <p className="text-xs font-medium text-muted-foreground">{label}</p>
-        <p className="mt-0.5 break-words text-base font-bold tabular-nums text-foreground">{value}</p>
-      </div>
-    </div>
   );
 }

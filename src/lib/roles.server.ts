@@ -1,11 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  ALL_PERMISSIONS,
+  rolePermissions,
   DEFAULT_ROLES,
   resolveOrgRoles,
   type PermissionKey,
   type RoleDefinition,
 } from "@/lib/permissions";
+import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
+import { workspaceSuperAdmins } from "./super-admin.server";
 
 export type OrgAccessConfig = {
   custom_roles: RoleDefinition[];
@@ -19,14 +21,14 @@ export type OrgAccessConfig = {
 export async function getOrgAccessConfig(
   supabase: SupabaseClient,
   orgId: string,
+  requireActive = false,
 ): Promise<OrgAccessConfig> {
-  const { data: org, error } = await supabase
-    .from("organizations")
-    .select("theme")
-    .eq("id", orgId)
-    .maybeSingle();
+  const query = getSupabaseAdmin().from("organizations").select("theme").eq("id", orgId);
+  if (requireActive) query.eq("status", "active");
+  const { data: org, error } = await query.maybeSingle();
 
   if (error || !org) {
+    if (requireActive) throw new Error("An active workspace membership is required");
     return {
       custom_roles: DEFAULT_ROLES,
       member_roles: {},
@@ -36,7 +38,11 @@ export async function getOrgAccessConfig(
 
   const theme = (org["theme"] as Record<string, unknown> | null) ?? {};
   const customRolesRaw = (theme["custom_roles"] as RoleDefinition[] | null) ?? null;
-  const memberRoles = (theme["member_roles"] as Record<string, string> | null) ?? {};
+  const memberRoles = { ...((theme["member_roles"] as Record<string, string> | null) ?? {}) };
+  // Role JSON is descriptive; service-only grants are authoritative.
+  for (const [id, role] of Object.entries(memberRoles))
+    if (role === "super_admin") memberRoles[id] = "admin";
+  for (const id of await workspaceSuperAdmins(orgId)) memberRoles[id] = "super_admin";
   const proposalAccess = (theme["proposal_access"] as Record<string, boolean> | null) ?? {};
 
   return {
@@ -135,6 +141,7 @@ export async function getUserRoleAndPermissions(
   supabase: SupabaseClient,
   orgId: string,
   userId: string,
+  requireActive = false,
 ): Promise<{
   roleId: string;
   roleDef: RoleDefinition;
@@ -144,14 +151,14 @@ export async function getUserRoleAndPermissions(
   const [{ data: member }, config] = await Promise.all([
     supabase
       .from("organization_members")
-      .select("role")
+      .select("role,joined_at")
       .eq("org_id", orgId)
       .eq("user_id", userId)
       .maybeSingle(),
-    getOrgAccessConfig(supabase, orgId),
+    getOrgAccessConfig(supabase, orgId, requireActive),
   ]);
 
-  if (!member) {
+  if (!member || (requireActive && !member.joined_at)) {
     throw new Error("User is not a member of this organization");
   }
 
@@ -159,18 +166,18 @@ export async function getUserRoleAndPermissions(
   const roleDef: RoleDefinition =
     config.custom_roles.find((r) => r.id === assignedRoleId) ||
     DEFAULT_ROLES.find((r) => r.id === member["role"]) ||
-    DEFAULT_ROLES[0]!;
+    DEFAULT_ROLES.find((r) => r.id === "viewer")!;
 
   const explicitProposalAccess = config.proposal_access?.[userId];
-  let effectivePermissions = [...roleDef.permissions];
+  let effectivePermissions = rolePermissions(roleDef);
 
   if (
     roleDef.id === "admin" ||
     roleDef.baseRole === "admin" ||
     (member["role"] as string) === "admin"
   ) {
-    // Admins always have full permissions across all modules
-    effectivePermissions = [...ALL_PERMISSIONS];
+    // Administrative permissions still exclude Super Admin financial privileges.
+    effectivePermissions = rolePermissions(roleDef);
   } else if (explicitProposalAccess === true) {
     if (!effectivePermissions.includes("proposals.create")) {
       effectivePermissions.push("proposals.create");

@@ -1,14 +1,20 @@
+import { savedLeadEstimateValue } from "./lead-estimate-value.server";
+import { requireActiveLeadOwner } from "./lead-ownership.server";
+import { partnerStageLabels } from "./lead-installation";
+import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { requireOrgMembership } from "@/lib/org.server";
+import { leadPlacementFilter, withLeadPlacement } from "./lead-placement";
 import {
   activityInputSchema,
   activityDescription,
   activityDetails,
   canLogActivity,
 } from "@/lib/lead-activity";
-import { loadActivityActors, activityActorLabel } from "@/lib/activity-actors.server";
+import { loadActivityProfiles, activityActorProfile } from "@/lib/activity-actors.server";
 import {
   LEADS_PAGE_SIZE,
   LEAD_STATUSES,
@@ -21,7 +27,16 @@ import {
 } from "@/lib/schemas";
 import {
   calculateStageDeadline,
+  WORKFLOW_TYPES,
+  WORKFLOW_ID_PATTERN,
+  configuredWorkflow,
+  workflowOptions,
+  proposalStageError,
+  stagesForWorkflow,
+  WORKFLOW_LABELS,
+  type WorkflowType,
   type StageDeadlineInfo,
+  type OrgWorkflowConfig,
 } from "@/lib/workflow";
 import {
   getOrgWorkflowConfig,
@@ -47,6 +62,7 @@ export type Lead = {
   assigned_to: string | null;
   created_at: string;
   installation_stage?: string;
+  workflow_type?: WorkflowType;
   stage_updated_at?: string;
   stage_due_date?: string | null;
   deadline_info?: StageDeadlineInfo;
@@ -59,6 +75,7 @@ const LEAD_COLUMNS =
 
 const listInput = z.object({
   orgId: z.string().uuid(),
+  record: z.string().uuid().optional(),
   page: z.number().int().min(1).default(1),
   search: z.string().trim().max(120).optional(),
   status: z.enum(LEAD_STATUSES).optional(),
@@ -68,12 +85,12 @@ const listInput = z.object({
   owner: z.union([z.string().uuid(), z.literal("unassigned")]).optional(),
   wonOnly: z.boolean().optional(),
   mode: z.enum(["pipeline", "inbox", "all"]).default("pipeline"),
-  inboxTab: z.enum(["pending", "qualified", "archived", "all"]).default("pending").optional(),
+  inboxTab: z.enum(["pending", "archived", "all"]).default("pending").optional(),
 });
 
 /** Returns a valid owner id for the org, or null. Rejects non-members. */
 async function resolveOwner(
-  supabase: { from: (t: string) => any },
+  supabase: SupabaseClient,
   orgId: string,
   assignedTo: string | undefined,
 ): Promise<string | null> {
@@ -91,104 +108,165 @@ async function resolveOwner(
 export const listLeads = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => listInput.parse(input))
-  .handler(async ({ data, context }): Promise<{ leads: Lead[]; total: number; page: number }> => {
-    const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<{ leads: Lead[]; total: number; page: number; config: OrgWorkflowConfig }> => {
+      const { supabase, userId } = context;
+      await requireOrgMembership(
+        supabase,
+        userId,
+        data.orgId,
+        data.mode === "inbox" || data.mode === "all" ? "inbox.view" : undefined,
+      );
 
-    const from = (data.page - 1) * LEADS_PAGE_SIZE;
-    let query = supabase
-      .from("leads")
-      .select(LEAD_COLUMNS, { count: "exact" })
-      .eq("org_id", data.orgId)
-      .is("deleted_at", null);
+      const from = (data.page - 1) * LEADS_PAGE_SIZE;
+      const buildQuery = (legacy: boolean) => {
+        let query = supabase
+          .from("leads")
+          .select(LEAD_COLUMNS, { count: "exact" })
+          .eq("org_id", data.orgId)
+          .is("deleted_at", null);
+        if (data.record) query = query.eq("id", data.record);
+        if (data.mode !== "all")
+          query = query.or(leadPlacementFilter(data.mode, data.inboxTab, legacy));
+        if (data.wonOnly) query = query.eq("status", "won");
+        else if (data.status) query = query.eq("status", data.status);
+        if (data.serviceType) query = query.eq("service_type", data.serviceType);
+        if (data.owner === "unassigned") query = query.is("assigned_to", null);
+        else if (data.owner) query = query.eq("assigned_to", data.owner);
+        if (data.search) {
+          const term = `%${data.search}%`;
+          query = query.or(`name.ilike.${term},email.ilike.${term},phone.ilike.${term}`);
+        }
 
-    if (data.mode === "inbox") {
-      // In Pre-Leads mode, include website inquiries, imported pre-leads, and partner inquiries
-      query = query.in("source", ["website", "csv-import", "pre-lead", "inquiry", "import"]);
-      if (data.inboxTab === "pending") {
-        query = query.eq("status", "new");
-      } else if (data.inboxTab === "qualified") {
-        query = query.neq("status", "new").neq("status", "lost");
-      } else if (data.inboxTab === "archived") {
-        query = query.eq("status", "lost");
-      }
-    } else if (data.mode === "pipeline") {
-      // In Pipeline mode, show all leads together (website + manual + import)
-      if (data.wonOnly) {
-        query = query.eq("status", "won");
-      } else if (data.status) {
-        query = query.eq("status", data.status);
-      }
-    } else {
-      if (data.wonOnly) query = query.eq("status", "won");
-      else if (data.status) query = query.eq("status", data.status);
-    }
+        return query;
+      };
+      const [workflowConfig, leadWorkflows] = await Promise.all([
+        getOrgWorkflowConfig(getSupabaseAdmin(), data.orgId),
+        getOrgLeadWorkflows(getSupabaseAdmin(), data.orgId),
+      ]);
+      const load = async (
+        legacy: boolean,
+      ): Promise<{
+        data: Lead[] | null;
+        count: number | null;
+        error: { code?: string; message: string } | null;
+      }> => {
+        let query = buildQuery(legacy);
+        if (data.installationStage && data.installationStage !== "all") {
+          const stageFilter = data.installationStage;
+          const matchingIds = Object.entries(leadWorkflows)
+            .filter(([, workflow]) => {
+              const stage = workflow.installation_stage ?? "not_started";
+              return (
+                (workflow.workflow_type ? workflow.workflow_type + ":" + stage : stage) ===
+                stageFilter
+              );
+            })
+            .map(([id]) => id);
+          if (stageFilter === "unassigned") {
+            const assigned = Object.keys(leadWorkflows).filter((id) =>
+              Boolean(leadWorkflows[id]?.workflow_type),
+            );
+            if (assigned.length) query = query.not("id", "in", "(" + assigned.join(",") + ")");
+          } else if (stageFilter === "not_started") {
+            const startedIds = Object.keys(leadWorkflows).filter(
+              (id) =>
+                leadWorkflows[id]?.workflow_type ||
+                leadWorkflows[id]?.installation_stage !== "not_started",
+            );
+            if (startedIds.length) query = query.not("id", "in", "(" + startedIds.join(",") + ")");
+          } else {
+            if (!matchingIds.length)
+              return Promise.resolve({ data: [] as Lead[], count: 0, error: null });
+            query = query.in("id", matchingIds);
+          }
+        }
+        return query
+          .order("created_at", { ascending: false })
+          .range(from, from + LEADS_PAGE_SIZE - 1);
+      };
+      const { data: rows, count, error } = await withLeadPlacement(load);
 
-    if (data.serviceType) query = query.eq("service_type", data.serviceType);
-    if (data.owner === "unassigned") query = query.is("assigned_to", null);
-    else if (data.owner) query = query.eq("assigned_to", data.owner);
-    if (data.search) {
-      const term = `%${data.search}%`;
-      query = query.or(`name.ilike.${term},email.ilike.${term},phone.ilike.${term}`);
-    }
+      if (error) throw new Error(`Could not load leads: ${error.message}`);
 
-    const [{ data: rows, count, error }, workflowConfig, leadWorkflows] = await Promise.all([
-      query.order("created_at", { ascending: false }).range(from, from + LEADS_PAGE_SIZE - 1),
-      getOrgWorkflowConfig(supabase, data.orgId),
-      getOrgLeadWorkflows(supabase, data.orgId),
-    ]);
+      const leads: Lead[] = (rows ?? []).map((row: Lead) => {
+        const wf = leadWorkflows[row.id];
+        const stage = wf?.installation_stage ?? "not_started";
+        const stageStartedAt = wf?.stage_updated_at ?? row.created_at;
+        const customDueDate = wf?.stage_due_date ?? null;
+        const deadline_info = calculateStageDeadline({
+          installationStage: stage,
+          stageStartedAt,
+          customDueDate,
+          workflowConfig: {
+            ...workflowConfig,
+            stages: stagesForWorkflow(workflowConfig, wf?.workflow_type),
+          },
+        });
 
-    if (error) throw new Error(`Could not load leads: ${error.message}`);
+        const matchedStatus = workflowConfig.leadStatuses?.find((s) => s.id === row.status);
 
-    let leads: Lead[] = (rows ?? []).map((row: any) => {
-      const wf = leadWorkflows[row.id];
-      const stage = wf?.installation_stage ?? "not_started";
-      const stageStartedAt = wf?.stage_updated_at ?? row.created_at;
-      const customDueDate = wf?.stage_due_date ?? null;
-      const deadline_info = calculateStageDeadline({
-        installationStage: stage,
-        stageStartedAt,
-        customDueDate,
-        workflowConfig,
+        return {
+          ...(row as Lead),
+          installation_stage: stage,
+          ...(wf?.workflow_type ? { workflow_type: wf.workflow_type } : {}),
+          stage_updated_at: stageStartedAt,
+          stage_due_date: customDueDate,
+          deadline_info,
+          ...(matchedStatus?.color !== undefined ? { status_color: matchedStatus.color } : {}),
+          status_label: matchedStatus?.name ?? row.status,
+        };
       });
 
-      const matchedStatus = workflowConfig.leadStatuses?.find((s) => s.id === row.status);
-
-      return {
-        ...(row as Lead),
-        installation_stage: stage,
-        stage_updated_at: stageStartedAt,
-        stage_due_date: customDueDate,
-        deadline_info,
-        status_color: matchedStatus?.color,
-        status_label: matchedStatus?.name ?? row.status,
-      };
-    });
-
-    if (data.installationStage && data.installationStage !== "all") {
-      leads = leads.filter((l) => l.installation_stage === data.installationStage);
-    }
-
-    return { leads, total: count ?? 0, page: data.page, config: workflowConfig };
-  });
+      return { leads, total: count ?? 0, page: data.page, config: workflowConfig };
+    },
+  );
 
 export const getInboxCount = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ orgId: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }): Promise<{ count: number }> => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
+    await requireOrgMembership(supabase, userId, data.orgId, "inbox.view");
 
-    const { count, error } = await supabase
-      .from("leads")
-      .select("id", { count: "exact", head: true })
-      .eq("org_id", data.orgId)
-      .is("deleted_at", null)
-      .in("source", ["website", "csv-import", "pre-lead", "inquiry", "import"])
-      .eq("status", "new");
+    const { count, error } = await withLeadPlacement((legacy) =>
+      supabase
+        .from("leads")
+        .select("id", { count: "exact", head: true })
+        .eq("org_id", data.orgId)
+        .is("deleted_at", null)
+        .or(leadPlacementFilter("inbox", "pending", legacy)),
+    );
 
-    if (error) return { count: 0 };
+    if (error) throw new Error("Could not count incoming inquiries.");
     return { count: count ?? 0 };
+  });
+
+export const getLeadConversionPreview = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((raw: unknown) =>
+    z.object({ orgId: z.string().uuid(), leadId: z.string().uuid() }).parse(raw),
+  )
+  .handler(async ({ data, context }) => {
+    await requireOrgMembership(context.supabase, context.userId, data.orgId, "inbox.qualify");
+    const lead = await context.supabase
+      .from("leads")
+      .select("estimated_value,assigned_to")
+      .eq("org_id", data.orgId)
+      .eq("id", data.leadId)
+      .eq("is_prelead", true)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (lead.error || !lead.data)
+      throw new Error("This inquiry is no longer available for conversion.");
+    const estimate = await savedLeadEstimateValue(getSupabaseAdmin(), data.orgId, data.leadId);
+    return {
+      estimatedValue: estimate.value ?? lead.data.estimated_value ?? null,
+      unavailable: estimate.unavailable,
+    };
   });
 
 export const qualifyWebsiteLead = createServerFn({ method: "POST" })
@@ -198,8 +276,9 @@ export const qualifyWebsiteLead = createServerFn({ method: "POST" })
       .object({
         orgId: z.string().uuid(),
         leadId: z.string().uuid(),
-        status: z.enum(LEAD_STATUSES).default("qualified"),
-        assignedTo: z.string().uuid().optional().or(z.literal("")),
+        status: z.enum(["contacted", "qualified", "quoted", "won"]).default("qualified"),
+        workflowType: z.string().regex(WORKFLOW_ID_PATTERN).max(80).default("general_rebates"),
+        assignedTo: z.string().uuid("Assign an active team member before converting."),
         estimatedValue: z.number().min(0).max(100_000_000).optional(),
         notes: z.string().max(2000).optional(),
       })
@@ -207,29 +286,33 @@ export const qualifyWebsiteLead = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
+    await requireOrgMembership(supabase, userId, data.orgId, "inbox.qualify");
 
-    const owner = await resolveOwner(supabase, data.orgId, data.assignedTo || undefined);
-
-    const updatePayload: Record<string, unknown> = {
-      status: data.status,
-      assigned_to: owner,
-      updated_at: new Date().toISOString(),
-    };
-    if (data.estimatedValue !== undefined && !isNaN(data.estimatedValue)) {
-      updatePayload.estimated_value = data.estimatedValue;
-    }
-
-    const { data: updated, error } = await supabase
-      .from("leads")
-      .update(updatePayload)
-      .eq("org_id", data.orgId)
-      .eq("id", data.leadId)
-      .select("id, name, status")
-      .single();
-
+    const owner = await requireActiveLeadOwner(supabase, data.orgId, data.assignedTo);
+    const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const savedValue = await savedLeadEstimateValue(getSupabaseAdmin(), data.orgId, data.leadId);
+    if (savedValue.unavailable)
+      throw new Error("Apply migration 0025 before converting pre-leads.");
+    const config = await getOrgWorkflowConfig(getSupabaseAdmin(), data.orgId);
+    if (!configuredWorkflow(config, data.workflowType))
+      throw new Error("Choose a configured workflow.");
+    const { data: updated, error } = await getSupabaseAdmin().rpc("convert_prelead_workflow", {
+      p_org_id: data.orgId,
+      p_lead_id: data.leadId,
+      p_type: data.workflowType,
+      p_default_stage: stagesForWorkflow(config, data.workflowType)[0],
+      p_status: data.status,
+      p_owner: owner,
+      p_value: savedValue.value ?? data.estimatedValue ?? null,
+    });
     if (error || !updated) {
-      throw new Error(`Could not qualify lead: ${error?.message || "Not found"}`);
+      if (error?.code === "PGRST202")
+        throw new Error("Workflow conversion requires migration 0014.");
+      throw new Error(
+        error
+          ? "Could not qualify the lead."
+          : "This pre-lead has already moved or is unavailable.",
+      );
     }
 
     await supabase.from("lead_activities").insert({
@@ -237,11 +320,12 @@ export const qualifyWebsiteLead = createServerFn({ method: "POST" })
       lead_id: data.leadId,
       actor_id: userId,
       event_type: "lead_qualified",
-      description: `Inquiry qualified and moved to pipeline (status: ${data.status})`,
+      description: `Inquiry moved to ${workflowOptions(config).find((o) => o.id === data.workflowType)?.name} (status: ${data.status})`,
       metadata: {
         status: data.status,
+        workflow_type: data.workflowType,
         assigned_to: owner,
-        estimated_value: data.estimatedValue,
+        estimated_value: savedValue.value ?? data.estimatedValue,
       },
     });
 
@@ -254,7 +338,7 @@ export const qualifyWebsiteLead = createServerFn({ method: "POST" })
       });
     }
 
-    return { ok: true, lead: updated };
+    return { ok: true, lead: { id: data.leadId, status: data.status } };
   });
 
 export const rejectWebsiteLead = createServerFn({ method: "POST" })
@@ -270,19 +354,23 @@ export const rejectWebsiteLead = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
+    await requireOrgMembership(supabase, userId, data.orgId, "inbox.qualify");
 
-    const { data: updated, error } = await supabase
-      .from("leads")
-      .update({
-        status: "lost",
-        lost_reason: data.reason,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("org_id", data.orgId)
-      .eq("id", data.leadId)
-      .select("id, name")
-      .single();
+    const { data: updated, error } = await withLeadPlacement((legacy) =>
+      supabase
+        .from("leads")
+        .update({
+          status: "lost",
+          lost_reason: data.reason,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("org_id", data.orgId)
+        .eq("id", data.leadId)
+        .is("deleted_at", null)
+        .or(leadPlacementFilter("inbox", "pending", legacy))
+        .select("id, name")
+        .single(),
+    );
 
     if (error || !updated) {
       throw new Error(`Could not archive inquiry: ${error?.message || "Not found"}`);
@@ -301,15 +389,26 @@ export const rejectWebsiteLead = createServerFn({ method: "POST" })
   });
 
 export type LeadDetail = {
+  workflowOptions: ReturnType<typeof workflowOptions>;
+  workflowConfig: OrgWorkflowConfig;
+  proposalError: string | null;
   lead: Lead;
   workflow: LeadWorkflowRecord & { deadline_info: StageDeadlineInfo };
-  notes: { id: string; content: string; created_at: string; author: string }[];
+  stages: import("./workflow").InstallationStageDefinition[];
+  notes: {
+    id: string;
+    content: string;
+    created_at: string;
+    author: string;
+    avatarPath: string | null;
+  }[];
   activities: {
     id: string;
     event_type: string;
     description: string | null;
     created_at: string;
     actor: string;
+    avatarPath: string | null;
     note: string;
     occurredAt: string;
   }[];
@@ -352,8 +451,8 @@ export const getLead = createServerFn({ method: "GET" })
         .eq("org_id", data.orgId)
         .eq("lead_id", data.leadId)
         .order("created_at", { ascending: false }),
-      getLeadWorkflow(supabase, data.orgId, data.leadId),
-      getOrgWorkflowConfig(supabase, data.orgId),
+      getLeadWorkflow(getSupabaseAdmin(), data.orgId, data.leadId),
+      getOrgWorkflowConfig(getSupabaseAdmin(), data.orgId),
     ]);
 
     if (notesError || activitiesError) {
@@ -361,19 +460,25 @@ export const getLead = createServerFn({ method: "GET" })
       console.error("Lead timeline lookup failed", { code: error?.code, message: error?.message });
       throw new Error("Could not load lead timeline");
     }
-    const actors = await loadActivityActors(supabase, [
+    const actors = await loadActivityProfiles(supabase, [
       ...(notes ?? []).map((n) => n["user_id"] as string | null),
       ...(activities ?? []).map((a) => a["actor_id"] as string | null),
     ]);
 
+    const stages = partnerStageLabels(
+      stagesForWorkflow(workflowConfig, leadWf.workflow_type),
+      leadWf,
+    );
     const deadline_info = calculateStageDeadline({
       installationStage: leadWf.installation_stage,
       stageStartedAt: leadWf.stage_updated_at,
       customDueDate: leadWf.stage_due_date,
-      workflowConfig,
+      workflowConfig: { ...workflowConfig, stages },
     });
 
-    const matchedStatus = workflowConfig.leadStatuses?.find((s) => s.id === (lead as any).status);
+    const matchedStatus = workflowConfig.leadStatuses?.find(
+      (s) => s.id === (lead as unknown as Lead).status,
+    );
 
     const fullLead: Lead = {
       ...(lead as unknown as Lead),
@@ -381,32 +486,40 @@ export const getLead = createServerFn({ method: "GET" })
       stage_updated_at: leadWf.stage_updated_at,
       stage_due_date: leadWf.stage_due_date,
       deadline_info,
-      status_color: matchedStatus?.color,
-      status_label: matchedStatus?.name ?? (lead as any).status,
+      ...(matchedStatus?.color !== undefined ? { status_color: matchedStatus.color } : {}),
+      status_label: matchedStatus?.name ?? (lead as unknown as Lead).status,
     };
 
     return {
       lead: fullLead,
+      workflowOptions: workflowOptions(workflowConfig),
+      workflowConfig,
+      proposalError: proposalStageError(workflowConfig, leadWf),
+      stages,
       workflow: {
         ...leadWf,
         deadline_info,
       },
       notes: (notes ?? []).map((n) => {
+        const author = activityActorProfile(actors, n["user_id"] as string | null);
         return {
           id: n["id"] as string,
           content: n["content"] as string,
           created_at: n["created_at"] as string,
-          author: activityActorLabel(actors, n["user_id"] as string | null),
+          author: author.name,
+          avatarPath: author.avatarPath,
         };
       }),
       activities: (activities ?? [])
         .map((a) => {
+          const actor = activityActorProfile(actors, a["actor_id"] as string | null);
           return {
             id: a["id"] as string,
             event_type: a["event_type"] as string,
             description: (a["description"] as string | null) ?? null,
             created_at: a["created_at"] as string,
-            actor: activityActorLabel(actors, a["actor_id"] as string | null),
+            actor: actor.name,
+            avatarPath: actor.avatarPath,
             ...activityDetails(a["metadata"], a["created_at"] as string),
           };
         })
@@ -421,7 +534,7 @@ export const createLead = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
+    await requireOrgMembership(supabase, userId, data.orgId, "leads.create");
 
     const payload = data.lead;
     const assignedTo = await resolveOwner(supabase, data.orgId, payload.assigned_to || undefined);
@@ -467,7 +580,7 @@ export const updateLead = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
+    await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
 
     const payload = data.lead;
     const assignedTo = await resolveOwner(supabase, data.orgId, payload.assigned_to || undefined);
@@ -515,7 +628,7 @@ export const updateLeadStatus = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
+    await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
 
     const { data: current } = await supabase
       .from("leads")
@@ -560,7 +673,7 @@ export const logLeadActivity = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const membership = await requireOrgMembership(supabase, userId, data.orgId);
+    const membership = await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
     if (!canLogActivity(membership.role))
       throw new Error("Only admin and sales members can log activity");
     const { data: lead, error: leadError } = await supabase
@@ -599,7 +712,7 @@ export const addLeadNote = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
+    await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
 
     const { error } = await supabase.from("lead_notes").insert({
       org_id: data.orgId,
@@ -657,32 +770,39 @@ export const exportLeads = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => filterInput.parse(input))
   .handler(async ({ data, context }): Promise<{ csv: string; count: number }> => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
+    await requireOrgMembership(
+      supabase,
+      userId,
+      data.orgId,
+      data.mode === "inbox" ? "inbox.view" : undefined,
+    );
     const { toCsv, CSV_HEADERS } = await import("@/lib/lead-import");
 
-    let query = supabase
-      .from("leads")
-      .select(LEAD_COLUMNS)
-      .eq("org_id", data.orgId)
-      .is("deleted_at", null);
-    if (data.wonOnly) query = query.eq("status", "won");
-    else if (data.status) query = query.eq("status", data.status);
-    if (data.serviceType) query = query.eq("service_type", data.serviceType);
-    if (data.owner === "unassigned") query = query.is("assigned_to", null);
-    else if (data.owner) query = query.eq("assigned_to", data.owner);
-    if (data.search) {
-      const term = `%${data.search}%`;
-      query = query.or(`name.ilike.${term},email.ilike.${term},phone.ilike.${term}`);
-    }
+    const load = (legacy: boolean) => {
+      let query = supabase
+        .from("leads")
+        .select(LEAD_COLUMNS)
+        .eq("org_id", data.orgId)
+        .is("deleted_at", null);
+      if (data.mode !== "all")
+        query = query.or(leadPlacementFilter(data.mode, data.inboxTab, legacy));
+      if (data.wonOnly) query = query.eq("status", "won");
+      else if (data.status) query = query.eq("status", data.status);
+      if (data.serviceType) query = query.eq("service_type", data.serviceType);
+      if (data.owner === "unassigned") query = query.is("assigned_to", null);
+      else if (data.owner) query = query.eq("assigned_to", data.owner);
+      if (data.search) {
+        const term = `%${data.search}%`;
+        query = query.or(`name.ilike.${term},email.ilike.${term},phone.ilike.${term}`);
+      }
+      return query.order("created_at", { ascending: false }).limit(5000);
+    };
     const [{ data: rows, error }, { data: members }, workflowConfig, leadWorkflows] =
       await Promise.all([
-        query.order("created_at", { ascending: false }).limit(5000),
-        supabase
-          .from("organization_members")
-          .select("user_id")
-          .eq("org_id", data.orgId),
-        getOrgWorkflowConfig(supabase, data.orgId),
-        getOrgLeadWorkflows(supabase, data.orgId),
+        withLeadPlacement(load),
+        supabase.from("organization_members").select("user_id").eq("org_id", data.orgId),
+        getOrgWorkflowConfig(getSupabaseAdmin(), data.orgId),
+        getOrgLeadWorkflows(getSupabaseAdmin(), data.orgId),
       ]);
     if (error) throw new Error("Could not export leads");
 
@@ -706,7 +826,10 @@ export const exportLeads = createServerFn({ method: "POST" })
           installationStage: stage,
           stageStartedAt: wf?.stage_updated_at ?? l.created_at,
           customDueDate: wf?.stage_due_date,
-          workflowConfig,
+          workflowConfig: {
+            ...workflowConfig,
+            stages: stagesForWorkflow(workflowConfig, wf?.workflow_type),
+          },
         });
 
         return [
@@ -753,14 +876,9 @@ export const previewCsvImport = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<CsvPreviewResult> => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
-    const {
-      parseCsv,
-      csvToRecords,
-      normalizeEmail,
-      normalizePhone,
-      CSV_MAX_ROWS,
-    } = await import("@/lib/lead-import");
+    await requireOrgMembership(supabase, userId, data.orgId, "leads.create");
+    const { parseCsv, csvToRecords, normalizeEmail, normalizePhone, CSV_MAX_ROWS } =
+      await import("@/lib/lead-import");
     const { findDuplicateLead } = await import("@/lib/lead-dedupe");
 
     const records = csvToRecords(parseCsv(data.csv));
@@ -903,7 +1021,7 @@ export const importLeads = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<ImportResult> => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
+    await requireOrgMembership(supabase, userId, data.orgId, "leads.create");
     const {
       parseCsv,
       csvToRecords,
@@ -987,7 +1105,10 @@ export const importLeads = createServerFn({ method: "POST" })
       }
       keys.forEach((k) => seen.add(k));
 
-      const source = normalizeSource(lead.source, data.defaultSource ?? "csv-import");
+      const intakeImport = data.defaultSource === "pre-lead";
+      const source = intakeImport
+        ? "pre-lead"
+        : normalizeSource(lead.source, data.defaultSource ?? "crm-import");
       const { data: inserted, error } = await supabase
         .from("leads")
         .insert({
@@ -998,7 +1119,7 @@ export const importLeads = createServerFn({ method: "POST" })
           phone: lead.phone ?? null,
           address: lead.address ?? null,
           service_type: lead.service_type,
-          status: lead.status,
+          status: intakeImport ? "new" : lead.status,
           source,
           estimated_value: lead.estimated_value ?? null,
           notes: lead.notes ?? null,
@@ -1014,7 +1135,7 @@ export const importLeads = createServerFn({ method: "POST" })
       const leadId = inserted["id"] as string;
 
       // Handle installation stage if specified
-      if (rec["installation_stage"]) {
+      if (!intakeImport && rec["installation_stage"]) {
         const rawStage = rec["installation_stage"].toLowerCase().replace(/[\s-]+/g, "_");
         await updateLeadWorkflow({
           admin,

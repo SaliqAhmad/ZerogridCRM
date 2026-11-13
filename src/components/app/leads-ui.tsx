@@ -1,3 +1,4 @@
+import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { useState } from "react";
 import { useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -55,8 +56,8 @@ export function StatusBadge({
   leadStatuses,
 }: {
   status: string;
-  customColor?: string;
-  leadStatuses?: CustomLeadStatusDefinition[];
+  customColor?: string | undefined;
+  leadStatuses?: CustomLeadStatusDefinition[] | undefined;
 }) {
   const match = leadStatuses?.find((s) => s.id === status);
   const colorClass =
@@ -97,23 +98,39 @@ export function OwnerSelect({
   value,
   onChange,
   id,
+  required = false,
+  disabled = false,
 }: {
   orgId: string;
   value: string;
   onChange: (v: string) => void;
   id?: string;
+  required?: boolean;
+  disabled?: boolean;
 }) {
   const { data: members } = useOrgMembers(orgId);
   return (
-    <Select value={value || UNASSIGNED} onValueChange={(v) => onChange(v === UNASSIGNED ? "" : v)}>
+    <Select
+      required={required}
+      disabled={disabled}
+      value={value || (required ? "" : UNASSIGNED)}
+      onValueChange={(v) => onChange(v === UNASSIGNED ? "" : v)}
+    >
       <SelectTrigger id={id}>
-        <SelectValue placeholder="Unassigned" />
+        <SelectValue placeholder={required ? "Choose an owner" : "Unassigned"} />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>
+        {!required && <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>}
         {(members ?? []).map((m) => (
           <SelectItem key={m.user_id} value={m.user_id}>
-            {m.full_name ?? m.email}
+            <span className="inline-flex items-center gap-2">
+              <ProfileAvatar
+                name={m.full_name ?? m.email}
+                path={m.avatar_path}
+                className="size-5 text-xs"
+              />
+              {m.full_name ?? m.email}
+            </span>
           </SelectItem>
         ))}
       </SelectContent>

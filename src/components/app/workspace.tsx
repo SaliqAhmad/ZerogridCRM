@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -11,17 +19,19 @@ import {
   LayoutDashboard,
   ListChecks,
   LogOut,
+  MessagesSquare,
   PanelLeftClose,
   PanelLeftOpen,
-  Search,
   Settings,
   Users,
   Users2,
+  UserRound,
 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionSummary, type Membership, type SessionSummary } from "@/lib/orgs.functions";
 import { getInboxCount } from "@/lib/leads.functions";
+import { getMyTaskCount } from "@/lib/tasks.functions";
 import { readStoredOrgId, storeOrgId } from "@/lib/active-org";
 import { getThemeInlineStyles, resolveOrgTheme } from "@/lib/theme";
 import { ServnLogo } from "@/components/app/logo";
@@ -36,7 +46,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { ALL_PERMISSIONS, type PermissionKey } from "@/lib/permissions";
+import { type PermissionKey } from "@/lib/permissions";
+import { ProfileAvatar } from "@/components/app/profile-avatar";
+import { isProfileQuery } from "@/lib/profile";
+import { WorkspaceSearch } from "./workspace-search";
+import { WorkspaceNotifications } from "./workspace-notifications";
 
 type WorkspaceValue = {
   session: SessionSummary;
@@ -72,6 +86,7 @@ const NAV: NavItem[] = [
   { to: "/proposals", label: "Proposals", icon: FileText, permission: "proposals.view" },
   { to: "/tasks", label: "Tasks", icon: ListChecks },
   { to: "/customers", label: "Customers", icon: Users2 },
+  { to: "/chat", label: "Chat", icon: MessagesSquare },
   { to: "/team", label: "Team", icon: Users, permission: "team.view" },
   { to: "/api-keys", label: "API Keys", icon: KeyRound, permission: "api_keys.manage" },
   { to: "/settings", label: "Settings", icon: Settings, permission: "settings.view" },
@@ -105,6 +120,32 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     gcTime: 15 * 60_000,
     retry: 1,
   });
+
+  const signedInUserId = session?.userId;
+  useEffect(() => {
+    if (!signedInUserId) return;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    function refreshProfiles() {
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        void queryClient.invalidateQueries({ predicate: isProfileQuery });
+      }, 150);
+    }
+    const channel = supabase
+      .channel("workspace-profiles:" + signedInUserId)
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "profiles" },
+        refreshProfiles,
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") refreshProfiles();
+      });
+    return () => {
+      clearTimeout(refreshTimer);
+      void supabase.removeChannel(channel);
+    };
+  }, [queryClient, signedInUserId]);
 
   const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -145,6 +186,14 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     staleTime: 30_000,
   });
   const inboxCount = inboxCountData?.count ?? 0;
+  const fetchTaskCount = useServerFn(getMyTaskCount);
+  const { data: taskCountData } = useQuery({
+    queryKey: ["task-count", activeOrg?.org_id, signedInUserId],
+    queryFn: () =>
+      activeOrg ? fetchTaskCount({ data: { orgId: activeOrg.org_id } }) : { count: 0, unread: 0 },
+    enabled: !!activeOrg?.org_id,
+    refetchInterval: 30_000,
+  });
 
   useEffect(() => {
     if (!activeOrg) return;
@@ -228,9 +277,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
   if (!activeOrg) return null;
 
-  const isAdmin = activeOrg.role === "admin" || activeOrg.custom_role === "admin";
-  const permissions = activeOrg.permissions ?? (isAdmin ? ALL_PERMISSIONS : []);
-  const checkPermission = (key: PermissionKey) => isAdmin || permissions.includes(key);
+  const isAdmin =
+    activeOrg.role === "admin" ||
+    activeOrg.custom_role === "admin" ||
+    activeOrg.custom_role === "super_admin";
+  const permissions = activeOrg.permissions ?? [];
+  const checkPermission = (key: PermissionKey) => permissions.includes(key);
 
   return (
     <WorkspaceContext.Provider
@@ -306,14 +358,23 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             }).map((item) => {
               const Icon = item.icon;
               const active = pathname === item.to || pathname.startsWith(`${item.to}/`);
-              const badgeCount = "showBadge" in item && item.showBadge ? inboxCount : 0;
+              const badgeCount =
+                item.to === "/tasks"
+                  ? (taskCountData?.count ?? 0)
+                  : item.showBadge
+                    ? inboxCount
+                    : 0;
+              const unreadTasks = item.to === "/tasks" ? (taskCountData?.unread ?? 0) : 0;
+              const label = unreadTasks
+                ? item.label + ", " + unreadTasks + " unread assignments"
+                : item.label;
               return (
                 <Link
                   to={item.to}
                   key={item.to}
                   aria-current={active ? "page" : undefined}
-                  aria-label={item.label}
-                  title={item.label}
+                  aria-label={label}
+                  title={label}
                   className={cn(
                     "flex h-10 w-full items-center justify-center gap-3 rounded-md px-3 text-sm font-medium transition-colors cursor-pointer",
                     !sidebarCollapsed && "md:justify-start",
@@ -322,7 +383,15 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                       : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground",
                   )}
                 >
-                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="relative shrink-0">
+                    <Icon className="h-4 w-4" />
+                    {unreadTasks > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-1 -right-1 size-2 rounded-full bg-amber-400"
+                      />
+                    )}
+                  </span>
                   <span className={sidebarCollapsed ? "hidden" : "hidden md:inline"}>
                     {item.label}
                   </span>
@@ -360,9 +429,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                     !sidebarCollapsed && "md:justify-start md:px-3",
                   )}
                 >
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-soft text-xs font-semibold uppercase text-primary">
-                    {session.fullName.slice(0, 2)}
-                  </span>
+                  <ProfileAvatar name={session.fullName} path={session.avatarPath} />
                   <span
                     className={cn(
                       "min-w-0 flex-1",
@@ -379,6 +446,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               <DropdownMenuContent align="start" className="w-56">
                 <DropdownMenuLabel className="truncate">{session.email}</DropdownMenuLabel>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <Link to="/account">
+                    <UserRound className="mr-2 h-4 w-4" /> Account settings
+                  </Link>
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={signOut}>
                   <LogOut className="mr-2 h-4 w-4" />
                   Sign out
@@ -388,8 +460,14 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           </div>
         </aside>
 
-        <main className="min-w-0 flex-1 overflow-y-auto">
-          <header className="flex h-16 items-center justify-between gap-3 border-b border-border bg-card px-4 md:px-8">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <a
+            href="#workspace-content"
+            className="fixed left-4 top-2 z-[100] -translate-y-24 rounded-md bg-primary px-4 py-2 text-primary-foreground focus:translate-y-0"
+          >
+            Skip to page content
+          </a>
+          <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-4 md:px-8">
             <div className="flex min-w-0 items-center gap-3">
               <Button
                 variant="ghost"
@@ -404,25 +482,69 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               <span className="hidden text-muted-foreground sm:inline">/</span>
               <span className="truncate text-sm font-medium">
                 {NAV.find((item) => pathname === item.to || pathname.startsWith(`${item.to}/`))
-                  ?.label ?? "Workspace"}
+                  ?.label ??
+                  (pathname === "/account"
+                    ? "Account settings"
+                    : pathname === "/property-evaluation"
+                      ? "Property estimation"
+                      : "Workspace")}
               </span>
             </div>
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="text-muted-foreground shadow-none"
-            >
-              <Link to="/leads" aria-label="Search leads">
-                <Search />
-                <span className="hidden sm:inline">Search leads</span>
-              </Link>
-            </Button>
+            <div className="flex shrink-0 items-center gap-2">
+              <WorkspaceSearch key={activeOrg.org_id} orgId={activeOrg.org_id} />
+              <WorkspaceNotifications
+                key={`${activeOrg.org_id}:${session.userId}`}
+                orgId={activeOrg.org_id}
+                userId={session.userId}
+                canViewLeads={checkPermission("leads.view")}
+              />
+            </div>
           </header>
-          {children}
-        </main>
+          <main
+            id="workspace-content"
+            tabIndex={-1}
+            className="workspace-content min-h-0 min-w-0 flex-1 overflow-y-auto focus:outline-none"
+          >
+            {children}
+          </main>
+        </div>
       </div>
     </WorkspaceContext.Provider>
+  );
+}
+
+export function StickyPageHeader({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const header = ref.current;
+    const container = header?.closest("main");
+    if (!header || !container) return;
+    const measure = () =>
+      container.style.setProperty(
+        "--page-header-height",
+        `${header.getBoundingClientRect().height + 16}px`,
+      );
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    return () => {
+      observer.disconnect();
+      container.style.removeProperty("--page-header-height");
+    };
+  }, []);
+  return (
+    <header
+      ref={ref}
+      className={cn("workspace-page-header sticky top-0 z-20 bg-card shadow-xs", className)}
+    >
+      {children}
+    </header>
   );
 }
 
@@ -436,13 +558,17 @@ export function PageHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border bg-card px-4 py-6 md:px-8">
+    <StickyPageHeader className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-border px-4 py-4 md:px-8">
       <div className="min-w-0">
-        <h1 className="break-words font-display text-3xl">{title}</h1>
+        <h1 className="break-words font-display text-2xl md:text-3xl">{title}</h1>
         {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
       </div>
-      {action}
-    </div>
+      {action ? (
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 [&>div]:flex-wrap">
+          {action}
+        </div>
+      ) : null}
+    </StickyPageHeader>
   );
 }
 

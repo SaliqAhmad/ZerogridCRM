@@ -57,7 +57,7 @@ function ApiKeysPage() {
   const [name, setName] = useState("");
   const [issuedKey, setIssuedKey] = useState<string | null>(null);
 
-  const { data, isLoading } = useQuery({
+  const { data = [], isLoading } = useQuery({
     queryKey: ["api-keys", activeOrg.org_id],
     queryFn: () => fetchKeys({ data: { orgId: activeOrg.org_id } }),
     enabled: isAdmin,

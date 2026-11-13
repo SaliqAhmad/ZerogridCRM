@@ -1,0 +1,523 @@
+import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  clearMunicipalityCache,
+  fetchAddressSuggestions,
+  fetchParcels,
+  isProspectSchemaMissing,
+  requireParcelAccess,
+} from "./parcels.server";
+import { requireOrgMembership } from "./org.server";
+import { resolveStreetScope } from "./parcel-scope.server";
+vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
+vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
+vi.mock("./parcel-scope.server", async (original) => ({
+  ...(await original<typeof import("./parcel-scope.server")>()),
+  resolveStreetScope: vi.fn(),
+}));
+beforeEach(() => {
+  vi.clearAllMocks();
+  clearMunicipalityCache();
+  vi.mocked(resolveStreetScope).mockResolvedValue({
+    collection: { type: "FeatureCollection", features: [] },
+    truncated: false,
+    retrievedAt: "today",
+    notice: "Street boundary locked",
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+function membership(joined: string | null, status = "active", theme = {}) {
+  const q = (data: unknown) => {
+    const chain = {
+      select: vi.fn(),
+      eq: vi.fn(),
+      maybeSingle: vi.fn().mockResolvedValue({ data, error: null }),
+    };
+    chain.select.mockReturnValue(chain);
+    chain.eq.mockReturnValue(chain);
+    return chain;
+  };
+  const client = {
+    from: vi.fn((table: string) =>
+      q(
+        table === "organization_members" ? { joined_at: joined, role: "sales" } : { status, theme },
+      ),
+    ),
+  } as unknown as SupabaseClient;
+  vi.mocked(getSupabaseAdmin).mockReturnValue(client);
+  return client;
+}
+it("checks read/write permissions before accessing privileged storage", async () => {
+  await requireParcelAccess(membership("today"), "user", "org");
+  expect(requireOrgMembership).toHaveBeenLastCalledWith(
+    expect.anything(),
+    "user",
+    "org",
+    "inbox.view",
+  );
+  await requireParcelAccess(membership("today"), "user", "org", true);
+  expect(requireOrgMembership).toHaveBeenLastCalledWith(
+    expect.anything(),
+    "user",
+    "org",
+    "inbox.qualify",
+  );
+});
+it.each([
+  [null, "active"],
+  ["today", "suspended"],
+])("denies pending memberships and suspended workspaces", async (joined, status) => {
+  await expect(requireParcelAccess(membership(joined, status!), "user", "org")).rejects.toThrow(
+    "active workspace",
+  );
+});
+it("stops immediately when permission resolution fails", async () => {
+  const client = membership("today");
+  vi.mocked(requireOrgMembership).mockRejectedValueOnce(new Error("denied"));
+  await expect(requireParcelAccess(client, "user", "org", true)).rejects.toThrow("denied");
+  expect(client.from).not.toHaveBeenCalled();
+});
+it("does not grant default sales writes if legacy role resolution fell back after a settings read error", async () => {
+  const client = membership("today", "active", { member_roles: { user: "viewer" } });
+  await expect(requireParcelAccess(client, "user", "org", true)).rejects.toThrow("permission");
+  await expect(requireParcelAccess(client, "user", "org", false)).resolves.toBeUndefined();
+});
+it("requires lead-edit permission as well as prospect-write permission for linking", async () => {
+  const client = membership("today", "active", {
+    member_roles: { user: "researcher" },
+    custom_roles: [
+      {
+        id: "researcher",
+        name: "Researcher",
+        baseRole: "sales",
+        permissions: ["inbox.view", "inbox.qualify"],
+      },
+    ],
+  });
+  await expect(requireParcelAccess(client, "user", "org", true)).resolves.toBeUndefined();
+  await expect(requireParcelAccess(client, "user", "org", true, "leads.edit")).rejects.toThrow(
+    "permission",
+  );
+});
+it.each([
+  new Response(JSON.stringify({ error: { code: 400 } })),
+  new Response("failure", { status: 503 }),
+])("reports upstream errors instead of empty property results", async (response) => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
+  await expect(fetchParcels({ mode: "detail", objectId: 1 })).rejects.toThrow(
+    "MassGIS could not respond",
+  );
+});
+it("fails safely on timeout", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new DOMException("timeout", "TimeoutError")));
+  await expect(fetchParcels({ mode: "detail", objectId: 1 })).rejects.toThrow(
+    "MassGIS could not respond",
+  );
+});
+it("resolves a full address to bounded parcels without a statewide attribute scan", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          features: [
+            {
+              attributes: { TOWN_ID: 56 },
+              geometry: {
+                rings: [
+                  [
+                    [-71.4, 42.5],
+                    [-71.3, 42.7],
+                  ],
+                ],
+              },
+            },
+          ],
+        }),
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ candidates: [{ score: 100, location: { x: -71.35, y: 42.6 } }] }),
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ type: "FeatureCollection", features: [] })),
+    );
+  vi.stubGlobal("fetch", fetch);
+  const result = await fetchParcels({
+    mode: "search",
+    town: "Chelmsford",
+    term: "41 Westford St",
+    field: "address",
+    category: "all",
+  });
+  expect(result.notice).toContain("previous search area");
+  const parcelURL = new URL(fetch.mock.calls[2]![0] as string);
+  expect(parcelURL.searchParams.get("geometry")).toBeTruthy();
+  expect(parcelURL.searchParams.get("where")).toContain("TOWN_ID=56");
+  expect(parcelURL.searchParams.get("where")).not.toContain("SITE_ADDR");
+});
+it("does not show parcels for low-confidence geocoder matches", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          features: [
+            {
+              attributes: { TOWN_ID: 56 },
+              geometry: {
+                rings: [
+                  [
+                    [-71.4, 42.5],
+                    [-71.3, 42.7],
+                  ],
+                ],
+              },
+            },
+          ],
+        }),
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ candidates: [{ score: 75, location: { x: -71.35, y: 42.6 } }] }),
+      ),
+    );
+  vi.stubGlobal("fetch", fetch);
+  expect(
+    (
+      await fetchParcels({
+        mode: "search",
+        town: "Chelmsford",
+        term: "Ambiguous",
+        field: "address",
+        category: "all",
+      })
+    ).collection.features,
+  ).toEqual([]);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+it("only treats missing schema codes as unavailable, not permission or connection failures", () => {
+  expect(isProspectSchemaMissing({ code: "PGRST205" })).toBe(true);
+  expect(isProspectSchemaMissing({ code: "42501" })).toBe(false);
+});
+it("bounds suggestions to a municipality and reuses public town metadata for subsequent keystrokes", async () => {
+  const town = {
+    features: [
+      {
+        attributes: { TOWN_ID: 56 },
+        geometry: {
+          rings: [
+            [
+              [-71.4, 42.5],
+              [-71.3, 42.7],
+            ],
+          ],
+        },
+      },
+    ],
+  };
+  const suggestion = {
+    suggestions: [
+      { text: "41 WESTFORD ST, CHELMSFORD, MA", magicKey: "selection", isCollection: false },
+    ],
+  };
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify(town)))
+    .mockResolvedValueOnce(new Response(JSON.stringify(suggestion)))
+    .mockResolvedValueOnce(new Response(JSON.stringify(suggestion)));
+  vi.stubGlobal("fetch", fetch);
+  expect(await fetchAddressSuggestions({ town: "Chelmsford", text: "41 Wes" })).toHaveLength(1);
+  await fetchAddressSuggestions({ town: "Chelmsford", text: "41 West" });
+  expect(fetch).toHaveBeenCalledTimes(3);
+  const params = new URL(fetch.mock.calls[1]![0] as string).searchParams;
+  expect(JSON.parse(params.get("searchExtent")!)).toMatchObject({
+    spatialReference: { wkid: 4326 },
+  });
+  expect(params.get("text")).toBe("41 Wes");
+  expect(params.get("location")).toBeTruthy();
+});
+it("passes the selected suggestion token and full label without appending the town twice", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          features: [
+            {
+              attributes: { TOWN_ID: 56 },
+              geometry: {
+                rings: [
+                  [
+                    [-71.4, 42.5],
+                    [-71.3, 42.7],
+                  ],
+                ],
+              },
+            },
+          ],
+        }),
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              score: 100,
+              location: { x: -71.35, y: 42.6 },
+              attributes: { Addr_type: "StreetName" },
+            },
+          ],
+        }),
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ type: "FeatureCollection", features: [] })),
+    );
+  vi.stubGlobal("fetch", fetch);
+  const result = await fetchParcels({
+    mode: "search",
+    town: "Chelmsford",
+    term: "WESTFORD ST, CHELMSFORD, MA",
+    magicKey: "selected-address",
+    field: "address",
+    category: "all",
+  });
+  const params = new URL(fetch.mock.calls[1]![0] as string).searchParams;
+  expect(params.get("magicKey")).toBe("selected-address");
+  expect(params.get("SingleLine")).toBe("WESTFORD ST, CHELMSFORD, MA");
+  expect(resolveStreetScope).toHaveBeenCalledWith(
+    "WESTFORD ST",
+    "Chelmsford",
+    expect.objectContaining({ townId: 56 }),
+    expect.any(AbortSignal),
+  );
+  expect(result.notice).toBe("Street boundary locked");
+});
+it("suggestion outages have a manual-entry fallback message", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+  await expect(fetchAddressSuggestions({ town: "Chelmsford", text: "41 Wes" })).rejects.toThrow(
+    "Enter a full address",
+  );
+});
+it("retries street labels when composite-locator suggestion tokens return no candidates", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          features: [
+            {
+              attributes: { TOWN_ID: 56 },
+              geometry: {
+                rings: [
+                  [
+                    [-71.4, 42.5],
+                    [-71.3, 42.7],
+                  ],
+                ],
+              },
+            },
+          ],
+        }),
+      ),
+    )
+    .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [] })))
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              score: 100,
+              location: { x: -71.35, y: 42.6 },
+              attributes: { Addr_type: "StreetName" },
+            },
+          ],
+        }),
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ type: "FeatureCollection", features: [] })),
+    );
+  vi.stubGlobal("fetch", fetch);
+  const result = await fetchParcels({
+    mode: "search",
+    town: "Chelmsford",
+    term: "WESTFORD ST, CHELMSFORD, MA",
+    magicKey: "expired-token",
+    field: "address",
+    category: "all",
+  });
+  const fallback = new URL(fetch.mock.calls[2]![0] as string);
+  expect(fallback.searchParams.has("magicKey")).toBe(false);
+  expect(result.notice).toBe("Street boundary locked");
+});
+it("locks only the exact matched footprint and loads all condo assessments rather than the first nearby house", async () => {
+  const geometry = {
+    type: "Polygon",
+    coordinates: [
+      [
+        [-71.36, 42.6],
+        [-71.35, 42.6],
+        [-71.35, 42.61],
+        [-71.36, 42.61],
+        [-71.36, 42.6],
+      ],
+    ],
+  };
+  const feature = (id: number, address: string, loc: string) => ({
+    type: "Feature",
+    geometry,
+    properties: { OBJECTID: id, TOWN_ID: 56, LOC_ID: loc, PROP_ID: String(id), SITE_ADDR: address },
+  });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          features: [
+            {
+              attributes: { TOWN_ID: 56 },
+              geometry: {
+                rings: [
+                  [
+                    [-71.4, 42.5],
+                    [-71.3, 42.7],
+                  ],
+                ],
+              },
+            },
+          ],
+        }),
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ candidates: [{ score: 100, location: { x: -71.35, y: 42.6 } }] }),
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          type: "FeatureCollection",
+          features: [
+            feature(1, "43 WESTFORD ST", "neighbor"),
+            feature(2, "41 WESTFORD ST #A", "correct"),
+          ],
+        }),
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          type: "FeatureCollection",
+          features: [
+            feature(2, "41 WESTFORD ST #A", "correct"),
+            feature(3, "41 WESTFORD ST #B", "correct"),
+          ],
+        }),
+      ),
+    );
+  vi.stubGlobal("fetch", fetch);
+  const result = await fetchParcels({
+    mode: "search",
+    town: "Chelmsford",
+    term: "41 Westford Street",
+    field: "address",
+    category: "all",
+  });
+  expect(result.scope?.kind).toBe("address");
+  expect(result.collection.features.map((f) => f.properties.objectId)).toEqual([2, 3]);
+});
+it("requires confirmation rather than locking unrelated nearby properties when an address cannot be matched", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          features: [
+            {
+              attributes: { TOWN_ID: 56 },
+              geometry: {
+                rings: [
+                  [
+                    [-71.4, 42.5],
+                    [-71.3, 42.7],
+                  ],
+                ],
+              },
+            },
+          ],
+        }),
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ candidates: [{ score: 100, location: { x: -71.35, y: 42.6 } }] }),
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              geometry: {
+                type: "Polygon",
+                coordinates: [
+                  [
+                    [-71.36, 42.6],
+                    [-71.35, 42.6],
+                    [-71.35, 42.61],
+                    [-71.36, 42.6],
+                  ],
+                ],
+              },
+              properties: {
+                OBJECTID: 1,
+                TOWN_ID: 56,
+                LOC_ID: "nearby",
+                PROP_ID: "1",
+                SITE_ADDR: "43 WESTFORD ST",
+              },
+            },
+          ],
+        }),
+      ),
+    );
+  vi.stubGlobal("fetch", fetch);
+  const result = await fetchParcels({
+    mode: "search",
+    town: "Chelmsford",
+    term: "41 Westford Street",
+    field: "address",
+    category: "all",
+  });
+  expect(result.scope).toBeUndefined();
+  expect(result.requiresParcelChoice).toBe(true);
+});
+
+it("suggests statewide locations without a separate town lookup", async () => {
+  const mock = vi.fn().mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        suggestions: [{ text: "HERITAGE DR, WOBURN, MA, 01801", magicKey: "w" }],
+      }),
+    ),
+  );
+  vi.stubGlobal("fetch", mock);
+  expect(await fetchAddressSuggestions({ town: "", text: "Heritage Dr, Woburn" })).toEqual([
+    { text: "HERITAGE DR, WOBURN, MA, 01801", magicKey: "w" },
+  ]);
+  expect(mock).toHaveBeenCalledTimes(1);
+  const url = new URL(mock.mock.calls[0]![0]);
+  expect(url.pathname).toContain("/suggest");
+  expect(url.searchParams.get("text")).toBe("Heritage Dr, Woburn");
+  expect(JSON.parse(url.searchParams.get("searchExtent")!).spatialReference.wkid).toBe(4326);
+});

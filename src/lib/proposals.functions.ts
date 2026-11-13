@@ -1,3 +1,5 @@
+import { canViewFinances } from "./financial-access.server";
+import { customerSettings, customerCatalog, customerQuote } from "./financial-access";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -14,9 +16,12 @@ import {
   getOrgProposalById,
   saveOrgProposal,
   deleteOrgProposal,
+  loadProposalLead,
 } from "@/lib/proposals.server";
 import { getOrgAccessConfig, saveOrgAccessConfig } from "@/lib/roles.server";
 import type { Equipment, Quote, Settings } from "@/lib/proposals/types";
+import { proposalStageError } from "./workflow";
+import { getLeadWorkflow, getOrgWorkflowConfig } from "./workflow.server";
 
 export const getProposalSettings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -25,7 +30,10 @@ export const getProposalSettings = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.view");
     const admin = getSupabaseAdmin();
-    return getOrgProposalSettings(admin, data.orgId);
+    const settings = await getOrgProposalSettings(admin, data.orgId);
+    return (await canViewFinances(supabase, userId, data.orgId))
+      ? settings
+      : customerSettings(settings);
   });
 
 export const saveProposalSettings = createServerFn({ method: "POST" })
@@ -52,7 +60,10 @@ export const getProposalCatalog = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.view");
     const admin = getSupabaseAdmin();
-    return getOrgProposalCatalog(admin, data.orgId);
+    const catalog = await getOrgProposalCatalog(admin, data.orgId);
+    return (await canViewFinances(supabase, userId, data.orgId))
+      ? catalog
+      : customerCatalog(catalog, await getOrgProposalSettings(admin, data.orgId));
   });
 
 export const createEquipment = createServerFn({ method: "POST" })
@@ -77,7 +88,7 @@ export const createEquipment = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.manage_catalog");
     const admin = getSupabaseAdmin();
-    return addCustomEquipment(admin, data.orgId, data.item);
+    return addCustomEquipment(admin, data.orgId, { ...data.item, btu: data.item.btu ?? null });
   });
 
 export const updateEquipment = createServerFn({ method: "POST" })
@@ -124,7 +135,10 @@ export const listProposals = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.view");
     const admin = getSupabaseAdmin();
-    return getOrgProposals(admin, data.orgId);
+    const quotes = await getOrgProposals(admin, data.orgId);
+    if (await canViewFinances(supabase, userId, data.orgId)) return quotes;
+    const settings = await getOrgProposalSettings(admin, data.orgId);
+    return quotes.map((q) => customerQuote(q, settings));
   });
 
 export const getProposal = createServerFn({ method: "GET" })
@@ -141,7 +155,10 @@ export const getProposal = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.view");
     const admin = getSupabaseAdmin();
-    return getOrgProposalById(admin, data.orgId, data.proposalId);
+    const quote = await getOrgProposalById(admin, data.orgId, data.proposalId);
+    return !quote || (await canViewFinances(supabase, userId, data.orgId))
+      ? quote
+      : customerQuote(quote, await getOrgProposalSettings(admin, data.orgId));
   });
 
 export const saveProposal = createServerFn({ method: "POST" })
@@ -159,7 +176,32 @@ export const saveProposal = createServerFn({ method: "POST" })
     // Server-side authorization check: user must have proposals.create permission (or explicit admin grant)
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.create");
     const admin = getSupabaseAdmin();
-    return saveOrgProposal(admin, data.orgId, data.quote as unknown as Quote, userId);
+    const financial = await canViewFinances(supabase, userId, data.orgId);
+    let quote = data.quote as unknown as Quote;
+    if (!financial) {
+      const catalog = await getOrgProposalCatalog(admin, data.orgId);
+      const settings = await getOrgProposalSettings(admin, data.orgId);
+      quote = {
+        ...quote,
+        tiers: quote.tiers.map((tier) => ({
+          ...tier,
+          items: tier.items.map((item) => {
+            const equipment = catalog.equipment.find((e) => e.id === item.refId);
+            const addon = catalog.addons.find((a) => a.id === item.refId);
+            const cost =
+              item.kind === "equipment" && equipment
+                ? (catalog.costOverrides[equipment.id] ?? equipment.cost)
+                : item.kind === "addon" && addon
+                  ? addon.cost
+                  : 0;
+            return { ...item, unitCost: cost, fixedPrice: item.fixedPrice ?? item.unitCost };
+          }),
+        })),
+      };
+      const saved = await saveOrgProposal(admin, data.orgId, quote, userId);
+      return customerQuote(saved, settings);
+    }
+    return saveOrgProposal(admin, data.orgId, quote, userId);
   });
 
 export const deleteProposal = createServerFn({ method: "POST" })
@@ -225,13 +267,12 @@ export const getLeadProposalContext = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.view");
 
-    const { data: lead, error } = await supabase
-      .from("leads")
-      .select("id, name, email, phone, address, estimated_value, service_type, notes")
-      .eq("org_id", data.orgId)
-      .eq("id", data.leadId)
-      .maybeSingle();
-
-    if (error || !lead) return null;
-    return lead;
+    const admin = getSupabaseAdmin();
+    const [lead, workflow, config] = await Promise.all([
+      loadProposalLead(admin, data.orgId, data.leadId),
+      getLeadWorkflow(admin, data.orgId, data.leadId),
+      getOrgWorkflowConfig(admin, data.orgId),
+    ]);
+    if (!lead) return null;
+    return { ...lead, proposalError: proposalStageError(config, workflow) };
   });

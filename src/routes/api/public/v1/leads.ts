@@ -129,7 +129,7 @@ export const Route = createFileRoute("/api/public/v1/leads")({
             });
           }
           const lead = parsed.data;
-          const source = normalizeSource(lead.source, "api");
+          const source = normalizeSource(lead.source, "inquiry");
 
           const existingId = await findDuplicateLead(admin, orgId, lead.email, lead.phone);
           if (existingId) {

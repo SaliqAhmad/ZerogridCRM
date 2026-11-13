@@ -10,7 +10,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 9K Universal 1W-Cassette 230V-454B",
   "btu": 9000,
   "list": 3871.0,
-  "cost": 1548.4
+  "cost": 0
  },
  {
   "id": "BMS500-AAU012-1AHZXD",
@@ -20,7 +20,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 12K Universal 1W-Cassette 230V-454B",
   "btu": 12000,
   "list": 3971.0,
-  "cost": 1588.4
+  "cost": 0
  },
  {
   "id": "BMS500-AAU018-1AHZXD",
@@ -30,7 +30,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 18K Universal 1W-Cassette 230V-454B",
   "btu": 18000,
   "list": 4024.0,
-  "cost": 1609.6
+  "cost": 0
  },
  {
   "id": "BMS500-AAS012-0AHWXD",
@@ -40,7 +40,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 12K Single Zone Wall Mount 115V-454B",
   "btu": 12000,
   "list": 1517.0,
-  "cost": 606.8
+  "cost": 0
  },
  {
   "id": "BMS500-AAS012-0CSXRD",
@@ -50,7 +50,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 12K Single Zone CS Regular 115V-454B",
   "btu": 12000,
   "list": 2479.0,
-  "cost": 991.6
+  "cost": 0
  },
  {
   "id": "BMS500-AAU009-1AHWXD",
@@ -60,7 +60,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 9K Universal Wall Mount 230V-454B",
   "btu": 9000,
   "list": 1395.0,
-  "cost": 558.0
+  "cost": 0
  },
  {
   "id": "BMS500-AAU012-1AHWXD",
@@ -70,7 +70,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 12K Universal Wall Mount 230V-454B",
   "btu": 12000,
   "list": 1600.0,
-  "cost": 640.0
+  "cost": 0
  },
  {
   "id": "BMS500-AAU018-1AHWXD",
@@ -80,7 +80,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 18K Universal Wall Mount 230V-454B",
   "btu": 18000,
   "list": 2021.0,
-  "cost": 808.4
+  "cost": 0
  },
  {
   "id": "BMS500-AAU024-1AHWXD",
@@ -90,7 +90,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 24K Universal Wall Mount 230V-454B",
   "btu": 24000,
   "list": 2374.0,
-  "cost": 949.6
+  "cost": 0
  },
  {
   "id": "BMS500-AAU006-1AHWXD",
@@ -100,7 +100,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 6K Universal Wall Mount 230V-454B",
   "btu": 6000,
   "list": 1193.0,
-  "cost": 477.2
+  "cost": 0
  },
  {
   "id": "BMS500-AAU030-1AHWXD",
@@ -110,7 +110,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 30K Single Zone Wall Mount 230V-454B",
   "btu": 30000,
   "list": 2526.0,
-  "cost": 1010.4
+  "cost": 0
  },
  {
   "id": "BMS500-AAS030-1CSXRD",
@@ -120,7 +120,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 30K Single Zone CS Regular 230V-454B",
   "btu": 30000,
   "list": 4996.0,
-  "cost": 1998.4
+  "cost": 0
  },
  {
   "id": "BMS500-AAU036-1AHWXD",
@@ -130,7 +130,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 36K Single Zone Wall Mount 230V-454B",
   "btu": 36000,
   "list": 2671.0,
-  "cost": 1068.4
+  "cost": 0
  },
  {
   "id": "BMS500-AAS036-1CSXRD",
@@ -140,7 +140,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 36K Single Zone CS Regular 230V-454B",
   "btu": 36000,
   "list": 6314.0,
-  "cost": 2525.6
+  "cost": 0
  },
  {
   "id": "BMS500-AAU024-1AHCXD",
@@ -150,7 +150,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 24K Universal 4W-Cassette 230V-454B",
   "btu": 24000,
   "list": 3484.0,
-  "cost": 1393.6
+  "cost": 0
  },
  {
   "id": "BMS500-AAU036-1AHCXD",
@@ -160,7 +160,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 36K Universal 4W-Cassette 230V-454B",
   "btu": 36000,
   "list": 4236.0,
-  "cost": 1694.4
+  "cost": 0
  },
  {
   "id": "BMS500-AAU048-1AHCXD",
@@ -170,7 +170,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 48K Universal 4W-Cassette 230V-454B",
   "btu": 48000,
   "list": 4764.0,
-  "cost": 1905.6
+  "cost": 0
  },
  {
   "id": "BMS500-AAS009-1CSXRD",
@@ -180,7 +180,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 9K Single Zone CS Regular 230V-454B",
   "btu": 9000,
   "list": 2191.0,
-  "cost": 876.4
+  "cost": 0
  },
  {
   "id": "BMS500-AAS012-1CSXRD",
@@ -190,7 +190,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 12K Single Zone CS Regular 230V-454B",
   "btu": 12000,
   "list": 2390.0,
-  "cost": 956.0
+  "cost": 0
  },
  {
   "id": "BMS500-AAS018-1CSXRD",
@@ -200,7 +200,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 18K Single Zone CS Regular 230V-454B",
   "btu": 18000,
   "list": 3385.0,
-  "cost": 1354.0
+  "cost": 0
  },
  {
   "id": "BMS500-AAS024-1CSXRD",
@@ -210,7 +210,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 24K Single Zone CS Regular 230V-454B",
   "btu": 24000,
   "list": 3961.0,
-  "cost": 1584.4
+  "cost": 0
  },
  {
   "id": "BMS500-AAS009-1CSXHD",
@@ -220,7 +220,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 9K Single Zone CS MP 230V-454B",
   "btu": 9000,
   "list": 3072.0,
-  "cost": 1228.8
+  "cost": 0
  },
  {
   "id": "BMS500-AAS012-1CSXHD",
@@ -230,7 +230,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 12K Single Zone CS MP 230V-454B",
   "btu": 12000,
   "list": 3305.0,
-  "cost": 1322.0
+  "cost": 0
  },
  {
   "id": "BMS500-AAS018-1CSXHD",
@@ -240,7 +240,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 18K Single Zone CS MP 230V-454B",
   "btu": 18000,
   "list": 4599.0,
-  "cost": 1839.6
+  "cost": 0
  },
  {
   "id": "BMS500-AAS024-1CSXHD",
@@ -250,7 +250,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 24K Single Zone CS MP 230V-454B",
   "btu": 24000,
   "list": 5297.0,
-  "cost": 2118.8
+  "cost": 0
  },
  {
   "id": "BMS500-AAS036-1CSXLD",
@@ -260,7 +260,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 36K Single Zone CS LC 230V-454B",
   "btu": 36000,
   "list": 8063.0,
-  "cost": 3225.2
+  "cost": 0
  },
  {
   "id": "BMS500-AAS048-1CSXLD",
@@ -270,7 +270,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 48K Single Zone CS LC 230V-454B",
   "btu": 48000,
   "list": 10424.0,
-  "cost": 4169.6
+  "cost": 0
  },
  {
   "id": "BMS500-AAS060-1CSXLD",
@@ -280,7 +280,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 60K Single Zone CS LC 230V-454B",
   "btu": 60000,
   "list": 11401.0,
-  "cost": 4560.4
+  "cost": 0
  },
  {
   "id": "BMS500-AAM018-1CSXRD",
@@ -290,7 +290,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 18K Multi Zone CS Regular 230V-454B",
   "btu": 18000,
   "list": 3540.0,
-  "cost": 1416.0
+  "cost": 0
  },
  {
   "id": "BMS500-AAM027-1CSXRD",
@@ -300,7 +300,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 27K Multi Zone CS Regular 230V-454B",
   "btu": 27000,
   "list": 4192.0,
-  "cost": 1676.8
+  "cost": 0
  },
  {
   "id": "BMS500-AAM036-1CSXRD",
@@ -310,7 +310,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 36K Multi Zone CS Regular 230V-454B",
   "btu": 36000,
   "list": 6857.0,
-  "cost": 2742.8
+  "cost": 0
  },
  {
   "id": "BMS500-AAM048-1CSXRD",
@@ -320,7 +320,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 48K Multi Zone CS Regular 230V-454B",
   "btu": 48000,
   "list": 8913.0,
-  "cost": 3565.2
+  "cost": 0
  },
  {
   "id": "BMS500-AAM018-1CSXHD",
@@ -330,7 +330,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 18K Multi Zone CS MP 230V-454B",
   "btu": 18000,
   "list": 6435.0,
-  "cost": 2574.0
+  "cost": 0
  },
  {
   "id": "BMS500-AAM027-1CSXHD",
@@ -340,7 +340,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 27K Multi Zone CS MP 230V-454B",
   "btu": 27000,
   "list": 7450.0,
-  "cost": 2980.0
+  "cost": 0
  },
  {
   "id": "BMS500-AAM036-1CSXHD",
@@ -350,7 +350,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 36K Multi Zone CS MP 230V-454B",
   "btu": 36000,
   "list": 10350.0,
-  "cost": 4140.0
+  "cost": 0
  },
  {
   "id": "BMS500-AAM048-1CSXHD",
@@ -360,7 +360,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 48K Multi Zone CS MP 230V-454B",
   "btu": 48000,
   "list": 11629.0,
-  "cost": 4651.6
+  "cost": 0
  },
  {
   "id": "BMS-RCG-XXD",
@@ -370,7 +370,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS Accessory 4W-CST Grille 24K,36K,48K",
   "btu": 24000,
   "list": 603.0,
-  "cost": 241.2
+  "cost": 0
  },
  {
   "id": "BMS-WT2-XXD",
@@ -380,7 +380,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS Accessory Tstat Duct_Cassette 120N",
   "btu": null,
   "list": 402.0,
-  "cost": 160.8
+  "cost": 0
  },
  {
   "id": "BMS-CCG-XXD",
@@ -390,7 +390,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "Compact Cassette Grille (9K, 12K & 18K)",
   "btu": 9000,
   "list": 380.0,
-  "cost": 152.0
+  "cost": 0
  },
  {
   "id": "BMS500-AAU009-1AHDXD",
@@ -400,7 +400,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 9kBtu Ducted IDU 208-230V-454B",
   "btu": 9000,
   "list": 2016.0,
-  "cost": 806.4
+  "cost": 0
  },
  {
   "id": "BMS500-AAU012-1AHDXD",
@@ -410,7 +410,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 12kBtu Ducted IDU 208-230V-454B",
   "btu": 12000,
   "list": 2067.0,
-  "cost": 826.8
+  "cost": 0
  },
  {
   "id": "BMS500-AAU018-1AHDXD",
@@ -420,7 +420,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 18kBtu Ducted IDU 208-230V-454B",
   "btu": 18000,
   "list": 2640.0,
-  "cost": 1056.0
+  "cost": 0
  },
  {
   "id": "BMS500-AAU024-1AHDXD",
@@ -430,7 +430,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 24kBtu Ducted IDU 208-230V-454B",
   "btu": 24000,
   "list": 3090.0,
-  "cost": 1236.0
+  "cost": 0
  },
  {
   "id": "BMS500-AAU036-1AHDXD",
@@ -440,7 +440,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 36kBtu Ducted IDU 208-230V-454B",
   "btu": 36000,
   "list": 3803.0,
-  "cost": 1521.2
+  "cost": 0
  },
  {
   "id": "BMS500-AAU048-1AHDXD",
@@ -450,7 +450,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 48kBtu Ducted IDU 208-230V-454B",
   "btu": 48000,
   "list": 4113.0,
-  "cost": 1645.2
+  "cost": 0
  },
  {
   "id": "BMS500-AAU060-1AHDXD",
@@ -460,7 +460,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 60kBtu Ducted IDU 208-230V-454B",
   "btu": 60000,
   "list": 5740.0,
-  "cost": 2296.0
+  "cost": 0
  },
  {
   "id": "BMS500-AAU009-1AHCXD",
@@ -470,7 +470,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 9kBTU Universal 4W-Cassette 230V-454B",
   "btu": 9000,
   "list": 1956.0,
-  "cost": 782.4
+  "cost": 0
  },
  {
   "id": "BMS500-AAU012-1AHCXD",
@@ -480,7 +480,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 12kBTU Univer. 4W-Cassette 230V-454B",
   "btu": 12000,
   "list": 2221.0,
-  "cost": 888.4
+  "cost": 0
  },
  {
   "id": "BMS500-AAU018-1AHCXD",
@@ -490,7 +490,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "MS 18kBTU Univer. 4W-Cassette 230V-454B",
   "btu": 18000,
   "list": 2717.0,
-  "cost": 1086.8
+  "cost": 0
  },
  {
   "id": "BMS-DRY-XXD",
@@ -500,7 +500,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "24V Interface Gen 4",
   "btu": null,
   "list": 709.0,
-  "cost": 283.6
+  "cost": 0
  },
  {
   "id": "BGH97M060B3A",
@@ -510,7 +510,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "BGH97M060B3A 97% GAS W/ECM (MULTI) R454B",
   "btu": 60000,
   "list": 5431.0,
-  "cost": 1974.91
+  "cost": 0
  },
  {
   "id": "BGH97M080B3A",
@@ -520,7 +520,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "BGH97M080B3A 97% GAS W/ECM (MULTI) R454B",
   "btu": 80000,
   "list": 5595.0,
-  "cost": 2034.55
+  "cost": 0
  },
  {
   "id": "BGH97M080C4A",
@@ -530,7 +530,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "BGH97M080C4A 97% GAS W/ECM (MULTI) R454B",
   "btu": 80000,
   "list": 6090.0,
-  "cost": 2214.55
+  "cost": 0
  },
  {
   "id": "BGH97M100C5A",
@@ -540,7 +540,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "BGH97M100C5A 97% GAS W/ECM (MULTI) R454B",
   "btu": 100000,
   "list": 6374.0,
-  "cost": 2317.82
+  "cost": 0
  },
  {
   "id": "BGH97M100D5A",
@@ -550,7 +550,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "BGH97M100D5A 97% GAS W/ECM (MULTI) R454B",
   "btu": 100000,
   "list": 6611.0,
-  "cost": 2404.0
+  "cost": 0
  },
  {
   "id": "BGH97M120D5A",
@@ -560,7 +560,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "BGH97M120D5A 97% GAS W/ECM (MULTI) R454B",
   "btu": 120000,
   "list": 7083.0,
-  "cost": 2575.64
+  "cost": 0
  },
  {
   "id": "BMAC2430BBTA",
@@ -570,7 +570,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "BMAC2430BBTA 2T CASED COIL (17.5\") R454B",
   "btu": null,
   "list": 1915.0,
-  "cost": 696.36
+  "cost": 0
  },
  {
   "id": "BMAC3036BBTA",
@@ -580,7 +580,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "BMAC3036BBTA 3T CASED COIL (17.5\") R454B",
   "btu": null,
   "list": 1969.0,
-  "cost": 716.0
+  "cost": 0
  },
  {
   "id": "BMAC4248BBTA",
@@ -590,7 +590,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "BMAC4248BBTA 4 TON CASED COIL (17.5\") R454B",
   "btu": null,
   "list": 2405.0,
-  "cost": 874.55
+  "cost": 0
  },
  {
   "id": "BMAC4248CBTA",
@@ -600,7 +600,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "BMAC4248CBTA 4 TON CASED COIL (21\") R454B",
   "btu": null,
   "list": 2648.0,
-  "cost": 962.91
+  "cost": 0
  },
  {
   "id": "BMAC4248DBTA",
@@ -610,7 +610,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "BMAC4248DBTA 4 TON CASED COIL (24.5\") R454B",
   "btu": null,
   "list": 2733.0,
-  "cost": 993.82
+  "cost": 0
  },
  {
   "id": "BMAC4860CBTA",
@@ -620,7 +620,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "BMAC4860CBTA 5 TON CASED COIL (21\") R454B",
   "btu": null,
   "list": 3016.0,
-  "cost": 1096.73
+  "cost": 0
  },
  {
   "id": "BMAC4860DBTA",
@@ -630,7 +630,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "BMAC4860DBTA 5 TON CASED COIL (24.5\") R454B",
   "btu": null,
   "list": 3037.0,
-  "cost": 1104.36
+  "cost": 0
  },
  {
   "id": "BOHA-24MTB-M18S",
@@ -640,7 +640,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "BOHA-24MTB-M18S EDGE MAX 2 TON COND R454",
   "btu": 24000,
   "list": 6169.0,
-  "cost": 2243.27
+  "cost": 0
  },
  {
   "id": "BOHA-36MTB-M18S",
@@ -650,7 +650,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "BOHA-36MTB-M18S EDGE MAX 3 TON COND R454",
   "btu": 36000,
   "list": 7381.0,
-  "cost": 2684.0
+  "cost": 0
  },
  {
   "id": "ASUH07KPAS",
@@ -660,7 +660,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "ASUH07KPAS 7k BTU WALL UNIT",
   "btu": 7000,
   "list": 1156.98,
-  "cost": 532.48
+  "cost": 0
  },
  {
   "id": "ASUH09KPAS",
@@ -670,7 +670,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "ASUH09KPAS 3/4 TON WALL UNIT",
   "btu": 9000,
   "list": 1189.0,
-  "cost": 547.21
+  "cost": 0
  },
  {
   "id": "ASUH12KPAS",
@@ -680,7 +680,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "ASUH12KPAS 1 TON WALL UNIT",
   "btu": 12000,
   "list": 1279.0,
-  "cost": 588.63
+  "cost": 0
  },
  {
   "id": "ASUH15KPAS",
@@ -690,7 +690,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "ASUH15KPAS 1-1/4 TON WALL UNIT",
   "btu": 15000,
   "list": 1496.0,
-  "cost": 688.5
+  "cost": 0
  },
  {
   "id": "ASUH18KPAS",
@@ -700,7 +700,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "ASUH18KPAS 1-1/2 TON WALL UNIT",
   "btu": 18000,
   "list": 2077.0,
-  "cost": 955.89
+  "cost": 0
  },
  {
   "id": "ASUH24KPAS",
@@ -710,7 +710,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "ASUH24KPAS 2 TON WALL UNIT",
   "btu": 24000,
   "list": 2243.0,
-  "cost": 1032.29
+  "cost": 0
  },
  {
   "id": "AOUH18KWAH2",
@@ -720,7 +720,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "AOUH18KWAH2 1-1/2 TON FLEX INVERTER OTDR",
   "btu": 18000,
   "list": 5200.98,
-  "cost": 2393.64
+  "cost": 0
  },
  {
   "id": "AOUH24KWAH3",
@@ -730,7 +730,7 @@ export const EQUIPMENT: Equipment[] = [
   "description": "AOUH24KWAH3 2 TON FLEX INVERTER OTDR",
   "btu": 24000,
   "list": 6122.98,
-  "cost": 2817.97
+  "cost": 0
  },
  {
   "id": "AOUH36KWAH4",
@@ -740,6 +740,6 @@ export const EQUIPMENT: Equipment[] = [
   "description": "AOUH36KWAH4 3 TON FLEX INVERTER OTDR",
   "btu": 36000,
   "list": 8507.0,
-  "cost": 3915.15
+  "cost": 0
  }
 ];

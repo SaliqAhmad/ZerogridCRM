@@ -14,9 +14,7 @@ export type RoleWithCount = RoleDefinition & {
   memberCount: number;
 };
 
-const permissionSchema = z.enum(
-  ALL_PERMISSIONS as [PermissionKey, ...PermissionKey[]],
-);
+const permissionSchema = z.enum(ALL_PERMISSIONS as [PermissionKey, ...PermissionKey[]]);
 
 export const listRoles = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -27,10 +25,7 @@ export const listRoles = createServerFn({ method: "GET" })
 
     const [config, { data: members }] = await Promise.all([
       getOrgAccessConfig(supabase, data.orgId),
-      supabase
-        .from("organization_members")
-        .select("user_id, role")
-        .eq("org_id", data.orgId),
+      supabase.from("organization_members").select("user_id, role").eq("org_id", data.orgId),
     ]);
 
     // Count how many members are assigned to each role
@@ -63,8 +58,15 @@ export const createRole = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<{ ok: boolean; roleId: string }> => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "settings.manage_roles");
+    const actor = await requireOrgMembership(supabase, userId, data.orgId, "settings.manage_roles");
 
+    if (data.role.baseRole === "admin" && actor.role !== "admin")
+      throw new Error("Only admins can create administrator roles.");
+    if (
+      actor.customRoleId !== "super_admin" &&
+      data.role.permissions.some((p) => !actor.permissions.includes(p))
+    )
+      throw new Error("You cannot grant permissions you do not have.");
     const config = await getOrgAccessConfig(supabase, data.orgId);
 
     // Generate unique slug id
@@ -111,17 +113,25 @@ export const updateRole = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<{ ok: boolean }> => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "settings.manage_roles");
+    const actor = await requireOrgMembership(supabase, userId, data.orgId, "settings.manage_roles");
 
     const config = await getOrgAccessConfig(supabase, data.orgId);
     const roleIndex = config.custom_roles.findIndex((r) => r.id === data.roleId);
 
     if (roleIndex === -1) throw new Error("Role not found");
+    if (data.roleId === "super_admin" && actor.customRoleId !== "super_admin")
+      throw new Error("Only a Super Admin can manage this role.");
+    if (
+      actor.customRoleId !== "super_admin" &&
+      data.updates.permissions?.some((p) => !actor.permissions.includes(p))
+    )
+      throw new Error("You cannot grant permissions you do not have.");
 
     const existingRole = config.custom_roles[roleIndex];
+    if (!existingRole) throw new Error("Role not found");
 
     // Admin role must maintain core admin and role permissions to prevent lock-out
-    let nextPermissions = data.updates.permissions ?? existingRole.permissions;
+    const nextPermissions = data.updates.permissions ?? existingRole.permissions;
     if (existingRole.id === "admin") {
       const requiredAdmin: PermissionKey[] = [
         "settings.view",

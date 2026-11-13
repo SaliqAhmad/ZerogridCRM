@@ -55,6 +55,8 @@ function download(name: string, text: string) {
 }
 
 export type LeadFilters = {
+  mode?: "pipeline" | "inbox" | "all";
+  inboxTab?: "pending" | "archived" | "all";
   search?: string;
   status?: LeadStatus;
   serviceType?: ServiceType;
@@ -92,7 +94,7 @@ export function ImportLeadsDialog({
   orgId,
   buttonLabel = "Import CSV",
   title = "Import Leads from CSV",
-  defaultSource = "csv-import",
+  defaultSource = "crm-import",
 }: {
   orgId: string;
   buttonLabel?: string;
@@ -287,9 +289,7 @@ export function ImportLeadsDialog({
                       }
                     >
                       <TableCell className="font-mono text-xs">{r.rowNumber}</TableCell>
-                      <TableCell className="font-medium text-xs">
-                        {r.data["name"] || "—"}
-                      </TableCell>
+                      <TableCell className="font-medium text-xs">{r.data["name"] || "—"}</TableCell>
                       <TableCell className="text-xs">
                         {r.data["email"] || r.data["phone"] || "—"}
                       </TableCell>
@@ -307,7 +307,10 @@ export function ImportLeadsDialog({
                       </TableCell>
                       <TableCell className="text-xs">
                         {r.isValid ? (
-                          <Badge variant="secondary" className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-[10px]">
+                          <Badge
+                            variant="secondary"
+                            className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-[10px]"
+                          >
                             Ready
                           </Badge>
                         ) : r.isDuplicate ? (

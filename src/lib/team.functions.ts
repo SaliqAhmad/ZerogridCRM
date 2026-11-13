@@ -23,6 +23,7 @@ export type Member = {
   permissions?: PermissionKey[] | undefined;
   email: string;
   full_name: string | null;
+  avatar_path?: string | null;
   joined_at: string | null;
   invited_at: string;
   is_owner: boolean;
@@ -57,12 +58,18 @@ export const listMembers = createServerFn({ method: "GET" })
 
     const { data: profileRows } =
       userIds.length > 0
-        ? await supabase.from("profiles").select("id, full_name, email").in("id", userIds)
+        ? await supabase
+            .from("profiles")
+            .select("id, full_name, email, avatar_url")
+            .in("id", userIds)
         : { data: [] };
 
-    const profileMap = new Map<string, { full_name: string | null; email: string }>();
+    const profileMap = new Map<
+      string,
+      { full_name: string | null; email: string; avatar_url: string | null }
+    >();
     for (const p of profileRows ?? []) {
-      profileMap.set(p.id, { full_name: p.full_name, email: p.email });
+      profileMap.set(p.id, p);
     }
 
     const ownerId = (org?.["owner_id"] as string | null) ?? null;
@@ -93,6 +100,7 @@ export const listMembers = createServerFn({ method: "GET" })
         permissions: roleDef.permissions,
         email: p?.email ?? (row["invited_email"] as string | null) ?? "",
         full_name: p?.full_name ?? null,
+        avatar_path: p?.avatar_url ?? null,
         joined_at: joinedAt,
         invited_at: row["invited_at"] as string,
         is_owner: memberUserId === ownerId,
@@ -258,11 +266,15 @@ export const updateMemberRole = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "team.manage_roles");
+    const actor = await requireOrgMembership(supabase, userId, data.orgId, "team.manage_roles");
 
     const config = await getOrgAccessConfig(supabase, data.orgId);
     const targetRole = config.custom_roles.find((r) => r.id === data.role);
     if (!targetRole) throw new Error("Role definition not found");
+    if (targetRole.baseRole === "admin" && actor.role !== "admin")
+      throw new Error("Only admins can assign administrator roles.");
+    if (targetRole.id === "super_admin" && actor.customRoleId !== "super_admin")
+      throw new Error("Only a Super Admin can grant Super Admin access.");
 
     const isTargetAdmin = targetRole.id === "admin" || targetRole.baseRole === "admin";
 
@@ -294,20 +306,20 @@ export const updateMemberRole = createServerFn({ method: "POST" })
     }
 
     // Update DB base role column
-    const { error } = await supabase
-      .from("organization_members")
-      .update({ role: targetRole.baseRole })
-      .eq("org_id", data.orgId)
-      .eq("user_id", data.memberUserId);
-
-    if (error) throw new Error(`Could not update the member role: ${error.message}`);
-
-    // Update custom role mapping
     const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
     const admin = getSupabaseAdmin();
-    await saveOrgAccessConfig(admin, data.orgId, {
-      member_roles: { [data.memberUserId]: targetRole.id },
+    const { error } = await admin.rpc("set_workspace_member_role", {
+      p_org_id: data.orgId,
+      p_actor: userId,
+      p_user_id: data.memberUserId,
+      p_role_id: targetRole.id,
     });
+    if (error)
+      throw new Error(
+        error.code === "PGRST202"
+          ? "Apply migration 0024 before changing member roles."
+          : error.message,
+      );
 
     return { ok: true };
   });
@@ -322,6 +334,11 @@ export const removeMember = createServerFn({ method: "POST" })
     await requireOrgMembership(supabase, userId, data.orgId, "team.manage_roles");
 
     const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const config = await getOrgAccessConfig(supabase, data.orgId);
+    if (config.member_roles[data.memberUserId] === "super_admin")
+      throw new Error(
+        "Demote this Super Admin before removing them. Only a Super Admin can do that.",
+      );
     await removeOrganizationMember(getSupabaseAdmin(), data.orgId, data.memberUserId);
     return { ok: true };
   });

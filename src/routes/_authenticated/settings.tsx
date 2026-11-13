@@ -1,3 +1,4 @@
+import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -33,16 +34,22 @@ import {
   updateRole,
   type RoleWithCount,
 } from "@/lib/roles.functions";
-import {
-  PERMISSION_MODULES,
-  type PermissionKey,
-} from "@/lib/permissions";
-import {
-  getWorkflowSettings,
-  updateWorkflowSettings,
-} from "@/lib/workflow.functions";
+import { PERMISSION_MODULES, type PermissionKey } from "@/lib/permissions";
+const ROLE_EDITOR_MODULES = PERMISSION_MODULES.map((module) => ({
+  ...module,
+  permissions: module.permissions.filter(
+    (p) => p.key !== "finances.view" && p.key !== "proposals.manage_catalog",
+  ),
+})).filter((module) => module.permissions.length);
+
+import { getWorkflowSettings, updateWorkflowSettings } from "@/lib/workflow.functions";
 import {
   DEFAULT_INSTALLATION_STAGES,
+  WORKFLOW_TYPES,
+  WORKFLOW_LABELS,
+  stagesForWorkflow,
+  workflowOptions,
+  type WorkflowType,
   DEFAULT_LEAD_STATUSES,
   DEFAULT_WORKFLOW_CONFIG,
   COLOR_PRESETS,
@@ -87,7 +94,10 @@ export const Route = createFileRoute("/_authenticated/settings")({
       { title: "Settings — ZeroGrid CRM" },
       { name: "description", content: "Roles, permissions, workflow settings, and audit logs." },
       { property: "og:title", content: "Settings — ZeroGrid CRM" },
-      { property: "og:description", content: "Roles, permissions, workflow settings, and audit logs." },
+      {
+        property: "og:description",
+        content: "Roles, permissions, workflow settings, and audit logs.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "robots", content: "noindex" },
@@ -168,7 +178,14 @@ function SettingsPage() {
           </TabsList>
 
           <TabsContent value="workflow" className="space-y-6">
-            <WorkflowSettingsManager orgId={activeOrg.org_id} />
+            {isAdmin ? (
+              <WorkflowSettingsManager key={activeOrg.org_id} orgId={activeOrg.org_id} />
+            ) : (
+              <EmptyState
+                title="Workflow settings"
+                description="An admin can manage installation workflow stages."
+              />
+            )}
           </TabsContent>
 
           {canManageRoles ? (
@@ -262,7 +279,7 @@ function RolesManager({ orgId }: { orgId: string }) {
                   <div className="flex items-center justify-between text-muted-foreground font-medium">
                     <span>Permissions</span>
                     <span>
-                      {role.id === "admin"
+                      {role.id === "super_admin"
                         ? "Full Access (All Modules)"
                         : `${role.permissions.length} granted`}
                     </span>
@@ -289,6 +306,7 @@ function RolesManager({ orgId }: { orgId: string }) {
                     variant="outline"
                     size="sm"
                     className="gap-1.5 text-xs"
+                    disabled={role.id === "super_admin"}
                     onClick={() => setEditingRole(role)}
                   >
                     <Edit2 className="h-3.5 w-3.5" />
@@ -324,11 +342,7 @@ function RolesManager({ orgId }: { orgId: string }) {
       )}
 
       {/* Create Custom Role Dialog */}
-      <CreateRoleDialog
-        orgId={orgId}
-        open={createDialogOpen}
-        onOpenChange={setCreateDialogOpen}
-      />
+      <CreateRoleDialog orgId={orgId} open={createDialogOpen} onOpenChange={setCreateDialogOpen} />
 
       {/* Edit Role Dialog */}
       {editingRole && (
@@ -445,12 +459,15 @@ function CreateRoleDialog({
             </div>
 
             <div className="space-y-4 rounded-lg border border-border p-4 bg-card">
-              {PERMISSION_MODULES.map((module) => {
+              {ROLE_EDITOR_MODULES.map((module) => {
                 const moduleKeys = module.permissions.map((p) => p.key as PermissionKey);
                 const allSelected = moduleKeys.every((k) => selectedPermissions.includes(k));
 
                 return (
-                  <div key={module.name} className="space-y-2 pb-3 border-b border-border/60 last:border-0 last:pb-0">
+                  <div
+                    key={module.name}
+                    className="space-y-2 pb-3 border-b border-border/60 last:border-0 last:pb-0"
+                  >
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         {module.name}
@@ -580,7 +597,10 @@ function EditRoleDialog({
       // Don't deselect admin protected permissions
       setSelectedPermissions((prev) =>
         prev.filter((p) => {
-          if (role.id === "admin" && ["settings.view", "settings.manage_roles", "team.manage_roles"].includes(p)) {
+          if (
+            role.id === "admin" &&
+            ["settings.view", "settings.manage_roles", "team.manage_roles"].includes(p)
+          ) {
             return true;
           }
           return !keys.includes(p);
@@ -604,7 +624,8 @@ function EditRoleDialog({
             )}
           </div>
           <DialogDescription>
-            Update role details and customize permission privileges for members assigned to this role.
+            Update role details and customize permission privileges for members assigned to this
+            role.
           </DialogDescription>
         </DialogHeader>
 
@@ -612,11 +633,7 @@ function EditRoleDialog({
           {!role.isSystem && (
             <div className="space-y-2">
               <Label htmlFor="edit-role-name">Role Name *</Label>
-              <Input
-                id="edit-role-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
+              <Input id="edit-role-name" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
           )}
 
@@ -639,12 +656,15 @@ function EditRoleDialog({
             </div>
 
             <div className="space-y-4 rounded-lg border border-border p-4 bg-card">
-              {PERMISSION_MODULES.map((module) => {
+              {ROLE_EDITOR_MODULES.map((module) => {
                 const moduleKeys = module.permissions.map((p) => p.key as PermissionKey);
                 const allSelected = moduleKeys.every((k) => selectedPermissions.includes(k));
 
                 return (
-                  <div key={module.name} className="space-y-2 pb-3 border-b border-border/60 last:border-0 last:pb-0">
+                  <div
+                    key={module.name}
+                    className="space-y-2 pb-3 border-b border-border/60 last:border-0 last:pb-0"
+                  >
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         {module.name}
@@ -750,7 +770,10 @@ function AuditLog({ orgId }: { orgId: string }) {
               <li key={e.id} className="flex items-start justify-between gap-4 py-2.5 text-sm">
                 <span>
                   {describe(e)}
-                  <span className="ml-2 text-xs text-muted-foreground">by {e.actor}</span>
+                  <span className="ml-2 inline-flex items-center gap-1 align-middle text-xs text-muted-foreground">
+                    <ProfileAvatar name={e.actor} path={e.avatarPath} className="size-4 text-xs" />{" "}
+                    by {e.actor}
+                  </span>
                 </span>
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {new Date(e.created_at).toLocaleString()}
@@ -826,7 +849,45 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
   });
 
   const [stages, setStages] = useState<InstallationStageDefinition[]>(DEFAULT_INSTALLATION_STAGES);
-  const [leadStatuses, setLeadStatuses] = useState<CustomLeadStatusDefinition[]>(DEFAULT_LEAD_STATUSES);
+  const [track, setTrack] = useState<WorkflowType | "legacy">("general_rebates");
+  const [trackDrafts, setTrackDrafts] = useState<OrgWorkflowConfig["tracks"]>({});
+  const [workflowNames, setWorkflowNames] = useState<OrgWorkflowConfig["workflowNames"]>({});
+  const [newWorkflowName, setNewWorkflowName] = useState("");
+  const choices = workflowOptions({
+    ...(config ?? DEFAULT_WORKFLOW_CONFIG),
+    tracks: { ...config?.tracks, ...trackDrafts },
+    workflowNames: { ...config?.workflowNames, ...workflowNames },
+  });
+  const selectedStages =
+    track === "legacy"
+      ? stages
+      : stagesForWorkflow(
+          {
+            ...(config ?? DEFAULT_WORKFLOW_CONFIG),
+            tracks: { ...config?.tracks, ...trackDrafts },
+          },
+          track,
+        );
+  function editStages(
+    change: (items: InstallationStageDefinition[]) => InstallationStageDefinition[],
+  ) {
+    if (track === "legacy") setStages(change);
+    else
+      setTrackDrafts({
+        ...trackDrafts,
+        [track]: change(selectedStages).map((stage, order) => ({ ...stage, order })),
+      });
+  }
+  function moveStage(index: number, offset: number) {
+    editStages((items) => {
+      const next = [...items];
+      const [stage] = next.splice(index, 1);
+      if (stage) next.splice(index + offset, 0, stage);
+      return next;
+    });
+  }
+  const [leadStatuses, setLeadStatuses] =
+    useState<CustomLeadStatusDefinition[]>(DEFAULT_LEAD_STATUSES);
   const [warningDays, setWarningDays] = useState(2);
   const [severeDays, setSevereDays] = useState(5);
   const [warningColor, setWarningColor] = useState("yellow");
@@ -874,28 +935,33 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
           orgId,
           config: {
             stages,
+            tracks: trackDrafts,
+            workflowNames,
             leadStatuses,
             deadlines: deadlineRules,
           },
         },
       });
     },
-    onSuccess: () => {
-      toast.success("Workflow statuses, stage durations & deadline color codes saved successfully");
+    onSuccess: (saved) => {
+      queryClient.setQueryData(["workflow-settings", orgId], saved);
+      setTrackDrafts({});
+      setWorkflowNames({});
+      toast.success("Workflow settings saved");
       queryClient.invalidateQueries();
     },
     onError: (e: Error) => toast.error(e.message || "Failed to save workflow settings"),
   });
 
   const handleStageDurationChange = (stageId: string, days: number) => {
-    setStages((prev) =>
+    editStages((prev) =>
       prev.map((s) => (s.id === stageId ? { ...s, defaultDurationDays: Math.max(0, days) } : s)),
     );
   };
 
   const handleStageColorChange = (stageId: string, colorPresetId: string) => {
     const preset = getColorPreset(colorPresetId);
-    setStages((prev) =>
+    editStages((prev) =>
       prev.map((s) => (s.id === stageId ? { ...s, color: preset.badgeClass } : s)),
     );
   };
@@ -903,13 +969,13 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
   const handleStatusChange = (
     statusId: string,
     field: "name" | "description" | "isActive" | "color",
-    val: any,
+    val: string | boolean,
   ) => {
     setLeadStatuses((prev) =>
       prev.map((s) => {
         if (s.id !== statusId) return s;
         if (field === "color") {
-          const preset = getColorPreset(val);
+          const preset = getColorPreset(String(val));
           return { ...s, color: preset.badgeClass };
         }
         return { ...s, [field]: val };
@@ -922,7 +988,10 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
       toast.error("Please enter a status name");
       return;
     }
-    const cleanId = newStatusName.trim().toLowerCase().replace(/[^a-z0-9]/g, "_");
+    const cleanId = newStatusName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "_");
     if (leadStatuses.some((s) => s.id === cleanId)) {
       toast.error("A status with a similar name already exists");
       return;
@@ -944,7 +1013,14 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
   };
 
   const handleResetToDefaults = () => {
-    setStages(DEFAULT_INSTALLATION_STAGES);
+    if (track === "legacy") setStages(DEFAULT_INSTALLATION_STAGES);
+    else
+      editStages(() =>
+        stagesForWorkflow(
+          DEFAULT_WORKFLOW_CONFIG,
+          track.startsWith("custom_") ? "general_rebates" : track,
+        ),
+      );
     setLeadStatuses(DEFAULT_LEAD_STATUSES);
     setWarningDays(DEFAULT_WORKFLOW_CONFIG.deadlines.warningThresholdDays);
     setSevereDays(DEFAULT_WORKFLOW_CONFIG.deadlines.severeThresholdDays);
@@ -972,12 +1048,18 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
             </h3>
           </div>
           <p className="text-xs text-muted-foreground">
-            Customize lead status labels and color codes, configure whole-home installation stage targets, and customize deadline highlight themes.
+            Customize lead status labels and color codes, configure whole-home installation stage
+            targets, and customize deadline highlight themes.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={handleResetToDefaults} disabled={saveMutation.isPending}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleResetToDefaults}
+            disabled={saveMutation.isPending}
+          >
             <RefreshCw className="mr-2 h-3.5 w-3.5" /> Reset Defaults
           </Button>
           <Button
@@ -1005,7 +1087,8 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
             </Badge>
           </div>
           <CardDescription>
-            Configure the schedule thresholds and customize the color codes used for warning and overdue row highlights across your Leads pipeline.
+            Configure the schedule thresholds and customize the color codes used for warning and
+            overdue row highlights across your Leads pipeline.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -1028,7 +1111,10 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
                   <Clock className="h-4 w-4 text-primary" />
                   Approaching Due Date
                 </div>
-                <Badge variant="outline" className={cn("text-[10px] py-0 border", getColorPreset(warningColor).badgeClass)}>
+                <Badge
+                  variant="outline"
+                  className={cn("text-[10px] py-0 border", getColorPreset(warningColor).badgeClass)}
+                >
                   Warning
                 </Badge>
               </div>
@@ -1068,7 +1154,10 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
                   <AlertTriangle className="h-4 w-4 text-primary" />
                   Overdue Milestone
                 </div>
-                <Badge variant="outline" className={cn("text-[10px] py-0 border", getColorPreset(overdueColor).badgeClass)}>
+                <Badge
+                  variant="outline"
+                  className={cn("text-[10px] py-0 border", getColorPreset(overdueColor).badgeClass)}
+                >
                   Overdue
                 </Badge>
               </div>
@@ -1099,7 +1188,10 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
                   <AlertTriangle className="h-4 w-4 text-destructive" />
                   Critical Escalation
                 </div>
-                <Badge variant="outline" className={cn("text-[10px] py-0 border", getColorPreset(severeColor).badgeClass)}>
+                <Badge
+                  variant="outline"
+                  className={cn("text-[10px] py-0 border", getColorPreset(severeColor).badgeClass)}
+                >
                   Critical
                 </Badge>
               </div>
@@ -1145,7 +1237,8 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
                 Commercial Lead Statuses & Color Codes
               </CardTitle>
               <CardDescription>
-                Customize pipeline status display names, badge color codes, and descriptions. These colors are reflected on lead cards and badges.
+                Customize pipeline status display names, badge color codes, and descriptions. These
+                colors are reflected on lead cards and badges.
               </CardDescription>
             </div>
             <Button size="sm" variant="outline" onClick={() => setNewStatusOpen(true)}>
@@ -1169,17 +1262,28 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
                         onChange={(e) => handleStatusChange(st.id, "name", e.target.value)}
                         className="h-8 text-sm font-semibold max-w-[200px]"
                       />
-                      <Badge variant="outline" className={cn("text-xs font-medium border", st.color)}>
+                      <Badge
+                        variant="outline"
+                        className={cn("text-xs font-medium border", st.color)}
+                      >
                         {st.name}
                       </Badge>
-                      <span className="text-[11px] text-muted-foreground font-mono">id: {st.id}</span>
+                      <span className="text-[11px] text-muted-foreground font-mono">
+                        id: {st.id}
+                      </span>
                       {st.isWon ? (
-                        <Badge variant="secondary" className="text-[10px] py-0 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                        <Badge
+                          variant="secondary"
+                          className="text-[10px] py-0 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                        >
                           Won Outcome
                         </Badge>
                       ) : null}
                       {st.isLost ? (
-                        <Badge variant="secondary" className="text-[10px] py-0 bg-rose-500/15 text-rose-700 dark:text-rose-300">
+                        <Badge
+                          variant="secondary"
+                          className="text-[10px] py-0 bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                        >
                           Lost Outcome
                         </Badge>
                       ) : null}
@@ -1226,15 +1330,117 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
             <Layers className="h-4 w-4 text-primary" />
-            Whole-Home Installation Stage Durations & Badge Colors
+            Installation workflows
           </CardTitle>
           <CardDescription>
-            Specify the expected timeline (in days) and customize the color badge for each whole-home installation milestone.
+            Choose a workflow to manage its stages. New workflows start with General Rebates stages
+            and can be edited independently. The last stage marks completion. Move any leads in a
+            stage before deleting it.
           </CardDescription>
         </CardHeader>
         <CardContent>
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <div className="space-y-1">
+              <Label htmlFor="installation-workflow">Workflow</Label>
+              <Select value={track} onValueChange={(value) => setTrack(value as typeof track)}>
+                <SelectTrigger id="installation-workflow" className="w-56">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {choices.map((option) => (
+                    <SelectItem key={option.id} value={option.id}>
+                      {option.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                aria-label="New workflow name"
+                placeholder="New workflow name"
+                maxLength={100}
+                value={newWorkflowName}
+                onChange={(event) => setNewWorkflowName(event.target.value)}
+                className="w-52"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={newWorkflowName.trim().length < 2 || choices.length >= 22}
+                onClick={() => {
+                  const id = `custom_${crypto.randomUUID().replaceAll("-", "_")}` as WorkflowType;
+                  setTrackDrafts({
+                    ...trackDrafts,
+                    [id]: stagesForWorkflow(DEFAULT_WORKFLOW_CONFIG, "general_rebates"),
+                  });
+                  setWorkflowNames({ ...workflowNames, [id]: newWorkflowName.trim() });
+                  setTrack(id);
+                  setNewWorkflowName("");
+                }}
+              >
+                <Plus /> Add workflow
+              </Button>
+            </div>
+            {track !== "legacy" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={selectedStages.length >= 40}
+                onClick={() =>
+                  editStages((items) => [
+                    ...items,
+                    {
+                      id: "stage_" + crypto.randomUUID().replaceAll("-", "_"),
+                      name: "New stage",
+                      description: "",
+                      order: items.length,
+                      color: getColorPreset("blue").badgeClass,
+                      defaultDurationDays: 0,
+                    },
+                  ])
+                }
+              >
+                <Plus /> Add stage
+              </Button>
+            )}
+          </div>
+          {track !== "legacy" && (
+            <div className="mb-4 rounded-lg border bg-muted/30 p-4">
+              <Label htmlFor="proposal-creation-stage">Proposal creation stage</Label>
+              <select
+                id="proposal-creation-stage"
+                className="field mt-2 max-w-md"
+                value={selectedStages.find((stage) => stage.proposalStage)?.id ?? ""}
+                onChange={(event) =>
+                  editStages((items) =>
+                    items.map((stage) => ({
+                      ...stage,
+                      proposalStage: stage.id === event.target.value,
+                    })),
+                  )
+                }
+              >
+                <option value="" disabled>
+                  Select a stage
+                </option>
+                {selectedStages.map((stage) => (
+                  <option key={stage.id} value={stage.id}>
+                    {stage.name}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Users with proposal creation permission can create a proposal at this stage.
+                Renaming or reordering a stage keeps this setting intact. Existing proposals remain
+                accessible afterward.
+              </p>
+            </div>
+          )}
           <div className="divide-y divide-border rounded-lg border overflow-hidden">
-            {stages.map((stage) => {
+            {selectedStages.map((stage, index) => {
               const isTerminal = stage.isTerminal || stage.id === "not_started";
               const stagePreset = getColorPreset(stage.color);
               return (
@@ -1244,8 +1450,26 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
                 >
                   <div className="space-y-1 flex-1">
                     <div className="flex items-center gap-2.5">
-                      <span className="font-semibold text-sm text-foreground">{stage.name}</span>
-                      <Badge variant="outline" className={cn("text-[10px] py-0 border", stage.color)}>
+                      {track === "legacy" ? (
+                        <span className="font-semibold text-sm">{stage.name}</span>
+                      ) : (
+                        <Input
+                          aria-label={"Stage " + (index + 1) + " name"}
+                          value={stage.name}
+                          maxLength={120}
+                          onChange={(event) =>
+                            editStages((items) =>
+                              items.map((item) =>
+                                item.id === stage.id ? { ...item, name: event.target.value } : item,
+                              ),
+                            )
+                          }
+                        />
+                      )}
+                      <Badge
+                        variant="outline"
+                        className={cn("text-[10px] py-0 border", stage.color)}
+                      >
                         {stage.name}
                       </Badge>
                       {stage.isTerminal ? (
@@ -1254,7 +1478,72 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
                         </Badge>
                       ) : null}
                     </div>
-                    <p className="text-xs text-muted-foreground max-w-xl">{stage.description}</p>
+                    {track === "legacy" ? (
+                      <p className="text-xs text-muted-foreground">{stage.description}</p>
+                    ) : (
+                      <>
+                        <Input
+                          aria-label={"Stage " + (index + 1) + " description"}
+                          placeholder="Stage description"
+                          value={stage.description}
+                          maxLength={500}
+                          onChange={(event) =>
+                            editStages((items) =>
+                              items.map((item) =>
+                                item.id === stage.id
+                                  ? { ...item, description: event.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={index === 0 || (index === 1 && stage.adminOnly)}
+                            onClick={() => moveStage(index, -1)}
+                          >
+                            Move up
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={
+                              index === selectedStages.length - 1 ||
+                              (index === 0 && selectedStages[1]?.adminOnly)
+                            }
+                            onClick={() => moveStage(index, 1)}
+                          >
+                            Move down
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="text-destructive"
+                            disabled={
+                              selectedStages.length === 1 ||
+                              stage.required ||
+                              stage.proposalStage ||
+                              (index === 0 && selectedStages[1]?.adminOnly)
+                            }
+                            onClick={() =>
+                              editStages((items) => items.filter((item) => item.id !== stage.id))
+                            }
+                          >
+                            Remove stage
+                          </Button>
+                          {stage.adminOnly && <Badge variant="secondary">Admins only</Badge>}
+                          {stage.required && <Badge variant="secondary">Required</Badge>}
+                          {stage.proposalStage && (
+                            <Badge variant="secondary">Proposal creation</Badge>
+                          )}
+                        </div>
+                      </>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-4 shrink-0">
@@ -1269,7 +1558,10 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
                     </div>
 
                     <div className="space-y-1">
-                      <Label htmlFor={`duration-${stage.id}`} className="text-[11px] text-muted-foreground">
+                      <Label
+                        htmlFor={`duration-${stage.id}`}
+                        className="text-[11px] text-muted-foreground"
+                      >
                         Target Duration:
                       </Label>
                       <div className="flex items-center gap-1.5">
@@ -1280,7 +1572,9 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
                           max={180}
                           disabled={isTerminal}
                           value={stage.defaultDurationDays}
-                          onChange={(e) => handleStageDurationChange(stage.id, Number(e.target.value))}
+                          onChange={(e) =>
+                            handleStageDurationChange(stage.id, Number(e.target.value))
+                          }
                           className="w-20 font-bold text-center h-8"
                         />
                         <span className="text-xs text-muted-foreground w-10">
@@ -1304,7 +1598,8 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
             Live Table Row Highlighting & Status Preview
           </CardTitle>
           <CardDescription>
-            Real-time preview of how leads appear in your pipeline with your selected color codes and deadline thresholds.
+            Real-time preview of how leads appear in your pipeline with your selected color codes
+            and deadline thresholds.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -1314,73 +1609,141 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
               Configured Commercial Status Badges:
             </span>
             <div className="flex flex-wrap gap-2">
-              {leadStatuses.filter((s) => s.isActive).map((st) => (
-                <Badge key={st.id} variant="outline" className={cn("text-xs font-medium border", st.color)}>
-                  {st.name}
-                </Badge>
-              ))}
+              {leadStatuses
+                .filter((s) => s.isActive)
+                .map((st) => (
+                  <Badge
+                    key={st.id}
+                    variant="outline"
+                    className={cn("text-xs font-medium border", st.color)}
+                  >
+                    {st.name}
+                  </Badge>
+                ))}
             </div>
           </div>
 
           {/* Normal row */}
-          <div className={cn("rounded-lg border p-3 flex items-center justify-between text-xs", getDeadlineRowClasses("normal", deadlineRules))}>
+          <div
+            className={cn(
+              "rounded-lg border p-3 flex items-center justify-between text-xs",
+              getDeadlineRowClasses("normal", deadlineRules),
+            )}
+          >
             <div className="space-y-0.5">
-              <span className="font-semibold text-foreground">Elena Rostova — Whole-Home Solar & Heat Pump</span>
+              <span className="font-semibold text-foreground">
+                Elena Rostova — Whole-Home Solar & Heat Pump
+              </span>
               <p className="text-muted-foreground text-[11px]">Stage: Assessment Booked</p>
             </div>
             <div className="flex items-center gap-2">
-              <Badge variant="outline" className="text-[10px] bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/20">
+              <Badge
+                variant="outline"
+                className="text-[10px] bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/20"
+              >
                 Assessment Booked
               </Badge>
-              <span className={cn("inline-flex items-center gap-1 font-medium", getDeadlineTextClasses("normal", deadlineRules))}>
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 font-medium",
+                  getDeadlineTextClasses("normal", deadlineRules),
+                )}
+              >
                 <CheckCircle2 className="h-3.5 w-3.5" /> On Schedule (Due in 6 days)
               </span>
             </div>
           </div>
 
           {/* Warning row */}
-          <div className={cn("rounded-lg border p-3 flex items-center justify-between text-xs", getDeadlineRowClasses("warning", deadlineRules))}>
+          <div
+            className={cn(
+              "rounded-lg border p-3 flex items-center justify-between text-xs",
+              getDeadlineRowClasses("warning", deadlineRules),
+            )}
+          >
             <div className="space-y-0.5">
-              <span className="font-semibold text-foreground">Marcus Sterling — Whole Home Energy Retrofit</span>
+              <span className="font-semibold text-foreground">
+                Marcus Sterling — Whole Home Energy Retrofit
+              </span>
               <p className="text-muted-foreground text-[11px]">Stage: Manual J Calculation</p>
             </div>
             <div className="flex items-center gap-2">
-              <Badge variant="outline" className="text-[10px] bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/20">
+              <Badge
+                variant="outline"
+                className="text-[10px] bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/20"
+              >
                 Manual J Calculation
               </Badge>
-              <span className={cn("inline-flex items-center gap-1 font-semibold", getDeadlineTextClasses("warning", deadlineRules))}>
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 font-semibold",
+                  getDeadlineTextClasses("warning", deadlineRules),
+                )}
+              >
                 <Clock className="h-3.5 w-3.5" /> Approaching Due Date (Due in {warningDays} days)
               </span>
             </div>
           </div>
 
           {/* Overdue row */}
-          <div className={cn("rounded-lg border p-3 flex items-center justify-between text-xs", getDeadlineRowClasses("overdue", deadlineRules))}>
+          <div
+            className={cn(
+              "rounded-lg border p-3 flex items-center justify-between text-xs",
+              getDeadlineRowClasses("overdue", deadlineRules),
+            )}
+          >
             <div className="space-y-0.5">
-              <span className="font-semibold text-foreground">Sarah Jenkins — Weatherization & HVAC</span>
+              <span className="font-semibold text-foreground">
+                Sarah Jenkins — Weatherization & HVAC
+              </span>
               <p className="text-muted-foreground text-[11px]">Stage: Weatherization in Progress</p>
             </div>
             <div className="flex items-center gap-2">
-              <Badge variant="outline" className="text-[10px] bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20">
+              <Badge
+                variant="outline"
+                className="text-[10px] bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20"
+              >
                 Weatherization in Progress
               </Badge>
-              <span className={cn("inline-flex items-center gap-1 font-semibold", getDeadlineTextClasses("overdue", deadlineRules))}>
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 font-semibold",
+                  getDeadlineTextClasses("overdue", deadlineRules),
+                )}
+              >
                 <AlertTriangle className="h-3.5 w-3.5" /> Overdue by 3 days
               </span>
             </div>
           </div>
 
           {/* Critical row */}
-          <div className={cn("rounded-lg border p-3 flex items-center justify-between text-xs", getDeadlineRowClasses("critical", deadlineRules))}>
+          <div
+            className={cn(
+              "rounded-lg border p-3 flex items-center justify-between text-xs",
+              getDeadlineRowClasses("critical", deadlineRules),
+            )}
+          >
             <div className="space-y-0.5">
-              <span className="font-semibold text-foreground">David Miller — Comprehensive Electrification</span>
-              <p className="text-muted-foreground text-[11px]">Stage: Documentation Submitted — HPC</p>
+              <span className="font-semibold text-foreground">
+                David Miller — Comprehensive Electrification
+              </span>
+              <p className="text-muted-foreground text-[11px]">
+                Stage: Documentation Submitted — HPC
+              </p>
             </div>
             <div className="flex items-center gap-2">
-              <Badge variant="outline" className="text-[10px] bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20">
+              <Badge
+                variant="outline"
+                className="text-[10px] bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20"
+              >
                 Documentation Submitted — HPC
               </Badge>
-              <span className={cn("inline-flex items-center gap-1 font-bold", getDeadlineTextClasses("critical", deadlineRules))}>
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 font-bold",
+                  getDeadlineTextClasses("critical", deadlineRules),
+                )}
+              >
                 <AlertTriangle className="h-3.5 w-3.5" /> Severely Overdue ({severeDays}+ days)
               </span>
             </div>
@@ -1426,7 +1789,13 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
               />
               <div className="pt-2 flex items-center gap-2">
                 <span className="text-xs text-muted-foreground">Preview:</span>
-                <Badge variant="outline" className={cn("text-xs font-medium border", getColorPreset(newStatusColor).badgeClass)}>
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    "text-xs font-medium border",
+                    getColorPreset(newStatusColor).badgeClass,
+                  )}
+                >
                   {newStatusName || "Sample Status"}
                 </Badge>
               </div>
@@ -1436,9 +1805,7 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
             <Button variant="outline" onClick={() => setNewStatusOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={handleAddCustomStatus}>
-              Add Status
-            </Button>
+            <Button onClick={handleAddCustomStatus}>Add Status</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

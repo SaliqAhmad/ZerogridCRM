@@ -4,6 +4,11 @@ type Client = { from: (t: string) => any };
 
 const quote = (v: string) => `"${v.replace(/["\\]/g, "")}"`;
 
+export const leadContactIdentity = (
+  email: string | null | undefined,
+  phone: string | null | undefined,
+) => ({ email: normalizeEmail(email) || null, phone: normalizePhone(phone) });
+
 /**
  * Duplicate rule (shared by CSV import and the public API): an active lead in the
  * same organization with the same email (case-insensitive) or the same phone
@@ -15,9 +20,8 @@ export async function findDuplicateLead(
   email: string | null | undefined,
   phone: string | null | undefined,
 ): Promise<string | null> {
-  const e = normalizeEmail(email);
+  const { email: e, phone: digits } = leadContactIdentity(email, phone);
   const raw = (phone ?? "").trim();
-  const digits = normalizePhone(phone);
   const clauses: string[] = [];
   if (e) clauses.push(`email.ilike.${quote(e.replace(/[%_]/g, "\\$&"))}`);
   if (raw) clauses.push(`phone.eq.${quote(raw)}`);

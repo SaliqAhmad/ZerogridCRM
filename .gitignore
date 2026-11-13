@@ -35,4 +35,6 @@ dist-ssr
 # Local env files (never commit real keys)
 .env
 .env.*
-!.env.example
+.env.example
+
+.vercel

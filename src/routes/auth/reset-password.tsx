@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowRight } from "lucide-react";
@@ -7,6 +7,7 @@ import type { z } from "zod";
 
 import { supabase } from "@/integrations/supabase/client";
 import { setPasswordSchema } from "@/lib/schemas";
+import { saveAndVerifyPassword } from "@/lib/password-recovery";
 import { ServnLogo } from "@/components/app/logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,8 +32,7 @@ export const Route = createFileRoute("/auth/reset-password")({
 type FormValues = z.infer<typeof setPasswordSchema>;
 
 function ResetPasswordPage() {
-  const navigate = useNavigate();
-  const [state, setState] = useState<"checking" | "ready" | "invalid">("checking");
+  const [state, setState] = useState<"checking" | "ready" | "invalid" | "saved">("checking");
   const [serverError, setServerError] = useState<string | null>(null);
   const form = useForm<FormValues>({
     resolver: zodResolver(setPasswordSchema),
@@ -41,10 +41,12 @@ function ResetPasswordPage() {
 
   useEffect(() => {
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "PASSWORD_RECOVERY" || session) setState("ready");
+      if (event === "PASSWORD_RECOVERY" || session) {
+        setState((current) => (current === "saved" ? current : "ready"));
+      }
     });
     supabase.auth.getSession().then(({ data }) => {
-      if (data.session) setState("ready");
+      if (data.session) setState((current) => (current === "saved" ? current : "ready"));
       else setTimeout(() => setState((s) => (s === "checking" ? "invalid" : s)), 1500);
     });
     return () => sub.subscription.unsubscribe();
@@ -52,12 +54,13 @@ function ResetPasswordPage() {
 
   async function onSubmit(values: FormValues) {
     setServerError(null);
-    const { error } = await supabase.auth.updateUser({ password: values.password });
-    if (error) {
-      setServerError(error.message);
-      return;
+    try {
+      await saveAndVerifyPassword(supabase.auth, values.password);
+      form.reset();
+      setState("saved");
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : "Password recovery failed. Please try again.");
     }
-    navigate({ to: "/dashboard", replace: true });
   }
 
   return (
@@ -69,10 +72,20 @@ function ResetPasswordPage() {
             Security
           </p>
           <h1 className="font-display text-4xl font-semibold tracking-tight text-[#0c2417]">
-            New password
+            {state === "saved" ? "Password updated" : "New password"}
           </h1>
         </div>
-        {state === "checking" ? (
+        {state === "saved" ? (
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground" role="status">
+              Your new password was saved and verified with a fresh sign-in. You are now signed out.
+              Sign in again using your new password.
+            </p>
+            <Button asChild>
+              <Link to="/auth">Sign in</Link>
+            </Button>
+          </div>
+        ) : state === "checking" ? (
           <p className="text-sm text-muted-foreground">Checking your link…</p>
         ) : state === "invalid" ? (
           <div className="space-y-4">

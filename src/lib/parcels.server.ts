@@ -1,0 +1,279 @@
+import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
+import { requireOrgMembership } from "./org.server";
+import { resolveOrgRoles, type RoleDefinition, type PermissionKey } from "./permissions";
+import {
+  buildParcelParams,
+  normalizeParcelResponse,
+  PARCEL_SERVICE,
+  MUNICIPALITY_SERVICE,
+  ADDRESS_LOCATOR,
+  type ParcelResult,
+  type ParcelQuery,
+  addressSearchText,
+  normalizeAddressSuggestions,
+} from "./parcels";
+import { matchedAddressFootprints } from "./parcel-scope";
+import { resolvePropertyScope, resolveStreetScope, SearchScopeError } from "./parcel-scope.server";
+
+type Municipality = { townId: number; bounds: [number, number, number, number] };
+const municipalities = new Map<string, { value: Municipality; expires: number }>();
+export const clearMunicipalityCache = () => municipalities.clear();
+
+export async function fetchAddressSuggestions(input: { town: string; text: string }) {
+  try {
+    const signal = AbortSignal.timeout(8_000);
+    const bounds: Municipality["bounds"] = input.town.trim()
+      ? (await findMunicipality(input.town, signal)).bounds
+      : [-73.51, 41.23, -69.9, 42.89];
+    const [xmin, ymin, xmax, ymax] = bounds;
+    const params = new URLSearchParams({
+      f: "json",
+      text: input.text.trim(),
+      location: `${(xmin + xmax) / 2},${(ymin + ymax) / 2}`,
+      maxSuggestions: "12",
+      searchExtent: JSON.stringify({ xmin, ymin, xmax, ymax, spatialReference: { wkid: 4326 } }),
+    });
+    const response = await fetch(`${ADDRESS_LOCATOR}/suggest?${params}`, { signal });
+    if (!response.ok) throw new Error("Locator unavailable");
+    return normalizeAddressSuggestions(await response.json(), input.town);
+  } catch {
+    throw new Error(
+      "Address suggestions are unavailable. Enter a full address and choose Find property.",
+    );
+  }
+}
+
+export async function requireParcelAccess(
+  client: SupabaseClient,
+  userId: string,
+  orgId: string,
+  write = false,
+  extraPermission?: PermissionKey,
+) {
+  await requireOrgMembership(client, userId, orgId, write ? "inbox.qualify" : "inbox.view");
+  const [{ data: member, error: memberError }, { data: org, error: orgError }] = await Promise.all([
+    client
+      .from("organization_members")
+      .select("joined_at,role")
+      .eq("org_id", orgId)
+      .eq("user_id", userId)
+      .maybeSingle(),
+    getSupabaseAdmin().from("organizations").select("status,theme").eq("id", orgId).maybeSingle(),
+  ]);
+  if (memberError || orgError || !member?.joined_at || org?.status !== "active")
+    throw new Error("An active workspace membership is required");
+  // The legacy role loader falls back to defaults on a theme read failure.
+  // Recheck against this successful read before accessing service-only storage.
+  const theme = (org.theme ?? {}) as {
+    custom_roles?: RoleDefinition[];
+    member_roles?: Record<string, string>;
+  };
+  const roleId = theme.member_roles?.[userId] || member.role;
+  const role = resolveOrgRoles(theme.custom_roles).find((r) => r.id === roleId);
+  const required: PermissionKey[] = [
+    write ? "inbox.qualify" : "inbox.view",
+    ...(extraPermission ? [extraPermission] : []),
+  ];
+  if (
+    member.role !== "admin" &&
+    role?.baseRole !== "admin" &&
+    !required.every((permission) => role?.permissions.includes(permission))
+  )
+    throw new Error("You do not have permission to access property prospects");
+}
+
+export async function fetchParcels(input: ParcelQuery) {
+  try {
+    const signal = AbortSignal.timeout(
+      input.mode === "search" || input.mode === "property" ? 30_000 : 15_000,
+    );
+    const municipality =
+      input.mode === "search" ? await findMunicipality(input.town, signal) : undefined;
+    if (input.mode === "search" && input.field === "address" && municipality)
+      return await findAddressParcels(input, municipality, signal);
+    const response = await fetch(
+      `${PARCEL_SERVICE}/query?${buildParcelParams(input, municipality)}`,
+      {
+        signal,
+        headers: { Accept: "application/geo+json,application/json" },
+      },
+    );
+    if (!response.ok) throw new Error("Upstream unavailable");
+    // ArcGIS may return an error object with HTTP 200. Never treat it as no results.
+    const result = normalizeParcelResponse(await response.json());
+    if (input.mode === "property") {
+      const feature = result.collection.features[0];
+      if (!feature || feature.properties.footprint !== input.expectedFootprint)
+        throw new SearchScopeError(
+          "The source property changed. Search again to confirm the correct property.",
+        );
+      return await resolvePropertyScope(feature, signal);
+    }
+    if (input.mode === "search" && result.collection.features.length) {
+      const footprints = new Set(result.collection.features.map((f) => f.properties.footprint));
+      if (footprints.size === 1)
+        return await resolvePropertyScope(result.collection.features[0]!, signal);
+      return {
+        ...result,
+        requiresParcelChoice: true,
+        notice: "Several properties match. Select the correct property to lock its boundary.",
+      };
+    }
+    return result;
+  } catch (error) {
+    if (error instanceof SearchScopeError) throw error;
+    throw new Error(
+      "MassGIS could not respond to this search. Check the town and full street address, try a smaller area, or retry shortly.",
+    );
+  }
+}
+
+async function findAddressParcels(
+  input: Extract<ParcelQuery, { mode: "search" }>,
+  municipality: Municipality,
+  signal: AbortSignal,
+): Promise<ParcelResult> {
+  const params = new URLSearchParams({
+    f: "json",
+    SingleLine: addressSearchText(input.term, input.town),
+    outSR: "4326",
+    maxLocations: "3",
+    forStorage: "false",
+    outFields: "Addr_type",
+  });
+  if (input.magicKey) params.set("magicKey", input.magicKey);
+  let response = await fetch(`${ADDRESS_LOCATOR}/findAddressCandidates?${params}`, { signal });
+  if (!response.ok) throw new Error("Address locator unavailable");
+  let raw: unknown = await response.json();
+  const tokenResult = z.object({ candidates: z.array(z.unknown()) }).safeParse(raw);
+  // Composite-locator street tokens can expire or resolve to no candidates.
+  // Retry the same full label once, without the token, within the same deadline.
+  if (input.magicKey && (!tokenResult.success || tokenResult.data.candidates.length === 0)) {
+    params.delete("magicKey");
+    response = await fetch(`${ADDRESS_LOCATOR}/findAddressCandidates?${params}`, { signal });
+    if (!response.ok) throw new Error("Address locator unavailable");
+    raw = await response.json();
+  }
+  const data = z
+    .object({
+      candidates: z
+        .array(
+          z.object({
+            score: z.number(),
+            attributes: z.object({ Addr_type: z.string().optional() }).passthrough().optional(),
+            location: z.object({
+              x: z.number().min(-73.6).max(-69.8),
+              y: z.number().min(41).max(43),
+            }),
+          }),
+        )
+        .max(10),
+    })
+    .parse(raw);
+  const candidates = data.candidates.filter((c) => c.score >= 90).slice(0, 3);
+  if (candidates.some((c) => c.attributes?.Addr_type === "StreetName"))
+    return resolveStreetScope(input.term.split(",")[0]!, input.town, municipality, signal);
+  const results = await Promise.all(
+    candidates.map(async ({ location: { x, y }, attributes }) => {
+      const street = attributes?.Addr_type === "StreetName";
+      const radius = street ? 0.002 : 0.00015;
+      const p = buildParcelParams({
+        mode: "viewport",
+        bounds: [x - radius, y - radius, x + radius, y + radius],
+        category: "all",
+      });
+      p.set("where", `TOWN_ID=${municipality.townId} AND (${p.get("where")})`);
+      p.set("resultRecordCount", "50");
+      const r = await fetch(`${PARCEL_SERVICE}/query?${p}`, { signal });
+      if (!r.ok) throw new Error("Parcels unavailable");
+      return normalizeParcelResponse(await r.json());
+    }),
+  );
+  const features = [
+    ...new Map(
+      results.flatMap((r) => r.collection.features).map((f) => [f.properties.objectId, f]),
+    ).values(),
+  ];
+  const collection = { type: "FeatureCollection" as const, features };
+  const footprints = matchedAddressFootprints(collection, input.term);
+  if (footprints.length === 1)
+    return resolvePropertyScope(
+      features.find((f) => f.properties.footprint === footprints[0])!,
+      signal,
+    );
+  return {
+    collection: { type: "FeatureCollection", features: features.slice(0, 50) },
+    retrievedAt: new Date().toISOString(),
+    truncated: features.length > 50 || results.some((r) => r.truncated),
+    requiresParcelChoice: features.length > 0,
+    notice: features.length
+      ? "Confirm the correct property below to lock its boundary. Nearby parcels are candidates, not confirmed address matches."
+      : "No confirmed property was found. The previous search area has been kept.",
+    ...(candidates[0]
+      ? {
+          focusBounds: [
+            candidates[0].location.x - 0.002,
+            candidates[0].location.y - 0.002,
+            candidates[0].location.x + 0.002,
+            candidates[0].location.y + 0.002,
+          ] as [number, number, number, number],
+        }
+      : {}),
+  };
+}
+
+// Resolve the official town ID and spatial extent before an attribute search.
+// This avoids statewide scans and differences between postal cities and towns.
+async function findMunicipality(town: string, signal: AbortSignal) {
+  const cacheKey = town.trim().toUpperCase();
+  const cached = municipalities.get(cacheKey);
+  if (cached && cached.expires > Date.now()) return cached.value;
+  const params = new URLSearchParams({
+    f: "json",
+    where: `UPPER(TOWN)='${town.trim().toUpperCase().replaceAll("'", "''")}'`,
+    outFields: "TOWN_ID",
+    outSR: "4326",
+    returnGeometry: "true",
+    maxAllowableOffset: "0.0002",
+    resultRecordCount: "1",
+  });
+  const response = await fetch(`${MUNICIPALITY_SERVICE}/query?${params}`, { signal });
+  if (!response.ok) throw new Error("Town lookup unavailable");
+  const data = z
+    .object({
+      features: z.array(
+        z.object({
+          attributes: z.object({ TOWN_ID: z.number().int().min(1).max(351) }),
+          geometry: z.object({
+            rings: z.array(z.array(z.tuple([z.number().finite(), z.number().finite()]))).min(1),
+          }),
+        }),
+      ),
+    })
+    .parse(await response.json());
+  const feature = data.features[0];
+  if (!feature) throw new Error("Town not found");
+  let w = Infinity,
+    s = Infinity,
+    e = -Infinity,
+    n = -Infinity;
+  for (const [x, y] of feature.geometry.rings.flat()) {
+    w = Math.min(w, x);
+    s = Math.min(s, y);
+    e = Math.max(e, x);
+    n = Math.max(n, y);
+  }
+  if (![w, s, e, n].every(Number.isFinite)) throw new Error("Town boundary unavailable");
+  const value: Municipality = {
+    townId: feature.attributes.TOWN_ID,
+    bounds: [w - 0.001, s - 0.001, e + 0.001, n + 0.001] as [number, number, number, number],
+  };
+  if (municipalities.size >= 64) municipalities.delete(municipalities.keys().next().value!);
+  municipalities.set(cacheKey, { value, expires: Date.now() + 60 * 60_000 });
+  return value;
+}
+export function isProspectSchemaMissing(error: { code?: string } | null) {
+  return error?.code === "42P01" || error?.code === "PGRST205";
+}

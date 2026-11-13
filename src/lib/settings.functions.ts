@@ -1,4 +1,6 @@
+import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { createServerFn } from "@tanstack/react-start";
+import { loadActivityProfiles, activityActorProfile } from "@/lib/activity-actors.server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { requireOrgMembership } from "@/lib/org.server";
@@ -12,14 +14,14 @@ export const getOrgSettings = createServerFn({ method: "GET" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "admin");
-    const { data: org, error } = await supabase
+    const { data: org, error } = await getSupabaseAdmin()
       .from("organizations")
       .select("name, slug, logo_url, theme")
       .eq("id", data.orgId)
       .maybeSingle();
 
     if (error) {
-      const fallback = await supabase
+      const fallback = await getSupabaseAdmin()
         .from("organizations")
         .select("name, slug, logo_url")
         .eq("id", data.orgId)
@@ -58,7 +60,7 @@ export const updateOrgSettings = createServerFn({ method: "POST" })
       logo_url: data.settings.logo_url || null,
     };
     if (data.settings["theme"] !== undefined) {
-      const { data: current, error: themeError } = await supabase
+      const { data: current, error: themeError } = await getSupabaseAdmin()
         .from("organizations")
         .select("theme")
         .eq("id", data.orgId)
@@ -74,14 +76,14 @@ export const updateOrgSettings = createServerFn({ method: "POST" })
         );
       }
     }
-    const { error } = await supabase
+    const { error } = await getSupabaseAdmin()
       .from("organizations")
       .update(updatePayload)
       .eq("id", data.orgId);
     if (error) {
       // If theme column does not exist yet, try updating without theme so name/logo still save
       if (/theme|does not exist/i.test(error.message)) {
-        const { error: retryError } = await supabase
+        const { error: retryError } = await getSupabaseAdmin()
           .from("organizations")
           .update({ name: data.settings.name, logo_url: data.settings.logo_url || null })
           .eq("id", data.orgId);
@@ -97,6 +99,7 @@ export type AuditEntry = {
   id: string;
   action: string;
   actor: string;
+  avatarPath: string | null;
   metadata: Record<string, string>;
   created_at: string;
 };
@@ -120,32 +123,27 @@ export const listAuditLog = createServerFn({ method: "GET" })
     if (error) throw new Error("Could not load the audit log");
 
     const list = rows ?? [];
-    const actorIds = [
-      ...new Set(list.map((r) => r["actor_id"] as string | null).filter(Boolean)),
-    ] as string[];
-    const names = new Map<string, string>();
-    if (actorIds.length) {
-      const { data: profiles } = await supabase
-        .from("profiles")
-        .select("id, full_name, email")
-        .in("id", actorIds);
-      for (const p of profiles ?? []) {
-        names.set(p["id"] as string, (p["full_name"] as string | null) ?? (p["email"] as string));
-      }
-    }
+    const profiles = await loadActivityProfiles(
+      supabase,
+      list.map((r) => r.actor_id),
+    );
     return {
-      entries: list.slice(0, size).map((r) => ({
-        id: r["id"] as string,
-        action: r["action"] as string,
-        actor: r["actor_id"] ? (names.get(r["actor_id"] as string) ?? "Former member") : "System",
-        metadata: Object.fromEntries(
-          Object.entries((r["metadata"] as Record<string, unknown>) ?? {}).map(([k, v]) => [
-            k,
-            typeof v === "string" ? v : JSON.stringify(v),
-          ]),
-        ),
-        created_at: r["created_at"] as string,
-      })),
+      entries: list.slice(0, size).map((r) => {
+        const actor = activityActorProfile(profiles, r["actor_id"] as string | null);
+        return {
+          id: r["id"] as string,
+          action: r["action"] as string,
+          actor: actor.name,
+          avatarPath: actor.avatarPath,
+          metadata: Object.fromEntries(
+            Object.entries((r["metadata"] as Record<string, unknown>) ?? {}).map(([k, v]) => [
+              k,
+              typeof v === "string" ? v : JSON.stringify(v),
+            ]),
+          ),
+          created_at: r["created_at"] as string,
+        };
+      }),
       hasMore: list.length > size,
     };
   });

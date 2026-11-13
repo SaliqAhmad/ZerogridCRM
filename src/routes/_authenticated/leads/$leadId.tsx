@@ -1,3 +1,5 @@
+import { LeadPipelineProgress } from "@/components/app/lead-pipeline-progress";
+import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -20,14 +22,7 @@ import {
   History,
   ArrowRight,
   Sparkles,
-  Check,
 } from "lucide-react";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { toast } from "sonner";
 
 import {
@@ -40,21 +35,18 @@ import {
 } from "@/lib/leads.functions";
 import {
   DEFAULT_INSTALLATION_STAGES,
+  WORKFLOW_LABELS,
+  workflowTransitionError,
   type InstallationStageDefinition,
   type StageHistoryItem,
   type StageDeadlineInfo,
 } from "@/lib/workflow";
 import { updateLeadInstallationStage } from "@/lib/workflow.functions";
 import { type LeadWorkflowRecord } from "@/lib/workflow.server";
+import { LeadInstallationAssignment } from "@/components/app/lead-installation-assignment";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
-import {
-  LEAD_STATUSES,
-  SERVICE_TYPES,
-  leadUpdateSchema,
-  type LeadStatus,
-  type LeadUpdate,
-} from "@/lib/schemas";
+import { LEAD_STATUSES, leadUpdateSchema, type LeadStatus, type LeadUpdate } from "@/lib/schemas";
 import { useWorkspace, PageHeader, ListSkeleton } from "@/components/app/workspace";
 import { StatusBadge, OwnerSelect, useOrgMembers, memberName } from "@/components/app/leads-ui";
 import { LeadTasksCard } from "@/components/app/tasks-ui";
@@ -65,7 +57,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
   SelectContent,
@@ -176,7 +168,6 @@ function LeadDetailPage() {
   const [targetStageId, setTargetStageId] = useState("");
   const [stageDueDate, setStageDueDate] = useState("");
   const [stageNotes, setStageNotes] = useState("");
-
   const stageMutation = useMutation({
     mutationFn: (input: { stageId: string; stageDueDate?: string | null; notes?: string }) =>
       updateStageFn({
@@ -184,7 +175,7 @@ function LeadDetailPage() {
           orgId: activeOrg.org_id,
           leadId,
           stageId: input.stageId,
-          stageName: DEFAULT_INSTALLATION_STAGES.find((s) => s.id === input.stageId)?.name,
+          stageName: data?.stages.find((s) => s.id === input.stageId)?.name,
           stageDueDate: input.stageDueDate ? input.stageDueDate : null,
           notes: input.notes,
         },
@@ -201,7 +192,7 @@ function LeadDetailPage() {
   const onOpenStageDialog = (stageId?: string) => {
     const current = data?.workflow?.installation_stage ?? "not_started";
     setTargetStageId(stageId ?? current);
-    setStageDueDate(data?.workflow?.stage_due_date ?? "");
+    setStageDueDate(!stageId || stageId === current ? (data?.workflow?.stage_due_date ?? "") : "");
     setStageNotes("");
     setStageDialogOpen(true);
   };
@@ -233,7 +224,12 @@ function LeadDetailPage() {
     );
   }
 
-  const { lead, workflow, notes, activities } = data;
+  const { lead, workflow, stages, notes, activities } = data;
+  const currentStage =
+    stages.find((stage) => stage.id === workflow.installation_stage) ??
+    DEFAULT_INSTALLATION_STAGES[0];
+  const canUpdateStage = hasPermission("leads.edit") && Boolean(workflow.workflow_type);
+  const canManageRestricted = isAdmin;
   const members = membersQuery.data;
 
   return (
@@ -242,24 +238,29 @@ function LeadDetailPage() {
         title={lead.name}
         description={`${lead.service_type} · added ${formatDate(lead.created_at)}`}
         action={
-          <div className="flex items-center gap-2">
-            {hasPermission("proposals.view") && (
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Lead actions">
+            {hasPermission("proposals.create") && !data.proposalError && (
               <Button asChild size="sm" className="bg-brand text-brand-soft hover:bg-brand/90">
                 <Link to="/proposals/builder" search={{ leadId: lead.id }}>
                   <FileText className="mr-1.5 h-4 w-4" />
-                  Proposal
+                  Create Proposal
                 </Link>
               </Button>
             )}
-            <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!hasPermission("leads.edit")}
+              onClick={() => setEditOpen(true)}
+            >
               <Pencil className="mr-1.5 h-4 w-4" /> Edit
             </Button>
             <Select
               value={lead.status}
               onValueChange={(v) => onStatusChange(v as LeadStatus)}
-              disabled={statusMutation.isPending}
+              disabled={!hasPermission("leads.edit") || statusMutation.isPending}
             >
-              <SelectTrigger className="w-36">
+              <SelectTrigger className="w-36" aria-label="Lead status">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -307,10 +308,26 @@ function LeadDetailPage() {
         </Link>
 
         {/* Installation Workflow Progress Stepper */}
+        {data.proposalError && (
+          <p className="text-sm text-muted-foreground">
+            {data.proposalError} Existing proposals remain available on the Proposals page.
+          </p>
+        )}
         <LeadInstallationStepperCard
           workflow={workflow}
+          workflowName={data.workflowOptions.find((o) => o.id === workflow.workflow_type)?.name}
           lead={lead}
+          stages={stages}
+          canUpdateStage={canUpdateStage}
+          canManageRestricted={canManageRestricted}
           onOpenStageDialog={onOpenStageDialog}
+        />
+
+        <LeadInstallationAssignment
+          orgId={activeOrg.org_id}
+          leadId={lead.id}
+          workflow={workflow}
+          canEdit={isAdmin}
         />
 
         <div className="grid gap-6 lg:grid-cols-3">
@@ -331,16 +348,15 @@ function LeadDetailPage() {
                 value={
                   <Badge
                     variant="outline"
-                    className={cn(
-                      "text-xs font-medium border",
-                      (DEFAULT_INSTALLATION_STAGES.find((s) => s.id === (workflow?.installation_stage ?? "not_started")) ?? DEFAULT_INSTALLATION_STAGES[0]).color,
-                    )}
+                    className={cn("text-xs font-medium border", currentStage.color)}
                   >
-                    {(DEFAULT_INSTALLATION_STAGES.find((s) => s.id === (workflow?.installation_stage ?? "not_started")) ?? DEFAULT_INSTALLATION_STAGES[0]).name}
+                    {currentStage.name}
                   </Badge>
                 }
               />
-              {workflow?.deadline_info && workflow.installation_stage !== "not_started" && workflow.installation_stage !== "completed" ? (
+              {workflow?.deadline_info &&
+              workflow.installation_stage !== "not_started" &&
+              !currentStage.isTerminal ? (
                 <Detail
                   label="Deadline status"
                   value={
@@ -382,12 +398,19 @@ function LeadDetailPage() {
               >
                 <Textarea
                   rows={3}
+                  disabled={!hasPermission("leads.edit")}
                   placeholder="Add a note about this lead…"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                 />
                 <div className="flex justify-end">
-                  <Button type="submit" size="sm" disabled={!note.trim() || noteMutation.isPending}>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={
+                      !hasPermission("leads.edit") || !note.trim() || noteMutation.isPending
+                    }
+                  >
                     Add note
                   </Button>
                 </div>
@@ -400,7 +423,12 @@ function LeadDetailPage() {
                   {notes.map((n) => (
                     <li key={n.id} className="rounded-md border border-border p-3">
                       <p className="text-sm">{n.content}</p>
-                      <p className="mt-2 text-xs text-muted-foreground">
+                      <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                        <ProfileAvatar
+                          name={n.author}
+                          path={n.avatarPath}
+                          className="size-5 text-xs"
+                        />
                         {n.author} · {formatDate(n.created_at)}
                       </p>
                     </li>
@@ -418,7 +446,7 @@ function LeadDetailPage() {
             <CardTitle className="text-base">Activity timeline</CardTitle>
           </CardHeader>
           <CardContent className="space-y-6">
-            {canLogActivity(activeOrg.role) ? (
+            {hasPermission("leads.edit") && canLogActivity(activeOrg.role) ? (
               <ActivityLogForm
                 orgId={activeOrg.org_id}
                 leadId={leadId}
@@ -430,7 +458,7 @@ function LeadDetailPage() {
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={statusMutation.isPending}
+                  disabled={!hasPermission("leads.edit") || statusMutation.isPending}
                   onClick={() => onStatusChange("contacted")}
                 >
                   {statusMutation.isPending ? "Updating…" : "Mark as Contacted?"}
@@ -438,7 +466,7 @@ function LeadDetailPage() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  disabled={statusMutation.isPending}
+                  disabled={!hasPermission("leads.edit") || statusMutation.isPending}
                   onClick={() => setSuggestContacted(false)}
                 >
                   Dismiss
@@ -469,7 +497,14 @@ function LeadDetailPage() {
                         ) : null}
                         <span className="min-w-0 whitespace-pre-wrap break-words">
                           {a.description ?? a.event_type}
-                          <span className="ml-2 text-xs text-muted-foreground">by {a.actor}</span>
+                          <span className="ml-2 inline-flex items-center gap-1 align-middle text-xs text-muted-foreground">
+                            <ProfileAvatar
+                              name={a.actor}
+                              path={a.avatarPath}
+                              className="size-4 text-xs"
+                            />{" "}
+                            by {a.actor}
+                          </span>
                           {a.note &&
                           a.description !== `Call: ${a.note}` &&
                           a.description !== `Text: ${a.note}` &&
@@ -534,7 +569,7 @@ function LeadDetailPage() {
               Cancel
             </Button>
             <Button
-              disabled={statusMutation.isPending}
+              disabled={!hasPermission("leads.edit") || statusMutation.isPending}
               onClick={() =>
                 statusMutation.mutate({
                   status: "lost",
@@ -557,20 +592,40 @@ function LeadDetailPage() {
               Update Installation Workflow Stage
             </DialogTitle>
             <DialogDescription>
-              Advance or adjust whole-home installation status, target completion deadline, and transition notes.
+              Advance or adjust whole-home installation status, target completion deadline, and
+              transition notes.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">
             <div className="space-y-2">
               <Label htmlFor="target-stage">Workflow Stage</Label>
-              <Select value={targetStageId} onValueChange={setTargetStageId}>
+              <Select
+                value={targetStageId}
+                onValueChange={(value) => {
+                  setTargetStageId(value);
+                  setStageDueDate(
+                    value === workflow.installation_stage ? (workflow.stage_due_date ?? "") : "",
+                  );
+                }}
+              >
                 <SelectTrigger id="target-stage">
                   <SelectValue placeholder="Select Stage" />
                 </SelectTrigger>
                 <SelectContent>
-                  {DEFAULT_INSTALLATION_STAGES.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
+                  {stages.map((s) => (
+                    <SelectItem
+                      key={s.id}
+                      value={s.id}
+                      disabled={
+                        !!workflowTransitionError(
+                          stages,
+                          workflow.installation_stage,
+                          s.id,
+                          canManageRestricted,
+                        )
+                      }
+                    >
                       {s.name} {s.defaultDurationDays > 0 ? `(~${s.defaultDurationDays} days)` : ""}
                     </SelectItem>
                   ))}
@@ -608,12 +663,22 @@ function LeadDetailPage() {
               Cancel
             </Button>
             <Button
-              disabled={!targetStageId || stageMutation.isPending}
+              disabled={
+                !canUpdateStage ||
+                !targetStageId ||
+                stageMutation.isPending ||
+                !!workflowTransitionError(
+                  stages,
+                  workflow.installation_stage,
+                  targetStageId,
+                  canManageRestricted,
+                )
+              }
               onClick={() =>
                 stageMutation.mutate({
                   stageId: targetStageId,
                   stageDueDate: stageDueDate || null,
-                  notes: stageNotes.trim() || undefined,
+                  ...(stageNotes.trim() ? { notes: stageNotes.trim() } : {}),
                 })
               }
             >
@@ -716,27 +781,7 @@ function EditLeadDialog({
               onChange={(v) => form.setValue("assigned_to", v)}
             />
           </div>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="space-y-2">
-              <Label>Service</Label>
-              <Select
-                value={form.watch("service_type")}
-                onValueChange={(v) =>
-                  form.setValue("service_type", v as LeadUpdate["service_type"])
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SERVICE_TYPES.map((s) => (
-                    <SelectItem key={s} value={s} className="capitalize">
-                      {s}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+          <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="edit-source">Source</Label>
               <Input id="edit-source" maxLength={60} {...form.register("source")} />
@@ -744,6 +789,10 @@ function EditLeadDialog({
             <div className="space-y-2">
               <Label htmlFor="edit-value">Est. value</Label>
               <Input id="edit-value" type="number" min={0} {...form.register("estimated_value")} />
+              <p className="text-xs text-muted-foreground">
+                Carried over from the pre-lead when converted. Update only if the project budget
+                changes.
+              </p>
               {form.formState.errors.estimated_value ? (
                 <p className="text-sm text-destructive">
                   {form.formState.errors.estimated_value.message}
@@ -776,23 +825,31 @@ function Detail({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 function LeadInstallationStepperCard({
+  workflowName,
   workflow,
   lead,
   onOpenStageDialog,
+  stages,
+  canUpdateStage,
+  canManageRestricted,
 }: {
+  workflowName?: string | undefined;
   workflow: LeadWorkflowRecord & { deadline_info: StageDeadlineInfo };
   lead: Lead;
   onOpenStageDialog: (stageId?: string) => void;
+  stages: InstallationStageDefinition[];
+  canUpdateStage: boolean;
+  canManageRestricted: boolean;
 }) {
   const [showHistory, setShowHistory] = useState(false);
   const currentStageId = workflow?.installation_stage ?? "not_started";
   const deadline = workflow?.deadline_info;
 
   // Active progression stages (1 to 8)
-  const progressionStages = DEFAULT_INSTALLATION_STAGES.filter((s) => s.id !== "not_started");
+  const progressionStages = stages.filter((s) => s.id !== "not_started");
   const currentIndex = progressionStages.findIndex((s) => s.id === currentStageId);
   const currentStageObj =
-    DEFAULT_INSTALLATION_STAGES.find((s) => s.id === currentStageId) ?? DEFAULT_INSTALLATION_STAGES[0]!;
+    stages.find((s) => s.id === currentStageId) ?? DEFAULT_INSTALLATION_STAGES[0]!;
 
   const nextStage =
     currentIndex >= 0 && currentIndex < progressionStages.length - 1
@@ -801,20 +858,49 @@ function LeadInstallationStepperCard({
         ? progressionStages[0]
         : null;
 
+  if (!workflow.workflow_type)
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Workflow assignment required</CardTitle>
+          <CardDescription>
+            Recorded stage: {currentStageObj.name}. Assign General Rebates, Turnkey, or a configured
+            workflow to continue.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <details>
+            <summary className="cursor-pointer">
+              Previous stage history ({workflow.stage_history.length})
+            </summary>
+            {workflow.stage_history.map((item, i) => (
+              <p key={i} className="mt-2 text-sm">
+                {item.stageName} · {formatDate(item.enteredAt)}
+                {item.notes ? ` · ${item.notes}` : ""}
+              </p>
+            ))}
+          </details>
+        </CardContent>
+      </Card>
+    );
+
   return (
     <Card className="overflow-hidden border-border/80 shadow-xs">
       <CardHeader className="bg-muted/20 border-b border-border/50 py-4 px-6 flex flex-row flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2.5">
             <Layers className="h-5 w-5 text-primary" />
-            <CardTitle className="text-base font-semibold">Whole-Home Installation Workflow</CardTitle>
-            <Badge variant="outline" className={cn("text-xs font-medium border ml-1", currentStageObj.color)}>
+            <CardTitle className="text-base font-semibold">
+              {workflowName ?? WORKFLOW_LABELS[workflow.workflow_type] ?? "Installation"} Workflow
+            </CardTitle>
+            <Badge
+              variant="outline"
+              className={cn("text-xs font-medium border ml-1", currentStageObj.color)}
+            >
               {currentStageObj.name}
             </Badge>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Standard 8-stage electrification & weatherization pipeline from initial assessment to final HPC rebate approval.
-          </p>
+          <p className="text-xs text-muted-foreground">{currentStageObj.description}</p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -830,21 +916,27 @@ function LeadInstallationStepperCard({
             </Button>
           )}
 
-          {nextStage && (
-            <Button
-              size="sm"
-              className="h-8 text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 gap-1.5"
-              onClick={() => onOpenStageDialog(nextStage.id)}
-            >
-              Advance to {nextStage.name}
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Button>
-          )}
+          {nextStage &&
+            canUpdateStage &&
+            !workflowTransitionError(stages, currentStageId, nextStage.id, canManageRestricted) && (
+              <Button
+                size="sm"
+                className="h-8 text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 gap-1.5"
+                onClick={() => onOpenStageDialog(nextStage.id)}
+              >
+                Advance to {nextStage.name}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            )}
 
           <Button
             variant="outline"
             size="sm"
             className="h-8 text-xs"
+            disabled={
+              !canUpdateStage ||
+              !!workflowTransitionError(stages, currentStageId, currentStageId, canManageRestricted)
+            }
             onClick={() => onOpenStageDialog()}
           >
             Update Stage
@@ -854,7 +946,7 @@ function LeadInstallationStepperCard({
 
       <CardContent className="p-6 space-y-6">
         {/* Deadline alert banner */}
-        {deadline && currentStageId !== "not_started" && currentStageId !== "completed" ? (
+        {deadline && currentStageId !== "not_started" && !currentStageObj.isTerminal ? (
           <div
             className={cn(
               "rounded-xl p-3.5 border text-xs flex flex-wrap items-center justify-between gap-3 shadow-xs",
@@ -877,8 +969,12 @@ function LeadInstallationStepperCard({
               )}
               <span>
                 <strong>{deadline.label}</strong>
-                {deadline.dueDateFormatted ? ` · Target deadline: ${deadline.dueDateFormatted}` : ""}
-                {deadline.daysInStage > 0 ? ` (${deadline.daysInStage} ${deadline.daysInStage === 1 ? "day" : "days"} elapsed in this stage)` : ""}
+                {deadline.dueDateFormatted
+                  ? ` · Target deadline: ${deadline.dueDateFormatted}`
+                  : ""}
+                {deadline.daysInStage > 0
+                  ? ` (${deadline.daysInStage} ${deadline.daysInStage === 1 ? "day" : "days"} elapsed in this stage)`
+                  : ""}
               </span>
             </div>
 
@@ -886,217 +982,54 @@ function LeadInstallationStepperCard({
               variant="outline"
               size="sm"
               className="h-7 text-xs font-medium bg-white/70 dark:bg-card/70 border-current"
+              disabled={
+                !canUpdateStage ||
+                !!workflowTransitionError(
+                  stages,
+                  currentStageId,
+                  currentStageId,
+                  canManageRestricted,
+                )
+              }
               onClick={() => onOpenStageDialog()}
             >
               Adjust Due Date &rarr;
             </Button>
           </div>
-        ) : currentStageId === "completed" ? (
+        ) : currentStageObj.isTerminal ? (
           <div className="rounded-xl p-3.5 border border-emerald-500/30 bg-emerald-500/10 text-emerald-950 dark:text-emerald-200 text-xs flex items-center gap-2.5 shadow-xs">
             <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>
-              <strong>All Installation & Compliance Stages Completed!</strong> Whole-home weatherization and HPC documentation packages have been finalized.
+              <strong>All Installation & Compliance Stages Completed!</strong> Workflow milestones
+              are complete.
             </span>
           </div>
         ) : currentStageId === "not_started" ? (
           <div className="rounded-xl p-3.5 border border-muted bg-muted/40 text-xs flex flex-wrap items-center justify-between gap-3">
             <span className="text-muted-foreground">
-              Lead captured; whole-home installation planning has not started yet. Advance to <strong>Initial Qualification</strong> to start the tracking timer.
+              Lead captured; installation planning has not started yet. Advance to{" "}
+              <strong>{nextStage?.name ?? "the first stage"}</strong> to start tracking.
             </span>
             <Button
               size="sm"
               variant="outline"
               className="h-7 text-xs font-medium"
-              onClick={() => onOpenStageDialog("initial_qualification")}
+              disabled={!canUpdateStage || !nextStage}
+              onClick={() => nextStage && onOpenStageDialog(nextStage.id)}
             >
               Start Workflow &rarr;
             </Button>
           </div>
         ) : null}
 
-        {/* 8-Stage Progression Stepper */}
-        {(() => {
-          const isAllCompleted = currentStageId === "completed";
-          const completedStagesCount = isAllCompleted
-            ? progressionStages.length
-            : Math.max(0, currentIndex);
-          const progressPercent = Math.round(
-            (completedStagesCount / progressionStages.length) * 100,
-          );
-
-          return (
-            <div className="rounded-2xl border border-border/70 bg-card p-4 sm:p-5 shadow-2xs space-y-4">
-              {/* Stepper Header Strip */}
-              <div className="flex flex-wrap items-center justify-between gap-3 text-xs border-b border-border/50 pb-3">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-foreground">Pipeline Progress</span>
-                  <span className="text-muted-foreground/60">·</span>
-                  <span className="text-muted-foreground">
-                    {isAllCompleted
-                      ? "All 8 installation milestones completed"
-                      : currentIndex >= 0
-                        ? `Stage ${currentIndex + 1} of ${progressionStages.length}: ${currentStageObj.name}`
-                        : "Installation planning not started"}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <div className="h-2 w-28 rounded-full bg-muted/80 overflow-hidden border border-border/60">
-                    <div
-                      className="h-full bg-gradient-to-r from-emerald-500 to-primary rounded-full transition-all duration-500"
-                      style={{ width: `${progressPercent}%` }}
-                    />
-                  </div>
-                  <span className="text-[11px] font-bold text-muted-foreground tabular-nums">
-                    {progressPercent}%
-                  </span>
-                </div>
-              </div>
-
-              {/* Interactive Stepper Track */}
-              <div className="overflow-x-auto pb-1">
-                <div className="min-w-[840px] pt-1 relative">
-                  {/* Connecting track line through node centers */}
-                  <div className="absolute top-[22px] left-[6.25%] right-[6.25%] h-1 bg-border/70 rounded-full overflow-hidden -z-0">
-                    <div
-                      className="h-full bg-gradient-to-r from-emerald-500 to-primary transition-all duration-500 ease-out"
-                      style={{
-                        width: `${
-                          isAllCompleted
-                            ? 100
-                            : currentIndex > 0
-                              ? Math.min(100, (currentIndex / (progressionStages.length - 1)) * 100)
-                              : 0
-                        }%`,
-                      }}
-                    />
-                  </div>
-
-                  <TooltipProvider delayDuration={150}>
-                    <div className="grid grid-cols-8 gap-1 relative">
-                      {progressionStages.map((stage, idx) => {
-                        const isPast = isAllCompleted ? true : currentIndex > idx;
-                        const isCurrent = !isAllCompleted && currentIndex === idx;
-                        const isFuture =
-                          !isAllCompleted && (currentIndex < idx || currentIndex === -1);
-                        const isOverdue =
-                          isCurrent &&
-                          (deadline?.severity === "critical" || deadline?.severity === "overdue");
-
-                        return (
-                          <Tooltip key={stage.id}>
-                            <TooltipTrigger asChild>
-                              <button
-                                type="button"
-                                onClick={() => onOpenStageDialog(stage.id)}
-                                className="group relative z-10 flex flex-col items-center text-center focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary rounded-xl p-1.5 transition-transform hover:-translate-y-0.5 cursor-pointer"
-                              >
-                                {/* Step Node Container with Solid Opaque Mask */}
-                                <div className="relative flex items-center justify-center">
-                                  {/* Solid backdrop disc prevents the background line from ever showing through */}
-                                  <div className="absolute -inset-1 rounded-full bg-card" />
-
-                                  {/* Step Node Circle */}
-                                  <div
-                                    className={cn(
-                                      "relative z-10 h-9 w-9 rounded-full flex items-center justify-center font-bold text-xs transition-all",
-                                      isPast
-                                        ? "bg-emerald-600 text-white shadow-xs ring-4 ring-emerald-500/20 group-hover:ring-emerald-500/35"
-                                        : isCurrent
-                                          ? isOverdue
-                                            ? "bg-rose-600 text-white ring-4 ring-rose-500/25 shadow-sm"
-                                            : "bg-primary text-primary-foreground ring-4 ring-primary/20 shadow-sm"
-                                          : "bg-background border-2 border-border/80 text-muted-foreground group-hover:border-primary/60 group-hover:text-foreground shadow-2xs",
-                                    )}
-                                  >
-                                    {isPast ? (
-                                      <Check className="h-4 w-4 stroke-[2.5]" />
-                                    ) : isCurrent ? (
-                                      isOverdue ? (
-                                        <AlertTriangle className="h-4 w-4" />
-                                      ) : (
-                                        <span className="h-2 w-2 rounded-full bg-primary-foreground" />
-                                      )
-                                    ) : (
-                                      idx + 1
-                                    )}
-                                  </div>
-                                </div>
-
-                                {/* Status Label */}
-                                {isPast ? (
-                                  <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 mt-2">
-                                    Done
-                                  </span>
-                                ) : isCurrent ? (
-                                  <span
-                                    className={cn(
-                                      "text-[10px] font-bold mt-2",
-                                      isOverdue
-                                        ? "text-rose-600 dark:text-rose-400"
-                                        : "text-primary",
-                                    )}
-                                  >
-                                    {isOverdue ? "Overdue" : "In Progress"}
-                                  </span>
-                                ) : (
-                                  <span className="text-[10px] font-medium text-muted-foreground/70 mt-2">
-                                    Step {idx + 1}
-                                  </span>
-                                )}
-
-                                {/* Stage Name */}
-                                <span
-                                  className={cn(
-                                    "text-xs mt-1 font-semibold leading-tight transition-colors line-clamp-2 px-0.5",
-                                    isCurrent
-                                      ? "text-primary font-bold"
-                                      : isPast
-                                        ? "text-foreground"
-                                        : "text-muted-foreground group-hover:text-foreground",
-                                  )}
-                                >
-                                  {stage.name}
-                                </span>
-
-                                {/* Duration Subtext */}
-                                <span className="text-[10px] text-muted-foreground/75 mt-0.5 font-medium inline-flex items-center gap-1">
-                                  <Clock className="h-2.5 w-2.5 opacity-60" />
-                                  {stage.defaultDurationDays > 0
-                                    ? `~${stage.defaultDurationDays}d`
-                                    : "Final"}
-                                </span>
-                              </button>
-                            </TooltipTrigger>
-                            <TooltipContent
-                              side="bottom"
-                              className="max-w-xs space-y-1 p-2.5 bg-popover text-popover-foreground border border-border shadow-md"
-                            >
-                              <p className="font-semibold text-xs text-foreground">{stage.name}</p>
-                              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                                {stage.description}
-                              </p>
-                              <div className="flex items-center justify-between pt-1.5 text-[10px] text-muted-foreground border-t border-border/50">
-                                <span>
-                                  Duration:{" "}
-                                  {stage.defaultDurationDays > 0
-                                    ? `~${stage.defaultDurationDays} days`
-                                    : "Final milestone"}
-                                </span>
-                                <span className="text-primary font-semibold">
-                                  Click to manage &rarr;
-                                </span>
-                              </div>
-                            </TooltipContent>
-                          </Tooltip>
-                        );
-                      })}
-                    </div>
-                  </TooltipProvider>
-                </div>
-              </div>
-            </div>
-          );
-        })()}
+        <LeadPipelineProgress
+          stages={progressionStages}
+          currentId={currentStageId}
+          history={workflow.stage_history}
+          canEdit={canUpdateStage}
+          isAdmin={canManageRestricted}
+          onSelect={onOpenStageDialog}
+        />
 
         {/* History drawer if expanded */}
         {showHistory && workflow?.stage_history?.length > 0 && (
@@ -1112,12 +1045,16 @@ function LeadInstallationStepperCard({
                 >
                   <div>
                     <span className="font-semibold text-foreground">{hist.stageName}</span>
-                    {hist.notes && <p className="text-muted-foreground text-[11px] mt-0.5">{hist.notes}</p>}
+                    {hist.notes && (
+                      <p className="text-muted-foreground text-[11px] mt-0.5">{hist.notes}</p>
+                    )}
                   </div>
                   <div className="text-right text-[11px] text-muted-foreground">
                     <span>Entered: {new Date(hist.enteredAt).toLocaleDateString()}</span>
                     {hist.completedAt && (
-                      <span className="ml-2">· Completed: {new Date(hist.completedAt).toLocaleDateString()}</span>
+                      <span className="ml-2">
+                        · Completed: {new Date(hist.completedAt).toLocaleDateString()}
+                      </span>
                     )}
                   </div>
                 </div>

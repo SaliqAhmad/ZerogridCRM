@@ -1,9 +1,10 @@
+import { customerQuote, customerSettings } from "../financial-access";
 import { useSyncExternalStore } from "react";
 import { DEFAULT_ADDONS, addonLine, enableRandomIds, equipmentLine, findEq, uid } from "./catalog";
 import type { Quote, Settings, Tier } from "./types";
 
 export const defaultSettings = (): Settings => ({
-  marginPct: 45,
+  marginPct: 0,
   laborRate: 125,
   costOverrides: {},
   addons: DEFAULT_ADDONS,
@@ -101,7 +102,7 @@ export const defaultQuote = (number = "ZG-DRAFT"): Quote => ({
 });
 
 type State = { settings: Settings; quote: Quote };
-const KEY = "zerogrid-quote-crm-v1";
+const KEY = "zerogrid-quote-crm-v2";
 const initialState: State = { settings: defaultSettings(), quote: defaultQuote() };
 let state: State = initialState;
 let hydrated = false;
@@ -138,7 +139,13 @@ const listeners = new Set<() => void>();
 function emit() {
   if (typeof window !== "undefined") {
     try {
-      localStorage.setItem(KEY, JSON.stringify(state));
+      localStorage.setItem(
+        KEY,
+        JSON.stringify({
+          settings: customerSettings(state.settings),
+          quote: customerQuote(state.quote, state.settings),
+        }),
+      );
       storageError = "";
     } catch {
       storageError =
@@ -152,6 +159,7 @@ function emit() {
 export function hydrate(serverSettings?: Settings, initialQuote?: Quote | null) {
   if (typeof window === "undefined") return;
   enableRandomIds();
+  localStorage.removeItem("zerogrid-quote-crm-v1");
 
   if (serverSettings) {
     state = { ...state, settings: { ...defaultSettings(), ...serverSettings } };
@@ -175,7 +183,7 @@ export function hydrate(serverSettings?: Settings, initialQuote?: Quote | null) 
     if (raw) {
       const p = JSON.parse(raw) as Partial<State>;
       state = {
-        settings: { ...defaultSettings(), ...(serverSettings || {}), ...(p.settings || {}) },
+        settings: { ...defaultSettings(), ...(p.settings || {}), ...(serverSettings || {}) },
         quote: { ...defaultQuote(), ...(p.quote || {}) },
       };
     } else {

@@ -1,7 +1,8 @@
+import { getLeadConversionPreview } from "@/lib/leads.functions";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { toast } from "sonner";
 import {
   Inbox as InboxIcon,
@@ -11,17 +12,39 @@ import {
   Mail,
   Phone,
   MapPin,
-  ExternalLink,
+  ClipboardList,
   Flame,
   Search,
   UserCheck,
   Building,
+  Map,
 } from "lucide-react";
 
-import { listLeads, qualifyWebsiteLead, rejectWebsiteLead, type Lead } from "@/lib/leads.functions";
+import { PropertyEvaluationList } from "@/components/app/property-evaluation-list";
+import {
+  getInboxCount,
+  listLeads,
+  qualifyWebsiteLead,
+  rejectWebsiteLead,
+  type Lead,
+} from "@/lib/leads.functions";
+import { getActiveEvaluationCount } from "@/lib/property-evaluation.functions";
+import {
+  WORKFLOW_TYPES,
+  workflowOptions,
+  WORKFLOW_LABELS,
+  type WorkflowType,
+  stagesForWorkflow,
+  DEFAULT_WORKFLOW_CONFIG,
+} from "@/lib/workflow";
 import { countLabel } from "@/lib/count-label";
 import { LEADS_PAGE_SIZE, LEAD_STATUSES, type LeadStatus } from "@/lib/schemas";
-import { useWorkspace, PageHeader, EmptyState, ListSkeleton } from "@/components/app/workspace";
+import {
+  useWorkspace,
+  EmptyState,
+  ListSkeleton,
+  StickyPageHeader,
+} from "@/components/app/workspace";
 import { useOrgMembers, memberName, StatusBadge, OwnerSelect } from "@/components/app/leads-ui";
 import { ImportLeadsDialog, ExportLeadsButton } from "@/components/app/lead-csv";
 import { formatDate } from "@/lib/active-org";
@@ -65,10 +88,152 @@ export const Route = createFileRoute("/_authenticated/inbox")({
       { name: "robots", content: "noindex" },
     ],
   }),
-  component: InboxPage,
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { view?: "properties" | "inquiries" | "evaluations"; record?: string } => {
+    const view = search["view"];
+    const record = search["record"];
+    return {
+      ...(view === "properties" || view === "inquiries" || view === "evaluations" ? { view } : {}),
+      ...(typeof record === "string" && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(record)
+        ? { record }
+        : {}),
+    };
+  },
+  component: PreLeadsPage,
 });
 
-type InboxTab = "pending" | "qualified" | "archived" | "all";
+type InboxTab = "pending" | "archived" | "all";
+
+const PropertyExplorer = lazy(() => import("@/components/app/property-explorer"));
+
+function PreLeadsPage() {
+  const { activeOrg, hasPermission } = useWorkspace();
+  const { view = "properties", record } = Route.useSearch();
+  const canView = hasPermission("inbox.view");
+  const canViewEvaluations = hasPermission("proposals.view");
+  const orgId = activeOrg.org_id;
+  const loadInquiries = useServerFn(getInboxCount);
+  const loadEvaluations = useServerFn(getActiveEvaluationCount);
+  const inquiries = useQuery({
+    queryKey: ["inbox-count", orgId],
+    queryFn: () => loadInquiries({ data: { orgId } }),
+    enabled: canView,
+    refetchInterval: 30_000,
+  });
+  const evaluations = useQuery({
+    queryKey: ["property-evaluations", orgId, "active-count"],
+    queryFn: () => loadEvaluations({ data: { orgId } }),
+    enabled: canView && canViewEvaluations,
+    refetchInterval: 30_000,
+    retry: false,
+  });
+  if (!canView)
+    return (
+      <p className="p-8 text-sm text-muted-foreground">
+        You do not have permission to view Pre-Leads.
+      </p>
+    );
+  return (
+    <div
+      className={
+        view === "properties"
+          ? "flex min-h-[720px] flex-col md:h-[calc(100dvh-4rem)] md:min-h-[580px]"
+          : ""
+      }
+    >
+      <StickyPageHeader className="shrink-0 px-3 pt-3 md:px-5">
+        <h1 className="text-xl font-semibold tracking-tight">Pre-Leads</h1>
+        <nav
+          className="mt-2 flex flex-wrap gap-x-2 border-b border-border sm:gap-x-5"
+          aria-label="Pre-Leads workspace"
+        >
+          <PreLeadsNavLink view="properties" current={view} label="Property explorer" icon={Map} />
+          <PreLeadsNavLink
+            view="inquiries"
+            current={view}
+            label="Incoming inquiries"
+            icon={InboxIcon}
+            count={inquiries.data?.count}
+            countLabel="Awaiting review"
+          />
+          {canViewEvaluations && (
+            <PreLeadsNavLink
+              view="evaluations"
+              current={view}
+              label="Estimates"
+              icon={ClipboardList}
+              count={evaluations.data?.count}
+              countLabel="Active estimates"
+            />
+          )}
+        </nav>
+      </StickyPageHeader>
+      {view === "properties" ? (
+        <Suspense
+          fallback={
+            <div role="status" className="p-8 text-sm text-muted-foreground">
+              Loading property explorer…
+            </div>
+          }
+        >
+          <PropertyExplorer key={activeOrg.org_id} />
+        </Suspense>
+      ) : view === "evaluations" ? (
+        hasPermission("proposals.view") && (
+          <PropertyEvaluationList key={activeOrg.org_id} orgId={activeOrg.org_id} />
+        )
+      ) : (
+        <InboxPage key={record ?? "all"} initialRecord={record} />
+      )}
+    </div>
+  );
+}
+
+function PreLeadsNavLink({
+  view,
+  current,
+  label,
+  icon: Icon,
+  count,
+  countLabel: meaning,
+}: {
+  view: "properties" | "inquiries" | "evaluations";
+  current: "properties" | "inquiries" | "evaluations";
+  label: string;
+  icon: typeof Map;
+  count?: number | null | undefined;
+  countLabel?: string;
+}) {
+  return (
+    <Link
+      to="/inbox"
+      search={{ view }}
+      aria-current={view === current ? "page" : undefined}
+      className={cn(
+        "inline-flex min-h-11 items-center gap-1.5 border-b-2 px-1.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring sm:gap-2 sm:px-2 sm:text-sm",
+        view === current
+          ? "border-brand text-foreground"
+          : "border-transparent text-muted-foreground hover:text-foreground",
+      )}
+    >
+      <Icon className="hidden size-4 shrink-0 sm:block" aria-hidden="true" />
+      {label}
+      {count != null && (
+        <span
+          title={meaning}
+          className={cn(
+            "rounded-full px-1.5 py-0.5 text-[11px] tabular-nums",
+            count > 0 ? "bg-brand-soft text-brand" : "bg-muted text-muted-foreground",
+          )}
+        >
+          <span className="sr-only">{meaning}: </span>
+          {count.toLocaleString()}
+        </span>
+      )}
+    </Link>
+  );
+}
 
 function parseInquiryDetails(notes: string | null) {
   if (!notes) return { tags: [], text: "" };
@@ -85,9 +250,15 @@ function parseInquiryDetails(notes: string | null) {
         const clean = m.replace(/^\[|\]$/g, "");
         tags.push(clean);
       });
-    } else {
-      remainingLines.push(line);
     }
+    remainingLines.push(
+      line
+        .replace(
+          /\[(Inquiry Type|Average Monthly Bill|Property Type|System Interest): [^\]]+\]/g,
+          "",
+        )
+        .trim(),
+    );
   }
 
   const text = remainingLines
@@ -97,30 +268,38 @@ function parseInquiryDetails(notes: string | null) {
   return { tags, text };
 }
 
-function InboxPage() {
-  const { activeOrg } = useWorkspace();
+function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
+  const { activeOrg, hasPermission } = useWorkspace();
   const queryClient = useQueryClient();
   const fetchLeads = useServerFn(listLeads);
   const qualify = useServerFn(qualifyWebsiteLead);
   const reject = useServerFn(rejectWebsiteLead);
   const { data: members } = useOrgMembers(activeOrg.org_id);
 
-  const [tab, setTab] = useState<InboxTab>("pending");
+  const [tab, setTab] = useState<InboxTab>(initialRecord ? "all" : "pending");
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
 
   // Dialog states
   const [qualifyLead, setQualifyLead] = useState<Lead | null>(null);
-  const [targetStatus, setTargetStatus] = useState<LeadStatus>("qualified");
+  const [targetStatus, setTargetStatus] =
+    useState<Exclude<LeadStatus, "new" | "lost">>("qualified");
+  const [workflowType, setWorkflowType] = useState<WorkflowType | "">("general_rebates");
   const [assignedTo, setAssignedTo] = useState<string>("");
-  const [estimatedValue, setEstimatedValue] = useState<string>("");
+  const readConversionPreview = useServerFn(getLeadConversionPreview);
+  const conversionPreview = useQuery({
+    queryKey: ["lead-conversion-preview", activeOrg.org_id, qualifyLead?.id],
+    queryFn: () =>
+      readConversionPreview({ data: { orgId: activeOrg.org_id, leadId: qualifyLead!.id } }),
+    enabled: Boolean(qualifyLead),
+  });
   const [qualifyNote, setQualifyNote] = useState<string>("");
 
   const [rejectLead, setRejectLead] = useState<Lead | null>(null);
   const [rejectReason, setRejectReason] = useState<string>("Spam / Unqualified");
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["inbox-leads", activeOrg.org_id, tab, page, search],
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ["inbox-leads", activeOrg.org_id, tab, page, search, initialRecord],
     queryFn: () =>
       fetchLeads({
         data: {
@@ -128,6 +307,7 @@ function InboxPage() {
           page,
           mode: "inbox",
           inboxTab: tab,
+          ...(initialRecord ? { record: initialRecord } : {}),
           ...(search ? { search } : {}),
         },
       }),
@@ -142,8 +322,8 @@ function InboxPage() {
           orgId: activeOrg.org_id,
           leadId: qualifyLead!.id,
           status: targetStatus,
-          assignedTo: assignedTo || undefined,
-          estimatedValue: estimatedValue ? Number(estimatedValue) : undefined,
+          workflowType: workflowType as WorkflowType,
+          assignedTo,
           notes: qualifyNote.trim() || undefined,
         },
       }),
@@ -151,7 +331,6 @@ function InboxPage() {
       toast.success("Inquiry qualified and moved to main pipeline!");
       setQualifyLead(null);
       setQualifyNote("");
-      setEstimatedValue("");
       queryClient.invalidateQueries();
     },
     onError: (err) => {
@@ -183,16 +362,16 @@ function InboxPage() {
 
   return (
     <>
-      <PageHeader
-        title="Pre-Leads"
-        description="Intake workspace to review, qualify and import incoming inquiries and pre-leads before whole-home project workflows begin."
-        action={
+      <div className="mx-auto max-w-7xl space-y-4 px-3 pb-8 pt-4 md:px-5">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">Incoming inquiries</h2>
           <div className="flex flex-wrap gap-2">
             <ExportLeadsButton
               orgId={activeOrg.org_id}
               buttonLabel="Export Pre-Leads"
               filters={{
-                status: tab === "pending" ? "new" : tab === "archived" ? "lost" : undefined,
+                mode: "inbox",
+                inboxTab: tab,
                 ...(search ? { search } : {}),
               }}
             />
@@ -203,16 +382,23 @@ function InboxPage() {
               defaultSource="pre-lead"
             />
           </div>
-        }
-      />
-
-      <div className="space-y-6 p-4 md:p-8 max-w-7xl">
+        </header>
+        {initialRecord && (
+          <Button size="sm" variant="outline" asChild>
+            <Link to="/inbox" search={{ view: "inquiries" }}>
+              Back to all inquiries
+            </Link>
+          </Button>
+        )}
         {/* Navigation Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-2">
+          <div
+            className="flex flex-wrap items-center gap-1"
+            role="group"
+            aria-label="Filter inquiries by status"
+          >
             {[
               { id: "pending", label: "Needs Review" },
-              { id: "qualified", label: "Qualified / Pipeline" },
               { id: "archived", label: "Archived / Unqualified" },
               { id: "all", label: "All Pre-Leads" },
             ].map((t) => {
@@ -220,11 +406,13 @@ function InboxPage() {
               return (
                 <button
                   key={t.id}
+                  type="button"
+                  aria-pressed={isActive}
                   onClick={() => {
                     setTab(t.id as InboxTab);
                     setPage(1);
                   }}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                  className={`inline-flex min-h-9 items-center gap-2 rounded-md px-2.5 py-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
                     isActive
                       ? "bg-sidebar text-white shadow-xs font-semibold"
                       : "bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground"
@@ -249,7 +437,8 @@ function InboxPage() {
           <div className="relative w-full sm:w-64">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
-              placeholder="Search pre-leads…"
+              placeholder="Name, email or phone"
+              aria-label="Search incoming inquiries"
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -261,27 +450,57 @@ function InboxPage() {
         </div>
 
         {/* Content List */}
-        {isLoading || !data ? (
+        {isError ? (
+          <EmptyState
+            title="Could not load inquiries"
+            description="Try loading the inquiry list again."
+            action={
+              <Button variant="outline" onClick={() => void refetch()}>
+                Retry
+              </Button>
+            }
+          />
+        ) : isLoading || !data ? (
           <ListSkeleton rows={4} />
         ) : data.leads.length === 0 ? (
-          <div className="py-12 text-center bg-card rounded-2xl border border-border p-8">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-muted/60 text-muted-foreground mb-4">
-              <CheckCircle2 className="h-7 w-7 text-emerald-600" />
-            </div>
-            <h3 className="font-display font-semibold text-lg text-foreground">
-              {tab === "pending" ? "Pre-Leads queue is all caught up!" : "No pre-leads found"}
-            </h3>
-            <p className="mt-1 text-sm text-muted-foreground max-w-md mx-auto">
-              {tab === "pending"
-                ? "All incoming website inquiries and imported pre-leads have been reviewed and qualified or archived."
-                : "Try adjusting your search query or tab filter."}
-            </p>
-          </div>
+          <EmptyState
+            title={
+              search
+                ? "No matching inquiries"
+                : initialRecord
+                  ? "Inquiry unavailable"
+                  : tab === "pending"
+                    ? "No inquiries awaiting review"
+                    : tab === "archived"
+                      ? "No archived inquiries"
+                      : "No incoming inquiries"
+            }
+            description={
+              search
+                ? "Try a different name, email, or phone number."
+                : initialRecord
+                  ? "This inquiry may have moved to Leads."
+                  : "Website submissions and imported records appear in this workspace."
+            }
+            action={
+              search ? (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setSearch("");
+                    setPage(1);
+                  }}
+                >
+                  Clear search
+                </Button>
+              ) : undefined
+            }
+          />
         ) : (
           <div className="space-y-4">
             {data.leads.map((lead) => {
               const { tags, text } = parseInquiryDetails(lead.notes);
-              const isPending = lead.status === "new";
+              const isPending = lead.status !== "lost";
               const isArchived = lead.status === "lost";
 
               return (
@@ -390,17 +609,28 @@ function InboxPage() {
 
                     {/* Actions Panel */}
                     <div className="flex lg:flex-col items-center lg:items-end gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-border">
-                      {isPending ? (
+                      {isPending &&
+                        hasPermission("inbox.qualify") &&
+                        hasPermission("proposals.view") &&
+                        hasPermission("proposals.create") && (
+                          <Button size="sm" variant="outline" asChild>
+                            <Link
+                              to="/property-evaluation"
+                              search={{ inquiry: lead.id, from: "inquiries" }}
+                            >
+                              Estimate property
+                            </Link>
+                          </Button>
+                        )}
+                      {isPending && hasPermission("inbox.qualify") && (
                         <>
                           <Button
                             size="sm"
                             onClick={() => {
                               setQualifyLead(lead);
                               setTargetStatus("qualified");
+                              setWorkflowType("general_rebates");
                               setAssignedTo(lead.assigned_to || "");
-                              setEstimatedValue(
-                                lead.estimated_value ? String(lead.estimated_value) : "",
-                              );
                             }}
                             className="h-8 gap-1.5 bg-sidebar text-white hover:bg-[#153825] cursor-pointer"
                           >
@@ -418,13 +648,6 @@ function InboxPage() {
                             <span>Reject</span>
                           </Button>
                         </>
-                      ) : (
-                        <Button size="sm" variant="outline" asChild className="h-8 gap-1">
-                          <Link to="/leads/$leadId" params={{ leadId: lead.id }}>
-                            <span>View in Pipeline</span>
-                            <ExternalLink className="h-3 w-3" />
-                          </Link>
-                        </Button>
                       )}
 
                       <Link
@@ -482,12 +705,42 @@ function InboxPage() {
           </DialogHeader>
 
           <div className="space-y-4 py-2">
-            {/* Target Status Dropdown with Dynamic Statuses */}
             <div className="space-y-1.5">
-              <Label htmlFor="target-status">Initial Pipeline Stage / Status</Label>
+              <Label htmlFor="workflow-type">Pre-lead type</Label>
+              <Select
+                value={workflowType}
+                onValueChange={(value) => setWorkflowType(value as WorkflowType)}
+              >
+                <SelectTrigger id="workflow-type">
+                  <SelectValue placeholder="Select a workflow" />
+                </SelectTrigger>
+                <SelectContent>
+                  {workflowOptions(data?.config ?? DEFAULT_WORKFLOW_CONFIG).map(
+                    ({ id: type, name }) => (
+                      <SelectItem key={type} value={type}>
+                        {name}
+                      </SelectItem>
+                    ),
+                  )}
+                </SelectContent>
+              </Select>
+              {workflowType && (
+                <p className="text-xs text-muted-foreground">
+                  Starts at{" "}
+                  {
+                    stagesForWorkflow(data?.config ?? DEFAULT_WORKFLOW_CONFIG, workflowType)[0]
+                      ?.name
+                  }
+                  .
+                </p>
+              )}
+            </div>
+            {/* Sales status remains separate from installation stages. */}
+            <div className="space-y-1.5">
+              <Label htmlFor="target-status">Initial sales status</Label>
               <Select
                 value={targetStatus}
-                onValueChange={(val) => setTargetStatus(val as LeadStatus)}
+                onValueChange={(val) => setTargetStatus(val as typeof targetStatus)}
               >
                 <SelectTrigger id="target-status">
                   <SelectValue placeholder="Select pipeline stage" />
@@ -495,7 +748,10 @@ function InboxPage() {
                 <SelectContent>
                   {data?.config?.leadStatuses && data.config.leadStatuses.length > 0 ? (
                     data.config.leadStatuses
-                      .filter((s) => s.isActive && !s.isLost)
+                      .filter(
+                        (s) =>
+                          s.isActive && ["contacted", "qualified", "quoted", "won"].includes(s.id),
+                      )
                       .map((s) => (
                         <SelectItem key={s.id} value={s.id}>
                           <div className="flex items-center gap-2">
@@ -518,7 +774,6 @@ function InboxPage() {
                       <SelectItem value="qualified">Qualified (Ready for Quote)</SelectItem>
                       <SelectItem value="contacted">Contacted (Outreach in progress)</SelectItem>
                       <SelectItem value="quoted">Quoted (Proposal prepared)</SelectItem>
-                      <SelectItem value="new">New (Uncontacted Lead)</SelectItem>
                     </>
                   )}
                 </SelectContent>
@@ -527,12 +782,13 @@ function InboxPage() {
 
             {/* Owner Assignment */}
             <div className="space-y-1.5">
-              <Label htmlFor="assignee">Assign Sales Representative</Label>
+              <Label htmlFor="assignee">Assign lead owner *</Label>
               <OwnerSelect
                 id="assignee"
                 orgId={activeOrg.org_id}
                 value={assignedTo}
                 onChange={setAssignedTo}
+                required
               />
             </div>
 
@@ -542,12 +798,30 @@ function InboxPage() {
               <Input
                 id="est-value"
                 type="number"
-                placeholder="e.g. 18500"
-                value={estimatedValue}
-                onChange={(e) => setEstimatedValue(e.target.value)}
+                value={
+                  conversionPreview.data?.estimatedValue == null
+                    ? ""
+                    : String(conversionPreview.data.estimatedValue)
+                }
+                readOnly
+                placeholder="Applied from saved estimate, when available"
               />
             </div>
 
+            <p className="text-xs text-muted-foreground">
+              The saved property estimate supplies the project value automatically; otherwise the
+              inquiry value is retained.
+            </p>
+            {conversionPreview.data?.unavailable && (
+              <p role="alert" className="text-sm text-destructive">
+                Apply migration 0025 before converting pre-leads.
+              </p>
+            )}
+            {conversionPreview.error && (
+              <p role="alert" className="text-sm text-destructive">
+                {conversionPreview.error.message}
+              </p>
+            )}
             {/* Qualification Note */}
             <div className="space-y-1.5">
               <Label htmlFor="qual-notes">Qualification Notes (Optional)</Label>
@@ -566,8 +840,16 @@ function InboxPage() {
               Cancel
             </Button>
             <Button
-              onClick={() => qualifyMutation.mutate()}
-              disabled={qualifyMutation.isPending}
+              onClick={() => {
+                if (workflowType) qualifyMutation.mutate();
+              }}
+              disabled={
+                !workflowType ||
+                !assignedTo ||
+                qualifyMutation.isPending ||
+                conversionPreview.isFetching ||
+                conversionPreview.data?.unavailable === true
+              }
               className="bg-sidebar text-white hover:bg-[#153825]"
             >
               {qualifyMutation.isPending ? "Moving…" : "Qualify & Move to Pipeline"}

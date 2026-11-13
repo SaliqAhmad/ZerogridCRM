@@ -1,3 +1,4 @@
+import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -95,6 +96,7 @@ function TeamPage() {
   const queryClient = useQueryClient();
 
   const canInvite = isAdmin || hasPermission("team.invite");
+  const isSuperAdmin = activeOrg.custom_role === "super_admin";
   const canManageRoles = isAdmin || hasPermission("team.manage_roles");
   const canPerformActions = canInvite || canManageRoles;
 
@@ -268,6 +270,10 @@ function TeamPage() {
                   <TableRow key={member.id} className="hover:bg-muted/40">
                     <TableCell className="font-medium">
                       <div className="flex items-center gap-2">
+                        <ProfileAvatar
+                          name={member.full_name ?? member.email}
+                          path={member.avatar_path}
+                        />
                         <span>{member.full_name ?? member.email.split("@")[0]}</span>
                         {member.is_owner ? (
                           <Badge variant="secondary" className="text-xs">
@@ -280,7 +286,11 @@ function TeamPage() {
                     <TableCell className="text-muted-foreground">{member.email}</TableCell>
 
                     <TableCell>
-                      {canManageRoles && !member.is_owner && roles && !member.invitation_id ? (
+                      {canManageRoles &&
+                      !member.is_owner &&
+                      (isSuperAdmin || member.role !== "super_admin") &&
+                      roles &&
+                      !member.invitation_id ? (
                         <Select
                           value={member.role}
                           onValueChange={(newRole) =>
@@ -294,11 +304,13 @@ function TeamPage() {
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {roles.map((r) => (
-                              <SelectItem key={r.id} value={r.id} className="text-xs">
-                                <span className="font-medium">{r.name}</span>
-                              </SelectItem>
-                            ))}
+                            {roles
+                              .filter((r) => isSuperAdmin || r.id !== "super_admin")
+                              .map((r) => (
+                                <SelectItem key={r.id} value={r.id} className="text-xs">
+                                  <span className="font-medium">{r.name}</span>
+                                </SelectItem>
+                              ))}
                           </SelectContent>
                         </Select>
                       ) : (

@@ -1,9 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 
-import { listMyTasks, type Task } from "@/lib/tasks.functions";
+import { listMyTasks, markTaskAssignmentsRead, type Task } from "@/lib/tasks.functions";
+import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 import { countLabel } from "@/lib/count-label";
 import { useWorkspace, PageHeader, EmptyState, ListSkeleton } from "@/components/app/workspace";
 import { TaskRow, TASKS_UNAVAILABLE, todayLocal } from "@/components/app/tasks-ui";
@@ -29,12 +31,37 @@ function TasksPage() {
   const { activeOrg } = useWorkspace();
   const [scope, setScope] = useState<"mine" | "team">("mine");
   const fetchTasks = useServerFn(listMyTasks);
+  const markRead = useServerFn(markTaskAssignmentsRead);
+  const queryClient = useQueryClient();
   const today = todayLocal();
   const { data, isLoading, error } = useQuery({
     queryKey: ["tasks", activeOrg.org_id, scope, today],
     queryFn: () => fetchTasks({ data: { orgId: activeOrg.org_id, scope, today } }),
     staleTime: 60_000,
-    placeholderData: (prev) => prev,
+    refetchInterval: 30_000,
+  });
+  const unread =
+    scope === "mine" && data
+      ? [...data.overdue, ...data.today, ...data.upcoming].filter((task) => task.unread_assigned_at)
+      : [];
+  const markReadMutation = useMutation({
+    mutationFn: () =>
+      markRead({
+        data: {
+          orgId: activeOrg.org_id,
+          taskIds: unread.map((task) => task.id),
+          seenThrough: unread
+            .map((task) => task.unread_assigned_at!)
+            .sort()
+            .at(-1)!,
+        },
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["tasks", activeOrg.org_id] });
+      void queryClient.invalidateQueries({ queryKey: ["task-count", activeOrg.org_id] });
+      void queryClient.invalidateQueries({ queryKey: ["workspace-notifications", activeOrg.org_id] });
+    },
+    onError: (error) => toast.error(error.message),
   });
 
   return (
@@ -52,6 +79,21 @@ function TasksPage() {
         }
       />
       <div className="space-y-6 p-8">
+        {unread.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3">
+            <p className="text-sm font-medium">
+              {unread.length} {countLabel(unread.length, "new assignment")}
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={markReadMutation.isPending}
+              onClick={() => markReadMutation.mutate()}
+            >
+              Mark assignments read
+            </Button>
+          </div>
+        )}
         {isLoading && !data ? (
           <ListSkeleton message="Loading task queue..." />
         ) : error ? (
