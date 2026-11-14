@@ -26,6 +26,14 @@ vi.mock("@tanstack/react-start", () => ({
     return chain;
   },
 }));
+// Record-level authorization is exercised independently in record-access.server.test.ts and SQL integration checks.
+vi.mock("./record-access.server", () => ({
+  crmReadClient: async () =>
+    (await import("@/integrations/supabase/client.server")).getSupabaseAdmin(),
+  requireEstimateRecord: vi.fn(),
+  requireLeadRecord: vi.fn(),
+  requireParcelAssignment: vi.fn(),
+}));
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
 vi.mock("./financial-access.server", () => ({ canViewFinances: vi.fn(async () => true) }));
@@ -138,8 +146,8 @@ it("preserves unavailable map tracking until the migration is applied", async ()
     statuses: [],
     unavailable: true,
   });
-  expect(rpc).toHaveBeenCalledWith("household_estimate_status", {
-    p_org_id: orgId,
+  expect(rpc).toHaveBeenCalledWith("crm_estimate_map_status", {
+    p_org: orgId,
     p_footprints: ["footprint"],
   });
 });

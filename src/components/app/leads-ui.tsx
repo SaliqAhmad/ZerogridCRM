@@ -1,3 +1,4 @@
+import { useWorkspace } from "./workspace";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { useState } from "react";
 import { useForm, type Resolver } from "react-hook-form";
@@ -139,6 +140,7 @@ export function OwnerSelect({
 }
 
 export function NewLeadDialog({ orgId }: { orgId: string }) {
+  const { isAdmin, session, hasPermission } = useWorkspace();
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
   const create = useServerFn(createLead);
@@ -156,7 +158,7 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
       status: "new",
       source: "manual",
       notes: "",
-      assigned_to: "",
+      assigned_to: isAdmin ? "" : session.userId,
     },
   });
 
@@ -171,6 +173,7 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
     onError: () => toast.error("Could not create the lead"),
   });
 
+  if (!hasPermission("leads.create")) return null;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -178,7 +181,7 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
           New lead
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>New lead</DialogTitle>
           <DialogDescription>Add a lead to this organization&apos;s pipeline.</DialogDescription>
@@ -223,7 +226,8 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
             <Label>Owner</Label>
             <OwnerSelect
               orgId={orgId}
-              value={form.watch("assigned_to") ?? ""}
+              disabled={!isAdmin}
+              value={isAdmin ? (form.watch("assigned_to") ?? "") : session.userId}
               onChange={(v) => form.setValue("assigned_to", v)}
             />
           </div>

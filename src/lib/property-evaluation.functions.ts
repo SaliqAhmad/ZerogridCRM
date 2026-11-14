@@ -1,3 +1,9 @@
+import {
+  crmReadClient,
+  requireEstimateRecord,
+  requireLeadRecord,
+  requireParcelAssignment,
+} from "./record-access.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -68,8 +74,19 @@ export const openPropertyEvaluation = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => org.extend({ locator }).parse(input))
   .handler(async ({ data, context }): Promise<EvaluationContext> => {
     const { orgId, locator } = data;
-    const start = locator.kind === "inquiry" || locator.kind === "parcel";
-    await requireEstimateAccess(context.supabase, context.userId, orgId, start);
+    if (locator.kind === "inquiry")
+      await requireLeadRecord(context.supabase, context.userId, orgId, locator.id);
+    if (locator.kind === "household" || locator.kind === "intake")
+      await requireEstimateRecord(
+        context.supabase,
+        context.userId,
+        orgId,
+        locator.kind,
+        locator.id,
+      );
+
+    await requireEstimateAccess(context.supabase, context.userId, orgId);
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     const admin = getSupabaseAdmin();
     const unavailable = {
       id: null,
@@ -80,7 +97,7 @@ export const openPropertyEvaluation = createServerFn({ method: "POST" })
     };
 
     if (locator.kind === "household") {
-      const result = await admin
+      const result = await crm
         .from("estimate_households")
         .select("id,parcel_snapshot")
         .eq("org_id", orgId)
@@ -88,9 +105,8 @@ export const openPropertyEvaluation = createServerFn({ method: "POST" })
         .gt("latest_version", 0)
         .maybeSingle();
       if (estimateSchemaUnavailable(result.error)) return unavailable;
-      if (result.error || !result.data)
-        throw new Error("This household estimate is unavailable.");
-      const linked = await admin
+      if (result.error || !result.data) throw new Error("This household estimate is unavailable.");
+      const linked = await crm
         .from("property_evaluation_intakes")
         .select("id,lead_id")
         .eq("org_id", orgId)
@@ -102,7 +118,7 @@ export const openPropertyEvaluation = createServerFn({ method: "POST" })
       if (linked.error && !estimateSchemaUnavailable(linked.error))
         throw new Error("Could not load the associated inquiry.");
       const inquiry = linked.data?.lead_id
-        ? await loadInquiry(orgId, linked.data.lead_id, false)
+        ? await loadInquiry(context.supabase, orgId, linked.data.lead_id, false)
         : null;
       return {
         id: linked.data?.id ?? null,
@@ -119,7 +135,7 @@ export const openPropertyEvaluation = createServerFn({ method: "POST" })
         : locator.kind === "parcel"
           ? `parcel:${locator.key}`
           : null;
-    let query = admin.from("property_evaluation_intakes").select(intakeColumns).eq("org_id", orgId);
+    let query = crm.from("property_evaluation_intakes").select(intakeColumns).eq("org_id", orgId);
     query =
       locator.kind === "intake" ? query.eq("id", locator.id) : query.eq("origin_key", origin!);
     const lookup = await query.maybeSingle();
@@ -128,13 +144,41 @@ export const openPropertyEvaluation = createServerFn({ method: "POST" })
     let intake = lookup.data as Intake | null;
     let inquiry: Inquiry | null = null;
     if (!intake && locator.kind !== "intake") {
-      inquiry = locator.kind === "inquiry" ? await loadInquiry(orgId, locator.id, true) : null;
+      inquiry =
+        locator.kind === "inquiry"
+          ? await loadInquiry(context.supabase, orgId, locator.id, true)
+          : null;
       if (locator.kind === "inquiry" && !inquiry)
         throw new Error("This incoming inquiry is unavailable.");
-      const parcel =
+      let parcel =
         locator.kind === "parcel" ? await verifiedParcel(locator.objectId, locator.key) : null;
+      if (locator.kind === "inquiry") {
+        const { data: linked } = await context.supabase
+          .from("leads")
+          .select("property_key")
+          .eq("org_id", orgId)
+          .eq("id", locator.id)
+          .maybeSingle();
+        if (linked?.property_key) {
+          const { data: source } = await admin
+            .from("property_prospects")
+            .select("snapshot")
+            .eq("org_id", orgId)
+            .eq("parcel_key", linked.property_key)
+            .maybeSingle();
+          parcel = (source?.snapshot as ParcelFeature | null) ?? null;
+        }
+      }
       if (parcel) {
-        const prior = await admin
+        if (locator.kind === "parcel")
+          await requireParcelAssignment(
+            context.supabase,
+            context.userId,
+            orgId,
+            parcel.properties.key!,
+            automaticHousehold(parcel.properties).key,
+          );
+        const prior = await crm
           .from("estimate_households")
           .select("id")
           .eq("org_id", orgId)
@@ -152,18 +196,31 @@ export const openPropertyEvaluation = createServerFn({ method: "POST" })
             unavailable: false,
           };
       }
-      const created = await admin.from("property_evaluation_intakes").upsert(
-        {
-          org_id: orgId,
-          origin_key: origin!,
-          lead_id: inquiry?.id ?? null,
-          parcel_key: parcel?.properties.key ?? null,
-          parcel_snapshot: parcel,
-        },
-        { onConflict: "org_id,origin_key", ignoreDuplicates: true },
-      );
+      const { data: assignedProperty } = parcel
+        ? await context.supabase
+            .from("leads")
+            .select("id")
+            .eq("org_id", orgId)
+            .eq("property_key", parcel.properties.key!)
+            .eq("property_unit", automaticHousehold(parcel.properties).key)
+            .is("deleted_at", null)
+            .maybeSingle()
+        : { data: null };
+      await requireEstimateAccess(context.supabase, context.userId, orgId, true);
+      const created = await getSupabaseAdmin()
+        .from("property_evaluation_intakes")
+        .upsert(
+          {
+            org_id: orgId,
+            origin_key: origin!,
+            lead_id: inquiry?.id ?? assignedProperty?.id ?? null,
+            parcel_key: parcel?.properties.key ?? null,
+            parcel_snapshot: parcel,
+          },
+          { onConflict: "org_id,origin_key", ignoreDuplicates: true },
+        );
       if (created.error) throw new Error("Could not start this property estimate.");
-      const saved = await admin
+      const saved = await crm
         .from("property_evaluation_intakes")
         .select(intakeColumns)
         .eq("org_id", orgId)
@@ -174,7 +231,7 @@ export const openPropertyEvaluation = createServerFn({ method: "POST" })
     }
     if (!intake) throw new Error("This property estimate is unavailable.");
     if (intake.lead_id && !inquiry) {
-      inquiry = await loadInquiry(orgId, intake.lead_id, false);
+      inquiry = await loadInquiry(context.supabase, orgId, intake.lead_id, false);
       if (!inquiry) throw new Error("The associated inquiry is unavailable.");
     }
     return {
@@ -187,11 +244,11 @@ export const openPropertyEvaluation = createServerFn({ method: "POST" })
   });
 
 async function loadInquiry(
+  admin: import("@supabase/supabase-js").SupabaseClient,
   orgId: string,
   id: string,
   intakeOnly: boolean,
 ): Promise<Inquiry | null> {
-  const admin = getSupabaseAdmin();
   const result = await withLeadPlacement((legacy) => {
     let query = admin
       .from("leads")
@@ -213,6 +270,8 @@ export const confirmEvaluationParcel = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireEstimateAccess(context.supabase, context.userId, data.orgId, true);
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
+    await requireEstimateRecord(context.supabase, context.userId, data.orgId, "intake", data.id);
     const parcel = await verifiedParcel(data.objectId, data.key);
     let query = getSupabaseAdmin()
       .from("property_evaluation_intakes")
@@ -239,8 +298,9 @@ export const getActiveEvaluationCount = createServerFn({ method: "GET" })
   .inputValidator((raw: unknown) => org.parse(raw))
   .handler(async ({ data, context }): Promise<{ count: number | null }> => {
     await requireEstimateAccess(context.supabase, context.userId, data.orgId);
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     const load = () =>
-      getSupabaseAdmin()
+      crm
         .from("property_evaluation_queue")
         .select("id", { count: "exact", head: true })
         .eq("org_id", data.orgId);
@@ -263,8 +323,9 @@ export const listPropertyEvaluations = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     await requireEstimateAccess(context.supabase, context.userId, data.orgId);
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     const load = (legacy: boolean) => {
-      const query = getSupabaseAdmin()
+      const query = crm
         .from("property_evaluation_queue")
         .select("id,status,address,town,label,system,updated_at", { count: "exact" })
         .eq("org_id", data.orgId);
@@ -294,8 +355,9 @@ export const linkExistingPropertyEvaluation = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => org.extend({ id, householdId: id }).parse(input))
   .handler(async ({ data, context }) => {
     await requireEstimateAccess(context.supabase, context.userId, data.orgId, true);
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     const admin = getSupabaseAdmin();
-    const household = await admin
+    const household = await crm
       .from("estimate_households")
       .select("parcel_key")
       .eq("org_id", data.orgId)
@@ -304,7 +366,7 @@ export const linkExistingPropertyEvaluation = createServerFn({ method: "POST" })
       .maybeSingle();
     if (household.error || !household.data)
       throw new Error("This household estimate is unavailable.");
-    const linked = await admin
+    const linked = await getSupabaseAdmin()
       .from("property_evaluation_intakes")
       .update({ household_id: data.householdId, updated_at: new Date().toISOString() })
       .eq("org_id", data.orgId)

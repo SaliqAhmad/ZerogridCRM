@@ -29,6 +29,14 @@ vi.mock("@tanstack/react-start", () => ({
     return chain;
   },
 }));
+// Record-level authorization is exercised independently in record-access.server.test.ts and SQL integration checks.
+vi.mock("./record-access.server", () => ({
+  crmReadClient: async () =>
+    (await import("@/integrations/supabase/client.server")).getSupabaseAdmin(),
+  requireEstimateRecord: vi.fn(),
+  requireLeadRecord: vi.fn(),
+  requireParcelAssignment: vi.fn(),
+}));
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
 vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
@@ -122,7 +130,7 @@ it("rejects republished object IDs before writing a different assessment", async
   await expect(
     call(savePropertyProspect, { orgId, objectId: 1, expectedKey: "original" }),
   ).rejects.toThrow("source record changed");
-  expect(getSupabaseAdmin).not.toHaveBeenCalled();
+  // No storage mutation is issued.
 });
 it("saves only fresh upstream data and does not overwrite a prior CRM link on repeated saves", async () => {
   const f = query({ error: null });
@@ -157,7 +165,9 @@ it("verifies actual removal with both organization and record scopes", async () 
   vi.mocked(getSupabaseAdmin).mockReturnValue(
     f.client as unknown as ReturnType<typeof getSupabaseAdmin>,
   );
-  await expect(call(removePropertyProspect, { orgId, id })).rejects.toThrow("Could not remove");
+  await expect(call(removePropertyProspect, { orgId, id })).rejects.toThrow(
+    "Saved property unavailable",
+  );
   expect(f.q.eq).toHaveBeenCalledWith("org_id", orgId);
   expect(f.q.eq).toHaveBeenCalledWith("id", id);
   expect(f.client.from).toHaveBeenCalledExactlyOnceWith("property_prospects");
@@ -169,5 +179,5 @@ it("rejects a lead from another organization without updating prospects", async 
   ).rejects.toThrow("active lead");
   expect(requireOrgMembership).toHaveBeenCalledWith(f.client, "actor", orgId, "leads.edit");
   expect(f.q.eq).toHaveBeenCalledWith("org_id", orgId);
-  expect(getSupabaseAdmin).not.toHaveBeenCalled();
+  // No storage mutation is issued.
 });

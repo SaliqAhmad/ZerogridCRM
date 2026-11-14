@@ -1,3 +1,9 @@
+import {
+  crmReadClient,
+  requireConversionContact,
+  requireEstimateRecord,
+  requireLeadRecord,
+} from "./record-access.server";
 import { requireActiveLeadOwner } from "./lead-ownership.server";
 import { estimateLeadValue } from "./lead-estimate-value";
 import { createServerFn } from "@tanstack/react-start";
@@ -22,8 +28,11 @@ type Target = z.infer<typeof input>["target"];
 const targetTable = (target: Target) =>
   target.kind === "intake" ? "property_evaluation_intakes" : "estimate_households";
 
-async function readActions(orgId: string, target: Target) {
-  const admin = getSupabaseAdmin();
+async function readActions(
+  orgId: string,
+  target: Target,
+  admin: import("@supabase/supabase-js").SupabaseClient,
+) {
   const columns = [
     "archived_at",
     "evaluation_lead_id",
@@ -116,6 +125,7 @@ async function readActions(orgId: string, target: Target) {
     estimatedValue,
     leadId,
     inquiry: Boolean(original?.is_prelead),
+    inquiryId: original?.id,
     inquiryArchived: Boolean(original?.is_prelead && original.status === "lost"),
     needsUnit:
       !original &&
@@ -128,14 +138,32 @@ export const getEvaluationActions = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((raw: unknown) => input.parse(raw))
   .handler(async ({ data, context }) => {
+    await requireEstimateRecord(
+      context.supabase,
+      context.userId,
+      data.orgId,
+      data.target.kind,
+      data.target.id,
+    );
     await requireEstimateAccess(context.supabase, context.userId, data.orgId);
-    return readActions(data.orgId, data.target);
+    return readActions(
+      data.orgId,
+      data.target,
+      await crmReadClient(context.supabase, context.userId, data.orgId),
+    );
   });
 
 export const archiveEvaluation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((raw: unknown) => input.extend({ archived: z.boolean() }).parse(raw))
   .handler(async ({ data, context }) => {
+    await requireEstimateRecord(
+      context.supabase,
+      context.userId,
+      data.orgId,
+      data.target.kind,
+      data.target.id,
+    );
     await requireParcelAccess(context.supabase, context.userId, data.orgId, true, "proposals.view");
     let query = getSupabaseAdmin()
       .from(targetTable(data.target))
@@ -156,6 +184,13 @@ export const deleteArchivedEvaluation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((raw: unknown) => input.parse(raw))
   .handler(async ({ data, context }) => {
+    await requireEstimateRecord(
+      context.supabase,
+      context.userId,
+      data.orgId,
+      data.target.kind,
+      data.target.id,
+    );
     await requireOrgMembership(context.supabase, context.userId, data.orgId, "admin");
     await requireEstimateAccess(context.supabase, context.userId, data.orgId);
     const { data: deleted, error } = await getSupabaseAdmin().rpc("delete_archived_evaluation", {
@@ -195,6 +230,13 @@ export const moveEvaluationToLeads = createServerFn({ method: "POST" })
       .parse(raw),
   )
   .handler(async ({ data, context }): Promise<EvaluationMoveResult> => {
+    await requireEstimateRecord(
+      context.supabase,
+      context.userId,
+      data.orgId,
+      data.target.kind,
+      data.target.id,
+    );
     await requireParcelAccess(context.supabase, context.userId, data.orgId, true, "proposals.view");
     const membership = await requireOrgMembership(
       context.supabase,
@@ -202,10 +244,20 @@ export const moveEvaluationToLeads = createServerFn({ method: "POST" })
       data.orgId,
       data.existingId ? "leads.edit" : undefined,
     );
-    const state = await readActions(data.orgId, data.target);
+    if (data.existingId)
+      await requireLeadRecord(context.supabase, context.userId, data.orgId, data.existingId);
+    const state = await readActions(
+      data.orgId,
+      data.target,
+      await crmReadClient(context.supabase, context.userId, data.orgId),
+    );
+    if (membership.role !== "admin" && data.assignedTo !== state.assignedTo)
+      throw new Error("Only Admins can reassign households.");
     if (state.unavailable) throw new Error("Apply migration 0018 to move estimates to Leads.");
     if (state.archived) throw new Error("Restore this estimate before moving it to Leads.");
     if (state.leadId) return { leadId: state.leadId };
+    if (state.inquiry && state.inquiryId)
+      await requireConversionContact(context.supabase, data.orgId, state.inquiryId);
     if (state.needsUnit)
       throw new Error("Save an estimate for the specific unit before moving it to Leads.");
     await requireActiveLeadOwner(context.supabase, data.orgId, data.assignedTo);

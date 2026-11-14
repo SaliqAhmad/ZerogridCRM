@@ -1,3 +1,4 @@
+import { requireLeadRecord, permittedQuotes } from "./record-access.server";
 import { canViewFinances } from "./financial-access.server";
 import { customerSettings, customerCatalog, customerQuote } from "./financial-access";
 import { createServerFn } from "@tanstack/react-start";
@@ -135,7 +136,12 @@ export const listProposals = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.view");
     const admin = getSupabaseAdmin();
-    const quotes = await getOrgProposals(admin, data.orgId);
+    const quotes = await permittedQuotes(
+      supabase,
+      userId,
+      data.orgId,
+      await getOrgProposals(admin, data.orgId),
+    );
     if (await canViewFinances(supabase, userId, data.orgId)) return quotes;
     const settings = await getOrgProposalSettings(admin, data.orgId);
     return quotes.map((q) => customerQuote(q, settings));
@@ -156,6 +162,7 @@ export const getProposal = createServerFn({ method: "GET" })
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.view");
     const admin = getSupabaseAdmin();
     const quote = await getOrgProposalById(admin, data.orgId, data.proposalId);
+    if (quote) await requireLeadRecord(supabase, userId, data.orgId, quote.leadId);
     return !quote || (await canViewFinances(supabase, userId, data.orgId))
       ? quote
       : customerQuote(quote, await getOrgProposalSettings(admin, data.orgId));
@@ -178,6 +185,9 @@ export const saveProposal = createServerFn({ method: "POST" })
     const admin = getSupabaseAdmin();
     const financial = await canViewFinances(supabase, userId, data.orgId);
     let quote = data.quote as unknown as Quote;
+    await requireLeadRecord(supabase, userId, data.orgId, quote.leadId);
+    const previous = quote.id ? await getOrgProposalById(admin, data.orgId, quote.id) : null;
+    if (previous) await requireLeadRecord(supabase, userId, data.orgId, previous.leadId);
     if (!financial) {
       const catalog = await getOrgProposalCatalog(admin, data.orgId);
       const settings = await getOrgProposalSettings(admin, data.orgId);
@@ -218,6 +228,8 @@ export const deleteProposal = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.create");
     const admin = getSupabaseAdmin();
+    const previous = await getOrgProposalById(admin, data.orgId, data.proposalId);
+    if (previous) await requireLeadRecord(supabase, userId, data.orgId, previous.leadId);
     await deleteOrgProposal(admin, data.orgId, data.proposalId);
     return { success: true };
   });
@@ -268,6 +280,7 @@ export const getLeadProposalContext = createServerFn({ method: "GET" })
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.view");
 
     const admin = getSupabaseAdmin();
+    await requireLeadRecord(supabase, userId, data.orgId, data.leadId);
     const [lead, workflow, config] = await Promise.all([
       loadProposalLead(admin, data.orgId, data.leadId),
       getLeadWorkflow(admin, data.orgId, data.leadId),

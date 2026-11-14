@@ -1,0 +1,26 @@
+import { z } from "zod";
+export const bulkTargetSchema = z.object({
+  kind: z.enum(["lead", "household", "intake", "key"]),
+  id: z.string().uuid(),
+});
+export const bulkActionSchema = z
+  .object({
+    orgId: z.string().uuid(),
+    action: z.enum(["archive", "restore", "delete"]),
+    targets: z.array(bulkTargetSchema).min(1).max(100),
+  })
+  .superRefine((v, c) => {
+    if (new Set(v.targets.map((t) => t.kind + ":" + t.id)).size !== v.targets.length)
+      c.addIssue({ code: "custom", message: "Select each record only once" });
+    if (
+      v.targets.some(
+        (t) =>
+          (t.kind === "key" && v.action !== "delete") ||
+          (t.kind === "lead" && v.action === "delete"),
+      )
+    )
+      c.addIssue({
+        code: "custom",
+        message: "Permanent deletion is limited to archived estimates and revoked keys",
+      });
+  });

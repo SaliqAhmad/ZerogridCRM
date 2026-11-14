@@ -30,7 +30,7 @@ export function IncomeQualification({
   const result = householdIncomeScreening(zip, town, parsed);
   const covered = result.zipScreening.status === "qualified";
   const unavailable = result.zipScreening.status === "not_qualified";
-  const QualificationIcon = covered ? CircleCheck : unavailable ? CircleX : CircleHelp;
+  const QualificationIcon = CircleHelp;
   const rows = Array.from({ length: 8 }, (_, i) => ({
     size: i + 1,
     ...incomeReference(zip, town, i + 1),
@@ -45,12 +45,12 @@ export function IncomeQualification({
           <Users className="size-4" /> Income & ZIP screening
         </h3>
         <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${covered ? "border-emerald-600/25 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200" : unavailable ? "border-rose-600/25 bg-rose-500/10 text-rose-900 dark:text-rose-200" : "border-amber-600/25 bg-amber-500/10 text-amber-900 dark:text-amber-200"}`}
+          className={`inline-flex max-w-full items-start gap-1.5 rounded-xl sm:rounded-full border px-2.5 py-1 text-xs font-medium ${covered ? "border-sky-600/25 bg-sky-500/10 text-sky-900 dark:text-sky-200" : unavailable ? "border-border bg-muted text-muted-foreground" : "border-amber-600/25 bg-amber-500/10 text-amber-900 dark:text-amber-200"}`}
         >
-          <QualificationIcon className="size-3.5" /> {result.zipScreening.label}
+          <QualificationIcon className="mt-0.5 size-3.5 shrink-0" /> {result.zipScreening.label}
         </span>
       </div>
-      <div className="space-y-4 p-5">
+      <div className="space-y-4 p-3 sm:p-5">
         <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
           <label htmlFor={id} className="text-sm font-medium">
             People in household
@@ -94,10 +94,10 @@ export function IncomeQualification({
           </div>
         </div>
         <p className="text-sm text-muted-foreground">
-          Qualified / Not qualified refers to your supplied ZIP list only. The chart is an annual
-          income reference, not this household’s actual income or verified Turnkey eligibility.
-          General Rebates is the default workflow. Program approval requires verified income and
-          applicable program rules.
+          ZIP screening indicates a reference-list match only; it is not a qualification decision.
+          The chart is an annual income reference, not this household’s actual income or verified
+          Turnkey eligibility. General Rebates is the default workflow. Program approval requires
+          verified income and applicable program rules.
         </p>
         {!valid && (
           <p role="alert" className="text-sm text-destructive">
@@ -138,10 +138,10 @@ export function IncomeQualification({
         )}
         {covered ? (
           <section
-            aria-label="Income qualification chart"
+            aria-label="Annual income reference chart"
             className="rounded-lg border p-3 text-sm"
           >
-            <h4 className="font-medium">Income qualification chart</h4>
+            <h4 className="font-medium">Annual income reference chart</h4>
             <table className="mt-3 w-full text-sm">
               <caption className="mb-2 text-left text-xs text-muted-foreground">
                 Annual amounts as listed in the supplied PDF · program year and eligibility cutoff

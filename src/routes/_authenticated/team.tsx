@@ -253,7 +253,7 @@ function TeamPage() {
           <ListSkeleton rows={4} />
         ) : (
           <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-            <Table>
+            <Table mobileLayout="cards">
               <TableHeader>
                 <TableRow>
                   <TableHead>Member</TableHead>

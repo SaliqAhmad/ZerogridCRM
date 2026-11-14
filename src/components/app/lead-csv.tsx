@@ -238,7 +238,7 @@ export function ImportLeadsDialog({
         {step === "preview" && preview && (
           <div className="space-y-4 py-2">
             {/* Summary statistics badges */}
-            <div className="grid grid-cols-4 gap-3 text-center">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
               <div className="rounded-lg border bg-muted/30 p-2.5">
                 <span className="text-xs text-muted-foreground">Total Rows</span>
                 <p className="text-xl font-bold">{preview.totalRows}</p>

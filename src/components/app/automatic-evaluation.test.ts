@@ -85,7 +85,7 @@ it("renders available ranges and exports a structured PDF without browser header
   expect(html).toContain("Review &amp; export PDF");
   expect(html).toContain("Estimate highlights");
   expect(html).toContain("Income &amp; ZIP screening");
-  expect(html).toContain("Not qualified · ZIP screening");
+  expect(html).toContain("ZIP unavailable - screening incomplete");
 
   expect(html).toContain("Seasonal COP sensitivity");
   expect(html).not.toContain("internal-price-fingerprint");

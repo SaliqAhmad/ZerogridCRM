@@ -345,7 +345,7 @@ export function EvaluationActions({
                 value={assignedTo}
                 onChange={setAssignedTo}
                 required
-                disabled={handoff.isPending}
+                disabled={!isAdmin || handoff.isPending}
               />
               <p className="text-xs text-muted-foreground">
                 Required for new or converted leads. Linking an existing Lead preserves its current

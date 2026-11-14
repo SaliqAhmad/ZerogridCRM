@@ -1,3 +1,4 @@
+import { requireLeadRecord } from "./record-access.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -210,6 +211,7 @@ export const getLeadWorkflowDetails = createServerFn({ method: "GET" })
   .handler(async ({ data, context }): Promise<LeadWorkflowRecord> => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "leads.view");
+    await requireLeadRecord(supabase, userId, data.orgId, data.leadId);
     const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
     return getLeadWorkflow(getSupabaseAdmin(), data.orgId, data.leadId);
   });

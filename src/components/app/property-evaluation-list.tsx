@@ -1,3 +1,5 @@
+import { BulkActions } from "./bulk-actions";
+import { useWorkspace } from "./workspace";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -7,6 +9,9 @@ import { Button } from "@/components/ui/button";
 import { listPropertyEvaluations } from "@/lib/property-evaluation.functions";
 
 export function PropertyEvaluationList({ orgId }: { orgId: string }) {
+  const { hasPermission, isAdmin } = useWorkspace();
+  const canArchive = hasPermission("inbox.qualify") && hasPermission("proposals.view");
+  const [selected, setSelected] = useState<string[]>([]);
   const [page, setPage] = useState(1);
   const [archived, setArchived] = useState(false);
   const list = useServerFn(listPropertyEvaluations);
@@ -32,6 +37,7 @@ export function PropertyEvaluationList({ orgId }: { orgId: string }) {
             onClick={() => {
               setArchived(false);
               setPage(1);
+              setSelected([]);
             }}
           >
             Active
@@ -43,12 +49,31 @@ export function PropertyEvaluationList({ orgId }: { orgId: string }) {
             onClick={() => {
               setArchived(true);
               setPage(1);
+              setSelected([]);
             }}
           >
             Archived
           </Button>
         </div>
       </div>
+      <BulkActions
+        orgId={orgId}
+        targets={rows
+          .filter((r) => selected.includes(r.id))
+          .map((r) => ({ kind: r.status === "pending" ? "intake" : "household", id: r.id }))}
+        actions={archived ? (isAdmin ? ["restore", "delete"] : ["restore"]) : ["archive"]}
+        onDone={() => setSelected([])}
+      />
+      {canArchive && !!rows.length && (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={rows.every((r) => selected.includes(r.id))}
+            onChange={(e) => setSelected(e.target.checked ? rows.map((r) => r.id) : [])}
+          />
+          Select this page
+        </label>
+      )}
       {query.isPending && (
         <p
           role="status"
@@ -99,7 +124,20 @@ export function PropertyEvaluationList({ orgId }: { orgId: string }) {
       {rows.length > 0 && (
         <ul className="divide-y overflow-hidden rounded-xl border bg-card">
           {rows.map((row) => (
-            <li key={row.id}>
+            <li key={row.id} className="flex items-center gap-1">
+              {canArchive && (
+                <input
+                  className="ml-4"
+                  type="checkbox"
+                  aria-label={`Select ${row.address || row.label || "estimate"}`}
+                  checked={selected.includes(row.id)}
+                  onChange={(e) =>
+                    setSelected((ids) =>
+                      e.target.checked ? [...ids, row.id] : ids.filter((id) => id !== row.id),
+                    )
+                  }
+                />
+              )}
               <Link
                 to="/property-evaluation"
                 search={
@@ -107,7 +145,7 @@ export function PropertyEvaluationList({ orgId }: { orgId: string }) {
                     ? { intake: row.id, from: "evaluations" }
                     : { household: row.id, from: "evaluations" }
                 }
-                className="grid items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-muted/40 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_9rem_auto]"
+                className="grid min-w-0 flex-1 items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-muted/40 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_9rem_auto]"
               >
                 <div className="min-w-0">
                   <p className="break-words font-medium">
@@ -145,7 +183,10 @@ export function PropertyEvaluationList({ orgId }: { orgId: string }) {
             size="sm"
             variant="outline"
             disabled={page === 1}
-            onClick={() => setPage(page - 1)}
+            onClick={() => {
+              setPage(page - 1);
+              setSelected([]);
+            }}
           >
             Previous
           </Button>
@@ -153,7 +194,10 @@ export function PropertyEvaluationList({ orgId }: { orgId: string }) {
             size="sm"
             variant="outline"
             disabled={page * 20 >= (query.data?.total ?? 0)}
-            onClick={() => setPage(page + 1)}
+            onClick={() => {
+              setPage(page + 1);
+              setSelected([]);
+            }}
           >
             Next
           </Button>

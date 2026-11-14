@@ -1,3 +1,10 @@
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "@/components/ui/dropdown-menu";
 import { LeadPipelineProgress } from "@/components/app/lead-pipeline-progress";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -112,6 +119,7 @@ function LeadDetailPage() {
   const removeLead = useServerFn(deleteLead);
 
   const [note, setNote] = useState("");
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [pendingStatus, setPendingStatus] = useState<LeadStatus | null>(null);
   const [lostReason, setLostReason] = useState("");
@@ -156,7 +164,7 @@ function LeadDetailPage() {
   const deleteMutation = useMutation({
     mutationFn: () => removeLead({ data: { orgId: activeOrg.org_id, leadId } }),
     onSuccess: () => {
-      toast.success("Lead deleted");
+      toast.success("Lead archived");
       queryClient.invalidateQueries();
       navigate({ to: "/leads" });
     },
@@ -272,24 +280,31 @@ function LeadDetailPage() {
               </SelectContent>
             </Select>
             {isAdmin ? (
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button variant="outline" disabled={deleteMutation.isPending}>
-                    {deleteMutation.isPending ? "Deleting…" : "Delete"}
-                  </Button>
-                </AlertDialogTrigger>
+              <AlertDialog open={archiveOpen} onOpenChange={setArchiveOpen}>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="sm" aria-label="More lead actions">
+                      More actions
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => setArchiveOpen(true)}>
+                      Archive lead
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>Delete this lead?</AlertDialogTitle>
+                    <AlertDialogTitle>Archive this lead?</AlertDialogTitle>
                     <AlertDialogDescription>
-                      The lead is archived and removed from your pipeline. This can&apos;t be undone
-                      from the app.
+                      The lead will leave active lists. Its history remains available, and you can
+                      restore it from the Archived leads view.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
                     <AlertDialogCancel>Cancel</AlertDialogCancel>
                     <AlertDialogAction onClick={() => deleteMutation.mutate()}>
-                      Delete
+                      Archive
                     </AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>
@@ -299,7 +314,7 @@ function LeadDetailPage() {
         }
       />
 
-      <div className="space-y-6 p-8">
+      <div className="mx-auto max-w-screen-2xl space-y-4 p-4 md:p-6">
         <Link
           to="/leads"
           className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
@@ -307,222 +322,273 @@ function LeadDetailPage() {
           <ArrowLeft className="h-4 w-4" /> Back to leads
         </Link>
 
-        {/* Installation Workflow Progress Stepper */}
-        {data.proposalError && (
-          <p className="text-sm text-muted-foreground">
-            {data.proposalError} Existing proposals remain available on the Proposals page.
+        {workflow.workflow_type ? (
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
+            <div>
+              <p className="text-xs text-muted-foreground">Current installation stage</p>
+              <h2 className="font-semibold">{currentStage.name}</h2>
+              {data.proposalError && (
+                <p className="mt-1 text-xs text-muted-foreground">{data.proposalError}</p>
+              )}
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={
+                !canUpdateStage ||
+                Boolean(
+                  workflowTransitionError(
+                    stages,
+                    workflow.installation_stage,
+                    workflow.installation_stage,
+                    canManageRestricted,
+                  ),
+                )
+              }
+              onClick={() => onOpenStageDialog()}
+            >
+              Update stage
+            </Button>
+          </section>
+        ) : (
+          <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+            Incoming household - choose its workflow when moving it to Leads.
           </p>
         )}
-        <LeadInstallationStepperCard
-          workflow={workflow}
-          workflowName={data.workflowOptions.find((o) => o.id === workflow.workflow_type)?.name}
-          lead={lead}
-          stages={stages}
-          canUpdateStage={canUpdateStage}
-          canManageRestricted={canManageRestricted}
-          onOpenStageDialog={onOpenStageDialog}
-        />
-
-        <LeadInstallationAssignment
-          orgId={activeOrg.org_id}
-          leadId={lead.id}
-          workflow={workflow}
-          canEdit={isAdmin}
-        />
-
-        <div className="grid gap-6 lg:grid-cols-3">
-          <Card className="lg:col-span-1">
-            <CardHeader>
-              <CardTitle className="text-base">Details</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3 text-sm">
-              <Detail
-                label="Status"
-                value={<StatusBadge status={lead.status} customColor={lead.status_color} />}
-              />
-              {lead.status === "lost" && lead.lost_reason ? (
-                <Detail label="Lost reason" value={lead.lost_reason} />
-              ) : null}
-              <Detail
-                label="Installation stage"
-                value={
-                  <Badge
-                    variant="outline"
-                    className={cn("text-xs font-medium border", currentStage.color)}
-                  >
-                    {currentStage.name}
-                  </Badge>
-                }
-              />
-              {workflow?.deadline_info &&
-              workflow.installation_stage !== "not_started" &&
-              !currentStage.isTerminal ? (
-                <Detail
-                  label="Deadline status"
-                  value={
-                    <span
-                      className={cn(
-                        "text-xs font-semibold inline-flex items-center gap-1",
-                        workflow.deadline_info.textClass,
-                      )}
-                    >
-                      {workflow.deadline_info.label}
-                    </span>
-                  }
-                />
-              ) : null}
-              <Detail label="Email" value={lead.email ?? "—"} />
-              <Detail label="Phone" value={lead.phone ?? "—"} />
-              <Detail label="Address" value={lead.address ?? "—"} />
-              <Detail label="Owner" value={memberName(members, lead.assigned_to) ?? "Unassigned"} />
-              <Detail label="Source" value={lead.source} />
-              <Detail
-                label="Estimated value"
-                value={lead.estimated_value ? formatCurrency(Number(lead.estimated_value)) : "—"}
-              />
-              {lead.notes ? <Detail label="Intake notes" value={lead.notes} /> : null}
-            </CardContent>
-          </Card>
-
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle className="text-base">Notes</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <form
-                className="space-y-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (note.trim()) noteMutation.mutate(note.trim());
-                }}
-              >
-                <Textarea
-                  rows={3}
-                  disabled={!hasPermission("leads.edit")}
-                  placeholder="Add a note about this lead…"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                />
-                <div className="flex justify-end">
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={
-                      !hasPermission("leads.edit") || !note.trim() || noteMutation.isPending
+        <Tabs defaultValue="overview" className="space-y-4">
+          <TabsList className="flex h-auto w-fit max-w-full flex-wrap">
+            <TabsTrigger value="overview">Overview & notes</TabsTrigger>
+            <TabsTrigger value="activity">Activity & tasks</TabsTrigger>
+            <TabsTrigger value="installation" disabled={!workflow.workflow_type}>
+              Installation workflow
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="overview">
+            <div className="grid gap-6 lg:grid-cols-3">
+              <Card className="lg:col-span-1">
+                <CardHeader>
+                  <CardTitle className="text-base">Details</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  <Detail
+                    label="Status"
+                    value={<StatusBadge status={lead.status} customColor={lead.status_color} />}
+                  />
+                  {lead.status === "lost" && lead.lost_reason ? (
+                    <Detail label="Lost reason" value={lead.lost_reason} />
+                  ) : null}
+                  <Detail
+                    label="Installation stage"
+                    value={
+                      <Badge
+                        variant="outline"
+                        className={cn("text-xs font-medium border", currentStage.color)}
+                      >
+                        {currentStage.name}
+                      </Badge>
                     }
-                  >
-                    Add note
-                  </Button>
-                </div>
-              </form>
-
-              {notes.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No notes yet.</p>
-              ) : (
-                <ul className="space-y-3">
-                  {notes.map((n) => (
-                    <li key={n.id} className="rounded-md border border-border p-3">
-                      <p className="text-sm">{n.content}</p>
-                      <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                        <ProfileAvatar
-                          name={n.author}
-                          path={n.avatarPath}
-                          className="size-5 text-xs"
-                        />
-                        {n.author} · {formatDate(n.created_at)}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-
-        <LeadTasksCard orgId={activeOrg.org_id} leadId={leadId} />
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Activity timeline</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            {hasPermission("leads.edit") && canLogActivity(activeOrg.role) ? (
-              <ActivityLogForm
-                orgId={activeOrg.org_id}
-                leadId={leadId}
-                onLogged={setSuggestContacted}
-              />
-            ) : null}
-            {suggestContacted && lead.status === "new" ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!hasPermission("leads.edit") || statusMutation.isPending}
-                  onClick={() => onStatusChange("contacted")}
-                >
-                  {statusMutation.isPending ? "Updating…" : "Mark as Contacted?"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={!hasPermission("leads.edit") || statusMutation.isPending}
-                  onClick={() => setSuggestContacted(false)}
-                >
-                  Dismiss
-                </Button>
-              </div>
-            ) : null}
-            {activities.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No activity recorded.</p>
-            ) : (
-              <ul className="space-y-3">
-                {activities.map((a) => {
-                  const Icon =
-                    a.event_type === "call_logged"
-                      ? Phone
-                      : a.event_type === "text_logged"
-                        ? MessageSquare
-                        : a.event_type === "visit_logged"
-                          ? MapPin
-                          : null;
-                  return (
-                    <li key={a.id} className="flex items-start justify-between gap-4 text-sm">
-                      <div className="flex min-w-0 items-start gap-2">
-                        {Icon ? (
-                          <Icon
-                            aria-label={a.event_type.replace("_logged", "")}
-                            className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
-                          />
-                        ) : null}
-                        <span className="min-w-0 whitespace-pre-wrap break-words">
-                          {a.description ?? a.event_type}
-                          <span className="ml-2 inline-flex items-center gap-1 align-middle text-xs text-muted-foreground">
-                            <ProfileAvatar
-                              name={a.actor}
-                              path={a.avatarPath}
-                              className="size-4 text-xs"
-                            />{" "}
-                            by {a.actor}
-                          </span>
-                          {a.note &&
-                          a.description !== `Call: ${a.note}` &&
-                          a.description !== `Text: ${a.note}` &&
-                          a.description !== `Visit: ${a.note}` ? (
-                            <span className="mt-1 block text-muted-foreground">{a.note}</span>
-                          ) : null}
+                  />
+                  {workflow?.deadline_info &&
+                  workflow.installation_stage !== "not_started" &&
+                  !currentStage.isTerminal ? (
+                    <Detail
+                      label="Deadline status"
+                      value={
+                        <span
+                          className={cn(
+                            "text-xs font-semibold inline-flex items-center gap-1",
+                            workflow.deadline_info.textClass,
+                          )}
+                        >
+                          {workflow.deadline_info.label}
                         </span>
-                      </div>
-                      <span className="shrink-0 text-xs text-muted-foreground">
-                        {Icon ? formatActivityTime(a.occurredAt) : formatDate(a.created_at)}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
+                      }
+                    />
+                  ) : null}
+                  <Detail label="Email" value={lead.email ?? "—"} />
+                  <Detail label="Phone" value={lead.phone ?? "—"} />
+                  <Detail label="Address" value={lead.address ?? "—"} />
+                  <Detail
+                    label="Owner"
+                    value={memberName(members, lead.assigned_to) ?? "Unassigned"}
+                  />
+                  <Detail label="Source" value={lead.source} />
+                  <Detail
+                    label="Estimated value"
+                    value={
+                      lead.estimated_value ? formatCurrency(Number(lead.estimated_value)) : "—"
+                    }
+                  />
+                  {lead.notes ? <Detail label="Intake notes" value={lead.notes} /> : null}
+                </CardContent>
+              </Card>
+
+              <Card className="lg:col-span-2">
+                <CardHeader>
+                  <CardTitle className="text-base">Notes</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <form
+                    className="space-y-2"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (note.trim()) noteMutation.mutate(note.trim());
+                    }}
+                  >
+                    <Textarea
+                      rows={3}
+                      disabled={!hasPermission("leads.edit")}
+                      placeholder="Add a note about this lead…"
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                    />
+                    <div className="flex justify-end">
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={
+                          !hasPermission("leads.edit") || !note.trim() || noteMutation.isPending
+                        }
+                      >
+                        Add note
+                      </Button>
+                    </div>
+                  </form>
+
+                  {notes.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No notes yet.</p>
+                  ) : (
+                    <ul className="space-y-3">
+                      {notes.map((n) => (
+                        <li key={n.id} className="rounded-md border border-border p-3">
+                          <p className="text-sm">{n.content}</p>
+                          <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                            <ProfileAvatar
+                              name={n.author}
+                              path={n.avatarPath}
+                              className="size-5 text-xs"
+                            />
+                            {n.author} · {formatDate(n.created_at)}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          </TabsContent>
+          <TabsContent value="activity" className="space-y-4">
+            <LeadTasksCard orgId={activeOrg.org_id} leadId={leadId} />
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Activity timeline</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                {hasPermission("leads.edit") && canLogActivity(activeOrg.role) ? (
+                  <ActivityLogForm
+                    orgId={activeOrg.org_id}
+                    leadId={leadId}
+                    onLogged={setSuggestContacted}
+                  />
+                ) : null}
+                {suggestContacted && lead.status === "new" ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!hasPermission("leads.edit") || statusMutation.isPending}
+                      onClick={() => onStatusChange("contacted")}
+                    >
+                      {statusMutation.isPending ? "Updating…" : "Mark as Contacted?"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={!hasPermission("leads.edit") || statusMutation.isPending}
+                      onClick={() => setSuggestContacted(false)}
+                    >
+                      Dismiss
+                    </Button>
+                  </div>
+                ) : null}
+                {activities.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No activity recorded.</p>
+                ) : (
+                  <ul className="space-y-3">
+                    {activities.map((a) => {
+                      const Icon =
+                        a.event_type === "call_logged"
+                          ? Phone
+                          : a.event_type === "text_logged"
+                            ? MessageSquare
+                            : a.event_type === "visit_logged"
+                              ? MapPin
+                              : null;
+                      return (
+                        <li key={a.id} className="flex items-start justify-between gap-4 text-sm">
+                          <div className="flex min-w-0 items-start gap-2">
+                            {Icon ? (
+                              <Icon
+                                aria-label={a.event_type.replace("_logged", "")}
+                                className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+                              />
+                            ) : null}
+                            <span className="min-w-0 whitespace-pre-wrap break-words">
+                              {a.description ?? a.event_type}
+                              <span className="ml-2 inline-flex items-center gap-1 align-middle text-xs text-muted-foreground">
+                                <ProfileAvatar
+                                  name={a.actor}
+                                  path={a.avatarPath}
+                                  className="size-4 text-xs"
+                                />{" "}
+                                by {a.actor}
+                              </span>
+                              {a.note &&
+                              a.description !== `Call: ${a.note}` &&
+                              a.description !== `Text: ${a.note}` &&
+                              a.description !== `Visit: ${a.note}` ? (
+                                <span className="mt-1 block text-muted-foreground">{a.note}</span>
+                              ) : null}
+                            </span>
+                          </div>
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {Icon ? formatActivityTime(a.occurredAt) : formatDate(a.created_at)}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+          <TabsContent value="installation" className="space-y-4">
+            {workflow.workflow_type && (
+              <>
+                {" "}
+                <LeadInstallationStepperCard
+                  workflow={workflow}
+                  workflowName={
+                    data.workflowOptions.find((o) => o.id === workflow.workflow_type)?.name
+                  }
+                  lead={lead}
+                  stages={stages}
+                  canUpdateStage={canUpdateStage}
+                  canManageRestricted={canManageRestricted}
+                  onOpenStageDialog={onOpenStageDialog}
+                />
+                <LeadInstallationAssignment
+                  orgId={activeOrg.org_id}
+                  leadId={lead.id}
+                  workflow={workflow}
+                  canEdit={isAdmin}
+                />
+              </>
             )}
-          </CardContent>
-        </Card>
+          </TabsContent>
+        </Tabs>
       </div>
 
       <EditLeadDialog
@@ -702,6 +768,7 @@ function EditLeadDialog({
   onOpenChange: (open: boolean) => void;
   orgId: string;
 }) {
+  const { isAdmin } = useWorkspace();
   const queryClient = useQueryClient();
   const save = useServerFn(updateLead);
 
@@ -732,7 +799,7 @@ function EditLeadDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Edit lead</DialogTitle>
           <DialogDescription>Update this lead&apos;s details.</DialogDescription>
@@ -777,6 +844,7 @@ function EditLeadDialog({
             <Label>Owner</Label>
             <OwnerSelect
               orgId={orgId}
+              disabled={!isAdmin}
               value={form.watch("assigned_to") ?? ""}
               onChange={(v) => form.setValue("assigned_to", v)}
             />

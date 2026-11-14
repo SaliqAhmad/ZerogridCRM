@@ -276,7 +276,7 @@ function RolesManager({ orgId }: { orgId: string }) {
               </CardHeader>
               <CardContent className="pt-0 space-y-4">
                 <div className="rounded-md bg-muted/50 p-2.5 text-xs space-y-1.5">
-                  <div className="flex items-center justify-between text-muted-foreground font-medium">
+                  <div className="flex flex-wrap items-center justify-between gap-3 text-muted-foreground font-medium">
                     <span>Permissions</span>
                     <span>
                       {role.id === "super_admin"
@@ -420,7 +420,7 @@ function CreateRoleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Create Custom Role</DialogTitle>
           <DialogDescription>
@@ -451,7 +451,7 @@ function CreateRoleDialog({
           </div>
 
           <div className="space-y-3 pt-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <Label className="text-sm font-semibold">Module Permissions</Label>
               <span className="text-xs text-muted-foreground">
                 {selectedPermissions.length} permissions selected
@@ -468,7 +468,7 @@ function CreateRoleDialog({
                     key={module.name}
                     className="space-y-2 pb-3 border-b border-border/60 last:border-0 last:pb-0"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         {module.name}
                       </span>
@@ -613,7 +613,7 @@ function EditRoleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto">
         <DialogHeader>
           <div className="flex items-center gap-2">
             <DialogTitle>Edit Role: {role.name}</DialogTitle>
@@ -648,7 +648,7 @@ function EditRoleDialog({
           </div>
 
           <div className="space-y-3 pt-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <Label className="text-sm font-semibold">Configured Permissions</Label>
               <span className="text-xs text-muted-foreground">
                 {selectedPermissions.length} enabled
@@ -665,7 +665,7 @@ function EditRoleDialog({
                     key={module.name}
                     className="space-y-2 pb-3 border-b border-border/60 last:border-0 last:pb-0"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         {module.name}
                       </span>
@@ -1077,7 +1077,7 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
       {/* 1. Stage Deadline & Highlighting Rules */}
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3 gap-2">
             <CardTitle className="text-base flex items-center gap-2">
               <Clock className="h-4 w-4 text-primary" />
               Stage Deadline & Highlighting Rules
@@ -1106,7 +1106,7 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 pt-2">
             {/* Warning rule */}
             <div className="space-y-3 rounded-lg border p-4 bg-muted/20">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-1.5 font-semibold text-xs text-foreground">
                   <Clock className="h-4 w-4 text-primary" />
                   Approaching Due Date
@@ -1149,7 +1149,7 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
 
             {/* Overdue rule */}
             <div className="space-y-3 rounded-lg border p-4 bg-muted/20">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-1.5 font-semibold text-xs text-foreground">
                   <AlertTriangle className="h-4 w-4 text-primary" />
                   Overdue Milestone
@@ -1183,7 +1183,7 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
 
             {/* Critical rule */}
             <div className="space-y-3 rounded-lg border p-4 bg-muted/20">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-1.5 font-semibold text-xs text-foreground">
                   <AlertTriangle className="h-4 w-4 text-destructive" />
                   Critical Escalation
@@ -1255,7 +1255,7 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
                   key={st.id}
                   className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-muted/30 transition-colors"
                 >
-                  <div className="space-y-1.5 flex-1 min-w-[260px]">
+                  <div className="space-y-1.5 flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2.5">
                       <Input
                         value={st.name}
@@ -1343,7 +1343,7 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
             <div className="space-y-1">
               <Label htmlFor="installation-workflow">Workflow</Label>
               <Select value={track} onValueChange={(value) => setTrack(value as typeof track)}>
-                <SelectTrigger id="installation-workflow" className="w-56">
+                <SelectTrigger id="installation-workflow" className="w-full sm:w-56">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1362,7 +1362,7 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
                 maxLength={100}
                 value={newWorkflowName}
                 onChange={(event) => setNewWorkflowName(event.target.value)}
-                className="w-52"
+                className="w-full sm:w-52"
               />
               <Button
                 type="button"
@@ -1626,7 +1626,7 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
           {/* Normal row */}
           <div
             className={cn(
-              "rounded-lg border p-3 flex items-center justify-between text-xs",
+              "rounded-lg border p-3 flex flex-wrap items-center justify-between gap-3 text-xs",
               getDeadlineRowClasses("normal", deadlineRules),
             )}
           >
@@ -1657,7 +1657,7 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
           {/* Warning row */}
           <div
             className={cn(
-              "rounded-lg border p-3 flex items-center justify-between text-xs",
+              "rounded-lg border p-3 flex flex-wrap items-center justify-between gap-3 text-xs",
               getDeadlineRowClasses("warning", deadlineRules),
             )}
           >
@@ -1688,7 +1688,7 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
           {/* Overdue row */}
           <div
             className={cn(
-              "rounded-lg border p-3 flex items-center justify-between text-xs",
+              "rounded-lg border p-3 flex flex-wrap items-center justify-between gap-3 text-xs",
               getDeadlineRowClasses("overdue", deadlineRules),
             )}
           >
@@ -1719,7 +1719,7 @@ function WorkflowSettingsManager({ orgId }: { orgId: string }) {
           {/* Critical row */}
           <div
             className={cn(
-              "rounded-lg border p-3 flex items-center justify-between text-xs",
+              "rounded-lg border p-3 flex flex-wrap items-center justify-between gap-3 text-xs",
               getDeadlineRowClasses("critical", deadlineRules),
             )}
           >

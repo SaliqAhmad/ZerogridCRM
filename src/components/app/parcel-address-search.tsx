@@ -78,7 +78,7 @@ export function ParcelAddressSearch({
         required
         minLength={2}
         maxLength={160}
-        placeholder="Address or street, city or town"
+        placeholder="Address or Street"
         onFocus={() => setOpen(true)}
         onClick={() => setOpen(true)}
         onChange={(e) => {

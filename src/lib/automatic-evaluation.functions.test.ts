@@ -25,6 +25,14 @@ vi.mock("@tanstack/react-start", () => ({
     return chain;
   },
 }));
+// Record-level authorization is exercised independently in record-access.server.test.ts and SQL integration checks.
+vi.mock("./record-access.server", () => ({
+  crmReadClient: async () =>
+    (await import("@/integrations/supabase/client.server")).getSupabaseAdmin(),
+  requireEstimateRecord: vi.fn(),
+  requireLeadRecord: vi.fn(),
+  requireParcelAssignment: vi.fn(),
+}));
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
 vi.mock("./household-estimates.server", () => ({
@@ -81,6 +89,7 @@ let target: Row | null;
 let replay: { household_id: string } | null;
 let sourceError: { code: string } | null;
 let savedPayload: Record<string, unknown>;
+let assignedUnit: string | undefined;
 const queries: { table: string; filters: [string, unknown][] }[] = [];
 const rpc = vi.fn();
 const from = vi.fn((table: string) => {
@@ -97,11 +106,17 @@ const from = vi.fn((table: string) => {
     gt: () => chain,
     maybeSingle: async () => ({
       data:
-        table === "estimate_households"
-          ? target
-          : table === "property_evaluation_intakes"
-            ? { parcel_key: "parcel", household_id: target?.id ?? null }
-            : replay,
+        table === "leads"
+          ? { property_key: "parcel", property_unit: assignedUnit }
+          : table === "estimate_households"
+            ? target
+            : table === "property_evaluation_intakes"
+              ? {
+                  parcel_key: "parcel",
+                  household_id: target?.id ?? null,
+                  ...(assignedUnit ? { lead_id: "lead" } : {}),
+                }
+              : replay,
       error: sourceError,
     }),
     single: async () => ({
@@ -117,11 +132,12 @@ const from = vi.fn((table: string) => {
 const call = (patch: Record<string, unknown> = {}) =>
   (generateAutomaticEvaluation as unknown as (args: unknown) => Promise<unknown>)({
     data: { ...input, ...patch },
-    context: { userId: "actor", supabase: {} },
+    context: { userId: "actor", supabase: { from } },
   });
 beforeEach(() => {
   vi.clearAllMocks();
   target = null;
+  assignedUnit = undefined;
   replay = null;
   sourceError = null;
   savedPayload = { method: "saved" };
@@ -254,7 +270,9 @@ it("saves household-size screening as a version using source ZIP, never a client
   rpc.mockClear();
   await select({ ...args, data: { ...args.data, householdSize: null } });
   expect(rpc.mock.calls[0]![1].p_payload.incomeScreening.householdSize).toBeNull();
-  await expect(async () => select({ ...args, data: { ...args.data, householdSize: 0 } })).rejects.toThrow();
+  await expect(async () =>
+    select({ ...args, data: { ...args.data, householdSize: 0 } }),
+  ).rejects.toThrow();
 });
 it("preserves prior corrections and package choice when a different property field is corrected", async () => {
   target = { id: householdId, parcel_key: "parcel", unit_key: "single", latest_version: 2 };
@@ -372,4 +390,13 @@ it("reports missing schema and unconfirmed saves without claiming success", asyn
   sourceError = null;
   rpc.mockResolvedValueOnce({ data: null, error: { message: "network failure" } });
   await expect(call()).rejects.toThrow("not confirmed");
+});
+
+it("uses the assigned unit for inquiry estimation instead of defaulting to the whole building", async () => {
+  assignedUnit = "unit:2";
+  await call({ intakeId });
+  expect(rpc).toHaveBeenCalledWith(
+    "save_automatic_property_evaluation",
+    expect.objectContaining({ p_unit_key: "unit:2", p_unit_label: "2" }),
+  );
 });

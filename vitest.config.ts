@@ -5,5 +5,5 @@ import { defineConfig } from "vitest/config";
 // transport RPCs or loading the application's deployment/build plugins.
 export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  test: { include: ["src/**/*.test.ts"] },
+  test: { include: ["src/**/*.test.{ts,tsx}"] },
 });

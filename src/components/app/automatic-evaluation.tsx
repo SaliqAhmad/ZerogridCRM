@@ -169,7 +169,7 @@ export function AutomaticEvaluation({
       startGeneration(false);
     }
   }, [householdId, canGenerate, startGeneration]);
-  const latest = history.data?.latest;
+  const latest = history.isError ? undefined : history.data?.latest;
   const ready = savedEstimateReady(latest?.version, savedVersion);
   const older = history.data?.versions.find((v) => v.id === selected);
   const effective =
@@ -662,12 +662,20 @@ export function AutomaticResult({
           </dl>
         </section>
       )}
-      <IncomeQualification
-        zip={payload.property.properties.zip}
-        town={payload.property.properties.town}
-        screening={payload.incomeScreening}
-        onSave={onSaveHouseholdSize}
-      />
+      <details className="rounded-xl border bg-card p-4" open>
+        <summary className="cursor-pointer text-sm font-semibold">
+          Income & program screening
+        </summary>
+        <div className="mt-3">
+          {" "}
+          <IncomeQualification
+            zip={payload.property.properties.zip}
+            town={payload.property.properties.town}
+            screening={payload.incomeScreening}
+            onSave={onSaveHouseholdSize}
+          />
+        </div>
+      </details>
       {payload.recommendationReason && (
         <details className="rounded-xl border bg-muted/20 p-4 text-sm">
           <summary className="cursor-pointer font-semibold">Why this system?</summary>
@@ -823,124 +831,131 @@ export function AutomaticResult({
           </Button>
         </div>
       )}
-      {payload.options
-        .filter((option) => option.id === selectedOption)
-        .map((option) => (
-          <article key={option.id} className="space-y-3 rounded-xl border p-4">
-            <h3 className="font-semibold">Equipment & installation scope</h3>
-            {payload.recommendedOptionId === option.id && (
-              <p className="text-xs font-medium text-primary">
-                Recommended preliminary option · retain existing heating where compatible
-              </p>
-            )}
-            <p className="text-sm text-muted-foreground">{option.applicability}</p>
-            <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <ResultMetric
-                label="Current annual heating cost"
-                value={rangeLabel(option.annualBaseline)}
-              />
-              <ResultMetric
-                label="Projected annual heating cost"
-                value={rangeLabel(option.annualProposed)}
-              />
-              <ResultMetric
-                label="Assumed share of heating covered"
-                value={rangeLabel(option.heatingCoverage, "percent")}
-              />
-              <ResultMetric label="Simple payback" value={rangeLabel(option.payback, "years")} />
-            </dl>
-            {option.annualSavings && option.annualSavings.low <= 0 && (
-              <p className="text-xs text-muted-foreground">
-                Some scenarios increase operating costs. Payback is unavailable across the full
-                scenario range.
-              </p>
-            )}
-            <details className="text-sm">
-              <summary className="cursor-pointer font-medium">
-                Equipment, pricing and assumptions
-              </summary>
-              <ul className="mt-2 space-y-1">
-                {option.items.map((item) => (
-                  <li key={item.uid}>
-                    {item.qty} × {item.name}
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-2">
-                Catalog equipment and labor subtotal · {usd(option.catalogSubtotal)}
-              </p>
-              <p>Installation allowance and additional labor · {rangeLabel(option.allowance)}</p>
-              {option.components?.map((text) => (
-                <p key={text} className="mt-2 text-muted-foreground">
-                  {text}
+      <details className="rounded-xl border p-4">
+        <summary className="cursor-pointer font-semibold text-sm">
+          Equipment & calculation details
+        </summary>{" "}
+        {payload.options
+          .filter((option) => option.id === selectedOption)
+          .map((option) => (
+            <article key={option.id} className="space-y-3 rounded-xl border p-4">
+              <h3 className="font-semibold">Equipment & installation scope</h3>
+              {payload.recommendedOptionId === option.id && (
+                <p className="text-xs font-medium text-primary">
+                  Recommended preliminary option · retain existing heating where compatible
                 </p>
-              ))}
-              <ul className="mt-2 list-disc space-y-1 pl-5">
-                {option.assumptions.map((text) => (
-                  <li key={text}>{text}</li>
+              )}
+              <p className="text-sm text-muted-foreground">{option.applicability}</p>
+              <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <ResultMetric
+                  label="Current annual heating cost"
+                  value={rangeLabel(option.annualBaseline)}
+                />
+                <ResultMetric
+                  label="Projected annual heating cost"
+                  value={rangeLabel(option.annualProposed)}
+                />
+                <ResultMetric
+                  label="Assumed share of heating covered"
+                  value={rangeLabel(option.heatingCoverage, "percent")}
+                />
+                <ResultMetric label="Simple payback" value={rangeLabel(option.payback, "years")} />
+              </dl>
+              {option.annualSavings && option.annualSavings.low <= 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Some scenarios increase operating costs. Payback is unavailable across the full
+                  scenario range.
+                </p>
+              )}
+              <details className="text-sm">
+                <summary className="cursor-pointer font-medium">
+                  Equipment, pricing and assumptions
+                </summary>
+                <ul className="mt-2 space-y-1">
+                  {option.items.map((item) => (
+                    <li key={item.uid}>
+                      {item.qty} × {item.name}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2">
+                  Catalog equipment and labor subtotal · {usd(option.catalogSubtotal)}
+                </p>
+                <p>Installation allowance and additional labor · {rangeLabel(option.allowance)}</p>
+                {option.components?.map((text) => (
+                  <p key={text} className="mt-2 text-muted-foreground">
+                    {text}
+                  </p>
                 ))}
-              </ul>
-              <a
-                className="mt-2 inline-block underline"
-                href={option.performanceSource}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Equipment reference
-              </a>
-            </details>
-          </article>
-        ))}
-      <details className="rounded-lg border p-3 text-sm" open={payload.options.length === 0}>
-        <summary className="cursor-pointer font-medium">Model assumptions and data sources</summary>
-        <ul className="mt-2 list-disc space-y-2 pl-5">
-          {payload.assumptions.map((text) => (
-            <li key={text}>{text}</li>
+                <ul className="mt-2 list-disc space-y-1 pl-5">
+                  {option.assumptions.map((text) => (
+                    <li key={text}>{text}</li>
+                  ))}
+                </ul>
+                <a
+                  className="mt-2 inline-block underline"
+                  href={option.performanceSource}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Equipment reference
+                </a>
+              </details>
+            </article>
           ))}
-        </ul>
-        <p className="mt-3">
-          {payload.reference.count} comparable simulated homes · effective sample{" "}
-          {payload.reference.effectiveCount} · {payload.reference.geography}
-        </p>
-        <p className="mt-2">{payload.rates.periods}</p>
-        <p>Reference electricity · ${payload.rates.electricityKwh}/kWh</p>
-        <p className="mt-2 break-all">
-          Method · {payload.method} · Dataset · {payload.reference.version}
-        </p>
-        <div className="mt-2 flex flex-wrap gap-3">
-          <a
-            className="underline"
-            href={payload.reference.source}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Energy model source
-          </a>
-          <a
-            className="underline"
-            href={payload.rates.electricitySource}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Electricity reference
-          </a>
-          <a
-            className="underline"
-            href={payload.rates.gasSource}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Gas reference
-          </a>
-          <a
-            className="underline"
-            href={payload.rates.oilPropaneSource}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Oil and propane reference
-          </a>
-        </div>
+        <details className="rounded-lg border p-3 text-sm" open={payload.options.length === 0}>
+          <summary className="cursor-pointer font-medium">
+            Model assumptions and data sources
+          </summary>
+          <ul className="mt-2 list-disc space-y-2 pl-5">
+            {payload.assumptions.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+          <p className="mt-3">
+            {payload.reference.count} comparable simulated homes · effective sample{" "}
+            {payload.reference.effectiveCount} · {payload.reference.geography}
+          </p>
+          <p className="mt-2">{payload.rates.periods}</p>
+          <p>Reference electricity · ${payload.rates.electricityKwh}/kWh</p>
+          <p className="mt-2 break-all">
+            Method · {payload.method} · Dataset · {payload.reference.version}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-3">
+            <a
+              className="underline"
+              href={payload.reference.source}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Energy model source
+            </a>
+            <a
+              className="underline"
+              href={payload.rates.electricitySource}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Electricity reference
+            </a>
+            <a
+              className="underline"
+              href={payload.rates.gasSource}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Gas reference
+            </a>
+            <a
+              className="underline"
+              href={payload.rates.oilPropaneSource}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Oil and propane reference
+            </a>
+          </div>
+        </details>
       </details>
     </div>
   );

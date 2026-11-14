@@ -1,3 +1,4 @@
+import { SalesPerformance } from "@/components/app/household-sales";
 import { DashboardOverviewMetrics } from "@/components/app/dashboard-overview-metrics";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -138,8 +139,8 @@ function DashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-xs">
-            <CalendarDays className="h-3.5 w-3.5 text-primary" />
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span>Today</span>
             {new Date().toLocaleDateString(undefined, {
               weekday: "short",
               month: "short",
@@ -157,6 +158,7 @@ function DashboardPage() {
         </div>
       </header>
 
+      <SalesPerformance />
       {isError ? (
         <div
           role="alert"

@@ -1,3 +1,4 @@
+import { requireConversionContact, requireLeadRecord } from "./record-access.server";
 import { savedLeadEstimateValue } from "./lead-estimate-value.server";
 import { requireActiveLeadOwner } from "./lead-ownership.server";
 import { partnerStageLabels } from "./lead-installation";
@@ -288,6 +289,19 @@ export const qualifyWebsiteLead = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "inbox.qualify");
 
+    await requireLeadRecord(supabase, userId, data.orgId, data.leadId);
+    const access = await requireOrgMembership(supabase, userId, data.orgId);
+    if (access.role !== "admin") {
+      const { data: current } = await supabase
+        .from("leads")
+        .select("assigned_to")
+        .eq("org_id", data.orgId)
+        .eq("id", data.leadId)
+        .maybeSingle();
+      if (!current || data.assignedTo !== current.assigned_to)
+        throw new Error("Only Admins can reassign households.");
+    }
+    await requireConversionContact(supabase, data.orgId, data.leadId);
     const owner = await requireActiveLeadOwner(supabase, data.orgId, data.assignedTo);
     const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
     const savedValue = await savedLeadEstimateValue(getSupabaseAdmin(), data.orgId, data.leadId);
@@ -537,7 +551,12 @@ export const createLead = createServerFn({ method: "POST" })
     await requireOrgMembership(supabase, userId, data.orgId, "leads.create");
 
     const payload = data.lead;
-    const assignedTo = await resolveOwner(supabase, data.orgId, payload.assigned_to || undefined);
+    const access = await requireOrgMembership(supabase, userId, data.orgId);
+    const assignedTo = await resolveOwner(
+      supabase,
+      data.orgId,
+      payload.assigned_to || (access.role === "admin" ? undefined : userId),
+    );
     const { data: inserted, error } = await supabase
       .from("leads")
       .insert({
@@ -876,7 +895,7 @@ export const previewCsvImport = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<CsvPreviewResult> => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "leads.create");
+    const importAccess = await requireOrgMembership(supabase, userId, data.orgId, "leads.create");
     const { parseCsv, csvToRecords, normalizeEmail, normalizePhone, CSV_MAX_ROWS } =
       await import("@/lib/lead-import");
     const { findDuplicateLead } = await import("@/lib/lead-dedupe");
@@ -943,6 +962,17 @@ export const previewCsvImport = createServerFn({ method: "POST" })
       const lead = parsed.data;
       const ownerEmail = (rec["owner_email"] ?? "").toLowerCase();
       const ownerId = ownerEmail ? ownerByEmail.get(ownerEmail) : undefined;
+      if (importAccess.role !== "admin" && ownerId && ownerId !== userId) {
+        previewRows.push({
+          rowNumber: rowNum,
+          data: rec,
+          isValid: false,
+          isDuplicate: false,
+          error: "Only Admins can assign households to another user.",
+        });
+        invalidCount++;
+        continue;
+      }
       if (ownerEmail && !ownerId) {
         previewRows.push({
           rowNumber: rowNum,
@@ -970,7 +1000,12 @@ export const previewCsvImport = createServerFn({ method: "POST" })
         continue;
       }
 
-      const isExisting = await findDuplicateLead(supabase, data.orgId, lead.email, lead.phone);
+      const isExisting = await findDuplicateLead(
+        getSupabaseAdmin(),
+        data.orgId,
+        lead.email,
+        lead.phone,
+      );
       if (isExisting) {
         previewRows.push({
           rowNumber: rowNum,
@@ -1021,7 +1056,7 @@ export const importLeads = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<ImportResult> => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "leads.create");
+    const importAccess = await requireOrgMembership(supabase, userId, data.orgId, "leads.create");
     const {
       parseCsv,
       csvToRecords,
@@ -1087,6 +1122,10 @@ export const importLeads = createServerFn({ method: "POST" })
       const lead = parsed.data;
       const ownerEmail = (rec["owner_email"] ?? "").toLowerCase();
       const ownerId = ownerEmail ? ownerByEmail.get(ownerEmail) : undefined;
+      if (importAccess.role !== "admin" && ownerId && ownerId !== userId) {
+        skipped.push({ row: rowNum, reason: "Only Admins can assign households to another user." });
+        continue;
+      }
       if (ownerEmail && !ownerId) {
         skipped.push({ row: rowNum, reason: `owner_email: ${ownerEmail} is not on this team` });
         continue;
@@ -1099,7 +1138,7 @@ export const importLeads = createServerFn({ method: "POST" })
         skipped.push({ row: rowNum, reason: "Duplicate of an earlier row in this file" });
         continue;
       }
-      if (await findDuplicateLead(supabase, data.orgId, lead.email, lead.phone)) {
+      if (await findDuplicateLead(getSupabaseAdmin(), data.orgId, lead.email, lead.phone)) {
         skipped.push({ row: rowNum, reason: "A lead with this email or phone already exists" });
         continue;
       }
@@ -1123,7 +1162,7 @@ export const importLeads = createServerFn({ method: "POST" })
           source,
           estimated_value: lead.estimated_value ?? null,
           notes: lead.notes ?? null,
-          assigned_to: ownerId ?? null,
+          assigned_to: ownerId ?? (importAccess.role === "admin" ? null : userId),
         })
         .select("id")
         .single();

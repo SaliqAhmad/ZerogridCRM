@@ -9,7 +9,7 @@ export function QuoteDocument() {
   return (
     <article className="brand-document quote-document space-y-6 bg-card p-8 text-[13px] leading-relaxed text-card-foreground">
       <DocumentHeader title="Heat Pump & HVAC Proposal" />
-      <section className="grid grid-cols-2 gap-6">
+      <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 print:grid-cols-2">
         <div>
           <h3 className="text-xs font-bold uppercase text-muted-foreground">Prepared for</h3>
           <p className="font-semibold">{q.customer.name}</p>
@@ -18,7 +18,9 @@ export function QuoteDocument() {
           <p>{q.customer.email}</p>
         </div>
         <div>
-          <h3 className="text-xs font-bold uppercase text-muted-foreground">Sales representative</h3>
+          <h3 className="text-xs font-bold uppercase text-muted-foreground">
+            Sales representative
+          </h3>
           <p className="font-semibold">{settings.rep.name || "ZeroGrid LLC"}</p>
           <p>{settings.rep.phone}</p>
           <p>{settings.rep.email}</p>
@@ -39,9 +41,18 @@ export function QuoteDocument() {
           </thead>
           <tbody>
             {[
-              ["Contract price", (t: (typeof tiers)[number]) => usd(tierTotals(t, settings).subtotal)],
-              ["Mass Save estimate", (t: (typeof tiers)[number]) => usd(tierTotals(t, settings).massSave)],
-              ["Federal 25C estimate", (t: (typeof tiers)[number]) => usd(tierTotals(t, settings).fed)],
+              [
+                "Contract price",
+                (t: (typeof tiers)[number]) => usd(tierTotals(t, settings).subtotal),
+              ],
+              [
+                "Mass Save estimate",
+                (t: (typeof tiers)[number]) => usd(tierTotals(t, settings).massSave),
+              ],
+              [
+                "Federal 25C estimate",
+                (t: (typeof tiers)[number]) => usd(tierTotals(t, settings).fed),
+              ],
               ["Net investment", (t: (typeof tiers)[number]) => usd(tierTotals(t, settings).net)],
             ].map(([label, value]) => (
               <tr key={String(label)}>
@@ -79,8 +90,8 @@ export function QuoteDocument() {
         {q.notes && <p className="mt-3">Notes / exclusions: {q.notes}</p>}
       </section>
       <p className="print-keep text-[11px] text-muted-foreground">
-        Incentives are estimates, subject to eligibility and approval, and do not reduce the contract
-        balance. This proposal is not a signed installation agreement.
+        Incentives are estimates, subject to eligibility and approval, and do not reduce the
+        contract balance. This proposal is not a signed installation agreement.
       </p>
       <footer className="border-t pt-4 font-mono text-[10px] text-muted-foreground">
         ZeroGrid LLC · {q.number} · HVAC proposal

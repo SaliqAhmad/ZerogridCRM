@@ -1,3 +1,5 @@
+import { BulkActions } from "@/components/app/bulk-actions";
+import { ArchivedLeads } from "@/components/app/archived-leads";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -63,11 +65,13 @@ export const Route = createFileRoute("/_authenticated/leads/")({
 });
 
 function LeadsPage() {
-  const { activeOrg, session } = useWorkspace();
+  const { activeOrg, session, hasPermission } = useWorkspace();
   const fetchLeads = useServerFn(listLeads);
   const navigate = useNavigate();
   const { data: members } = useOrgMembers(activeOrg.org_id);
 
+  const [archived, setArchived] = useState(false);
+  const [selection, setSelection] = useState<{ key: string; ids: string[] }>({ key: "", ids: [] });
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<LeadStatus | "all">("all");
@@ -102,6 +106,17 @@ function LeadsPage() {
     placeholderData: keepPreviousData,
   });
 
+  const selectionKey = JSON.stringify([
+    activeOrg.org_id,
+    page,
+    search,
+    status,
+    serviceType,
+    installationStage,
+    owner,
+  ]);
+  const selected = selection.key === selectionKey ? selection.ids : [];
+  const setSelected = (ids: string[]) => setSelection({ key: selectionKey, ids });
   const total = data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / LEADS_PAGE_SIZE));
 
@@ -139,361 +154,429 @@ function LeadsPage() {
         }
       />
 
-      {pendingInboxCount > 0 && (
-        <div className="mx-4 md:mx-8 mt-4 rounded-xl border border-amber-500/20 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-          <div className="flex items-center gap-2.5">
-            <Inbox className="h-4 w-4 text-amber-600 shrink-0" />
-            <span>
-              <strong>{pendingInboxCount}</strong> incoming{" "}
-              {countLabel(pendingInboxCount, "pre-lead")} waiting in <strong>Pre-Leads</strong> for
-              review & qualification.
-            </span>
-          </div>
+      {hasPermission("leads.delete") && (
+        <div className="flex gap-2 px-4 pt-3 md:px-8" role="group" aria-label="Lead archive view">
           <Button
-            asChild
+            variant={!archived ? "default" : "outline"}
             size="sm"
-            variant="outline"
-            className="h-7 text-xs font-semibold bg-white/70 border-amber-500/30 text-amber-950 hover:bg-white"
+            onClick={() => {
+              setArchived(false);
+              setSelected([]);
+            }}
           >
-            <Link to="/inbox">Open Pre-Leads &rarr;</Link>
+            Active leads
+          </Button>
+          <Button
+            variant={archived ? "default" : "outline"}
+            size="sm"
+            onClick={() => {
+              setArchived(true);
+              setSelected([]);
+            }}
+          >
+            Archived leads
           </Button>
         </div>
       )}
+      {archived ? (
+        <ArchivedLeads orgId={activeOrg.org_id} />
+      ) : (
+        <>
+          {pendingInboxCount > 0 && (
+            <div className="mx-4 md:mx-8 mt-4 rounded-xl border border-amber-500/20 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-center gap-2.5">
+                <Inbox className="h-4 w-4 text-amber-600 shrink-0" />
+                <span>
+                  <strong>{pendingInboxCount}</strong> incoming{" "}
+                  {countLabel(pendingInboxCount, "pre-lead")} waiting in <strong>Pre-Leads</strong>{" "}
+                  for review & qualification.
+                </span>
+              </div>
+              <Button
+                asChild
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs font-semibold bg-white/70 border-amber-500/30 text-amber-950 hover:bg-white"
+              >
+                <Link to="/inbox">Open Pre-Leads &rarr;</Link>
+              </Button>
+            </div>
+          )}
 
-      <div className="space-y-4 p-8">
-        <div className="flex flex-wrap gap-3">
-          <Input
-            placeholder="Search name, email or phone"
-            className="max-w-xs"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
+          <BulkActions
+            orgId={activeOrg.org_id}
+            targets={selected.map((id) => ({ kind: "lead", id }))}
+            actions={["archive"]}
+            onDone={() => setSelected([])}
           />
-          <Select
-            value={status}
-            onValueChange={(v) => {
-              setStatus(v as LeadStatus | "all");
-              setPage(1);
-            }}
-          >
-            <SelectTrigger className="w-44">
-              <SelectValue placeholder="Status" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All statuses</SelectItem>
-              {leadStatuses && leadStatuses.length > 0
-                ? leadStatuses.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name}
-                    </SelectItem>
-                  ))
-                : LEAD_STATUSES.map((s) => (
+          <div className="space-y-4 p-4 md:p-8">
+            <div className="flex flex-wrap gap-3">
+              <Input
+                placeholder="Search name, email or phone"
+                className="w-full sm:max-w-xs"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+              />
+              <Select
+                value={status}
+                onValueChange={(v) => {
+                  setStatus(v as LeadStatus | "all");
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="w-full sm:w-44">
+                  <SelectValue placeholder="Status" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All statuses</SelectItem>
+                  {leadStatuses && leadStatuses.length > 0
+                    ? leadStatuses.map((s) => (
+                        <SelectItem key={s.id} value={s.id}>
+                          {s.name}
+                        </SelectItem>
+                      ))
+                    : LEAD_STATUSES.map((s) => (
+                        <SelectItem key={s} value={s} className="capitalize">
+                          {s}
+                        </SelectItem>
+                      ))}
+                </SelectContent>
+              </Select>
+              <Select
+                value={serviceType}
+                onValueChange={(v) => {
+                  setServiceType(v as ServiceType | "all");
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="w-full sm:w-40">
+                  <SelectValue placeholder="Service" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All services</SelectItem>
+                  {SERVICE_TYPES.map((s) => (
                     <SelectItem key={s} value={s} className="capitalize">
                       {s}
                     </SelectItem>
                   ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={serviceType}
-            onValueChange={(v) => {
-              setServiceType(v as ServiceType | "all");
-              setPage(1);
-            }}
-          >
-            <SelectTrigger className="w-40">
-              <SelectValue placeholder="Service" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All services</SelectItem>
-              {SERVICE_TYPES.map((s) => (
-                <SelectItem key={s} value={s} className="capitalize">
-                  {s}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={installationStage}
-            onValueChange={(v) => {
-              setInstallationStage(v);
-              setPage(1);
-            }}
-          >
-            <SelectTrigger className="w-56">
-              <SelectValue placeholder="Installation Stage" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All installation stages</SelectItem>
-              <SelectItem value="unassigned">Workflow assignment required</SelectItem>
-              {workflowOptions(workflowConfig).flatMap(({ id: type, name }) =>
-                stagesForWorkflow(workflowConfig, type).map((stage) => (
-                  <SelectItem key={type + ":" + stage.id} value={type + ":" + stage.id}>
-                    {name} · {stage.name}
-                  </SelectItem>
-                )),
-              )}
-            </SelectContent>
-          </Select>
-          <Select
-            value={owner}
-            onValueChange={(v) => {
-              setOwner(v);
-              setPage(1);
-            }}
-          >
-            <SelectTrigger className="w-44">
-              <SelectValue placeholder="Owner" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All owners</SelectItem>
-              <SelectItem value={session.userId}>My leads</SelectItem>
-              <SelectItem value="unassigned">Unassigned</SelectItem>
-              {(members ?? [])
-                .filter((m) => m.user_id !== session.userId)
-                .map((m) => (
-                  <SelectItem key={m.user_id} value={m.user_id}>
-                    <span className="inline-flex items-center gap-2">
-                      <ProfileAvatar
-                        name={m.full_name ?? m.email}
-                        path={m.avatar_path}
-                        className="size-5 text-xs"
-                      />
-                      {m.full_name ?? m.email}
-                    </span>
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        {isLoading && !data ? (
-          <ListSkeleton message="Loading leads pipeline..." />
-        ) : error ? (
-          <EmptyState
-            title="Could not load leads"
-            description={
-              error instanceof Error
-                ? error.message
-                : "Something went wrong while loading your leads."
-            }
-          />
-        ) : total === 0 &&
-          (search ||
-            status !== "all" ||
-            serviceType !== "all" ||
-            installationStage !== "all" ||
-            owner !== "all") ? (
-          <EmptyState
-            title="No leads match your filters"
-            description="Try a different search or clear the filters."
-            action={
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setSearch("");
-                  setStatus("all");
-                  setServiceType("all");
-                  setInstallationStage("all");
-                  setOwner("all");
+                </SelectContent>
+              </Select>
+              <Select
+                value={installationStage}
+                onValueChange={(v) => {
+                  setInstallationStage(v);
                   setPage(1);
                 }}
               >
-                Clear filters
-              </Button>
-            }
-          />
-        ) : total === 0 ? (
-          <EmptyState
-            title="No leads yet"
-            description="Create a lead manually or start posting to your lead capture API."
-            action={<NewLeadDialog orgId={activeOrg.org_id} />}
-          />
-        ) : (
-          <>
-            <div className="overflow-hidden rounded-lg border border-border bg-card">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Contact</TableHead>
-                    <TableHead>Service</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Installation Stage</TableHead>
-                    <TableHead>Deadline / Schedule</TableHead>
-                    <TableHead>Owner</TableHead>
-                    <TableHead className="text-right">Value</TableHead>
-                    <TableHead className="text-right">Created</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(data?.leads ?? []).map((lead) => {
-                    const deadline = lead.deadline_info;
-                    const stageObj =
-                      stagesForWorkflow(workflowConfig, lead.workflow_type).find(
-                        (s) => s.id === (lead.installation_stage || "not_started"),
-                      ) ?? stages[0];
-                    const rowHighlightClass =
-                      deadline?.rowClass ||
-                      (deadline
-                        ? getDeadlineRowClasses(deadline.severity)
-                        : "hover:bg-muted/40 transition-colors");
-
-                    return (
-                      <TableRow
-                        key={lead.id}
-                        className={cn("cursor-pointer", rowHighlightClass)}
-                        onClick={() =>
-                          navigate({ to: "/leads/$leadId", params: { leadId: lead.id } })
-                        }
-                      >
-                        <TableCell className="font-medium">
-                          <Link
-                            to="/leads/$leadId"
-                            params={{ leadId: lead.id }}
-                            className="hover:underline"
-                          >
-                            {lead.name}
-                          </Link>
-                          <p className="mt-1 text-[11px] font-normal text-muted-foreground">
-                            {lead.workflow_type
-                              ? (workflowOptions(workflowConfig).find(
-                                  (o) => o.id === lead.workflow_type,
-                                )?.name ?? "Workflow")
-                              : "Workflow assignment required"}
-                          </p>
-                          {lead.address ? (
-                            <p className="text-[11px] text-muted-foreground truncate max-w-[200px]">
-                              {lead.address}
-                            </p>
-                          ) : null}
-                        </TableCell>
-                        <TableCell className="text-muted-foreground text-xs">
-                          {lead.email || lead.phone ? (
-                            <div className="flex flex-col">
-                              {lead.email ? (
-                                <span className="text-foreground">{lead.email}</span>
-                              ) : null}
-                              {lead.phone ? (
-                                <span
-                                  className={
-                                    lead.email
-                                      ? "text-[11px] text-muted-foreground"
-                                      : "text-foreground"
-                                  }
-                                >
-                                  {lead.phone}
-                                </span>
-                              ) : null}
-                            </div>
-                          ) : (
-                            "—"
-                          )}
-                        </TableCell>
-                        <TableCell className="capitalize text-xs">{lead.service_type}</TableCell>
-                        <TableCell>
-                          <StatusBadge
-                            status={lead.status}
-                            customColor={lead.status_color}
-                            leadStatuses={leadStatuses}
+                <SelectTrigger className="w-full sm:w-56">
+                  <SelectValue placeholder="Installation Stage" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All installation stages</SelectItem>
+                  <SelectItem value="unassigned">Workflow assignment required</SelectItem>
+                  {workflowOptions(workflowConfig).flatMap(({ id: type, name }) =>
+                    stagesForWorkflow(workflowConfig, type).map((stage) => (
+                      <SelectItem key={type + ":" + stage.id} value={type + ":" + stage.id}>
+                        {name} · {stage.name}
+                      </SelectItem>
+                    )),
+                  )}
+                </SelectContent>
+              </Select>
+              <Select
+                value={owner}
+                onValueChange={(v) => {
+                  setOwner(v);
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="w-full sm:w-44">
+                  <SelectValue placeholder="Owner" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All owners</SelectItem>
+                  <SelectItem value={session.userId}>My leads</SelectItem>
+                  <SelectItem value="unassigned">Unassigned</SelectItem>
+                  {(members ?? [])
+                    .filter((m) => m.user_id !== session.userId)
+                    .map((m) => (
+                      <SelectItem key={m.user_id} value={m.user_id}>
+                        <span className="inline-flex items-center gap-2">
+                          <ProfileAvatar
+                            name={m.full_name ?? m.email}
+                            path={m.avatar_path}
+                            className="size-5 text-xs"
                           />
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant="outline"
-                            className={cn(
-                              "text-[11px] font-medium border whitespace-nowrap",
-                              stageObj?.color,
-                            )}
+                          {m.full_name ?? m.email}
+                        </span>
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {isLoading && !data ? (
+              <ListSkeleton message="Loading leads pipeline..." />
+            ) : error ? (
+              <EmptyState
+                title="Could not load leads"
+                description={
+                  error instanceof Error
+                    ? error.message
+                    : "Something went wrong while loading your leads."
+                }
+              />
+            ) : total === 0 &&
+              (search ||
+                status !== "all" ||
+                serviceType !== "all" ||
+                installationStage !== "all" ||
+                owner !== "all") ? (
+              <EmptyState
+                title="No leads match your filters"
+                description="Try a different search or clear the filters."
+                action={
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setSearch("");
+                      setStatus("all");
+                      setServiceType("all");
+                      setInstallationStage("all");
+                      setOwner("all");
+                      setPage(1);
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                }
+              />
+            ) : total === 0 ? (
+              <EmptyState
+                title="No leads yet"
+                description="Create a lead manually or start posting to your lead capture API."
+                action={<NewLeadDialog orgId={activeOrg.org_id} />}
+              />
+            ) : (
+              <>
+                <div className="overflow-hidden rounded-lg border border-border bg-card">
+                  <Table mobileLayout="cards">
+                    <TableHeader>
+                      <TableRow>
+                        {hasPermission("leads.delete") && (
+                          <TableHead>
+                            <input
+                              type="checkbox"
+                              aria-label="Select leads on this page"
+                              checked={
+                                !!data?.leads.length &&
+                                data.leads.every((l) => selected.includes(l.id))
+                              }
+                              onChange={(e) =>
+                                setSelected(
+                                  e.target.checked ? (data?.leads ?? []).map((l) => l.id) : [],
+                                )
+                              }
+                            />
+                          </TableHead>
+                        )}
+                        <TableHead>Name</TableHead>
+                        <TableHead>Contact</TableHead>
+                        <TableHead>Service</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Installation Stage</TableHead>
+                        <TableHead>Deadline / Schedule</TableHead>
+                        <TableHead>Owner</TableHead>
+                        <TableHead className="text-right">Created</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {(data?.leads ?? []).map((lead) => {
+                        const deadline = lead.deadline_info;
+                        const stageObj =
+                          stagesForWorkflow(workflowConfig, lead.workflow_type).find(
+                            (s) => s.id === (lead.installation_stage || "not_started"),
+                          ) ?? stages[0];
+                        const rowHighlightClass =
+                          deadline?.rowClass ||
+                          (deadline
+                            ? getDeadlineRowClasses(deadline.severity)
+                            : "hover:bg-muted/40 transition-colors");
+
+                        return (
+                          <TableRow
+                            key={lead.id}
+                            className={cn("cursor-pointer", rowHighlightClass)}
+                            onClick={() =>
+                              navigate({ to: "/leads/$leadId", params: { leadId: lead.id } })
+                            }
                           >
-                            {stageObj?.name ?? lead.installation_stage}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          {deadline &&
-                          lead.installation_stage &&
-                          lead.installation_stage !== "not_started" &&
-                          !stageObj?.isTerminal ? (
-                            <div
-                              className="flex items-center gap-1.5 text-xs"
-                              title={deadline.label}
-                            >
-                              <span
+                            {hasPermission("leads.delete") && (
+                              <TableCell onClick={(e) => e.stopPropagation()}>
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Select ${lead.name}`}
+                                  checked={selected.includes(lead.id)}
+                                  onChange={(e) =>
+                                    setSelected(
+                                      e.target.checked
+                                        ? [...selected, lead.id]
+                                        : selected.filter((id) => id !== lead.id),
+                                    )
+                                  }
+                                />
+                              </TableCell>
+                            )}
+                            <TableCell className="font-medium">
+                              <Link
+                                to="/leads/$leadId"
+                                params={{ leadId: lead.id }}
+                                className="block max-w-60 break-words hover:underline"
+                              >
+                                {lead.name}
+                              </Link>
+                              <p className="mt-1 text-[11px] font-normal text-muted-foreground">
+                                {lead.workflow_type
+                                  ? (workflowOptions(workflowConfig).find(
+                                      (o) => o.id === lead.workflow_type,
+                                    )?.name ?? "Workflow")
+                                  : "Workflow assignment required"}
+                              </p>
+                              {lead.address ? (
+                                <p className="max-w-60 break-words text-[11px] text-muted-foreground">
+                                  {lead.address}
+                                </p>
+                              ) : null}
+                            </TableCell>
+                            <TableCell className="text-muted-foreground text-xs">
+                              {lead.email || lead.phone ? (
+                                <div className="flex flex-col">
+                                  {lead.email ? (
+                                    <span className="max-w-52 break-all text-foreground">
+                                      {lead.email}
+                                    </span>
+                                  ) : null}
+                                  {lead.phone ? (
+                                    <span
+                                      className={
+                                        lead.email
+                                          ? "text-[11px] text-muted-foreground"
+                                          : "text-foreground"
+                                      }
+                                    >
+                                      {lead.phone}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              ) : (
+                                "—"
+                              )}
+                            </TableCell>
+                            <TableCell className="capitalize text-xs">
+                              {lead.service_type}
+                            </TableCell>
+                            <TableCell>
+                              <StatusBadge
+                                status={lead.status}
+                                customColor={lead.status_color}
+                                leadStatuses={leadStatuses}
+                              />
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant="outline"
                                 className={cn(
-                                  "inline-flex items-center gap-1 font-semibold",
-                                  deadline.textClass,
+                                  "max-w-64 whitespace-normal break-words text-left text-[11px] font-medium border",
+                                  stageObj?.color,
                                 )}
                               >
-                                {deadline.severity === "critical" ||
-                                deadline.severity === "overdue" ? (
-                                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                                ) : deadline.severity === "warning" ? (
-                                  <Clock className="h-3.5 w-3.5 shrink-0" />
-                                ) : (
+                                {stageObj?.name ?? lead.installation_stage}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>
+                              {deadline &&
+                              lead.installation_stage &&
+                              lead.installation_stage !== "not_started" &&
+                              !stageObj?.isTerminal ? (
+                                <div
+                                  className="flex items-center gap-1.5 text-xs"
+                                  title={deadline.label}
+                                >
+                                  <span
+                                    className={cn(
+                                      "inline-flex items-center gap-1 font-semibold",
+                                      deadline.textClass,
+                                    )}
+                                  >
+                                    {deadline.severity === "critical" ||
+                                    deadline.severity === "overdue" ? (
+                                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                                    ) : deadline.severity === "warning" ? (
+                                      <Clock className="h-3.5 w-3.5 shrink-0" />
+                                    ) : (
+                                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                    )}
+                                    {deadline.severity === "warning"
+                                      ? `Due in ${deadline.daysRemaining}d`
+                                      : deadline.severity === "normal"
+                                        ? "On schedule"
+                                        : `${Math.abs(deadline.daysRemaining ?? 0)}d Overdue`}
+                                  </span>
+                                </div>
+                              ) : stageObj?.isTerminal ? (
+                                <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
                                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                                )}
-                                {deadline.severity === "warning"
-                                  ? `Due in ${deadline.daysRemaining}d`
-                                  : deadline.severity === "normal"
-                                    ? "On schedule"
-                                    : `${Math.abs(deadline.daysRemaining ?? 0)}d Overdue`}
-                              </span>
-                            </div>
-                          ) : stageObj?.isTerminal ? (
-                            <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
-                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                              Installed
-                            </span>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">—</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="text-muted-foreground text-xs">
-                          {memberName(members, lead.assigned_to) ?? "Unassigned"}
-                        </TableCell>
-                        <TableCell className="text-right text-xs">
-                          {lead.estimated_value
-                            ? formatCurrency(Number(lead.estimated_value))
-                            : "—"}
-                        </TableCell>
-                        <TableCell className="text-right text-muted-foreground text-xs">
-                          {formatDate(lead.created_at)}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
+                                  Installed
+                                </span>
+                              ) : (
+                                <span className="text-xs text-muted-foreground">—</span>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-muted-foreground text-xs">
+                              {memberName(members, lead.assigned_to) ?? "Unassigned"}
+                            </TableCell>
 
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-muted-foreground">
-                Page {page} of {pageCount}
-              </p>
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => p - 1)}
-                >
-                  Previous
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page >= pageCount}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
+                            <TableCell className="text-right text-muted-foreground text-xs">
+                              {formatDate(lead.created_at)}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <p className="text-sm text-muted-foreground">
+                    Page {page} of {pageCount}
+                  </p>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => p - 1)}
+                    >
+                      Previous
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={page >= pageCount}
+                      onClick={() => setPage((p) => p + 1)}
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </>
+      )}
     </>
   );
 }

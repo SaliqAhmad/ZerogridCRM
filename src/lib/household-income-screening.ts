@@ -6,9 +6,11 @@ export function incomeZipScreening(zip: string, town: string) {
   if (location.status === "unavailable")
     return {
       status: "not_qualified" as const,
-      label: "Not qualified · ZIP screening",
+      label: zip.trim()
+        ? "ZIP not listed in reference dataset"
+        : "ZIP unavailable - screening incomplete",
       reason:
-        "This ZIP is not in the supplied reference list. It does not qualify under this ZIP-list screening rule; program eligibility has not been determined.",
+        "This ZIP is not in the supplied reference list. This does not establish ineligibility; program eligibility has not been determined.",
     };
   if (location.status === "review_required")
     return {
@@ -19,7 +21,7 @@ export function incomeZipScreening(zip: string, town: string) {
     };
   return {
     status: "qualified" as const,
-    label: "Qualified · ZIP screening",
+    label: "Potential program match - verification needed",
     reason:
       "This ZIP matches the supplied reference list. Use the chart for annual income reference ranges by household size.",
   };

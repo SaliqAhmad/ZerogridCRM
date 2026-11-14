@@ -14,3 +14,6 @@ node_modules
 dist
 dist-ssr
 *.log
+
+# Local SQL test runtimes, fixtures and render previews.
+tmp

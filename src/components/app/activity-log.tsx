@@ -90,7 +90,7 @@ export function ActivityLogForm({
           if (!mutation.isPending) setOpen(value);
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+        <DialogContent className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Log activity</DialogTitle>
             <DialogDescription>Record a call, text, or visit.</DialogDescription>

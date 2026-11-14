@@ -316,7 +316,7 @@ function ProposalCatalogPage() {
       />
 
       <div className="p-4 md:p-8 space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
             to="/proposals"
             className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
@@ -351,7 +351,7 @@ function ProposalCatalogPage() {
           {/* TAB 1: Equipment Catalog */}
           <TabsContent value="equipment" className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="relative min-w-64 flex-1 max-w-sm">
+              <div className="relative w-full min-w-0 flex-1 sm:max-w-sm">
                 <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
                 <Input
                   placeholder="Search models, capacities…"
@@ -376,7 +376,7 @@ function ProposalCatalogPage() {
             </div>
 
             <div className="rounded-xl border bg-card shadow-xs overflow-hidden">
-              <Table>
+              <Table mobileLayout="cards">
                 <TableHeader>
                   <TableRow className="bg-secondary/40">
                     <TableHead>Brand & Model</TableHead>
@@ -562,7 +562,7 @@ function ProposalCatalogPage() {
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <Label htmlFor="rebate-partial" className="text-xs font-semibold">
                         Partial-Home ($ / ton)
@@ -657,7 +657,7 @@ function ProposalCatalogPage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="co-address" className="text-xs font-semibold">
                       Street Address
@@ -690,7 +690,7 @@ function ProposalCatalogPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="co-phone" className="text-xs font-semibold">
                       Phone Number
@@ -791,7 +791,7 @@ function ProposalCatalogPage() {
                   onChange={(e) => setNewDescription(e.target.value)}
                 />
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold">BTU</Label>
                   <Input

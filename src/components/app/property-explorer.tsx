@@ -1,3 +1,4 @@
+import { AssignExplorerHousehold, type AssignmentSelection } from "./household-sales";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -66,6 +67,7 @@ const number = (v: number | null) => (v === null ? "Not recorded" : v.toLocaleSt
 
 export default function PropertyExplorer() {
   const { activeOrg, hasPermission } = useWorkspace();
+  const [assignmentBasket, setAssignmentBasket] = useState<AssignmentSelection[]>([]);
   const orgId = activeOrg.org_id;
   const canSave = hasPermission("inbox.qualify");
   const fetchParcels = useServerFn(queryParcels);
@@ -736,14 +738,17 @@ export default function PropertyExplorer() {
                     </Button>
                   )}
                 {mapEstimateStatus[p.footprint] && (
-                  <p className="text-[11px] text-muted-foreground">
-                    Saved estimate on this parcel
-                  </p>
+                  <p className="text-[11px] text-muted-foreground">Saved estimate on this parcel</p>
                 )}
               </header>
             )}
             {p && selected ? (
               <div key={p.key ?? p.objectId} className="flex-1 space-y-4 overflow-y-auto p-4">
+                <AssignExplorerHousehold
+                  property={p}
+                  basket={assignmentBasket}
+                  setBasket={setAssignmentBasket}
+                />
                 <ParcelAssessor orgId={orgId} parcel={p} />
                 <section className="space-y-3 rounded-xl border border-border p-3">
                   <h3 className="text-sm font-semibold">
@@ -754,12 +759,6 @@ export default function PropertyExplorer() {
                     <Detail
                       label="Year built"
                       value={p.yearBuilt === null ? "Not recorded" : String(p.yearBuilt)}
-                    />
-                    <Detail
-                      label="Building area"
-                      value={
-                        p.buildingArea === null ? "Not recorded" : `${number(p.buildingArea)} sq ft`
-                      }
                     />
                     <Detail
                       label="Lot size"

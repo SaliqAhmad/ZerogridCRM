@@ -1,3 +1,4 @@
+import { permittedQuotes, crmReadClient } from "./record-access.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -70,7 +71,12 @@ export const searchWorkspace = createServerFn({ method: "GET" })
       }));
     };
     const lookupProposals = async (): Promise<WorkspaceSearchResult[]> => {
-      const proposals = await getOrgProposals(getSupabaseAdmin(), orgId);
+      const proposals = await permittedQuotes(
+        supabase,
+        userId,
+        orgId,
+        await getOrgProposals(getSupabaseAdmin(), orgId),
+      );
       const needle = term.toLowerCase();
       return proposals
         .filter(
@@ -92,7 +98,9 @@ export const searchWorkspace = createServerFn({ method: "GET" })
         }));
     };
     const lookupEvaluations = async (): Promise<WorkspaceSearchResult[]> => {
-      const result = await getSupabaseAdmin()
+      const result = await (
+        await crmReadClient(supabase, userId, orgId)
+      )
         .from("property_evaluation_queue")
         .select("id,status,address,town,label,system")
         .eq("org_id", orgId)

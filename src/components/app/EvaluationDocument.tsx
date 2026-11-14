@@ -47,16 +47,13 @@ export function EvaluationDocument({
         date={date}
         {...(company ? { company } : {})}
       />
-      <section className="grid grid-cols-2 gap-6">
+      <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 print:grid-cols-2">
         <div>
           <h3>Property information</h3>
           <p className="font-semibold">{parcel.address || "Address unavailable"}</p>
           <p>{[parcel.town, "MA", parcel.zip].filter(Boolean).join(" ")}</p>
           {inputs.householdType === "unit" && <p>Unit {inputs.unit}</p>}
           <p>{parcel.useDescription || parcel.useCode}</p>
-          {parcel.buildingArea != null && (
-            <p>Recorded building area · {parcel.buildingArea.toLocaleString("en-US")} sq ft</p>
-          )}
           {parcel.yearBuilt != null && <p>Year built · {parcel.yearBuilt}</p>}
         </div>
         <div>

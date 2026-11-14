@@ -161,14 +161,6 @@ function PropertyEvaluationPage() {
                   <dl className="grid grid-cols-2 gap-3 text-sm">
                     <Fact label="Property type" value={p.useDescription || p.useCode} />
                     <Fact label="Year built" value={p.yearBuilt?.toString()} />
-                    <Fact
-                      label="Building area"
-                      value={
-                        p.buildingArea == null
-                          ? undefined
-                          : `${p.buildingArea.toLocaleString()} sq ft`
-                      }
-                    />
                     <Fact label="Assessment ID" value={p.propertyId} />
                   </dl>
                   <p className="text-xs text-muted-foreground">Source: MassGIS</p>

@@ -12,7 +12,7 @@ it("shows the saved size and unverified reference prominently, with no eligibili
       screening: householdIncomeScreening("01801", "Woburn", 2),
     }),
   );
-  expect(html).toContain("Qualified · ZIP screening");
+  expect(html).toContain("Potential program match - verification needed");
   expect(html).toContain("$70,074");
   expect(html).toContain("$109,700");
   expect(html).toContain("amounts from supplied PDF");
@@ -28,16 +28,16 @@ it("allows a blank size and explains missing ZIP coverage without declaring inel
       screening: householdIncomeScreening("01824", "Chelmsford", 2),
     }),
   );
-  expect(html).toContain("Not qualified · ZIP screening");
+  expect(html).toContain("ZIP not listed in reference dataset");
   expect(html).toContain("No annual income reference for this ZIP");
-  expect(html).not.toContain("Income qualification chart");
+  expect(html).not.toContain("Annual income reference chart");
   expect(html).not.toContain("Reference unavailable");
   const blank = renderToStaticMarkup(
     createElement(IncomeQualification, { zip: "01801", town: "Woburn" }),
   );
   expect(blank).toContain("Household size is not recorded");
-  expect(blank).toContain("Income qualification chart");
-  expect(blank).toContain("Qualified · ZIP screening");
+  expect(blank).toContain("Annual income reference chart");
+  expect(blank).toContain("Potential program match - verification needed");
   expect(blank).not.toContain("<details");
   expect(blank).not.toContain("Save household size to history");
 });
@@ -60,7 +60,7 @@ it("updates old stored unconfirmed screenings to the current ZIP display without
       screening: legacy as never,
     }),
   );
-  expect(html).toContain("Qualified · ZIP screening");
+  expect(html).toContain("Potential program match - verification needed");
   expect(html).toContain("$70,074");
   expect(legacy.qualification).toBe("unconfirmed");
 });

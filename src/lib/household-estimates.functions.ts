@@ -1,3 +1,9 @@
+import {
+  crmReadClient,
+  requireEstimateRecord,
+  requireLeadRecord,
+  requireParcelAssignment,
+} from "./record-access.server";
 import { canViewFinances } from "./financial-access.server";
 import { customerSettings, customerCatalog, customerVersion } from "./financial-access";
 import { createServerFn } from "@tanstack/react-start";
@@ -8,6 +14,7 @@ import { getOrgProposalCatalog, getOrgProposalSettings } from "./proposals.serve
 import { loadActivityProfiles, activityActorProfile } from "./activity-actors.server";
 import { requireParcelAccess } from "./parcels.server";
 import {
+  unitKey,
   estimateInputsSchema,
   type SavedEvaluationVersion,
   isManualEstimate,
@@ -28,8 +35,9 @@ export const getEstimateOptions = createServerFn({ method: "GET" })
   .inputValidator((input: unknown) => org.parse(input))
   .handler(async ({ data, context }) => {
     await requireEstimateAccess(context.supabase, context.userId, data.orgId);
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     const admin = getSupabaseAdmin();
-    const { error } = await admin
+    const { error } = await crm
       .from("estimate_households")
       .select("id")
       .eq("org_id", data.orgId)
@@ -56,7 +64,8 @@ export const listEvaluatedHouseholds = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
-    let query = getSupabaseAdmin()
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
+    let query = crm
       .from("estimate_households")
       .select(householdColumns, { count: "exact" })
       .eq("org_id", data.orgId)
@@ -94,7 +103,8 @@ export const getHouseholdEstimateTarget = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     await requireEstimateAccess(context.supabase, context.userId, data.orgId);
-    const { data: row, error } = await getSupabaseAdmin()
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
+    const { data: row, error } = await crm
       .from("estimate_households")
       .select(householdColumns)
       .eq("org_id", data.orgId)
@@ -113,9 +123,10 @@ export const getEstimateMapStatus = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     if (!data.footprints.length) return { statuses: [] as EstimateMapStatus[], unavailable: false };
-    const { data: rows, error } = await getSupabaseAdmin().rpc("household_estimate_status", {
-      p_org_id: data.orgId,
+    const { data: rows, error } = await crm.rpc("crm_estimate_map_status", {
+      p_org: data.orgId,
       p_footprints: [...new Set(data.footprints)],
     });
     if (estimateSchemaUnavailable(error))
@@ -131,12 +142,8 @@ export const getEstimateHistory = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     await requireEstimateAccess(context.supabase, context.userId, data.orgId);
-    let result = await loadSavedEvaluationHistory(
-      getSupabaseAdmin(),
-      data.orgId,
-      data.householdId,
-      data.page,
-    );
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
+    let result = await loadSavedEvaluationHistory(crm, data.orgId, data.householdId, data.page);
     if (!(await canViewFinances(context.supabase, context.userId, data.orgId)))
       result = {
         ...result,
@@ -215,7 +222,24 @@ export const generateHouseholdEstimate = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireEstimateAccess(context.supabase, context.userId, data.orgId, true);
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     const admin = getSupabaseAdmin();
+    if (data.intakeId)
+      await requireEstimateRecord(
+        context.supabase,
+        context.userId,
+        data.orgId,
+        "intake",
+        data.intakeId,
+      );
+    else
+      await requireParcelAssignment(
+        context.supabase,
+        context.userId,
+        data.orgId,
+        data.expectedKey,
+        unitKey(data.inputs.householdType, data.inputs.unit),
+      );
     const prepared = await prepareEstimate(admin, data);
     const args = {
       p_org_id: data.orgId,

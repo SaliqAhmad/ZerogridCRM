@@ -1,3 +1,4 @@
+import { ProposalSummary } from "@/components/app/proposal-summary";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -115,7 +116,7 @@ function ProposalsPage() {
     const selectedTier =
       p.tiers.find((t) => t.id === p.selectedTierId) ??
       (p.mode === "single" ? p.tiers[0] : p.tiers[0]);
-    if (selectedTier) {
+    if (selectedTier && hasPermission("finances.view")) {
       const totals = tierTotals(selectedTier, defaultSettings);
       totalGrossPipeline += totals.subtotal;
       totalNetPipeline += totals.net;
@@ -156,60 +157,16 @@ function ProposalsPage() {
       />
 
       <div className="p-4 md:p-8 space-y-6">
-        {/* Metrics Row */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border bg-card p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium uppercase tracking-wider">Total Proposals</span>
-              <FileText className="size-4 text-brand" />
-            </div>
-            <p className="mt-2 text-2xl font-bold">{proposals.length}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">Active and saved proposals</p>
-          </div>
-
-          <div className="rounded-xl border bg-card p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium uppercase tracking-wider">Gross Pipeline</span>
-              <DollarSign className="size-4 text-brand" />
-            </div>
-            <p className="mt-2 text-2xl font-bold font-mono">
-              {formatCurrency(totalGrossPipeline)}
-            </p>
-            <p className="mt-0.5 text-xs text-muted-foreground">Total contract price</p>
-          </div>
-
-          <div className="rounded-xl border bg-card p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium uppercase tracking-wider">
-                Net After Incentives
-              </span>
-              <TrendingUp className="size-4 text-success" />
-            </div>
-            <p className="mt-2 text-2xl font-bold font-mono text-success">
-              {formatCurrency(totalNetPipeline)}
-            </p>
-            <p className="mt-0.5 text-xs text-muted-foreground">Estimated customer net cost</p>
-          </div>
-
-          <div className="rounded-xl border bg-card p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium uppercase tracking-wider">
-                Accepted / Signed
-              </span>
-              <FileCheck2 className="size-4 text-brand" />
-            </div>
-            <p className="mt-2 text-2xl font-bold">{wonCount}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {proposals.length
-                ? `${Math.round((wonCount / proposals.length) * 100)}% close rate`
-                : "0% close rate"}
-            </p>
-          </div>
-        </div>
-
+        <ProposalSummary
+          count={proposals.length}
+          accepted={wonCount}
+          financial={hasPermission("finances.view")}
+          gross={totalGrossPipeline}
+          net={totalNetPipeline}
+        />
         {/* Filter and Search Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="relative min-w-64 flex-1 max-w-sm">
+          <div className="relative w-full min-w-0 flex-1 sm:max-w-sm">
             <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
             <Input
               placeholder="Search by customer, address, proposal #…"
@@ -264,7 +221,7 @@ function ProposalsPage() {
           />
         ) : (
           <div className="rounded-xl border bg-card shadow-xs overflow-hidden">
-            <Table>
+            <Table mobileLayout="cards">
               <TableHeader>
                 <TableRow className="bg-secondary/40">
                   <TableHead>Proposal #</TableHead>

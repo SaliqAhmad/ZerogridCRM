@@ -1,3 +1,9 @@
+import {
+  crmReadClient,
+  requireEstimateRecord,
+  requireLeadRecord,
+  requireParcelAssignment,
+} from "./record-access.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -22,6 +28,7 @@ export const suggestParcelAddresses = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     return fetchAddressSuggestions(data.search);
   });
 export const getPropertyProspect = createServerFn({ method: "GET" })
@@ -31,7 +38,8 @@ export const getPropertyProspect = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }): Promise<{ prospect: PropertyProspect | null }> => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
-    const { data: row, error } = await getSupabaseAdmin()
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
+    const { data: row, error } = await crm
       .from("property_prospects")
       .select(columns)
       .eq("org_id", data.orgId)
@@ -45,6 +53,7 @@ export const queryParcels = createServerFn({ method: "GET" })
   .inputValidator((input: unknown) => orgInput.extend({ query: parcelQuerySchema }).parse(input))
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     return fetchParcels(data.query);
   });
 
@@ -57,6 +66,7 @@ export const getParcelAssessorRecord = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }): Promise<AssessorResult> => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     const result = await fetchParcels({ mode: "detail", objectId: data.objectId });
     const parcel = result.collection.features[0]?.properties;
     if (!parcel || parcel.key !== data.expectedKey || !assessorTown(parcel.townId))
@@ -75,11 +85,12 @@ export const listPropertyProspects = createServerFn({ method: "GET" })
       context,
     }): Promise<{ prospects: PropertyProspect[]; unavailable: boolean; total: number }> => {
       await requireParcelAccess(context.supabase, context.userId, data.orgId);
+      const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
       const {
         data: rows,
         error,
         count,
-      } = await getSupabaseAdmin()
+      } = await crm
         .from("property_prospects")
         .select(columns, { count: "exact" })
         .eq("org_id", data.orgId)
@@ -106,6 +117,7 @@ export const savePropertyProspect = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId, true);
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     // Never trust browser-supplied ownership, values or geometry.
     const result = await fetchParcels({ mode: "detail", objectId: data.objectId });
     const feature = result.collection.features[0];
@@ -115,8 +127,14 @@ export const savePropertyProspect = createServerFn({ method: "POST" })
       );
     if (feature.properties.key !== data.expectedKey)
       throw new Error("The source record changed. Refresh the map and select this property again.");
-    const admin = getSupabaseAdmin();
-    const { error } = await admin.from("property_prospects").upsert(
+    await requireParcelAssignment(
+      context.supabase,
+      context.userId,
+      data.orgId,
+      feature.properties.key,
+      "single",
+    );
+    const { error } = await getSupabaseAdmin().from("property_prospects").upsert(
       {
         org_id: data.orgId,
         parcel_key: feature.properties.key,
@@ -140,6 +158,14 @@ export const removePropertyProspect = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => orgInput.extend({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId, true);
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
+    const visible = await crm
+      .from("property_prospects")
+      .select("id")
+      .eq("org_id", data.orgId)
+      .eq("id", data.id)
+      .maybeSingle();
+    if (visible.error || !visible.data) throw new Error("Saved property unavailable.");
     const { data: row, error } = await getSupabaseAdmin()
       .from("property_prospects")
       .delete()
@@ -159,6 +185,7 @@ export const linkPropertyLead = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId, true, "leads.edit");
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     await requireOrgMembership(context.supabase, context.userId, data.orgId, "leads.edit");
     if (data.leadId) {
       const { data: lead, error } = await context.supabase
@@ -170,6 +197,13 @@ export const linkPropertyLead = createServerFn({ method: "POST" })
         .maybeSingle();
       if (error || !lead) throw new Error("Choose an active lead from this workspace");
     }
+    const visible = await crm
+      .from("property_prospects")
+      .select("id")
+      .eq("org_id", data.orgId)
+      .eq("id", data.id)
+      .maybeSingle();
+    if (visible.error || !visible.data) throw new Error("Saved property unavailable.");
     const { data: row, error } = await getSupabaseAdmin()
       .from("property_prospects")
       .update({ lead_id: data.leadId })

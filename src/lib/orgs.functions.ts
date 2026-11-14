@@ -1,3 +1,4 @@
+import { crmReadClient } from "./record-access.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -237,6 +238,7 @@ export const getDashboard = createServerFn({ method: "GET" })
   .handler(async ({ data, context }): Promise<DashboardData> => {
     const { supabase, userId } = context;
     const access = await requireOrgMembership(supabase, userId, data.orgId, "leads.view");
+    await crmReadClient(supabase, userId, data.orgId);
     const financial = access.customRoleId === "super_admin";
 
     const loadTasks = async () => {
@@ -280,8 +282,11 @@ export const getDashboard = createServerFn({ method: "GET" })
     const orgTheme = (orgThemeRes.data?.["theme"] as Record<string, unknown> | null) ?? {};
     const rawWorkflowConfig = orgTheme["workflow_config"] as Partial<OrgWorkflowConfig> | undefined;
     const workflowConfig = resolveWorkflowConfig(rawWorkflowConfig);
-    const leadWorkflows =
-      (orgTheme["lead_workflows"] as Record<string, LeadWorkflowRecord> | undefined) ?? {};
+    const leadWorkflows = Object.fromEntries(
+      Object.entries(
+        (orgTheme["lead_workflows"] as Record<string, LeadWorkflowRecord> | undefined) ?? {},
+      ).filter(([id]) => (leadsRes.data ?? []).some((l) => l.id === id)),
+    );
 
     if (leadsRes.error) {
       console.error("Dashboard leads lookup failed", {

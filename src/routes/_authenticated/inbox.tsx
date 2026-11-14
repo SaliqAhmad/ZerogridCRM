@@ -1,3 +1,8 @@
+import {
+  SalesPerformance,
+  AssignHouseholds,
+  AssignedHouseholds,
+} from "@/components/app/household-sales";
 import { getLeadConversionPreview } from "@/lib/leads.functions";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -90,11 +95,25 @@ export const Route = createFileRoute("/_authenticated/inbox")({
   }),
   validateSearch: (
     search: Record<string, unknown>,
-  ): { view?: "properties" | "inquiries" | "evaluations"; record?: string } => {
+  ): {
+    view?: "properties" | "inquiries" | "evaluations" | "assigned" | "performance";
+    record?: string;
+    owner?: string;
+  } => {
     const view = search["view"];
     const record = search["record"];
     return {
-      ...(view === "properties" || view === "inquiries" || view === "evaluations" ? { view } : {}),
+      ...(typeof search["owner"] === "string" &&
+      /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(search["owner"])
+        ? { owner: search["owner"] }
+        : {}),
+      ...(view === "properties" ||
+      view === "inquiries" ||
+      view === "evaluations" ||
+      view === "assigned" ||
+      view === "performance"
+        ? { view }
+        : {}),
       ...(typeof record === "string" && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(record)
         ? { record }
         : {}),
@@ -109,7 +128,13 @@ const PropertyExplorer = lazy(() => import("@/components/app/property-explorer")
 
 function PreLeadsPage() {
   const { activeOrg, hasPermission } = useWorkspace();
-  const { view = "properties", record } = Route.useSearch();
+  const {
+    view = activeOrg.role === "admin" || activeOrg.custom_role === "manager"
+      ? "properties"
+      : "assigned",
+    record,
+    owner,
+  } = Route.useSearch();
   const canView = hasPermission("inbox.view");
   const canViewEvaluations = hasPermission("proposals.view");
   const orgId = activeOrg.org_id;
@@ -145,9 +170,10 @@ function PreLeadsPage() {
       <StickyPageHeader className="shrink-0 px-3 pt-3 md:px-5">
         <h1 className="text-xl font-semibold tracking-tight">Pre-Leads</h1>
         <nav
-          className="mt-2 flex flex-wrap gap-x-2 border-b border-border sm:gap-x-5"
+          className="mt-2 flex gap-x-2 overflow-x-auto border-b border-border sm:gap-x-5"
           aria-label="Pre-Leads workspace"
         >
+          <PreLeadsNavLink view="assigned" current={view} label="Households" icon={UserCheck} />
           <PreLeadsNavLink view="properties" current={view} label="Property explorer" icon={Map} />
           <PreLeadsNavLink
             view="inquiries"
@@ -157,6 +183,14 @@ function PreLeadsPage() {
             count={inquiries.data?.count}
             countLabel="Awaiting review"
           />
+          {(activeOrg.role === "admin" || activeOrg.custom_role === "manager") && (
+            <PreLeadsNavLink
+              view="performance"
+              current={view}
+              label="Performance"
+              icon={ClipboardList}
+            />
+          )}
           {canViewEvaluations && (
             <PreLeadsNavLink
               view="evaluations"
@@ -169,7 +203,13 @@ function PreLeadsPage() {
           )}
         </nav>
       </StickyPageHeader>
-      {view === "properties" ? (
+      {view === "performance" ? (
+        <div className="p-4 md:p-5">
+          <SalesPerformance full />
+        </div>
+      ) : view === "assigned" ? (
+        <AssignedHouseholds key={`${orgId}:${owner ?? "all"}`} initialOwner={owner} />
+      ) : view === "properties" ? (
         <Suspense
           fallback={
             <div role="status" className="p-8 text-sm text-muted-foreground">
@@ -198,8 +238,8 @@ function PreLeadsNavLink({
   count,
   countLabel: meaning,
 }: {
-  view: "properties" | "inquiries" | "evaluations";
-  current: "properties" | "inquiries" | "evaluations";
+  view: "properties" | "inquiries" | "evaluations" | "assigned" | "performance";
+  current: "properties" | "inquiries" | "evaluations" | "assigned" | "performance";
   label: string;
   icon: typeof Map;
   count?: number | null | undefined;
@@ -211,7 +251,7 @@ function PreLeadsNavLink({
       search={{ view }}
       aria-current={view === current ? "page" : undefined}
       className={cn(
-        "inline-flex min-h-11 items-center gap-1.5 border-b-2 px-1.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring sm:gap-2 sm:px-2 sm:text-sm",
+        "inline-flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 px-1.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring sm:gap-2 sm:px-2 sm:text-sm",
         view === current
           ? "border-brand text-foreground"
           : "border-transparent text-muted-foreground hover:text-foreground",
@@ -609,6 +649,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
 
                     {/* Actions Panel */}
                     <div className="flex lg:flex-col items-center lg:items-end gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-border">
+                      <AssignHouseholds leadIds={[lead.id]} />
                       {isPending &&
                         hasPermission("inbox.qualify") &&
                         hasPermission("proposals.view") &&
@@ -786,6 +827,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
               <OwnerSelect
                 id="assignee"
                 orgId={activeOrg.org_id}
+                disabled={activeOrg.role !== "admin"}
                 value={assignedTo}
                 onChange={setAssignedTo}
                 required

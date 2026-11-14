@@ -1,3 +1,9 @@
+import {
+  crmReadClient,
+  requireEstimateRecord,
+  requireLeadRecord,
+  requireParcelAssignment,
+} from "./record-access.server";
 import { canViewFinances } from "./financial-access.server";
 import { customerVersion } from "./financial-access";
 import { createHash } from "node:crypto";
@@ -25,6 +31,7 @@ export const getAutomaticEvaluationBrand = createServerFn({ method: "GET" })
   .inputValidator((raw: unknown) => org.parse(raw))
   .handler(async ({ data, context }) => {
     await requireEstimateAccess(context.supabase, context.userId, data.orgId);
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     return {
       company: (await getOrgProposalSettings(getSupabaseAdmin(), data.orgId, true)).company,
     };
@@ -41,8 +48,9 @@ export const getAutomaticEvaluationHistory = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     await requireEstimateAccess(context.supabase, context.userId, data.orgId);
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     const result = await loadSavedEvaluationHistory(
-      getSupabaseAdmin(),
+      crm,
       data.orgId,
       data.householdId,
       data.page,
@@ -82,7 +90,25 @@ export const generateAutomaticEvaluation = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireEstimateAccess(context.supabase, context.userId, data.orgId, true);
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     const admin = getSupabaseAdmin();
+    if (data.householdId)
+      await requireEstimateRecord(
+        context.supabase,
+        context.userId,
+        data.orgId,
+        "household",
+        data.householdId,
+      );
+    else if (data.intakeId)
+      await requireEstimateRecord(
+        context.supabase,
+        context.userId,
+        data.orgId,
+        "intake",
+        data.intakeId,
+      );
+
     // Source data, organization and prices are always resolved on the server.
     const source = await fetchParcels({ mode: "detail", objectId: data.objectId });
     const property = source.collection.features[0];
@@ -93,7 +119,40 @@ export const generateAutomaticEvaluation = createServerFn({ method: "POST" })
     )
       throw new Error("The residential assessment changed. Reopen the estimate.");
     let identity = automaticHousehold(property.properties);
-    let lookup = admin
+    if (data.intakeId) {
+      const { data: intake, error } = await crm
+        .from("property_evaluation_intakes")
+        .select("lead_id")
+        .eq("org_id", data.orgId)
+        .eq("id", data.intakeId)
+        .maybeSingle();
+      if (error || !intake) throw new Error("This assigned inquiry is unavailable.");
+      if (intake.lead_id) {
+        const { data: linked } = await context.supabase
+          .from("leads")
+          .select("property_key,property_unit")
+          .eq("org_id", data.orgId)
+          .eq("id", intake.lead_id)
+          .maybeSingle();
+        if (linked?.property_key === data.expectedKey && linked.property_unit?.startsWith("unit:"))
+          identity = {
+            type: "unit",
+            unit: linked.property_unit.slice(5),
+            key: linked.property_unit,
+            label: linked.property_unit.slice(5),
+          };
+      }
+    }
+
+    if (!data.householdId && !data.intakeId)
+      await requireParcelAssignment(
+        context.supabase,
+        context.userId,
+        data.orgId,
+        data.expectedKey,
+        identity.key,
+      );
+    let lookup = crm
       .from("estimate_households")
       .select("id,parcel_key,unit_key,unit_label,latest_version,archived_at")
       .eq("org_id", data.orgId);
@@ -123,7 +182,7 @@ export const generateAutomaticEvaluation = createServerFn({ method: "POST" })
         "The household scope has changed. Review its unit identifier before automatic recalculation.",
       );
     if (data.intakeId) {
-      const intake = await admin
+      const intake = await crm
         .from("property_evaluation_intakes")
         .select("parcel_key,household_id,archived_at")
         .eq("org_id", data.orgId)
@@ -139,7 +198,7 @@ export const generateAutomaticEvaluation = createServerFn({ method: "POST" })
         throw new Error("The inquiry association changed. Reopen this estimate.");
     }
     const reuse = async (householdId: string, requestId?: string) => {
-      let savedQuery = admin
+      let savedQuery = crm
         .from("household_estimate_versions")
         .select("request_id,payload,version")
         .eq("org_id", data.orgId)
@@ -172,7 +231,7 @@ export const generateAutomaticEvaluation = createServerFn({ method: "POST" })
       }
       return { householdId, version: Number(saved.data.version), reused: true };
     };
-    const replay = await admin
+    const replay = await crm
       .from("household_estimate_versions")
       .select("household_id")
       .eq("org_id", data.orgId)
@@ -190,7 +249,7 @@ export const generateAutomaticEvaluation = createServerFn({ method: "POST" })
       return reuse(target.data.id);
     let previous: AutomaticPayload | undefined;
     if (data.recalculate && target.data) {
-      const prior = await admin
+      const prior = await crm
         .from("household_estimate_versions")
         .select("payload")
         .eq("org_id", data.orgId)
@@ -326,7 +385,7 @@ export const generateAutomaticEvaluation = createServerFn({ method: "POST" })
       if (estimateSchemaUnavailable(saved.error))
         throw new Error("Apply migrations through 0021 to enable automatic estimate saving.");
       if (saved.error.message?.includes("Estimate changed") && !data.recalculate) {
-        const concurrent = await admin
+        const concurrent = await crm
           .from("estimate_households")
           .select("id")
           .eq("org_id", data.orgId)
@@ -367,8 +426,9 @@ export const selectEstimateOption = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireEstimateAccess(context.supabase, context.userId, data.orgId, true);
+    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     const admin = getSupabaseAdmin();
-    const household = await admin
+    const household = await crm
       .from("estimate_households")
       .select(
         "id,parcel_key,footprint,unit_key,unit_label,parcel_snapshot,latest_version,archived_at",
@@ -380,7 +440,7 @@ export const selectEstimateOption = createServerFn({ method: "POST" })
     const h = household.data;
     if (h.archived_at) throw new Error("Restore this estimate before updating it.");
     // Read the expected version so retries can replay their original request.
-    const prior = await admin
+    const prior = await crm
       .from("household_estimate_versions")
       .select("payload")
       .eq("org_id", data.orgId)

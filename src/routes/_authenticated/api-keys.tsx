@@ -1,3 +1,4 @@
+import { BulkActions } from "@/components/app/bulk-actions";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -53,16 +54,22 @@ function ApiKeysPage() {
   const revoke = useServerFn(revokeApiKey);
   const create = useServerFn(createApiKey);
 
+  const [selected, setSelected] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [issuedKey, setIssuedKey] = useState<string | null>(null);
 
-  const { data = [], isLoading } = useQuery({
+  const {
+    data = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ["api-keys", activeOrg.org_id],
     queryFn: () => fetchKeys({ data: { orgId: activeOrg.org_id } }),
     enabled: isAdmin,
     staleTime: 60_000,
-    placeholderData: (prev) => prev,
   });
 
   const createMutation = useMutation({
@@ -138,7 +145,7 @@ function ApiKeysPage() {
         }
       />
 
-      <div className="space-y-6 p-8">
+      <div className="space-y-6 p-4 md:p-8">
         {issuedKey ? (
           <Card className="border-primary/40 bg-primary/5">
             <CardHeader>
@@ -146,7 +153,9 @@ function ApiKeysPage() {
               <CardDescription>This is the only time it will be shown.</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-wrap items-center gap-3">
-              <code className="rounded-md bg-card px-3 py-2 font-mono text-sm">{issuedKey}</code>
+              <code className="max-w-full break-all rounded-md bg-card px-3 py-2 font-mono text-sm">
+                {issuedKey}
+              </code>
               <Button
                 size="sm"
                 variant="outline"
@@ -215,7 +224,47 @@ Content-Type: application/json
           </CardContent>
         </Card>
 
-        {isLoading && !data ? (
+        <BulkActions
+          orgId={activeOrg.org_id}
+          targets={selected
+            .filter((id) => data.some((k) => k.id === id && k.revoked_at))
+            .map((id) => ({ kind: "key", id }))}
+          actions={["delete"]}
+          onDone={() => setSelected([])}
+        />
+        {data.some((k) => k.revoked_at) && (
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={data
+                .filter((k) => k.revoked_at)
+                .slice(0, 100)
+                .every((k) => selected.includes(k.id))}
+              onChange={(e) =>
+                setSelected(
+                  e.target.checked
+                    ? data
+                        .filter((k) => k.revoked_at)
+                        .map((k) => k.id)
+                        .slice(0, 100)
+                    : [],
+                )
+              }
+            />
+            Select revoked keys (up to 100)
+          </label>
+        )}
+        {isError ? (
+          <EmptyState
+            title="Could not load API keys"
+            description={error.message}
+            action={
+              <Button variant="outline" onClick={() => void refetch()}>
+                Retry
+              </Button>
+            }
+          />
+        ) : isLoading ? (
           <ListSkeleton message="Loading API keys..." />
         ) : data.length === 0 ? (
           <EmptyState
@@ -224,9 +273,12 @@ Content-Type: application/json
           />
         ) : (
           <div className="overflow-hidden rounded-lg border border-border bg-card">
-            <Table>
+            <Table mobileLayout="cards">
               <TableHeader>
                 <TableRow>
+                  <TableHead>
+                    <span className="sr-only">Selection</span>
+                  </TableHead>
                   <TableHead>Name</TableHead>
                   <TableHead>Prefix</TableHead>
                   <TableHead>Last used</TableHead>
@@ -237,6 +289,22 @@ Content-Type: application/json
               <TableBody>
                 {data.map((key) => (
                   <TableRow key={key.id}>
+                    <TableCell>
+                      {key.revoked_at && (
+                        <input
+                          type="checkbox"
+                          aria-label={`Select revoked key ${key.name}`}
+                          checked={selected.includes(key.id)}
+                          onChange={(e) =>
+                            setSelected((ids) =>
+                              e.target.checked
+                                ? [...ids, key.id].slice(0, 100)
+                                : ids.filter((id) => id !== key.id),
+                            )
+                          }
+                        />
+                      )}
+                    </TableCell>
                     <TableCell className="font-medium">
                       {key.name}
                       {key.revoked_at ? (
@@ -253,7 +321,15 @@ Content-Type: application/json
                       {formatDate(key.created_at)}
                     </TableCell>
                     <TableCell className="text-right">
-                      {key.revoked_at ? null : (
+                      {key.revoked_at ? (
+                        <BulkActions
+                          compact
+                          orgId={activeOrg.org_id}
+                          targets={[{ kind: "key", id: key.id }]}
+                          actions={["delete"]}
+                          onDone={() => setSelected([])}
+                        />
+                      ) : (
                         <Button
                           variant="ghost"
                           size="sm"

@@ -1,3 +1,4 @@
+import { groupChatMessage } from "@/lib/chat-layout";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import {
   useId,
@@ -126,11 +127,11 @@ export function ChatWorkspace({
 
   const channels = [{ id: null, name: "General" }, ...rooms];
   return (
-    <div className="flex h-[calc(100dvh-4rem)] min-h-[30rem] flex-col overflow-hidden md:flex-row">
-      <aside className="shrink-0 border-b border-border bg-card px-3 py-2 md:w-56 md:overflow-y-auto md:border-r md:border-b-0 md:px-4 md:py-5">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden md:flex-row">
+      <aside className="shrink-0 border-b border-border bg-card px-3 py-2 md:w-52 md:overflow-y-auto md:border-r md:border-b-0 md:px-4 md:py-5">
         <div className="flex items-center gap-2">
-          <h1 className="hidden flex-1 items-center gap-2 font-display text-lg md:flex">
-            <MessagesSquare className="size-4" /> Workspace chat
+          <h1 className="hidden flex-1 items-center gap-2 text-sm font-semibold md:flex">
+            <MessagesSquare className="size-4" /> Chat
           </h1>
           <select
             aria-label="Chat room"
@@ -367,7 +368,7 @@ function Conversation({
               }
             />
           ) : (
-            <div className="mx-auto max-w-4xl space-y-4">
+            <div className="mx-auto max-w-5xl space-y-2.5">
               {history.hasNextPage && (
                 <div className="text-center">
                   <Button
@@ -386,7 +387,7 @@ function Conversation({
                 return (
                   <div key={message.id}>
                     {(!previous || dateLabel.format(new Date(previous.createdAt)) !== date) && (
-                      <div className="mb-4 flex items-center gap-3 text-xs text-muted-foreground">
+                      <div className="my-4 flex items-center gap-3 text-xs text-muted-foreground">
                         <span className="h-px flex-1 bg-border" />
                         {date}
                         <span className="h-px flex-1 bg-border" />
@@ -394,6 +395,7 @@ function Conversation({
                     )}
                     <MessageBubble
                       message={message}
+                      compact={groupChatMessage(message, previous)}
                       userId={userId}
                       canManage={canManage}
                       actionsDisabled={editing !== null}
@@ -493,6 +495,7 @@ function Conversation({
 
 function MessageBubble({
   message,
+  compact = false,
   userId,
   canManage,
   actionsDisabled,
@@ -500,6 +503,7 @@ function MessageBubble({
   onDelete,
 }: {
   message: ChatMessage;
+  compact?: boolean;
   userId: string;
   canManage: boolean;
   actionsDisabled: boolean;
@@ -509,14 +513,18 @@ function MessageBubble({
   const mine = message.authorId === userId;
   const mentioned = message.mentions.some((person) => person.id === userId);
   return (
-    <article className={cn("flex flex-col gap-1", mine ? "items-end" : "items-start")}>
+    <article className={cn("group flex flex-col gap-1", mine ? "items-end" : "items-start")}>
       <div className="flex flex-wrap items-center gap-x-2 px-1 text-xs text-muted-foreground">
-        <ProfileAvatar
-          name={message.authorName}
-          path={message.authorAvatarPath}
-          className="size-6 text-sm"
-        />
-        <span className="font-medium">{mine ? "You" : message.authorName}</span>
+        {!compact && (
+          <>
+            <ProfileAvatar
+              name={message.authorName}
+              path={message.authorAvatarPath}
+              className="size-6 text-sm"
+            />
+            <span className="font-medium">{mine ? "You" : message.authorName}</span>
+          </>
+        )}
         <time dateTime={message.createdAt}>{timeLabel.format(new Date(message.createdAt))}</time>
         {message.editedAt && !message.deletedAt && (
           <span title={new Date(message.editedAt).toLocaleString()}>Edited</span>
@@ -531,7 +539,7 @@ function MessageBubble({
               aria-label="Edit message"
               disabled={actionsDisabled}
               title="Edit message"
-              className="size-7"
+              className="size-7 [@media(hover:none)]:!opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100"
               onClick={(event) => onEdit(event.currentTarget)}
             >
               <Pencil className="size-3.5" />
@@ -543,7 +551,7 @@ function MessageBubble({
               aria-label="Delete message"
               disabled={actionsDisabled}
               title="Delete message"
-              className="size-7"
+              className="size-7 [@media(hover:none)]:!opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100"
               onClick={(event) => onDelete(event.currentTarget)}
             >
               <Trash2 className="size-3.5" />
@@ -553,7 +561,7 @@ function MessageBubble({
       </div>
       <div
         className={cn(
-          "max-w-[90%] rounded-2xl px-4 py-2.5 text-sm shadow-sm sm:max-w-[75%]",
+          "max-w-[94%] rounded-2xl px-3.5 py-2 text-sm shadow-xs sm:max-w-[80%]",
           message.deletedAt
             ? "border border-border bg-muted italic text-muted-foreground"
             : mine
@@ -823,7 +831,7 @@ function Composer({
           aria-autocomplete="list"
           aria-controls={selected ? pickerId : undefined}
           aria-activedescendant={selected ? `${pickerId}-${selected.id}` : undefined}
-          className="min-h-10 max-h-32 resize-none"
+          className="min-h-11 min-w-0 flex-1 max-h-32 resize-none"
           onChange={(event) => {
             setBody(event.target.value);
             requestId.current = null;
