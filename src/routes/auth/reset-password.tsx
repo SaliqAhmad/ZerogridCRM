@@ -59,7 +59,9 @@ function ResetPasswordPage() {
       form.reset();
       setState("saved");
     } catch (error) {
-      setServerError(error instanceof Error ? error.message : "Password recovery failed. Please try again.");
+      setServerError(
+        error instanceof Error ? error.message : "Password recovery failed. Please try again.",
+      );
     }
   }
 
@@ -99,7 +101,10 @@ function ResetPasswordPage() {
         ) : (
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5" noValidate>
             <div className="space-y-2">
-              <Label htmlFor="password" className="font-mono text-xs uppercase tracking-wider text-[#0c2417]">
+              <Label
+                htmlFor="password"
+                className="font-mono text-xs uppercase tracking-wider text-[#0c2417]"
+              >
                 New password
               </Label>
               <Input
@@ -115,7 +120,10 @@ function ResetPasswordPage() {
               ) : null}
             </div>
             <div className="space-y-2">
-              <Label htmlFor="confirm" className="font-mono text-xs uppercase tracking-wider text-[#0c2417]">
+              <Label
+                htmlFor="confirm"
+                className="font-mono text-xs uppercase tracking-wider text-[#0c2417]"
+              >
                 Confirm password
               </Label>
               <Input

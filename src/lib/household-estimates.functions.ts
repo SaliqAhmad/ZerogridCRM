@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import {
   crmReadClient,
   requireEstimateRecord,
@@ -26,13 +27,13 @@ import {
   requireEstimateAccess,
 } from "./household-estimates.server";
 
-const org = z.object({ orgId: z.string().uuid() });
+const org = z.object({ orgId: crmUuid() });
 const page = z.number().int().min(1).max(100000).default(1);
 const householdColumns =
   "id,parcel_key,footprint,unit_key,unit_label,latest_version,updated_at,parcel_snapshot";
 export const getEstimateOptions = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => org.parse(input))
+  .validator((input: unknown) => org.parse(input))
   .handler(async ({ data, context }) => {
     await requireEstimateAccess(context.supabase, context.userId, data.orgId);
     const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
@@ -59,7 +60,7 @@ export const getEstimateOptions = createServerFn({ method: "GET" })
 
 export const listEvaluatedHouseholds = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     org.extend({ page, parcelKey: z.string().min(1).max(250).optional() }).parse(input),
   )
   .handler(async ({ data, context }) => {
@@ -96,7 +97,7 @@ export type EstimateMapStatus = {
 };
 export const getHouseholdEstimateTarget = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     org
       .extend({ parcelKey: z.string().min(1).max(250), unit: z.string().min(1).max(100) })
       .parse(input),
@@ -118,7 +119,7 @@ export const getHouseholdEstimateTarget = createServerFn({ method: "GET" })
   });
 export const getEstimateMapStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     org.extend({ footprints: z.array(z.string().min(1).max(250)).max(5000) }).parse(input),
   )
   .handler(async ({ data, context }) => {
@@ -137,9 +138,7 @@ export const getEstimateMapStatus = createServerFn({ method: "POST" })
 
 export const getEstimateHistory = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    org.extend({ householdId: z.string().uuid(), page }).parse(input),
-  )
+  .validator((input: unknown) => org.extend({ householdId: crmUuid(), page }).parse(input))
   .handler(async ({ data, context }) => {
     await requireEstimateAccess(context.supabase, context.userId, data.orgId);
     const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
@@ -208,13 +207,13 @@ export async function loadSavedEvaluationHistory(
 
 export const generateHouseholdEstimate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     org
       .extend({
         objectId: z.number().int().positive(),
         expectedKey: z.string().min(1).max(250),
-        requestId: z.string().uuid(),
-        intakeId: z.string().uuid().optional(),
+        requestId: crmUuid(),
+        intakeId: crmUuid().optional(),
         expectedVersion: z.number().int().min(0),
         inputs: estimateInputsSchema,
       })

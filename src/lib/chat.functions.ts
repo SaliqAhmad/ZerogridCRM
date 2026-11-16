@@ -1,19 +1,20 @@
+import { crmUuid } from "@/lib/validation";
 import { createServerFn } from "@tanstack/react-start";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { activityActorProfile, loadActivityProfiles } from "@/lib/activity-actors.server";
 
-const workspaceInput = z.object({ orgId: z.string().uuid() });
-const roomInput = workspaceInput.extend({ roomId: z.string().uuid().nullable() });
+const workspaceInput = z.object({ orgId: crmUuid() });
+const roomInput = workspaceInput.extend({ roomId: crmUuid().nullable() });
 const historyInput = roomInput.extend({
   before: z.number().int().positive().max(2_147_483_647).nullable(),
   mentionsOnly: z.boolean(),
 });
 const sendInput = roomInput.extend({
   body: z.string().trim().min(1).max(4000),
-  mentionedUserIds: z.array(z.string().uuid()).max(20),
-  requestId: z.string().uuid(),
+  mentionedUserIds: z.array(crmUuid()).max(20),
+  requestId: crmUuid(),
 });
 const messageInput = roomInput.extend({
   messageId: z.number().int().positive().max(2_147_483_647),

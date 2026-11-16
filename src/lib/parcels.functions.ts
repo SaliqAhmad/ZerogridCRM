@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import {
   crmReadClient,
   requireEstimateRecord,
@@ -19,13 +20,11 @@ import { requireOrgMembership } from "./org.server";
 import { assessorTown, type AssessorResult } from "./assessor";
 import { fetchAssessorRecord } from "./assessor.server";
 
-const orgInput = z.object({ orgId: z.string().uuid() });
+const orgInput = z.object({ orgId: crmUuid() });
 const columns = "id,parcel_key,snapshot,retrieved_at,created_at,lead_id";
 export const suggestParcelAddresses = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    orgInput.extend({ search: addressSuggestSchema }).parse(input),
-  )
+  .validator((input: unknown) => orgInput.extend({ search: addressSuggestSchema }).parse(input))
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
     const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
@@ -33,9 +32,7 @@ export const suggestParcelAddresses = createServerFn({ method: "GET" })
   });
 export const getPropertyProspect = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    orgInput.extend({ key: z.string().min(1).max(250) }).parse(input),
-  )
+  .validator((input: unknown) => orgInput.extend({ key: z.string().min(1).max(250) }).parse(input))
   .handler(async ({ data, context }): Promise<{ prospect: PropertyProspect | null }> => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
     const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
@@ -50,7 +47,7 @@ export const getPropertyProspect = createServerFn({ method: "GET" })
   });
 export const queryParcels = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => orgInput.extend({ query: parcelQuerySchema }).parse(input))
+  .validator((input: unknown) => orgInput.extend({ query: parcelQuerySchema }).parse(input))
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
     const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
@@ -59,7 +56,7 @@ export const queryParcels = createServerFn({ method: "GET" })
 
 export const getParcelAssessorRecord = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     orgInput
       .extend({ objectId: z.number().int().positive(), expectedKey: z.string().min(1).max(250) })
       .parse(input),
@@ -76,7 +73,7 @@ export const getParcelAssessorRecord = createServerFn({ method: "GET" })
 
 export const listPropertyProspects = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     orgInput.extend({ page: z.number().int().min(1).default(1) }).parse(input),
   )
   .handler(
@@ -110,7 +107,7 @@ export const listPropertyProspects = createServerFn({ method: "GET" })
 
 export const savePropertyProspect = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     orgInput
       .extend({ objectId: z.number().int().positive(), expectedKey: z.string().min(1).max(250) })
       .parse(input),
@@ -155,7 +152,7 @@ export const savePropertyProspect = createServerFn({ method: "POST" })
 
 export const removePropertyProspect = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => orgInput.extend({ id: z.string().uuid() }).parse(input))
+  .validator((input: unknown) => orgInput.extend({ id: crmUuid() }).parse(input))
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId, true);
     const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
@@ -180,8 +177,8 @@ export const removePropertyProspect = createServerFn({ method: "POST" })
 
 export const linkPropertyLead = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    orgInput.extend({ id: z.string().uuid(), leadId: z.string().uuid().nullable() }).parse(input),
+  .validator((input: unknown) =>
+    orgInput.extend({ id: crmUuid(), leadId: crmUuid().nullable() }).parse(input),
   )
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId, true, "leads.edit");

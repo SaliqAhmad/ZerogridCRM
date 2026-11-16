@@ -11,7 +11,7 @@ import {
 const tokenSchema = z.string().regex(/^[a-f0-9]{64}$/, "Invalid invitation");
 // POST keeps invitation tokens out of server-function query strings/access logs.
 export const inspectManualInvitation = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => z.object({ token: tokenSchema }).parse(input))
+  .validator((input: unknown) => z.object({ token: tokenSchema }).parse(input))
   .handler(async ({ data }) => {
     const invitation = await getManualInvitation(getSupabaseAdmin(), data.token);
     return {
@@ -22,7 +22,7 @@ export const inspectManualInvitation = createServerFn({ method: "POST" })
   });
 
 export const registerFromInvitation = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
         token: tokenSchema,
@@ -34,7 +34,7 @@ export const registerFromInvitation = createServerFn({ method: "POST" })
 
 export const acceptSignedInInvitation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ token: tokenSchema }).parse(input))
+  .validator((input: unknown) => z.object({ token: tokenSchema }).parse(input))
   .handler(({ data, context }) =>
     acceptManualInvitation(getSupabaseAdmin(), data.token, context.userId),
   );

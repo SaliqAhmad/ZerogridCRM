@@ -38,3 +38,7 @@ dist-ssr
 .env.example
 
 .vercel
+
+# Local generation metadata and temporary QA output
+.lovable/
+tmp/

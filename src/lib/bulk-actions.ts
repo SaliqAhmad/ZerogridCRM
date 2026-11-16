@@ -1,11 +1,12 @@
+import { crmUuid } from "@/lib/validation";
 import { z } from "zod";
 export const bulkTargetSchema = z.object({
   kind: z.enum(["lead", "household", "intake", "key"]),
-  id: z.string().uuid(),
+  id: crmUuid(),
 });
 export const bulkActionSchema = z
   .object({
-    orgId: z.string().uuid(),
+    orgId: crmUuid(),
     action: z.enum(["archive", "restore", "delete"]),
     targets: z.array(bulkTargetSchema).min(1).max(100),
   })

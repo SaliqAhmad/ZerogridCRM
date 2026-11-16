@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import { requireLeadRecord, permittedQuotes } from "./record-access.server";
 import { canViewFinances } from "./financial-access.server";
 import { customerSettings, customerCatalog, customerQuote } from "./financial-access";
@@ -26,7 +27,7 @@ import { getLeadWorkflow, getOrgWorkflowConfig } from "./workflow.server";
 
 export const getProposalSettings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orgId: z.string().uuid() }).parse(input))
+  .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
   .handler(async ({ data, context }): Promise<Settings> => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.view");
@@ -39,11 +40,11 @@ export const getProposalSettings = createServerFn({ method: "GET" })
 
 export const saveProposalSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        settings: z.record(z.unknown()),
+        orgId: crmUuid(),
+        settings: z.record(z.string(), z.unknown()),
       })
       .parse(input),
   )
@@ -56,7 +57,7 @@ export const saveProposalSettings = createServerFn({ method: "POST" })
 
 export const getProposalCatalog = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orgId: z.string().uuid() }).parse(input))
+  .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.view");
@@ -69,10 +70,10 @@ export const getProposalCatalog = createServerFn({ method: "GET" })
 
 export const createEquipment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         item: z.object({
           brand: z.string().min(1, "Brand required"),
           category: z.string().min(1, "Category required"),
@@ -94,12 +95,12 @@ export const createEquipment = createServerFn({ method: "POST" })
 
 export const updateEquipment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         itemId: z.string().min(1),
-        patch: z.record(z.unknown()),
+        patch: z.record(z.string(), z.unknown()),
       })
       .parse(input),
   )
@@ -113,10 +114,10 @@ export const updateEquipment = createServerFn({ method: "POST" })
 
 export const deleteEquipment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         itemId: z.string().min(1),
       })
       .parse(input),
@@ -131,7 +132,7 @@ export const deleteEquipment = createServerFn({ method: "POST" })
 
 export const listProposals = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orgId: z.string().uuid() }).parse(input))
+  .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
   .handler(async ({ data, context }): Promise<Quote[]> => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.view");
@@ -149,10 +150,10 @@ export const listProposals = createServerFn({ method: "GET" })
 
 export const getProposal = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         proposalId: z.string().min(1),
       })
       .parse(input),
@@ -170,11 +171,11 @@ export const getProposal = createServerFn({ method: "GET" })
 
 export const saveProposal = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        quote: z.record(z.unknown()),
+        orgId: crmUuid(),
+        quote: z.record(z.string(), z.unknown()),
       })
       .parse(input),
   )
@@ -216,10 +217,10 @@ export const saveProposal = createServerFn({ method: "POST" })
 
 export const deleteProposal = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         proposalId: z.string().min(1),
       })
       .parse(input),
@@ -236,11 +237,11 @@ export const deleteProposal = createServerFn({ method: "POST" })
 
 export const setUserProposalAccess = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        targetUserId: z.string().uuid(),
+        orgId: crmUuid(),
+        targetUserId: crmUuid(),
         allowed: z.boolean(),
       })
       .parse(input),
@@ -267,11 +268,11 @@ export const setUserProposalAccess = createServerFn({ method: "POST" })
 
 export const getLeadProposalContext = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        leadId: z.string().uuid(),
+        orgId: crmUuid(),
+        leadId: crmUuid(),
       })
       .parse(input),
   )

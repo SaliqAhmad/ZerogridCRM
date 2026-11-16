@@ -59,7 +59,9 @@ function TasksPage() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["tasks", activeOrg.org_id] });
       void queryClient.invalidateQueries({ queryKey: ["task-count", activeOrg.org_id] });
-      void queryClient.invalidateQueries({ queryKey: ["workspace-notifications", activeOrg.org_id] });
+      void queryClient.invalidateQueries({
+        queryKey: ["workspace-notifications", activeOrg.org_id],
+      });
     },
     onError: (error) => toast.error(error.message),
   });

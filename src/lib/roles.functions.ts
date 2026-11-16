@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -18,7 +19,7 @@ const permissionSchema = z.enum(ALL_PERMISSIONS as [PermissionKey, ...Permission
 
 export const listRoles = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orgId: z.string().uuid() }).parse(input))
+  .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
   .handler(async ({ data, context }): Promise<RoleWithCount[]> => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId);
@@ -43,10 +44,10 @@ export const listRoles = createServerFn({ method: "GET" })
 
 export const createRole = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         role: z.object({
           name: z.string().trim().min(2, "Name must be at least 2 characters").max(50),
           description: z.string().trim().max(250).default(""),
@@ -98,10 +99,10 @@ export const createRole = createServerFn({ method: "POST" })
 
 export const updateRole = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         roleId: z.string(),
         updates: z.object({
           name: z.string().trim().min(2).max(50).optional(),
@@ -164,10 +165,10 @@ export const updateRole = createServerFn({ method: "POST" })
 
 export const deleteRole = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         roleId: z.string(),
       })
       .parse(input),

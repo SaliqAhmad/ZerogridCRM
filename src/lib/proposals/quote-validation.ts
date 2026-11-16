@@ -19,7 +19,10 @@ export const customerSchema = z.object({
     (v) => !v || (/^[+\d\s().-]+$/.test(v) && v.replace(/\D/g, "").length >= 7),
     "Enter a valid phone number or leave it blank.",
   ),
-  email: z.union([z.literal(""), text(255).email("Enter a valid email address or leave it blank.")]),
+  email: z.union([
+    z.literal(""),
+    text(255).email("Enter a valid email address or leave it blank."),
+  ]),
 });
 
 const itemSchema = z.object({
@@ -32,7 +35,7 @@ const itemSchema = z.object({
 
 export function validateStep(q: Quote, s: Settings, step: number): Record<string, string> {
   const errors: Record<string, string> = {};
-  const record = (result: z.SafeParseReturnType<unknown, unknown>, prefix = "") => {
+  const record = (result: z.ZodSafeParseResult<unknown>, prefix = "") => {
     if (!result.success) {
       for (const issue of result.error.issues) {
         errors[`${prefix}${issue.path.join(".")}`] = issue.message;
@@ -52,9 +55,7 @@ export function validateStep(q: Quote, s: Settings, step: number): Record<string
     if (
       tiers.some(
         (t) =>
-          !t.name.trim() ||
-          t.name.length > 100 ||
-          !z.array(itemSchema).safeParse(t.items).success,
+          !t.name.trim() || t.name.length > 100 || !z.array(itemSchema).safeParse(t.items).success,
       )
     ) {
       errors["items"] = "Check option names, quantities, prices, and labor hours.";

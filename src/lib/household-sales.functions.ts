@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -9,14 +10,14 @@ import { fetchParcels } from "./parcels.server";
 import { unitKey, isMultifamily } from "./household-estimates";
 import { getUserRoleAndPermissions } from "./roles.server";
 import { loadActivityProfiles, activityActorProfile } from "./activity-actors.server";
-const org = z.object({ orgId: z.string().uuid() });
+const org = z.object({ orgId: crmUuid() });
 export const listSalesHouseholds = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) =>
+  .validator((raw: unknown) =>
     org
       .extend({
         page: z.number().int().min(1).default(1),
-        owner: z.string().uuid().optional(),
+        owner: crmUuid().optional(),
         search: z.string().max(100).default(""),
         status: z.enum([...OUTREACH_STATUSES, "converted"]).optional(),
       })
@@ -69,11 +70,11 @@ export const listSalesHouseholds = createServerFn({ method: "GET" })
   });
 export const assignSalesHouseholds = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) =>
+  .validator((raw: unknown) =>
     org
       .extend({
-        owner: z.string().uuid(),
-        leadIds: z.array(z.string().uuid()).max(100).default([]),
+        owner: crmUuid(),
+        leadIds: z.array(crmUuid()).max(100).default([]),
         properties: z
           .array(
             z.object({
@@ -153,10 +154,10 @@ export const assignSalesHouseholds = createServerFn({ method: "POST" })
   });
 export const updateHouseholdOutreach = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) =>
+  .validator((raw: unknown) =>
     org
       .extend({
-        leadId: z.string().uuid(),
+        leadId: crmUuid(),
         status: z.enum(OUTREACH_STATUSES),
         note: z.string().trim().max(500).default(""),
         followup: z.string().datetime().optional(),
@@ -185,7 +186,7 @@ export const updateHouseholdOutreach = createServerFn({ method: "POST" })
   });
 export const getSalesPerformance = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) =>
+  .validator((raw: unknown) =>
     org
       .extend({
         page: z.number().int().min(1).max(100000).default(1),
@@ -228,7 +229,7 @@ export const getSalesPerformance = createServerFn({ method: "GET" })
 
 export const getPropertyAssignments = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) => org.extend({ key: z.string().min(1).max(250) }).parse(raw))
+  .validator((raw: unknown) => org.extend({ key: z.string().min(1).max(250) }).parse(raw))
   .handler(async ({ data, context }) => {
     await requireOrgMembership(context.supabase, context.userId, data.orgId, "inbox.view");
     const { data: rows, error } = await context.supabase

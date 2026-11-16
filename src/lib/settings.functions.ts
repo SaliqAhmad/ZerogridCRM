@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { createServerFn } from "@tanstack/react-start";
 import { loadActivityProfiles, activityActorProfile } from "@/lib/activity-actors.server";
@@ -10,7 +11,7 @@ import { mergeBrandingTheme } from "@/lib/branding-theme";
 
 export const getOrgSettings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orgId: z.string().uuid() }).parse(input))
+  .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "admin");
@@ -49,8 +50,8 @@ export const getOrgSettings = createServerFn({ method: "GET" })
 
 export const updateOrgSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z.object({ orgId: z.string().uuid(), settings: orgSettingsSchema }).parse(input),
+  .validator((input: unknown) =>
+    z.object({ orgId: crmUuid(), settings: orgSettingsSchema }).parse(input),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -106,8 +107,8 @@ export type AuditEntry = {
 
 export const listAuditLog = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z.object({ orgId: z.string().uuid(), page: z.number().int().min(1).default(1) }).parse(input),
+  .validator((input: unknown) =>
+    z.object({ orgId: crmUuid(), page: z.number().int().min(1).default(1) }).parse(input),
   )
   .handler(async ({ data, context }): Promise<{ entries: AuditEntry[]; hasMore: boolean }> => {
     const { supabase, userId } = context;

@@ -110,7 +110,7 @@ const roadPage = z.object({
       z.object({
         type: z.literal("Feature"),
         geometry: lineGeometry,
-        properties: z.record(z.unknown()),
+        properties: z.record(z.string(), z.unknown()),
       }),
     )
     .max(2000),

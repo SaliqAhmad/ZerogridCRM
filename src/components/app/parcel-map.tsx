@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Map as ParcelMap, GeoJSONSource } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import mapWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import {
   MASSGIS_TILES,
   PARCEL_COLORS,
@@ -74,6 +75,9 @@ export default function ParcelMapCanvas(props: Props) {
       .then((lib) => {
         if (cancelled || !container.current) return;
         try {
+          // MapLibre 6 ships a separate ESM worker. Let Vite bundle its imports
+          // rather than resolving a relative worker beside an optimized module.
+          lib.setWorkerUrl(mapWorkerUrl);
           const instance = new lib.Map({
             container: container.current,
             center: [-71.35, 42.6],

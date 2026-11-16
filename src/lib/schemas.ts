@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import { z } from "zod";
 
 export const SERVICE_TYPES = ["solar", "hvac", "roofing"] as const;
@@ -57,7 +58,7 @@ export const leadInputSchema = z
     source: optionalText(60),
     estimated_value: optionalProjectValue,
     notes: optionalText(4000),
-    assigned_to: z.string().uuid().optional().or(z.literal("")),
+    assigned_to: crmUuid().optional().or(z.literal("")),
   })
   .refine((v) => (v.email && v.email.length > 0) || (v.phone && v.phone.length > 0), {
     message: "Provide at least an email or a phone number",
@@ -79,7 +80,7 @@ export const leadUpdateSchema = z
     source: optionalText(60),
     estimated_value: optionalProjectValue,
     notes: optionalText(4000),
-    assigned_to: z.string().uuid().optional().or(z.literal("")),
+    assigned_to: crmUuid().optional().or(z.literal("")),
   })
   .refine((v) => (v.email && v.email.length > 0) || (v.phone && v.phone.length > 0), {
     message: "Keep at least an email or a phone number",
@@ -131,8 +132,8 @@ export const orgSettingsSchema = z.object({
 export const taskInputSchema = z.object({
   title: z.string().trim().min(1, "Title is required").max(200),
   due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a due date"),
-  assigned_to: z.string().uuid().optional().or(z.literal("")),
-  assignee_ids: z.array(z.string().uuid()).max(50).optional(),
+  assigned_to: crmUuid().optional().or(z.literal("")),
+  assignee_ids: z.array(crmUuid()).max(50).optional(),
 });
 
 export type LeadUpdate = z.infer<typeof leadUpdateSchema>;

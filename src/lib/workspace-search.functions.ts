@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import { permittedQuotes, crmReadClient } from "./record-access.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -19,8 +20,8 @@ export type WorkspaceSearchResult = {
 
 export const searchWorkspace = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) =>
-    z.object({ orgId: z.string().uuid(), term: z.string().trim().min(2).max(100) }).parse(raw),
+  .validator((raw: unknown) =>
+    z.object({ orgId: crmUuid(), term: z.string().trim().min(2).max(100) }).parse(raw),
   )
   .handler(async ({ data, context }): Promise<WorkspaceSearchResult[]> => {
     const { supabase, userId } = context;

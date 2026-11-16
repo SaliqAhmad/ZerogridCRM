@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import {
   crmReadClient,
   requireConversionContact,
@@ -21,8 +22,8 @@ import { WORKFLOW_ID_PATTERN, configuredWorkflow, stagesForWorkflow } from "./wo
 import { getOrgWorkflowConfig } from "./workflow.server";
 
 const input = z.object({
-  orgId: z.string().uuid(),
-  target: z.object({ kind: z.enum(["intake", "household"]), id: z.string().uuid() }),
+  orgId: crmUuid(),
+  target: z.object({ kind: z.enum(["intake", "household"]), id: crmUuid() }),
 });
 type Target = z.infer<typeof input>["target"];
 const targetTable = (target: Target) =>
@@ -136,7 +137,7 @@ async function readActions(
 
 export const getEvaluationActions = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) => input.parse(raw))
+  .validator((raw: unknown) => input.parse(raw))
   .handler(async ({ data, context }) => {
     await requireEstimateRecord(
       context.supabase,
@@ -155,7 +156,7 @@ export const getEvaluationActions = createServerFn({ method: "GET" })
 
 export const archiveEvaluation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) => input.extend({ archived: z.boolean() }).parse(raw))
+  .validator((raw: unknown) => input.extend({ archived: z.boolean() }).parse(raw))
   .handler(async ({ data, context }) => {
     await requireEstimateRecord(
       context.supabase,
@@ -182,7 +183,7 @@ export const archiveEvaluation = createServerFn({ method: "POST" })
 
 export const deleteArchivedEvaluation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) => input.parse(raw))
+  .validator((raw: unknown) => input.parse(raw))
   .handler(async ({ data, context }) => {
     await requireEstimateRecord(
       context.supabase,
@@ -219,13 +220,13 @@ export type EvaluationMoveResult = { leadId: string } | { matches: Match[] };
 
 export const moveEvaluationToLeads = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) =>
+  .validator((raw: unknown) =>
     input
       .extend({
         workflow: z.string().regex(WORKFLOW_ID_PATTERN).max(80).default("general_rebates"),
         contact: leadInputSchema.optional(),
-        assignedTo: z.string().uuid("Assign an active team member before converting."),
-        existingId: z.string().uuid().optional(),
+        assignedTo: crmUuid("Assign an active team member before converting."),
+        existingId: crmUuid().optional(),
       })
       .parse(raw),
   )

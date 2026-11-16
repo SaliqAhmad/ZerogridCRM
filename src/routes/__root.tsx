@@ -61,12 +61,16 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
               Missing Environment Variables
             </p>
             <p className="mb-2">
-              The application requires Supabase environment variables to be configured in your Vercel Project Settings:
+              The application requires Supabase environment variables to be configured in your
+              Vercel Project Settings:
             </p>
             <code className="block rounded bg-background/80 p-2 font-mono text-[11px] leading-relaxed border border-border">
-              VITE_SUPABASE_URL<br />
-              VITE_SUPABASE_ANON_KEY<br />
-              SUPABASE_URL<br />
+              VITE_SUPABASE_URL
+              <br />
+              VITE_SUPABASE_ANON_KEY
+              <br />
+              SUPABASE_URL
+              <br />
               SUPABASE_SERVICE_ROLE_KEY
             </code>
           </div>
@@ -74,9 +78,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 
         {errorMessage && !isEnvError && (
           <details className="mt-4 text-left text-xs text-muted-foreground border border-border rounded-md p-3 bg-muted/40">
-            <summary className="cursor-pointer font-medium text-foreground">
-              Error details
-            </summary>
+            <summary className="cursor-pointer font-medium text-foreground">Error details</summary>
             <pre className="mt-2 whitespace-pre-wrap font-mono text-[11px] overflow-auto max-h-36">
               {errorMessage}
             </pre>
@@ -113,13 +115,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { title: "ZeroGrid CRM — Home Electrification Platform" },
       {
         name: "description",
-        content: "Operations dashboard and workflow pipeline for clean energy and whole-home electrification.",
+        content:
+          "Operations dashboard and workflow pipeline for clean energy and whole-home electrification.",
       },
       { name: "author", content: "ZeroGrid" },
       { property: "og:title", content: "ZeroGrid CRM" },
       {
         property: "og:description",
-        content: "Operations dashboard and workflow pipeline for clean energy and whole-home electrification.",
+        content:
+          "Operations dashboard and workflow pipeline for clean energy and whole-home electrification.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

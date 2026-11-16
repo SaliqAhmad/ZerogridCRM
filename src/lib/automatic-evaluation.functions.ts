@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import {
   crmReadClient,
   requireEstimateRecord,
@@ -25,10 +26,10 @@ import { estimateSchemaUnavailable, requireEstimateAccess } from "./household-es
 import { loadSavedEvaluationHistory } from "./household-estimates.functions";
 import { householdIncomeScreening } from "./household-income-screening";
 
-const org = z.object({ orgId: z.string().uuid() });
+const org = z.object({ orgId: crmUuid() });
 export const getAutomaticEvaluationBrand = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) => org.parse(raw))
+  .validator((raw: unknown) => org.parse(raw))
   .handler(async ({ data, context }) => {
     await requireEstimateAccess(context.supabase, context.userId, data.orgId);
     const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
@@ -38,10 +39,10 @@ export const getAutomaticEvaluationBrand = createServerFn({ method: "GET" })
   });
 export const getAutomaticEvaluationHistory = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) =>
+  .validator((raw: unknown) =>
     org
       .extend({
-        householdId: z.string().uuid(),
+        householdId: crmUuid(),
         page: z.number().int().min(1).max(100000).default(1),
       })
       .parse(raw),
@@ -67,14 +68,14 @@ export const getAutomaticEvaluationHistory = createServerFn({ method: "GET" })
 
 export const generateAutomaticEvaluation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) =>
+  .validator((raw: unknown) =>
     org
       .extend({
         objectId: z.number().int().positive(),
         expectedKey: z.string().min(1).max(250),
-        intakeId: z.string().uuid().optional(),
-        householdId: z.string().uuid().optional(),
-        requestId: z.string().uuid(),
+        intakeId: crmUuid().optional(),
+        householdId: crmUuid().optional(),
+        requestId: crmUuid(),
         expectedVersion: z.number().int().min(0),
         recalculate: z.boolean().default(false),
         overrides: z
@@ -409,14 +410,14 @@ export const generateAutomaticEvaluation = createServerFn({ method: "POST" })
  * silently changing calculations. The RPC retains history and checks versions. */
 export const selectEstimateOption = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) =>
+  .validator((raw: unknown) =>
     org
       .extend({
-        householdId: z.string().uuid(),
+        householdId: crmUuid(),
         optionId: z.string().min(1).max(200).optional(),
         householdSize: z.number().int().min(1).max(50).nullable().optional(),
         expectedVersion: z.number().int().positive(),
-        requestId: z.string().uuid(),
+        requestId: crmUuid(),
       })
       .refine(
         (value) => value.optionId !== undefined || value.householdSize !== undefined,

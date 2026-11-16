@@ -2,7 +2,8 @@ import { expect, it } from "vitest";
 import { authFlowForCallback } from "./auth-flow";
 
 // Synthetic placeholders only; real credentials must never appear in tests.
-const fragment = "access_token=test-access&refresh_token=test-refresh&token_type=bearer&type=recovery";
+const fragment =
+  "access_token=test-access&refresh_token=test-refresh&token_type=bearer&type=recovery";
 
 it.each(["http://localhost:8081", "https://crm.example.com"])(
   "accepts an admin recovery fragment at %s without a browser PKCE verifier",

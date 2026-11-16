@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -55,7 +56,7 @@ function tableMissing(message: string | undefined) {
 
 export const getMyTaskCount = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .validator(z.object({ orgId: z.string().uuid() }))
+  .validator(z.object({ orgId: crmUuid() }))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId);
@@ -83,8 +84,8 @@ export const markTaskAssignmentsRead = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
     z.object({
-      orgId: z.string().uuid(),
-      taskIds: z.array(z.string().uuid()).min(1).max(200),
+      orgId: crmUuid(),
+      taskIds: z.array(crmUuid()).min(1).max(200),
       seenThrough: z.string().datetime({ offset: true }),
     }),
   )
@@ -106,10 +107,10 @@ export const markTaskAssignmentsRead = createServerFn({ method: "POST" })
 /** Open tasks for the signed-in user (or the whole team), due on or before `today`, plus upcoming. */
 export const listMyTasks = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         scope: z.enum(["mine", "team"]).default("mine"),
         today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       })
@@ -173,9 +174,7 @@ export const listMyTasks = createServerFn({ method: "GET" })
 
 export const listLeadTasks = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z.object({ orgId: z.string().uuid(), leadId: z.string().uuid() }).parse(input),
-  )
+  .validator((input: unknown) => z.object({ orgId: crmUuid(), leadId: crmUuid() }).parse(input))
   .handler(async ({ data, context }): Promise<{ tasks: Task[]; unavailable: boolean }> => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId);
@@ -202,10 +201,8 @@ export const listLeadTasks = createServerFn({ method: "GET" })
 
 export const createTask = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z
-      .object({ orgId: z.string().uuid(), leadId: z.string().uuid(), task: taskInputSchema })
-      .parse(input),
+  .validator((input: unknown) =>
+    z.object({ orgId: crmUuid(), leadId: crmUuid(), task: taskInputSchema }).parse(input),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -247,10 +244,8 @@ export const createTask = createServerFn({ method: "POST" })
 
 export const setTaskDone = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z
-      .object({ orgId: z.string().uuid(), taskId: z.string().uuid(), done: z.boolean() })
-      .parse(input),
+  .validator((input: unknown) =>
+    z.object({ orgId: crmUuid(), taskId: crmUuid(), done: z.boolean() }).parse(input),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -281,10 +276,8 @@ export const setTaskDone = createServerFn({ method: "POST" })
 
 export const updateTask = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z
-      .object({ orgId: z.string().uuid(), taskId: z.string().uuid(), task: taskInputSchema })
-      .parse(input),
+  .validator((input: unknown) =>
+    z.object({ orgId: crmUuid(), taskId: crmUuid(), task: taskInputSchema }).parse(input),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -325,9 +318,7 @@ export const updateTask = createServerFn({ method: "POST" })
 
 export const deleteTask = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z.object({ orgId: z.string().uuid(), taskId: z.string().uuid() }).parse(input),
-  )
+  .validator((input: unknown) => z.object({ orgId: crmUuid(), taskId: crmUuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");

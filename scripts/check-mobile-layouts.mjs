@@ -85,7 +85,7 @@ writeFileSync(
   `
 import React from 'react';import {createRoot} from 'react-dom/client';import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import '@/styles.css';
-import {WorkspaceShell,PageHeader} from '@/components/app/workspace';
+import {WorkspaceShell,PageHeader,useWorkspace} from '@/components/app/workspace';
 import {Table,TableBody,TableHeader,TableRow,TableHead,TableCell} from '@/components/ui/table';
 import {Dialog,DialogTrigger,DialogContent,DialogTitle,DialogDescription,DialogFooter} from '@/components/ui/dialog';
 import {Button} from '@/components/ui/button';import {Input} from '@/components/ui/input';
@@ -93,7 +93,8 @@ import {IncomeQualification} from '@/components/app/income-qualification';
 import {ChatWorkspace} from '@/components/app/chat';
 import {DashboardOverviewMetrics} from '@/components/app/dashboard-overview-metrics';
 const mode=new URLSearchParams(location.search).get('mode');
-function App(){return <QueryClientProvider client={new QueryClient()}><WorkspaceShell>{mode==='chat'?<ChatWorkspace orgId="qa-org" userId="qa-user" initialRoom="qa-general-room"/>:<>
+function ContextProbe(){useWorkspace();window.__crmContextRenders=(window.__crmContextRenders||0)+1;return null;}
+function App(){return <QueryClientProvider client={new QueryClient()}><WorkspaceShell><ContextProbe/>{mode==='chat'?<ChatWorkspace orgId="qa-org" userId="qa-user" initialRoom="qa-general-room"/>:<>
 <PageHeader title="Households and property estimates" description="Synthetic mobile layout checks" action={<><Button>Assign household</Button><Button variant="outline">Archive selected</Button></>}/>
 <div className="space-y-4 p-4 md:p-8">
 {mode==='dashboard'?<DashboardOverviewMetrics totals={{pipelineValue:12345678,wonValue:3456,leads:123,open:120,won:2,lost:1,newLast30:22,winRate:67,avgDealValue:1728}}/>:<>
@@ -113,6 +114,8 @@ const server = await createServer({
   resolve: { alias: { "@": resolve("src") } },
   server: { host: "127.0.0.1", port: 5187, strictPort: true, fs: { allow: [resolve(".")] } },
   cacheDir: resolve("node_modules/.vite/mobile-qa"),
+  // The fixture root has its own optional QA install, so refresh inherited app dependencies.
+  optimizeDeps: { force: true },
 });
 let browser;
 try {
@@ -160,6 +163,7 @@ try {
       if (mode === "records") {
         if (width < 768) {
           const menu = page.getByRole("button", { name: "Open workspace navigation" });
+          const contextRenders = await page.evaluate(() => window.__crmContextRenders);
           await menu.click();
           await page.getByRole("dialog", { name: "Workspace navigation" }).waitFor();
           assert(
@@ -173,6 +177,11 @@ try {
           assert(
             await menu.evaluate((el) => el === document.activeElement),
             "Menu trigger focus was not restored",
+          );
+          assert.equal(
+            await page.evaluate(() => window.__crmContextRenders),
+            contextRenders,
+            "Navigation toggles should not invalidate workspace context",
           );
         }
         await page.getByRole("button", { name: "Open long form" }).click();

@@ -10,7 +10,7 @@ vi.mock("@tanstack/react-start", () => ({
     let validate = (raw: unknown): unknown => raw;
     const chain = {
       middleware: () => chain,
-      inputValidator: (fn: typeof validate) => {
+      validator: (fn: typeof validate) => {
         validate = fn;
         return chain;
       },

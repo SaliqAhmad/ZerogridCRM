@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -33,7 +34,7 @@ export type Member = {
 
 export const listMembers = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orgId: z.string().uuid() }).parse(input))
+  .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
   .handler(async ({ data, context }): Promise<Member[]> => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId);
@@ -137,8 +138,8 @@ export const listMembers = createServerFn({ method: "GET" })
 
 export const inviteMember = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z.object({ orgId: z.string().uuid(), member: memberInviteSchema }).parse(input),
+  .validator((input: unknown) =>
+    z.object({ orgId: crmUuid(), member: memberInviteSchema }).parse(input),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -162,12 +163,12 @@ export const inviteMember = createServerFn({ method: "POST" })
 /** Generate a fresh manual link; rotating it invalidates the previous link. */
 export const resendInvite = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        memberUserId: z.string().uuid().optional(),
-        invitationId: z.string().uuid().optional(),
+        orgId: crmUuid(),
+        memberUserId: crmUuid().optional(),
+        invitationId: crmUuid().optional(),
       })
       .refine(
         (input) => Boolean(input.memberUserId) !== Boolean(input.invitationId),
@@ -226,12 +227,12 @@ export const resendInvite = createServerFn({ method: "POST" })
 /** Revokes a pending invitation */
 export const revokeInvite = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        memberUserId: z.string().uuid().optional(),
-        invitationId: z.string().uuid().optional(),
+        orgId: crmUuid(),
+        memberUserId: crmUuid().optional(),
+        invitationId: crmUuid().optional(),
       })
       .refine(
         (input) => Boolean(input.memberUserId) !== Boolean(input.invitationId),
@@ -255,11 +256,11 @@ export const revokeInvite = createServerFn({ method: "POST" })
 
 export const updateMemberRole = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        memberUserId: z.string().uuid(),
+        orgId: crmUuid(),
+        memberUserId: crmUuid(),
         role: z.string().trim().min(1),
       })
       .parse(input),
@@ -326,8 +327,8 @@ export const updateMemberRole = createServerFn({ method: "POST" })
 
 export const removeMember = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z.object({ orgId: z.string().uuid(), memberUserId: z.string().uuid() }).parse(input),
+  .validator((input: unknown) =>
+    z.object({ orgId: crmUuid(), memberUserId: crmUuid() }).parse(input),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -349,7 +350,7 @@ export const removeMember = createServerFn({ method: "POST" })
  */
 export const completeInviteAcceptance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
         fullName: z.string().trim().optional(),

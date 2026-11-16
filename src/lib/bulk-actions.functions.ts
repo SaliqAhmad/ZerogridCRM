@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -8,7 +9,7 @@ import { seesAllHouseholds } from "./household-sales";
 import { bulkActionSchema } from "./bulk-actions";
 export const bulkCrmAction = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) => bulkActionSchema.parse(raw))
+  .validator((raw: unknown) => bulkActionSchema.parse(raw))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const access = await requireOrgMembership(supabase, userId, data.orgId);
@@ -88,10 +89,10 @@ export const bulkCrmAction = createServerFn({ method: "POST" })
 
 export const listArchivedLeads = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) =>
+  .validator((raw: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         page: z.number().int().min(1).default(1),
         preleads: z.boolean().default(false),
       })

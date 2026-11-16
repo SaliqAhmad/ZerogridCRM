@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import {
   crmReadClient,
   requireEstimateRecord,
@@ -14,8 +15,8 @@ import { fetchParcels } from "./parcels.server";
 import type { ParcelFeature } from "./parcels";
 import { automaticHousehold } from "./automatic-evaluation";
 
-const org = z.object({ orgId: z.string().uuid() });
-const id = z.string().uuid();
+const org = z.object({ orgId: crmUuid() });
+const id = crmUuid();
 const parcelKey = z.string().min(1).max(250);
 const objectId = z.number().int().positive();
 const locator = z.discriminatedUnion("kind", [
@@ -71,7 +72,7 @@ async function verifiedParcel(objectId: number, expectedKey: string) {
 
 export const openPropertyEvaluation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => org.extend({ locator }).parse(input))
+  .validator((input: unknown) => org.extend({ locator }).parse(input))
   .handler(async ({ data, context }): Promise<EvaluationContext> => {
     const { orgId, locator } = data;
     if (locator.kind === "inquiry")
@@ -265,7 +266,7 @@ async function loadInquiry(
 
 export const confirmEvaluationParcel = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     org.extend({ id, objectId, key: parcelKey, previousKey: parcelKey.nullable() }).parse(input),
   )
   .handler(async ({ data, context }) => {
@@ -295,7 +296,7 @@ export const confirmEvaluationParcel = createServerFn({ method: "POST" })
 
 export const getActiveEvaluationCount = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) => org.parse(raw))
+  .validator((raw: unknown) => org.parse(raw))
   .handler(async ({ data, context }): Promise<{ count: number | null }> => {
     await requireEstimateAccess(context.supabase, context.userId, data.orgId);
     const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
@@ -313,7 +314,7 @@ export const getActiveEvaluationCount = createServerFn({ method: "GET" })
 
 export const listPropertyEvaluations = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     org
       .extend({
         page: z.number().int().min(1).max(10_000).default(1),
@@ -352,7 +353,7 @@ export const listPropertyEvaluations = createServerFn({ method: "GET" })
 
 export const linkExistingPropertyEvaluation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => org.extend({ id, householdId: id }).parse(input))
+  .validator((input: unknown) => org.extend({ id, householdId: id }).parse(input))
   .handler(async ({ data, context }) => {
     await requireEstimateAccess(context.supabase, context.userId, data.orgId, true);
     const crm = await crmReadClient(context.supabase, context.userId, data.orgId);

@@ -1,10 +1,11 @@
+import { crmUuid } from "@/lib/validation";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { estimateSchemaUnavailable } from "./household-estimates.server";
 import { getUserRoleAndPermissions } from "./roles.server";
 
-const org = z.object({ orgId: z.string().uuid() });
+const org = z.object({ orgId: crmUuid() });
 const kinds = ["task", "lead", "mention"] as const;
 export type WorkspaceNotification = {
   kind: (typeof kinds)[number];
@@ -19,7 +20,7 @@ export type WorkspaceNotification = {
 
 export const listWorkspaceNotifications = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) =>
+  .validator((raw: unknown) =>
     org.extend({ page: z.number().int().min(1).max(10_000).default(1) }).parse(raw),
   )
   .handler(async ({ data, context }) => {
@@ -71,7 +72,7 @@ export const listWorkspaceNotifications = createServerFn({ method: "GET" })
 
 export const markWorkspaceNotificationsRead = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) =>
+  .validator((raw: unknown) =>
     org
       .extend({
         through: z.string().datetime({ offset: true }),

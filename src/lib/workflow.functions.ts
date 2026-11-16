@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import { requireLeadRecord } from "./record-access.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -18,11 +19,11 @@ import {
 
 export const updateLeadInstallationAssignment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        leadId: z.string().uuid(),
+        orgId: crmUuid(),
+        leadId: crmUuid(),
         assignment: installationAssignmentSchema,
       })
       .parse(input),
@@ -79,7 +80,7 @@ const trackStages = z
 
 export const getWorkflowSettings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orgId: z.string().uuid() }).parse(input))
+  .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
   .handler(async ({ data, context }): Promise<OrgWorkflowConfig> => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId);
@@ -89,10 +90,10 @@ export const getWorkflowSettings = createServerFn({ method: "GET" })
 
 export const updateWorkflowSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         config: z.object({
           tracks: z.record(workflowTypeSchema, trackStages).optional(),
           workflowNames: z.record(workflowTypeSchema, z.string().trim().min(2).max(100)).optional(),
@@ -148,11 +149,11 @@ export const updateWorkflowSettings = createServerFn({ method: "POST" })
 
 export const updateLeadInstallationStage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        leadId: z.string().uuid(),
+        orgId: crmUuid(),
+        leadId: crmUuid(),
         stageId: z.string(),
         stageName: z.string().optional(),
         stageDueDate: z.string().date().nullable().optional(),
@@ -205,9 +206,7 @@ export const updateLeadInstallationStage = createServerFn({ method: "POST" })
 
 export const getLeadWorkflowDetails = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z.object({ orgId: z.string().uuid(), leadId: z.string().uuid() }).parse(input),
-  )
+  .validator((input: unknown) => z.object({ orgId: crmUuid(), leadId: crmUuid() }).parse(input))
   .handler(async ({ data, context }): Promise<LeadWorkflowRecord> => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "leads.view");
@@ -218,11 +217,11 @@ export const getLeadWorkflowDetails = createServerFn({ method: "GET" })
 
 export const assignLeadWorkflow = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) =>
+  .validator((raw: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        leadId: z.string().uuid(),
+        orgId: crmUuid(),
+        leadId: crmUuid(),
         workflowType: workflowTypeSchema,
         stageId: z.string().min(1).max(80),
       })

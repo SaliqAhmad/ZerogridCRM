@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import { crmReadClient } from "./record-access.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -224,10 +225,10 @@ export type DashboardData = {
 
 export const getDashboard = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         today: z
           .string()
           .regex(/^\d{4}-\d{2}-\d{2}$/)

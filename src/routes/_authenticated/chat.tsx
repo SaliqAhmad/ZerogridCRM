@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { ChatWorkspace } from "@/components/app/chat";
@@ -5,7 +6,7 @@ import { useWorkspace } from "@/components/app/workspace";
 
 export const Route = createFileRoute("/_authenticated/chat")({
   validateSearch: z.object({
-    room: z.string().uuid().optional(),
+    room: crmUuid().optional(),
     mentions: z.boolean().optional(),
   }),
   head: () => ({ meta: [{ title: "Chat — Servn CRM" }, { name: "robots", content: "noindex" }] }),

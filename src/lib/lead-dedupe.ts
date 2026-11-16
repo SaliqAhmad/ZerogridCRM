@@ -1,6 +1,7 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeEmail, normalizePhone } from "@/lib/lead-import";
 
-type Client = { from: (t: string) => any };
+type Client = Pick<SupabaseClient, "from">;
 
 const quote = (v: string) => `"${v.replace(/["\\]/g, "")}"`;
 

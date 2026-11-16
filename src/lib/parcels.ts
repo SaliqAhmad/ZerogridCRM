@@ -263,7 +263,7 @@ const responseSchema = z.object({
       z.object({
         type: z.literal("Feature"),
         geometry: geometrySchema.nullable(),
-        properties: z.record(z.unknown()).nullable(),
+        properties: z.record(z.string(), z.unknown()).nullable(),
       }),
     )
     .max(2000),

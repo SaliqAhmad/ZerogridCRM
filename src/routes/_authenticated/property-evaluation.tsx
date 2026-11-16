@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import { useEffect, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,9 +21,9 @@ import { queryParcels } from "@/lib/parcels.functions";
 import { searchLocation, singleParcelSelection, type ParcelFeature } from "@/lib/parcels";
 
 const searchSchema = z.object({
-  intake: z.string().uuid().optional(),
-  household: z.string().uuid().optional(),
-  inquiry: z.string().uuid().optional(),
+  intake: crmUuid().optional(),
+  household: crmUuid().optional(),
+  inquiry: crmUuid().optional(),
   parcel: z.coerce.number().int().positive().optional(),
   key: z.string().min(1).max(250).optional(),
   from: z.enum(["properties", "inquiries", "evaluations"]).optional(),

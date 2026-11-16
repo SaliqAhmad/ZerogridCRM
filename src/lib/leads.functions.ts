@@ -1,3 +1,5 @@
+import { leadListInputSchema as listInput } from "./lead-list-input";
+import { crmUuid } from "@/lib/validation";
 import { requireConversionContact, requireLeadRecord } from "./record-access.server";
 import { savedLeadEstimateValue } from "./lead-estimate-value.server";
 import { requireActiveLeadOwner } from "./lead-ownership.server";
@@ -74,21 +76,6 @@ export type Lead = {
 const LEAD_COLUMNS =
   "id, org_id, name, email, phone, address, service_type, status, source, estimated_value, notes, lost_reason, assigned_to, created_at";
 
-const listInput = z.object({
-  orgId: z.string().uuid(),
-  record: z.string().uuid().optional(),
-  page: z.number().int().min(1).default(1),
-  search: z.string().trim().max(120).optional(),
-  status: z.enum(LEAD_STATUSES).optional(),
-  serviceType: z.enum(SERVICE_TYPES).optional(),
-  installationStage: z.string().optional(),
-  /** A member's user id, or "unassigned". */
-  owner: z.union([z.string().uuid(), z.literal("unassigned")]).optional(),
-  wonOnly: z.boolean().optional(),
-  mode: z.enum(["pipeline", "inbox", "all"]).default("pipeline"),
-  inboxTab: z.enum(["pending", "archived", "all"]).default("pending").optional(),
-});
-
 /** Returns a valid owner id for the org, or null. Rejects non-members. */
 async function resolveOwner(
   supabase: SupabaseClient,
@@ -108,7 +95,7 @@ async function resolveOwner(
 
 export const listLeads = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => listInput.parse(input))
+  .validator((input: unknown) => listInput.parse(input))
   .handler(
     async ({
       data,
@@ -228,7 +215,7 @@ export const listLeads = createServerFn({ method: "GET" })
 
 export const getInboxCount = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orgId: z.string().uuid() }).parse(input))
+  .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
   .handler(async ({ data, context }): Promise<{ count: number }> => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "inbox.view");
@@ -248,9 +235,7 @@ export const getInboxCount = createServerFn({ method: "GET" })
 
 export const getLeadConversionPreview = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((raw: unknown) =>
-    z.object({ orgId: z.string().uuid(), leadId: z.string().uuid() }).parse(raw),
-  )
+  .validator((raw: unknown) => z.object({ orgId: crmUuid(), leadId: crmUuid() }).parse(raw))
   .handler(async ({ data, context }) => {
     await requireOrgMembership(context.supabase, context.userId, data.orgId, "inbox.qualify");
     const lead = await context.supabase
@@ -272,14 +257,14 @@ export const getLeadConversionPreview = createServerFn({ method: "GET" })
 
 export const qualifyWebsiteLead = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        leadId: z.string().uuid(),
+        orgId: crmUuid(),
+        leadId: crmUuid(),
         status: z.enum(["contacted", "qualified", "quoted", "won"]).default("qualified"),
         workflowType: z.string().regex(WORKFLOW_ID_PATTERN).max(80).default("general_rebates"),
-        assignedTo: z.string().uuid("Assign an active team member before converting."),
+        assignedTo: crmUuid("Assign an active team member before converting."),
         estimatedValue: z.number().min(0).max(100_000_000).optional(),
         notes: z.string().max(2000).optional(),
       })
@@ -357,11 +342,11 @@ export const qualifyWebsiteLead = createServerFn({ method: "POST" })
 
 export const rejectWebsiteLead = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        leadId: z.string().uuid(),
+        orgId: crmUuid(),
+        leadId: crmUuid(),
         reason: z.string().trim().min(1, "Please provide a reason").max(300),
       })
       .parse(input),
@@ -430,9 +415,7 @@ export type LeadDetail = {
 
 export const getLead = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z.object({ orgId: z.string().uuid(), leadId: z.string().uuid() }).parse(input),
-  )
+  .validator((input: unknown) => z.object({ orgId: crmUuid(), leadId: crmUuid() }).parse(input))
   .handler(async ({ data, context }): Promise<LeadDetail> => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId);
@@ -543,9 +526,7 @@ export const getLead = createServerFn({ method: "GET" })
 
 export const createLead = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z.object({ orgId: z.string().uuid(), lead: leadInputSchema }).parse(input),
-  )
+  .validator((input: unknown) => z.object({ orgId: crmUuid(), lead: leadInputSchema }).parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "leads.create");
@@ -592,10 +573,8 @@ export const createLead = createServerFn({ method: "POST" })
 
 export const updateLead = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z
-      .object({ orgId: z.string().uuid(), leadId: z.string().uuid(), lead: leadUpdateSchema })
-      .parse(input),
+  .validator((input: unknown) =>
+    z.object({ orgId: crmUuid(), leadId: crmUuid(), lead: leadUpdateSchema }).parse(input),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -635,11 +614,11 @@ export const updateLead = createServerFn({ method: "POST" })
 
 export const updateLeadStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        leadId: z.string().uuid(),
+        orgId: crmUuid(),
+        leadId: crmUuid(),
         status: z.enum(LEAD_STATUSES),
         lostReason: z.string().trim().max(500).optional(),
       })
@@ -681,11 +660,11 @@ export const updateLeadStatus = createServerFn({ method: "POST" })
 
 export const logLeadActivity = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        leadId: z.string().uuid(),
+        orgId: crmUuid(),
+        leadId: crmUuid(),
         activity: activityInputSchema,
       })
       .parse(input),
@@ -724,10 +703,8 @@ export const logLeadActivity = createServerFn({ method: "POST" })
 
 export const addLeadNote = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z
-      .object({ orgId: z.string().uuid(), leadId: z.string().uuid(), note: leadNoteSchema })
-      .parse(input),
+  .validator((input: unknown) =>
+    z.object({ orgId: crmUuid(), leadId: crmUuid(), note: leadNoteSchema }).parse(input),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -755,9 +732,7 @@ export const addLeadNote = createServerFn({ method: "POST" })
 
 export const deleteLead = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z.object({ orgId: z.string().uuid(), leadId: z.string().uuid() }).parse(input),
-  )
+  .validator((input: unknown) => z.object({ orgId: crmUuid(), leadId: crmUuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "admin");
@@ -786,7 +761,7 @@ const filterInput = listInput.omit({ page: true });
 /** Returns the current filtered lead list as CSV text (max 5000 rows). */
 export const exportLeads = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => filterInput.parse(input))
+  .validator((input: unknown) => filterInput.parse(input))
   .handler(async ({ data, context }): Promise<{ csv: string; count: number }> => {
     const { supabase, userId } = context;
     await requireOrgMembership(
@@ -890,8 +865,8 @@ export type CsvPreviewResult = {
 /** Previews and validates CSV rows with duplicate detection before committing. */
 export const previewCsvImport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z.object({ orgId: z.string().uuid(), csv: z.string().min(1).max(2_000_000) }).parse(input),
+  .validator((input: unknown) =>
+    z.object({ orgId: crmUuid(), csv: z.string().min(1).max(2_000_000) }).parse(input),
   )
   .handler(async ({ data, context }): Promise<CsvPreviewResult> => {
     const { supabase, userId } = context;
@@ -1045,10 +1020,10 @@ export type ImportResult = {
 /** Imports up to CSV_MAX_ROWS leads. Invalid and duplicate rows are skipped and reported. */
 export const importLeads = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         csv: z.string().min(1).max(2_000_000),
         defaultSource: z.string().optional(),
       })
