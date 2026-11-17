@@ -1,3 +1,5 @@
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { SupportChat } from "./support-chat";
 import {
   createContext,
   useContext,
@@ -417,6 +419,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           >
             {children}
           </main>
+          <SupportChat key={activeOrg.org_id} orgId={activeOrg.org_id} userId={session.userId} />
         </div>
       </div>
     </WorkspaceContext.Provider>
@@ -519,20 +522,9 @@ export function CircularLoader({
         className,
       )}
     >
-      <div className="relative flex items-center justify-center">
-        <div
-          className={cn(
-            "rounded-full border-2 border-muted border-t-primary animate-spin",
-            size === "sm" && "h-5 w-5 border-2",
-            size === "default" && "h-8 w-8 border-[2.5px]",
-            size === "lg" && "h-10 w-10 border-3",
-          )}
-        />
-      </div>
+      <LoadingSpinner className={size === "sm" ? "size-5" : size === "lg" ? "size-10" : "size-8"} />
       {message ? (
-        <p className="mt-3 text-xs md:text-sm font-medium text-muted-foreground animate-pulse">
-          {message}
-        </p>
+        <p className="mt-3 text-xs md:text-sm font-medium text-muted-foreground">{message}</p>
       ) : null}
     </div>
   );

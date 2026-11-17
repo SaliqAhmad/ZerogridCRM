@@ -28,8 +28,33 @@ const roomName = z
   .trim()
   .min(1)
   .max(60)
-  .refine((name) => name.toLowerCase() !== "general", "General is already available.");
+  .refine(
+    (name) => !["general", "support"].includes(name.toLowerCase()),
+    "This channel name is reserved.",
+  );
 const pageSize = 40;
+
+export const manageChatRoom = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(workspaceInput.extend({ roomId: crmUuid(), name: roomName.nullable() }))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.rpc("manage_workspace_chat_room", {
+      p_org: data.orgId,
+      p_room: data.roomId,
+      p_name: data.name,
+    });
+    if (error)
+      throw new Error(
+        error.code === "PGRST202"
+          ? "Apply migration 0033 to manage chat channels."
+          : error.code === "42501"
+            ? "Only Admins can manage chat channels."
+            : error.code === "23505"
+              ? "A channel with that name already exists."
+              : "The channel could not be updated.",
+      );
+    return { ok: true };
+  });
 
 export type ChatRoom = { id: string; name: string };
 export type ChatPerson = { id: string; name: string; avatarPath: string | null };

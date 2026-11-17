@@ -458,6 +458,38 @@ export function configuredWorkflow(config: OrgWorkflowConfig, type: string): typ
   return workflowOptions(config).some((option) => option.id === type);
 }
 
+export const stageCompletionPrompts: Record<string, string> = {
+  assessment: "Record the completed assessment date and assessor.",
+  proposal: "Record the proposal number or reference.",
+  contract: "Record the contract signature date.",
+  disclosure: "Record the signed disclosure date or reference.",
+  sign_proposal: "Record the proposal signature date.",
+  send_to_hpc: "Record the date the signed proposal and disclosure were sent.",
+  energy_hero_docs: "Record the date documents were sent to the assigned partner.",
+  permits: "Record the permit application date or reference.",
+  material_order: "Record the supplier and order reference.",
+  scheduling: "Record the confirmed installation date.",
+  install_commission: "Record the installation date and commissioning result.",
+  inspection_scheduled: "Record the scheduled inspection date.",
+  inspection_completed: "Record the inspection date and result.",
+  funding: "Record the funding approval date and reference.",
+  funding_release: "Record when the installation photos were submitted to HPC.",
+};
+
+export function workflowCompletionStages(
+  stages: InstallationStageDefinition[],
+  currentId: string,
+  targetId: string,
+  complete: boolean,
+) {
+  const current = stages.findIndex((stage) => stage.id === currentId);
+  const target = stages.findIndex((stage) => stage.id === targetId);
+  if (current < 0 || target < current) return [];
+  return stages
+    .slice(current, target + Number(complete))
+    .filter((stage) => stage.required || stage.isTerminal || stageCompletionPrompts[stage.id]);
+}
+
 export function proposalStageError(
   config: OrgWorkflowConfig,
   workflow?: { workflow_type?: WorkflowType; installation_stage: string },

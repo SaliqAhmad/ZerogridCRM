@@ -6,12 +6,32 @@ import {
   resolveWorkflowConfig,
   stagesForWorkflow,
   workflowTransitionError,
+  workflowCompletionStages,
   workflowOptions,
   configuredWorkflow,
   proposalStageError,
 } from "./workflow";
 
 afterEach(() => vi.useRealTimers());
+
+it("requires evidence for crossed checkpoints and separately for final completion", () => {
+  const general = stagesForWorkflow(DEFAULT_WORKFLOW_CONFIG, "general_rebates");
+  const turnkey = stagesForWorkflow(DEFAULT_WORKFLOW_CONFIG, "turnkey");
+  expect(
+    workflowCompletionStages(general, "permits", "scheduling", false).map((s) => s.id),
+  ).toEqual(["permits", "material_order"]);
+  expect(
+    workflowCompletionStages(general, "inspection_completed", "inspection_completed", true).map(
+      (s) => s.id,
+    ),
+  ).toEqual(["inspection_completed"]);
+  expect(workflowCompletionStages(turnkey, "funding_release", "funding_release", false)).toEqual(
+    [],
+  );
+  expect(
+    workflowCompletionStages(turnkey, "funding_release", "funding_release", true).map((s) => s.id),
+  ).toEqual(["funding_release"]);
+});
 
 it("permits proposal creation only in an assigned workflow's proposal stage", () => {
   expect(proposalStageError(DEFAULT_WORKFLOW_CONFIG)).toContain("Assign a workflow");

@@ -158,6 +158,8 @@ export const updateLeadInstallationStage = createServerFn({ method: "POST" })
         stageName: z.string().optional(),
         stageDueDate: z.string().date().nullable().optional(),
         notes: z.string().trim().optional(),
+        evidence: z.record(z.string().max(80), z.string().trim().min(1).max(1000)).optional(),
+        complete: z.boolean().optional(),
       })
       .parse(input),
   )
@@ -185,6 +187,8 @@ export const updateLeadInstallationStage = createServerFn({ method: "POST" })
       ...(data.stageName !== undefined ? { stageName: data.stageName } : {}),
       ...(data.stageDueDate !== undefined ? { stageDueDate: data.stageDueDate } : {}),
       ...(data.notes !== undefined ? { notes: data.notes } : {}),
+      ...(data.evidence ? { evidence: data.evidence } : {}),
+      ...(data.complete ? { complete: true } : {}),
     });
 
     // Log this stage change to lead activities timeline
@@ -193,7 +197,9 @@ export const updateLeadInstallationStage = createServerFn({ method: "POST" })
       lead_id: data.leadId,
       actor_id: userId,
       event_type: "installation_stage_changed",
-      description: `Installation stage updated to "${result.stage_history.at(-1)?.stageName ?? data.stageId}"`,
+      description: data.complete
+        ? "Installation completed and lead marked Won"
+        : `Installation stage updated to "${result.stage_history.at(-1)?.stageName ?? data.stageId}"`,
       metadata: {
         stageId: data.stageId,
         stageName: result.stage_history.at(-1)?.stageName ?? data.stageId,

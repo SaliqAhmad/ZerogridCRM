@@ -41,10 +41,12 @@ export function EvaluationActions({
   orgId,
   id,
   kind,
+  recordedOwner,
 }: {
   orgId: string;
   id: string;
   kind: "intake" | "household";
+  recordedOwner: string;
 }) {
   const { hasPermission, isAdmin } = useWorkspace();
   const navigate = useNavigate();
@@ -67,7 +69,9 @@ export function EvaluationActions({
     enabled: open,
   });
   const [assignedTo, setAssignedTo] = useState("");
-  const [name, setName] = useState("");
+  const [editedName, setEditedName] = useState<string | null>(null);
+  const ownerName = recordedOwner.trim();
+  const name = editedName ?? ownerName;
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const key = ["evaluation-actions", orgId, kind, id];
@@ -183,6 +187,7 @@ export function EvaluationActions({
                 handoff.reset();
                 setWorkflow("general_rebates");
                 setAssignedTo(state?.assignedTo ?? "");
+                setEditedName(null);
                 setOpen(true);
               }}
             >
@@ -276,14 +281,24 @@ export function EvaluationActions({
                     <Label htmlFor="evaluation-contact-name">Contact name</Label>
                     <Input
                       id="evaluation-contact-name"
+                      aria-describedby={ownerName ? "evaluation-contact-name-source" : undefined}
                       value={name}
                       onChange={(e) => {
-                        setName(e.target.value);
+                        setEditedName(e.target.value);
                         handoff.reset();
                       }}
                       maxLength={160}
                       disabled={handoff.isPending}
                     />
+                    {ownerName && (
+                      <p
+                        id="evaluation-contact-name-source"
+                        className="text-xs text-muted-foreground"
+                      >
+                        Prefilled from the property’s recorded owner. Edit if the contact is
+                        different.
+                      </p>
+                    )}
                   </div>
                 )}
                 <div className="space-y-1">

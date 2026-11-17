@@ -29,7 +29,16 @@ const orgId = "11111111-1111-4111-8111-111111111111",
 const rpc = vi.fn(),
   maybeSingle = vi.fn();
 const q = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle };
-const from = vi.fn(() => q);
+const updatedInquiries = vi.fn();
+const updateInquiries = {
+  update: vi.fn().mockReturnThis(),
+  eq: vi.fn().mockReturnThis(),
+  is: vi.fn().mockReturnThis(),
+  in: vi.fn().mockReturnThis(),
+  select: updatedInquiries,
+};
+const audit = { insert: vi.fn().mockResolvedValue({ error: null }) };
+const from = vi.fn((): typeof q | typeof updateInquiries | typeof audit => q);
 const run = (kind: string, action: string) =>
   (bulkCrmAction as unknown as (a: unknown) => Promise<unknown>)({
     data: { orgId, action, targets: [{ kind, id }] },
@@ -40,7 +49,7 @@ beforeEach(() => {
   vi.mocked(requireOrgMembership).mockResolvedValue({
     role: "admin",
     customRoleId: "admin",
-    permissions: ["leads.delete", "proposals.view", "inbox.qualify"],
+    permissions: ["leads.delete", "proposals.view", "inbox.qualify", "inbox.view"],
   } as unknown as Awaited<ReturnType<typeof requireOrgMembership>>);
   vi.mocked(getSupabaseAdmin).mockReturnValue({ from, rpc } as unknown as ReturnType<
     typeof getSupabaseAdmin
@@ -89,4 +98,39 @@ it("sends archive snapshots to the atomic RPC and never permits permanent lead d
   rpc.mockClear();
   await expect(async () => run("lead", "delete")).rejects.toThrow("Permanent deletion");
   expect(rpc).not.toHaveBeenCalled();
+});
+
+it("soft-deletes only selected, active pre-leads in the workspace and audits confirmed changes", async () => {
+  from.mockReturnValueOnce(updateInquiries).mockReturnValueOnce(audit);
+  updatedInquiries.mockResolvedValueOnce({ data: [{ id }], error: null });
+  await expect(run("inquiry", "archive")).resolves.toEqual({ count: 1 });
+  expect(updateInquiries.update).toHaveBeenCalledWith({ deleted_at: expect.any(String) });
+  expect(updateInquiries.eq).toHaveBeenCalledWith("org_id", orgId);
+  expect(updateInquiries.eq).toHaveBeenCalledWith("is_prelead", true);
+  expect(updateInquiries.is).toHaveBeenCalledWith("deleted_at", null);
+  expect(updateInquiries.in).toHaveBeenCalledWith("id", [id]);
+  expect(audit.insert).toHaveBeenCalledWith([expect.objectContaining({ target_id: id })]);
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+it("blocks unauthorized inquiry deletion and excludes stale or reassigned records", async () => {
+  const scoped = {
+    role: "sales",
+    customRoleId: "sales",
+    permissions: ["inbox.view"],
+  } as unknown as Awaited<ReturnType<typeof requireOrgMembership>>;
+  vi.mocked(requireOrgMembership).mockResolvedValueOnce(scoped);
+  await expect(run("inquiry", "archive")).rejects.toThrow("Permission");
+  expect(from).not.toHaveBeenCalled();
+
+  vi.mocked(requireOrgMembership).mockResolvedValueOnce({
+    ...scoped,
+    permissions: ["inbox.view", "leads.delete"],
+  });
+  from.mockReturnValueOnce(updateInquiries);
+  updatedInquiries.mockResolvedValueOnce({ data: [], error: null });
+  await expect(run("inquiry", "archive")).rejects.toThrow("no longer available");
+  expect(updateInquiries.eq).toHaveBeenCalledWith("assigned_to", "actor");
+  expect(audit.insert).not.toHaveBeenCalled();
+  await expect(async () => run("inquiry", "delete")).rejects.toThrow("separate selection");
 });

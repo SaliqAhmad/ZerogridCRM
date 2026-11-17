@@ -14,7 +14,7 @@ export const Route = createFileRoute("/_authenticated/chat")({
 });
 
 function ChatPage() {
-  const { activeOrg, session } = useWorkspace();
+  const { activeOrg, session, isAdmin } = useWorkspace();
   const { room, mentions } = Route.useSearch();
   return (
     <ChatWorkspace
@@ -23,6 +23,7 @@ function ChatPage() {
       userId={session.userId}
       initialRoom={room ?? null}
       initialMentionsOnly={mentions ?? false}
+      canManageRooms={isAdmin}
     />
   );
 }

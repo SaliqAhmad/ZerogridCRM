@@ -46,26 +46,36 @@ const optionalProjectValue = z.preprocess(
     .optional(),
 );
 
-/** Shared by the /leads form and the public POST /api/public/v1/leads endpoint. */
-export const leadInputSchema = z
-  .object({
-    name: z.string().trim().min(1, "Name is required").max(160),
-    email: z.string().trim().email("Enter a valid email").optional().or(z.literal("")),
-    phone: phoneField,
-    address: optionalText(300),
-    service_type: z.enum(SERVICE_TYPES).default("solar"),
-    status: z.enum(LEAD_STATUSES).default("new"),
-    source: optionalText(60),
-    estimated_value: optionalProjectValue,
-    notes: optionalText(4000),
-    assigned_to: crmUuid().optional().or(z.literal("")),
-  })
-  .refine((v) => (v.email && v.email.length > 0) || (v.phone && v.phone.length > 0), {
-    message: "Provide at least an email or a phone number",
-    path: ["email"],
+const leadFields = z.object({
+  name: z.string().trim().min(1, "Name is required").max(160),
+  email: z.string().trim().email("Enter a valid email").optional().or(z.literal("")),
+  phone: phoneField,
+  address: optionalText(300),
+  service_type: z.enum(SERVICE_TYPES).default("solar"),
+  status: z.enum(LEAD_STATUSES).default("new"),
+  source: optionalText(60),
+  estimated_value: optionalProjectValue,
+  notes: optionalText(4000),
+  assigned_to: crmUuid().optional().or(z.literal("")),
+});
+const hasLeadContact = (lead: { email?: string | undefined; phone?: string | undefined }) =>
+  Boolean(lead.email || lead.phone);
+const leadContactIssue = {
+  message: "Provide at least an email or a phone number",
+  path: ["email"],
+};
+
+export const leadInputSchema = leadFields.refine(hasLeadContact, leadContactIssue);
+export const manualLeadInputSchema = leadFields
+  .omit({ service_type: true })
+  .refine(hasLeadContact, leadContactIssue)
+  .refine((lead) => lead.status !== "won", {
+    message: "Complete the installation workflow to mark a lead Won",
+    path: ["status"],
   });
 
 export type LeadInput = z.infer<typeof leadInputSchema>;
+export type ManualLeadInput = z.infer<typeof manualLeadInputSchema>;
 
 export const publicLeadSchema = leadInputSchema;
 

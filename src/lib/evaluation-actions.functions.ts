@@ -83,7 +83,7 @@ async function readActions(
     .limit(1)
     .maybeSingle();
   if (intake.error) throw new Error("Could not check the original inquiry.");
-  const original = intake.data?.leads as unknown as
+  let original = intake.data?.leads as unknown as
     | {
         id: string;
         is_prelead: boolean;
@@ -92,6 +92,19 @@ async function readActions(
         estimated_value: number | null;
       }
     | undefined;
+  if (!original && target.kind === "household" && result.data.parcel_snapshot?.properties.key) {
+    const assigned = await admin
+      .from("leads")
+      .select("id,is_prelead,status,assigned_to,estimated_value")
+      .eq("org_id", orgId)
+      .eq("property_key", result.data.parcel_snapshot.properties.key)
+      .eq("property_unit", result.data.unit_key)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (assigned.error && assigned.error.code !== "42703")
+      throw new Error("Could not check the assigned household.");
+    if (assigned.data) original = assigned.data;
+  }
   let leadId = original && !original.is_prelead ? original.id : null;
   if (result.data.evaluation_lead_id) {
     const linked = await admin

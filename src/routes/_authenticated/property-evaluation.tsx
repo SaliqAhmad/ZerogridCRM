@@ -1,14 +1,16 @@
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { crmUuid } from "@/lib/validation";
 import { useEffect, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, Loader2, MapPin, Search } from "lucide-react";
+import { ArrowLeft, Search } from "lucide-react";
 import { z } from "zod";
 import { useWorkspace, StickyPageHeader } from "@/components/app/workspace";
 import { AutomaticEvaluation } from "@/components/app/automatic-evaluation";
 import { ParcelAssessor } from "@/components/app/parcel-assessor";
 import { EvaluationActions } from "@/components/app/evaluation-actions";
+import { PreLeadLoading } from "@/components/app/prelead-feedback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,7 +28,7 @@ const searchSchema = z.object({
   inquiry: crmUuid().optional(),
   parcel: z.coerce.number().int().positive().optional(),
   key: z.string().min(1).max(250).optional(),
-  from: z.enum(["properties", "inquiries", "evaluations"]).optional(),
+  from: z.enum(["properties", "inquiries", "evaluations", "assigned"]).optional(),
 });
 
 export const Route = createFileRoute("/_authenticated/property-evaluation")({
@@ -67,7 +69,58 @@ function PropertyEvaluationPage() {
     void client.invalidateQueries({ queryKey: ["property-evaluations", orgId] });
   };
   const record = query.data;
+  const returnView = search.from ?? "evaluations";
+  const returnLabel = {
+    properties: "Property explorer",
+    inquiries: "Incoming inquiries",
+    assigned: "Households",
+    evaluations: "Estimates",
+  }[returnView];
+  const returnRecord =
+    returnView === "inquiries" ? (search.inquiry ?? record?.inquiry?.id) : undefined;
   const p = record?.parcel?.properties;
+  const sourceRecords = (
+    <>
+      {record?.inquiry && (
+        <section className="space-y-2 rounded-xl border bg-card p-4">
+          <h2 className="font-semibold">Incoming inquiry</h2>
+          <p className="text-sm font-medium">{record.inquiry.name}</p>
+          <p className="text-sm text-muted-foreground">
+            {record.inquiry.address || "Address needed"}
+          </p>
+          {record.inquiry.email && <p className="break-words text-sm">{record.inquiry.email}</p>}
+          {record.inquiry.phone && <p className="text-sm">{record.inquiry.phone}</p>}
+          {record.inquiry.notes && (
+            <details className="text-sm">
+              <summary className="cursor-pointer font-medium">Inquiry notes</summary>
+              <p className="mt-2 whitespace-pre-wrap break-words">{record.inquiry.notes}</p>
+            </details>
+          )}
+        </section>
+      )}
+      {p && (
+        <details className="rounded-xl border bg-card p-4">
+          <summary className="cursor-pointer text-sm font-semibold">
+            Assessor details & source record
+          </summary>
+          <div className="mt-3">
+            <ParcelAssessor orgId={orgId} parcel={p} />
+          </div>
+        </details>
+      )}
+    </>
+  );
+  const parcelMatch = canGenerate && record?.inquiry && record.id && !record.householdId && (
+    <ParcelMatch
+      key={record.id}
+      orgId={orgId}
+      id={record.id}
+      address={record.inquiry.address}
+      current={record.parcel}
+      onSelect={(parcel) => updated({ parcel })}
+    />
+  );
+
   useEffect(() => {
     if (record && !record.parcel) setEvaluationPhase(null);
   }, [record]);
@@ -75,15 +128,18 @@ function PropertyEvaluationPage() {
     <div className="mx-auto max-w-screen-2xl space-y-5 px-4 py-5 sm:px-7">
       <StickyPageHeader className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
         <Button asChild size="sm" variant="ghost" className="-ml-2">
-          <Link to="/inbox" search={{ view: search.from ?? "evaluations" }}>
-            <ArrowLeft className="size-4" /> Pre-Leads
+          <Link
+            to="/inbox"
+            search={{ view: returnView, ...(returnRecord ? { record: returnRecord } : {}) }}
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" /> {returnLabel}
           </Link>
         </Button>
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
             Property estimation · preliminary
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
+          <h1 className="mt-1 break-words text-2xl font-semibold tracking-tight sm:text-3xl">
             {p?.address ||
               record?.inquiry?.address ||
               record?.inquiry?.name ||
@@ -101,6 +157,7 @@ function PropertyEvaluationPage() {
             orgId={orgId}
             id={(record.householdId ?? record.id)!}
             kind={record.householdId ? "household" : "intake"}
+            recordedOwner={p?.owner ?? ""}
           />
         )}
       </StickyPageHeader>
@@ -108,10 +165,11 @@ function PropertyEvaluationPage() {
         <p>You do not have permission to view property estimates.</p>
       ) : !locator ? (
         <p>Select a household in Property Explorer, Incoming inquiries, or Estimates.</p>
-      ) : query.isPending ? (
-        <p role="status" className="flex items-center gap-2 rounded-xl border bg-card p-5">
-          <Loader2 className="size-4 animate-spin" /> Loading property estimation…
-        </p>
+      ) : query.isPending || (query.isFetching && query.isError) ? (
+        <PreLeadLoading
+          title="Opening property estimate…"
+          paused={query.fetchStatus === "paused"}
+        />
       ) : query.isError ? (
         <div role="alert" className="space-y-3 rounded-xl border bg-card p-5">
           <p>{query.error.message}</p>
@@ -127,100 +185,47 @@ function PropertyEvaluationPage() {
         <>
           {record.parcel && evaluationPhase && (
             <div role="status" className="flex min-h-96 items-center justify-center gap-3">
-              <Loader2 className="size-6 animate-spin" />
+              <LoadingSpinner className="size-6" />
               <p>{evaluationPhase}</p>
             </div>
           )}
-          <div
-            className={`${record.parcel && evaluationPhase ? "hidden" : "grid"} items-start gap-5 lg:grid-cols-[minmax(0,1.85fr)_minmax(280px,1fr)]`}
-          >
-            <aside className="order-2 min-w-0 space-y-4" aria-label="Property and source records">
-              {record.inquiry && (
-                <section className="space-y-2 rounded-xl border bg-card p-4">
-                  <h2 className="font-semibold">Incoming inquiry</h2>
-                  <p className="text-sm font-medium">{record.inquiry.name}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {record.inquiry.address || "Address needed"}
-                  </p>
-                  {record.inquiry.email && (
-                    <p className="break-words text-sm">{record.inquiry.email}</p>
-                  )}
-                  {record.inquiry.phone && <p className="text-sm">{record.inquiry.phone}</p>}
-                  {record.inquiry.notes && (
-                    <details className="text-sm">
-                      <summary className="cursor-pointer font-medium">Inquiry notes</summary>
-                      <p className="mt-2 whitespace-pre-wrap break-words">{record.inquiry.notes}</p>
-                    </details>
+          <div className={record.parcel && evaluationPhase ? "hidden" : undefined}>
+            {record.parcel ? (
+              <AutomaticEvaluation
+                key={`${orgId}:${record.id ?? record.householdId}:${p?.key}`}
+                orgId={orgId}
+                parcel={record.parcel}
+                canGenerate={canGenerate}
+                {...(record.id ? { intakeId: record.id } : {})}
+                {...(record.householdId ? { householdId: record.householdId } : {})}
+                onPhase={setEvaluationPhase}
+                onSaved={(householdId) => updated({ householdId })}
+                parcelMatch={parcelMatch}
+                sourceRecords={sourceRecords}
+              />
+            ) : (
+              <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.85fr)_minmax(280px,1fr)]">
+                <section
+                  className="min-w-0 space-y-4 rounded-2xl border bg-card p-4 sm:p-6"
+                  aria-label="Heating estimate"
+                >
+                  {parcelMatch}
+                  {!canGenerate && (
+                    <p className="text-sm text-muted-foreground">
+                      This estimate is waiting for a confirmed parcel.
+                    </p>
                   )}
                 </section>
-              )}
-              {p && (
-                <section className="space-y-3 rounded-xl border bg-card p-4">
-                  <h2 className="flex items-center gap-2 font-semibold">
-                    <MapPin className="size-4" /> Property profile
-                  </h2>
-                  <dl className="grid grid-cols-2 gap-3 text-sm">
-                    <Fact label="Property type" value={p.useDescription || p.useCode} />
-                    <Fact label="Year built" value={p.yearBuilt?.toString()} />
-                    <Fact label="Assessment ID" value={p.propertyId} />
-                  </dl>
-                  <p className="text-xs text-muted-foreground">Source: MassGIS</p>
-                </section>
-              )}
-              {p && (
-                <details className="rounded-xl border bg-card p-4">
-                  <summary className="cursor-pointer text-sm font-semibold">
-                    Assessor details & source record
-                  </summary>
-                  <div className="mt-3">
-                    <ParcelAssessor orgId={orgId} parcel={p} />
-                  </div>
-                </details>
-              )}
-            </aside>
-            <section
-              className="order-1 min-w-0 space-y-4 rounded-2xl border bg-card p-4 sm:p-6"
-              aria-label="Heating estimate"
-            >
-              {canGenerate && record.inquiry && record.id && !record.householdId && (
-                <ParcelMatch
-                  key={record.id}
-                  orgId={orgId}
-                  id={record.id}
-                  address={record.inquiry.address}
-                  current={record.parcel}
-                  onSelect={(parcel) => updated({ parcel })}
-                />
-              )}
-              {record.parcel ? (
-                <AutomaticEvaluation
-                  key={`${orgId}:${record.id ?? record.householdId}:${p?.key}`}
-                  orgId={orgId}
-                  parcel={record.parcel}
-                  canGenerate={canGenerate}
-                  {...(record.id ? { intakeId: record.id } : {})}
-                  {...(record.householdId ? { householdId: record.householdId } : {})}
-                  onPhase={setEvaluationPhase}
-                  onSaved={(householdId) => updated({ householdId })}
-                />
-              ) : !canGenerate ? (
-                <p className="text-sm text-muted-foreground">
-                  This estimate is waiting for a confirmed parcel.
-                </p>
-              ) : null}
-            </section>
+                {record.inquiry && (
+                  <aside className="min-w-0" aria-label="Inquiry record">
+                    {sourceRecords}
+                  </aside>
+                )}
+              </div>
+            )}
           </div>
         </>
       ) : null}
-    </div>
-  );
-}
-
-function Fact({ label, value }: { label: string; value: string | undefined }) {
-  return (
-    <div>
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="font-medium">{value || "Unknown"}</dd>
     </div>
   );
 }

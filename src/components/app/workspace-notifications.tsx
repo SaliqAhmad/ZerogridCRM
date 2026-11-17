@@ -1,3 +1,4 @@
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -5,6 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Bell } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { openSupportConversation } from "@/lib/support-navigation";
 import {
   listWorkspaceNotifications,
   markWorkspaceNotificationsRead,
@@ -57,7 +59,8 @@ export function WorkspaceNotifications({
         item: { kind: item.kind, id: item.target_id },
       });
     setOpen(false);
-    if (item.kind === "mention")
+    if (item.kind === "support") openSupportConversation(orgId, item.target_id);
+    else if (item.kind === "mention")
       void navigate({
         to: "/chat",
         search: { ...(item.room_id ? { room: item.room_id } : {}), mentions: true },
@@ -115,8 +118,8 @@ export function WorkspaceNotifications({
           )}
         </div>
         {query.isPending && (
-          <p role="status" className="p-4 text-sm text-muted-foreground">
-            Loading notifications…
+          <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
+            <LoadingSpinner /> Loading notifications…
           </p>
         )}
         {query.isError && (

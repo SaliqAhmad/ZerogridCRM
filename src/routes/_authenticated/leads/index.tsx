@@ -9,13 +9,7 @@ import { Inbox, Clock, AlertTriangle, CheckCircle2 } from "lucide-react";
 
 import { listLeads, getInboxCount } from "@/lib/leads.functions";
 import { countLabel } from "@/lib/count-label";
-import {
-  LEADS_PAGE_SIZE,
-  LEAD_STATUSES,
-  SERVICE_TYPES,
-  type LeadStatus,
-  type ServiceType,
-} from "@/lib/schemas";
+import { LEADS_PAGE_SIZE, type LeadStatus } from "@/lib/schemas";
 import {
   DEFAULT_INSTALLATION_STAGES,
   DEFAULT_WORKFLOW_CONFIG,
@@ -75,21 +69,11 @@ function LeadsPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<LeadStatus | "all">("all");
-  const [serviceType, setServiceType] = useState<ServiceType | "all">("all");
   const [installationStage, setInstallationStage] = useState<string>("all");
   const [owner, setOwner] = useState<string>("all");
 
   const { data, isLoading, error } = useQuery({
-    queryKey: [
-      "leads",
-      activeOrg.org_id,
-      page,
-      search,
-      status,
-      serviceType,
-      installationStage,
-      owner,
-    ],
+    queryKey: ["leads", activeOrg.org_id, page, search, status, installationStage, owner],
     queryFn: () =>
       fetchLeads({
         data: {
@@ -97,7 +81,6 @@ function LeadsPage() {
           page,
           ...(search ? { search } : {}),
           ...(status !== "all" ? { status } : {}),
-          ...(serviceType !== "all" ? { serviceType } : {}),
           ...(installationStage !== "all" ? { installationStage } : {}),
           ...(owner !== "all" ? { owner } : {}),
         },
@@ -111,7 +94,6 @@ function LeadsPage() {
     page,
     search,
     status,
-    serviceType,
     installationStage,
     owner,
   ]);
@@ -144,7 +126,6 @@ function LeadsPage() {
               filters={{
                 ...(search ? { search } : {}),
                 ...(status !== "all" ? { status } : {}),
-                ...(serviceType !== "all" ? { serviceType } : {}),
                 ...(installationStage !== "all" ? { installationStage } : {}),
                 ...(owner !== "all" ? { owner } : {}),
               }}
@@ -232,34 +213,9 @@ function LeadsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All statuses</SelectItem>
-                  {leadStatuses && leadStatuses.length > 0
-                    ? leadStatuses.map((s) => (
-                        <SelectItem key={s.id} value={s.id}>
-                          {s.name}
-                        </SelectItem>
-                      ))
-                    : LEAD_STATUSES.map((s) => (
-                        <SelectItem key={s} value={s} className="capitalize">
-                          {s}
-                        </SelectItem>
-                      ))}
-                </SelectContent>
-              </Select>
-              <Select
-                value={serviceType}
-                onValueChange={(v) => {
-                  setServiceType(v as ServiceType | "all");
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger className="w-full sm:w-40">
-                  <SelectValue placeholder="Service" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All services</SelectItem>
-                  {SERVICE_TYPES.map((s) => (
-                    <SelectItem key={s} value={s} className="capitalize">
-                      {s}
+                  {(["qualified", "quoted", "won", "lost"] as const).map((value) => (
+                    <SelectItem key={value} value={value} className="capitalize">
+                      {value}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -330,11 +286,7 @@ function LeadsPage() {
                 }
               />
             ) : total === 0 &&
-              (search ||
-                status !== "all" ||
-                serviceType !== "all" ||
-                installationStage !== "all" ||
-                owner !== "all") ? (
+              (search || status !== "all" || installationStage !== "all" || owner !== "all") ? (
               <EmptyState
                 title="No leads match your filters"
                 description="Try a different search or clear the filters."
@@ -344,7 +296,6 @@ function LeadsPage() {
                     onClick={() => {
                       setSearch("");
                       setStatus("all");
-                      setServiceType("all");
                       setInstallationStage("all");
                       setOwner("all");
                       setPage(1);
@@ -385,7 +336,6 @@ function LeadsPage() {
                         )}
                         <TableHead>Name</TableHead>
                         <TableHead>Contact</TableHead>
-                        <TableHead>Service</TableHead>
                         <TableHead>Status</TableHead>
                         <TableHead>Installation Stage</TableHead>
                         <TableHead>Deadline / Schedule</TableHead>
@@ -475,9 +425,6 @@ function LeadsPage() {
                                 "—"
                               )}
                             </TableCell>
-                            <TableCell className="capitalize text-xs">
-                              {lead.service_type}
-                            </TableCell>
                             <TableCell>
                               <StatusBadge
                                 status={lead.status}
@@ -529,7 +476,7 @@ function LeadsPage() {
                               ) : stageObj?.isTerminal ? (
                                 <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
                                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                                  Installed
+                                  {lead.status === "won" ? "Installed" : "Awaiting completion"}
                                 </span>
                               ) : (
                                 <span className="text-xs text-muted-foreground">—</span>

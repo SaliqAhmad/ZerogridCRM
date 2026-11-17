@@ -6,7 +6,7 @@ import { estimateSchemaUnavailable } from "./household-estimates.server";
 import { getUserRoleAndPermissions } from "./roles.server";
 
 const org = z.object({ orgId: crmUuid() });
-const kinds = ["task", "lead", "mention"] as const;
+const kinds = ["task", "lead", "mention", "support"] as const;
 export type WorkspaceNotification = {
   kind: (typeof kinds)[number];
   target_id: string;
@@ -27,7 +27,7 @@ export const listWorkspaceNotifications = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     const { orgId, page } = data;
     const { permissions } = await getUserRoleAndPermissions(supabase, orgId, userId, true);
-    const visible = permissions.includes("leads.view") ? kinds : ["task", "mention"];
+    const visible = permissions.includes("leads.view") ? kinds : ["task", "mention", "support"];
     const through = new Date().toISOString();
     const [feed, count] = await Promise.all([
       supabase
@@ -100,7 +100,7 @@ export const markWorkspaceNotificationsRead = createServerFn({ method: "POST" })
       .eq("user_id", userId)
       .is("read_at", null)
       .lte("occurred_at", through);
-    if (!canReadLeads) other = other.eq("kind", "mention");
+    if (!canReadLeads) other = other.in("kind", ["mention", "support"]);
     if (item?.kind === "task") task = task.eq("task_id", item.id);
     if (item && item.kind !== "task") other = other.eq("kind", item.kind).eq("target_id", item.id);
     const results = await Promise.all([

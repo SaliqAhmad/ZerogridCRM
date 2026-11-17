@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { workflowCompletionStages } from "./workflow";
 import {
   partnerStageLabels,
   installationAssignmentSchema,
@@ -25,6 +26,8 @@ export type LeadWorkflowRecord = {
   stage_updated_at: string;
   stage_due_date: string | null;
   stage_history: StageHistoryItem[];
+  stage_evidence?: Record<string, { reference: string; recordedAt: string }>;
+  completed_at?: string;
 };
 
 /** Changes operational assignments without resetting stage, deadlines or history. */
@@ -218,6 +221,8 @@ export async function updateLeadWorkflow(params: {
   stageDueDate?: string | null;
   notes?: string;
   canManageRestricted?: boolean;
+  evidence?: Record<string, string>;
+  complete?: boolean;
 }): Promise<LeadWorkflowRecord> {
   const { admin, orgId, leadId, stageId, stageName, stageDueDate, notes } = params;
 
@@ -259,6 +264,27 @@ export async function updateLeadWorkflow(params: {
   }
 
   const now = new Date().toISOString();
+  const evidence = { ...current.stage_evidence };
+  if (params.canManageRestricted !== undefined && stageId) {
+    if (params.complete && (!definition?.isTerminal || stageId !== current.installation_stage))
+      throw new Error("Reach the final stage before completing the workflow.");
+    const currentIndex = stages.findIndex((stage) => stage.id === current.installation_stage);
+    const targetIndex = stages.findIndex((stage) => stage.id === stageId);
+    if (targetIndex > currentIndex + 1 && !notes?.trim())
+      throw new Error("Record why you are skipping stages.");
+    for (const stage of workflowCompletionStages(
+      stages,
+      current.installation_stage,
+      stageId,
+      Boolean(params.complete),
+    )) {
+      if (params.evidence?.[stage.id])
+        evidence[stage.id] = { reference: params.evidence[stage.id]!, recordedAt: now };
+      if (!evidence[stage.id]) throw new Error(`Record completion details for ${stage.name}.`);
+      if (stage.id === "scheduling" && !current.installer)
+        throw new Error("Assign an installer before completing Scheduling.");
+    }
+  }
   const nextHistory = [...current.stage_history];
 
   if (stageId && stageId !== current.installation_stage) {
@@ -285,6 +311,12 @@ export async function updateLeadWorkflow(params: {
       ...(notes ? { notes } : {}),
     });
   }
+  if (params.complete) {
+    const index = nextHistory.length - 1;
+    const entry = nextHistory[index];
+    if (entry?.stageId === current.installation_stage && !entry.completedAt)
+      nextHistory[index] = { ...entry, completedAt: now };
+  }
 
   const updatedRecord: LeadWorkflowRecord = {
     ...current,
@@ -293,8 +325,27 @@ export async function updateLeadWorkflow(params: {
       stageId && stageId !== current.installation_stage ? now : current.stage_updated_at,
     stage_due_date: stageDueDate !== undefined ? stageDueDate : current.stage_due_date,
     stage_history: nextHistory,
+    ...(Object.keys(evidence).length ? { stage_evidence: evidence } : {}),
+    ...(params.complete && !current.completed_at ? { completed_at: now } : {}),
   };
 
+  if (params.complete) {
+    const { error } = await admin.rpc("complete_workspace_installation", {
+      p_org: orgId,
+      p_lead: leadId,
+      p_expected: current,
+      p_next: updatedRecord,
+      p_config: theme["workflow_config"] ?? null,
+    });
+    if (error?.code === "PGRST202")
+      throw new Error("Apply migration 0032 to complete installations.");
+    if (error?.code === "40001") throw new Error("The workflow changed. Refresh and try again.");
+    if (error)
+      throw new Error(
+        "The installation could not be completed. Check that the lead is still active.",
+      );
+    return updatedRecord;
+  }
   await saveWorkflowSection(
     admin,
     orgId,

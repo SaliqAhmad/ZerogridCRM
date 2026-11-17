@@ -25,6 +25,11 @@ export const PARCEL_COLORS = {
   industrial: "#a697c7",
   other: "#91a7b1",
 };
+export const PARCEL_ESTIMATE_STYLES = {
+  estimated: { label: "Estimate saved", color: "#167dad", outline: "Blue dashed outline" },
+  updated: { label: "Estimate recalculated", color: "#8850b4", outline: "Purple dashed outline" },
+} as const;
+export type ParcelEstimateState = keyof typeof PARCEL_ESTIMATE_STYLES;
 export const boundsSchema = z
   .tuple([
     z.number().min(-73.6).max(-69.8),
@@ -192,11 +197,8 @@ export function parcelCategory(code: string): Exclude<ParcelCategory, "all"> {
   return "other";
 }
 const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
-export function buildParcelParams(
-  input: ParcelQuery,
-  municipality?: { townId: number; bounds: [number, number, number, number] },
-): URLSearchParams {
-  const p = new URLSearchParams({
+export function parcelQueryParams() {
+  return new URLSearchParams({
     f: "geojson",
     outSR: "4326",
     returnGeometry: "true",
@@ -205,6 +207,12 @@ export function buildParcelParams(
     resultRecordCount: String(PARCEL_LIMIT),
     orderByFields: "OBJECTID ASC",
   });
+}
+export function buildParcelParams(
+  input: ParcelQuery,
+  municipality?: { townId: number; bounds: [number, number, number, number] },
+): URLSearchParams {
+  const p = parcelQueryParams();
   let where = "1=1";
   if (input.mode === "viewport") {
     p.set("geometry", input.bounds.join(","));

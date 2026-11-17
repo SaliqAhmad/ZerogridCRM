@@ -1,13 +1,15 @@
+import { PendingLabel, PreLeadLoading } from "@/components/app/prelead-feedback";
 import {
   SalesPerformance,
   AssignHouseholds,
   AssignedHouseholds,
 } from "@/components/app/household-sales";
 import { getLeadConversionPreview } from "@/lib/leads.functions";
+import { assignmentNavigationSchema, type AssignmentNavigation } from "@/lib/assignment-navigation";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   Inbox as InboxIcon,
@@ -22,10 +24,13 @@ import {
   Search,
   UserCheck,
   Building,
+  Calculator,
   Map,
 } from "lucide-react";
 
 import { PropertyEvaluationList } from "@/components/app/property-evaluation-list";
+import { ArchivedLeads } from "@/components/app/archived-leads";
+import { BulkActions } from "@/components/app/bulk-actions";
 import {
   getInboxCount,
   listLeads,
@@ -43,7 +48,7 @@ import {
   DEFAULT_WORKFLOW_CONFIG,
 } from "@/lib/workflow";
 import { countLabel } from "@/lib/count-label";
-import { LEADS_PAGE_SIZE, LEAD_STATUSES, type LeadStatus } from "@/lib/schemas";
+import { LEADS_PAGE_SIZE } from "@/lib/schemas";
 import {
   useWorkspace,
   EmptyState,
@@ -99,9 +104,16 @@ export const Route = createFileRoute("/_authenticated/inbox")({
     view?: "properties" | "inquiries" | "evaluations" | "assigned" | "performance";
     record?: string;
     owner?: string;
+    householdSearch?: string;
+    householdStatus?: NonNullable<AssignmentNavigation["status"]>;
   } => {
     const view = search["view"];
     const record = search["record"];
+    const filter = assignmentNavigationSchema.safeParse({
+      owner: "mine",
+      search: search["householdSearch"],
+      status: search["householdStatus"],
+    });
     return {
       ...(typeof search["owner"] === "string" &&
       /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(search["owner"])
@@ -117,6 +129,8 @@ export const Route = createFileRoute("/_authenticated/inbox")({
       ...(typeof record === "string" && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(record)
         ? { record }
         : {}),
+      ...(filter.success && filter.data.search ? { householdSearch: filter.data.search } : {}),
+      ...(filter.success && filter.data.status ? { householdStatus: filter.data.status } : {}),
     };
   },
   component: PreLeadsPage,
@@ -127,14 +141,15 @@ type InboxTab = "pending" | "archived" | "all";
 const PropertyExplorer = lazy(() => import("@/components/app/property-explorer"));
 
 function PreLeadsPage() {
-  const { activeOrg, hasPermission } = useWorkspace();
+  const { activeOrg, hasPermission, isAdmin } = useWorkspace();
   const {
-    view = activeOrg.role === "admin" || activeOrg.custom_role === "manager"
-      ? "properties"
-      : "assigned",
+    view = isAdmin || activeOrg.custom_role === "manager" ? "properties" : "assigned",
     record,
     owner,
+    householdSearch,
+    householdStatus,
   } = Route.useSearch();
+  const management = isAdmin || activeOrg.custom_role === "manager";
   const canView = hasPermission("inbox.view");
   const canViewEvaluations = hasPermission("proposals.view");
   const orgId = activeOrg.org_id;
@@ -163,17 +178,37 @@ function PreLeadsPage() {
     <div
       className={
         view === "properties"
-          ? "flex min-h-[720px] flex-col md:h-[calc(100dvh-4rem)] md:min-h-[580px]"
+          ? "flex min-h-[720px] flex-col md:h-[calc(100dvh-4rem)] md:min-h-[620px]"
           : ""
       }
     >
       <StickyPageHeader className="shrink-0 px-3 pt-3 md:px-5">
         <h1 className="text-xl font-semibold tracking-tight">Pre-Leads</h1>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {view === "properties"
+            ? "Find a property to assign to Sales or prepare an estimate."
+            : view === "inquiries"
+              ? "Review incoming requests, assign a salesperson, or prepare an estimate."
+              : view === "assigned"
+                ? management
+                  ? "Review the households your team is working on."
+                  : "Pick up outreach and estimates for the households assigned to you."
+                : view === "evaluations"
+                  ? "Reopen or manage saved property estimates."
+                  : "Review your team’s household outreach."}
+        </p>
         <nav
-          className="mt-2 flex gap-x-2 overflow-x-auto border-b border-border sm:gap-x-5"
+          className="mt-2 flex flex-wrap gap-x-2 border-b border-border sm:gap-x-5"
           aria-label="Pre-Leads workspace"
         >
-          <PreLeadsNavLink view="assigned" current={view} label="Households" icon={UserCheck} />
+          {!management && (
+            <PreLeadsNavLink
+              view="assigned"
+              current={view}
+              label="My households"
+              icon={UserCheck}
+            />
+          )}
           <PreLeadsNavLink view="properties" current={view} label="Property explorer" icon={Map} />
           <PreLeadsNavLink
             view="inquiries"
@@ -183,13 +218,8 @@ function PreLeadsPage() {
             count={inquiries.data?.count}
             countLabel="Awaiting review"
           />
-          {(activeOrg.role === "admin" || activeOrg.custom_role === "manager") && (
-            <PreLeadsNavLink
-              view="performance"
-              current={view}
-              label="Performance"
-              icon={ClipboardList}
-            />
+          {management && (
+            <PreLeadsNavLink view="assigned" current={view} label="Households" icon={UserCheck} />
           )}
           {canViewEvaluations && (
             <PreLeadsNavLink
@@ -201,6 +231,14 @@ function PreLeadsPage() {
               countLabel="Active estimates"
             />
           )}
+          {management && (
+            <PreLeadsNavLink
+              view="performance"
+              current={view}
+              label="Performance"
+              icon={ClipboardList}
+            />
+          )}
         </nav>
       </StickyPageHeader>
       {view === "performance" ? (
@@ -208,12 +246,17 @@ function PreLeadsPage() {
           <SalesPerformance full />
         </div>
       ) : view === "assigned" ? (
-        <AssignedHouseholds key={`${orgId}:${owner ?? "all"}`} initialOwner={owner} />
+        <AssignedHouseholds
+          key={`${orgId}:${owner ?? "all"}:${householdSearch ?? ""}:${householdStatus ?? ""}`}
+          initialOwner={owner}
+          initialSearch={householdSearch}
+          initialStatus={householdStatus}
+        />
       ) : view === "properties" ? (
         <Suspense
           fallback={
-            <div role="status" className="p-8 text-sm text-muted-foreground">
-              Loading property explorer…
+            <div className="p-4">
+              <PreLeadLoading title="Loading Property Explorer…" />
             </div>
           }
         >
@@ -319,11 +362,12 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
   const [tab, setTab] = useState<InboxTab>(initialRecord ? "all" : "pending");
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [showDeleted, setShowDeleted] = useState(false);
+  const canDelete = hasPermission("inbox.view") && hasPermission("leads.delete");
 
   // Dialog states
   const [qualifyLead, setQualifyLead] = useState<Lead | null>(null);
-  const [targetStatus, setTargetStatus] =
-    useState<Exclude<LeadStatus, "new" | "lost">>("qualified");
   const [workflowType, setWorkflowType] = useState<WorkflowType | "">("general_rebates");
   const [assignedTo, setAssignedTo] = useState<string>("");
   const readConversionPreview = useServerFn(getLeadConversionPreview);
@@ -338,22 +382,24 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
   const [rejectLead, setRejectLead] = useState<Lead | null>(null);
   const [rejectReason, setRejectReason] = useState<string>("Spam / Unqualified");
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["inbox-leads", activeOrg.org_id, tab, page, search, initialRecord],
-    queryFn: () =>
-      fetchLeads({
-        data: {
-          orgId: activeOrg.org_id,
-          page,
-          mode: "inbox",
-          inboxTab: tab,
-          ...(initialRecord ? { record: initialRecord } : {}),
-          ...(search ? { search } : {}),
-        },
-      }),
-    staleTime: 60_000,
-    placeholderData: keepPreviousData,
-  });
+  const { data, isLoading, isError, isFetching, isPlaceholderData, fetchStatus, refetch } =
+    useQuery({
+      queryKey: ["inbox-leads", activeOrg.org_id, tab, page, search, initialRecord],
+      queryFn: () =>
+        fetchLeads({
+          data: {
+            orgId: activeOrg.org_id,
+            page,
+            mode: "inbox",
+            inboxTab: tab,
+            ...(initialRecord ? { record: initialRecord } : {}),
+            ...(search ? { search } : {}),
+          },
+        }),
+      staleTime: 60_000,
+      placeholderData: keepPreviousData,
+      enabled: !(canDelete && showDeleted),
+    });
 
   const qualifyMutation = useMutation({
     mutationFn: () =>
@@ -361,7 +407,6 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
         data: {
           orgId: activeOrg.org_id,
           leadId: qualifyLead!.id,
-          status: targetStatus,
           workflowType: workflowType as WorkflowType,
           assignedTo,
           notes: qualifyNote.trim() || undefined,
@@ -399,13 +444,45 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
 
   const total = data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / LEADS_PAGE_SIZE));
+  const visibleIds = isPlaceholderData || isError ? [] : (data?.leads.map(({ id }) => id) ?? []);
+  const selectedIds = visibleIds.filter((id) => selected.includes(id));
+  const selectAll = visibleIds.length > 0 && selectedIds.length === visibleIds.length;
+
+  useEffect(() => {
+    if (data && !isPlaceholderData && page > pageCount) {
+      setSelected([]);
+      setPage(pageCount);
+    }
+  }, [data, isPlaceholderData, page, pageCount]);
+
+  if (canDelete && showDeleted)
+    return (
+      <div className="mx-auto max-w-7xl px-3 pt-4 md:px-5">
+        <Button size="sm" variant="outline" onClick={() => setShowDeleted(false)}>
+          Back to incoming inquiries
+        </Button>
+        <ArchivedLeads orgId={activeOrg.org_id} preleads />
+      </div>
+    );
 
   return (
     <>
-      <div className="mx-auto max-w-7xl space-y-4 px-3 pb-8 pt-4 md:px-5">
+      <section className="mx-auto max-w-7xl space-y-4 px-3 pb-8 pt-4 md:px-5">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">Incoming inquiries</h2>
           <div className="flex flex-wrap gap-2">
+            {canDelete && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setSelected([]);
+                  setShowDeleted(true);
+                }}
+              >
+                Deleted inquiries
+              </Button>
+            )}
             <ExportLeadsButton
               orgId={activeOrg.org_id}
               buttonLabel="Export Pre-Leads"
@@ -451,6 +528,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                   onClick={() => {
                     setTab(t.id as InboxTab);
                     setPage(1);
+                    setSelected([]);
                   }}
                   className={`inline-flex min-h-9 items-center gap-2 rounded-md px-2.5 py-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
                     isActive
@@ -483,6 +561,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
               onChange={(e) => {
                 setSearch(e.target.value);
                 setPage(1);
+                setSelected([]);
               }}
               className="h-9 pl-9 text-xs"
             />
@@ -490,7 +569,14 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
         </div>
 
         {/* Content List */}
-        {isError ? (
+        {fetchStatus === "paused" && !data ? (
+          <PreLeadLoading title="Loading incoming inquiries…" paused />
+        ) : isLoading || (isFetching && isError) ? (
+          <div className="space-y-3">
+            <PreLeadLoading title="Loading incoming inquiries…" compact />
+            <ListSkeleton rows={4} />
+          </div>
+        ) : isError ? (
           <EmptyState
             title="Could not load inquiries"
             description="Try loading the inquiry list again."
@@ -500,7 +586,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
               </Button>
             }
           />
-        ) : isLoading || !data ? (
+        ) : !data ? (
           <ListSkeleton rows={4} />
         ) : data.leads.length === 0 ? (
           <EmptyState
@@ -538,6 +624,29 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
           />
         ) : (
           <div className="space-y-4">
+            {canDelete && (
+              <>
+                <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 text-sm">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-primary"
+                    checked={selectAll}
+                    disabled={!visibleIds.length}
+                    ref={(element) => {
+                      if (element) element.indeterminate = !selectAll && selectedIds.length > 0;
+                    }}
+                    onChange={(event) => setSelected(event.target.checked ? visibleIds : [])}
+                  />
+                  Select this page
+                </label>
+                <BulkActions
+                  orgId={activeOrg.org_id}
+                  targets={selectedIds.map((id) => ({ kind: "inquiry", id }))}
+                  actions={["archive"]}
+                  onDone={() => setSelected([])}
+                />
+              </>
+            )}
             {data.leads.map((lead) => {
               const { tags, text } = parseInquiryDetails(lead.notes);
               const isPending = lead.status !== "lost";
@@ -552,6 +661,23 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                     {/* Customer Info & Summary */}
                     <div className="space-y-3 flex-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2.5">
+                        {canDelete && (
+                          <label className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border hover:bg-muted">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select inquiry from ${lead.name}`}
+                              className="size-4 accent-primary"
+                              checked={selectedIds.includes(lead.id)}
+                              disabled={isPlaceholderData}
+                              onChange={(event) => {
+                                const checked = event.target.checked;
+                                setSelected((ids) =>
+                                  checked ? [...ids, lead.id] : ids.filter((id) => id !== lead.id),
+                                );
+                              }}
+                            />
+                          </label>
+                        )}
                         <Link
                           to="/leads/$leadId"
                           params={{ leadId: lead.id }}
@@ -593,6 +719,20 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                           {formatDate(lead.created_at)}
                         </span>
                       </div>
+
+                      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <UserCheck className="size-4" aria-hidden="true" />
+                        {lead.assigned_to ? (
+                          <>
+                            Sales owner:{" "}
+                            <strong className="text-foreground">
+                              {memberName(members, lead.assigned_to) || "Assigned team member"}
+                            </strong>
+                          </>
+                        ) : (
+                          "No salesperson assigned"
+                        )}
+                      </p>
 
                       {/* Direct Contacts */}
                       <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
@@ -647,19 +787,30 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                       )}
                     </div>
 
-                    {/* Actions Panel */}
-                    <div className="flex lg:flex-col items-center lg:items-end gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-border">
-                      <AssignHouseholds leadIds={[lead.id]} />
+                    <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 lg:max-w-64 lg:justify-end lg:border-t-0 lg:pt-0">
+                      {isPending && (
+                        <AssignHouseholds
+                          leadIds={[lead.id]}
+                          address={lead.address || lead.name}
+                          label={lead.assigned_to ? "Change Sales owner" : "Assign to Sales"}
+                          primary={!lead.assigned_to}
+                        />
+                      )}
                       {isPending &&
                         hasPermission("inbox.qualify") &&
                         hasPermission("proposals.view") &&
                         hasPermission("proposals.create") && (
-                          <Button size="sm" variant="outline" asChild>
+                          <Button
+                            size="sm"
+                            variant={lead.assigned_to ? "default" : "outline"}
+                            className="min-h-11"
+                            asChild
+                          >
                             <Link
                               to="/property-evaluation"
                               search={{ inquiry: lead.id, from: "inquiries" }}
                             >
-                              Estimate property
+                              <Calculator className="size-4" aria-hidden="true" /> Estimate property
                             </Link>
                           </Button>
                         )}
@@ -669,21 +820,21 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                             size="sm"
                             onClick={() => {
                               setQualifyLead(lead);
-                              setTargetStatus("qualified");
                               setWorkflowType("general_rebates");
                               setAssignedTo(lead.assigned_to || "");
                             }}
-                            className="h-8 gap-1.5 bg-sidebar text-white hover:bg-[#153825] cursor-pointer"
+                            variant="outline"
+                            className="min-h-11 gap-1.5"
                           >
-                            <CheckCircle2 className="h-3.5 w-3.5 text-[#c6f279]" />
-                            <span>Qualify & Move</span>
+                            <CheckCircle2 className="size-4" aria-hidden="true" />
+                            <span>Move to Leads</span>
                           </Button>
 
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => setRejectLead(lead)}
-                            className="h-8 gap-1 text-muted-foreground hover:text-destructive hover:border-destructive/40 cursor-pointer"
+                            className="min-h-11 gap-1 text-muted-foreground hover:text-destructive"
                           >
                             <XCircle className="h-3.5 w-3.5" />
                             <span>Reject</span>
@@ -710,14 +861,17 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
         {pageCount > 1 && (
           <div className="flex items-center justify-between border-t border-border pt-4 text-xs text-muted-foreground">
             <div>
-              Page {page} of {pageCount} ({total} {countLabel(total, "inquiry")})
+              Page {page} of {pageCount} ({total} {countLabel(total, "inquiry", "inquiries")})
             </div>
             <div className="flex gap-2">
               <Button
                 variant="outline"
                 size="sm"
                 disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                onClick={() => {
+                  setSelected([]);
+                  setPage((p) => Math.max(1, p - 1));
+                }}
               >
                 Previous
               </Button>
@@ -725,14 +879,17 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                 variant="outline"
                 size="sm"
                 disabled={page >= pageCount}
-                onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+                onClick={() => {
+                  setSelected([]);
+                  setPage((p) => Math.min(pageCount, p + 1));
+                }}
               >
                 Next
               </Button>
             </div>
           </div>
         )}
-      </div>
+      </section>
 
       {/* Qualify & Move Dialog */}
       <Dialog open={!!qualifyLead} onOpenChange={(open) => !open && setQualifyLead(null)}>
@@ -776,50 +933,9 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                 </p>
               )}
             </div>
-            {/* Sales status remains separate from installation stages. */}
-            <div className="space-y-1.5">
-              <Label htmlFor="target-status">Initial sales status</Label>
-              <Select
-                value={targetStatus}
-                onValueChange={(val) => setTargetStatus(val as typeof targetStatus)}
-              >
-                <SelectTrigger id="target-status">
-                  <SelectValue placeholder="Select pipeline stage" />
-                </SelectTrigger>
-                <SelectContent>
-                  {data?.config?.leadStatuses && data.config.leadStatuses.length > 0 ? (
-                    data.config.leadStatuses
-                      .filter(
-                        (s) =>
-                          s.isActive && ["contacted", "qualified", "quoted", "won"].includes(s.id),
-                      )
-                      .map((s) => (
-                        <SelectItem key={s.id} value={s.id}>
-                          <div className="flex items-center gap-2">
-                            <Badge
-                              variant="outline"
-                              className={cn("text-[10px] py-0 border", s.color)}
-                            >
-                              {s.name}
-                            </Badge>
-                            {s.description && (
-                              <span className="text-xs text-muted-foreground truncate max-w-[200px]">
-                                — {s.description}
-                              </span>
-                            )}
-                          </div>
-                        </SelectItem>
-                      ))
-                  ) : (
-                    <>
-                      <SelectItem value="qualified">Qualified (Ready for Quote)</SelectItem>
-                      <SelectItem value="contacted">Contacted (Outreach in progress)</SelectItem>
-                      <SelectItem value="quoted">Quoted (Proposal prepared)</SelectItem>
-                    </>
-                  )}
-                </SelectContent>
-              </Select>
-            </div>
+            <p className="text-sm text-muted-foreground">
+              This inquiry will enter Leads as Qualified.
+            </p>
 
             {/* Owner Assignment */}
             <div className="space-y-1.5">
@@ -894,7 +1010,9 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
               }
               className="bg-sidebar text-white hover:bg-[#153825]"
             >
-              {qualifyMutation.isPending ? "Moving…" : "Qualify & Move to Pipeline"}
+              <PendingLabel pending={qualifyMutation.isPending} label="Moving to Leads…">
+                Qualify &amp; Move to Pipeline
+              </PendingLabel>
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -943,7 +1061,9 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
               onClick={() => rejectMutation.mutate()}
               disabled={rejectMutation.isPending}
             >
-              {rejectMutation.isPending ? "Archiving…" : "Archive Inquiry"}
+              <PendingLabel pending={rejectMutation.isPending} label="Archiving…">
+                Archive Inquiry
+              </PendingLabel>
             </Button>
           </DialogFooter>
         </DialogContent>

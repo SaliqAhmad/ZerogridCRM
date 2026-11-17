@@ -1,7 +1,8 @@
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Loader2, MapPin, X } from "lucide-react";
+import { MapPin, X } from "lucide-react";
 import { suggestParcelAddresses } from "@/lib/parcels.functions";
 import type { AddressSuggestion } from "@/lib/parcels";
 import { Input } from "@/components/ui/input";
@@ -26,6 +27,7 @@ export function ParcelAddressSearch({
   const fetchSuggestions = useServerFn(suggestParcelAddresses);
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
+  const activeOption = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [debounced, setDebounced] = useState({ text: "", town: "" });
@@ -45,6 +47,9 @@ export function ParcelAddressSearch({
   });
   const items = eligible ? (suggestions.data ?? []) : [];
   const expanded = open && eligible && items.length > 0;
+  useEffect(() => {
+    if (expanded && active >= 0) activeOption.current?.scrollIntoView({ block: "nearest" });
+  }, [active, expanded]);
   const pick = (suggestion: AddressSuggestion) => {
     setOpen(false);
     setActive(-1);
@@ -66,14 +71,14 @@ export function ParcelAddressSearch({
         role="combobox"
         aria-autocomplete="list"
         aria-expanded={expanded}
-        aria-controls={listId}
+        aria-controls={expanded ? listId : undefined}
         aria-activedescendant={
           expanded && active >= 0 && items[active] ? `${listId}-${active}` : undefined
         }
         aria-invalid={invalid}
         aria-describedby={[`${listId}-hint`, descriptionId].filter(Boolean).join(" ")}
         autoComplete="off"
-        className="h-10 pr-10"
+        className={value ? "h-11 pr-11" : "h-11"}
         value={value}
         required
         minLength={2}
@@ -97,7 +102,7 @@ export function ParcelAddressSearch({
           } else if (e.key === "Enter" && expanded && items[active]) {
             e.preventDefault();
             pick(items[active]!);
-          } else if (e.key === "Escape") {
+          } else if (e.key === "Escape" && open) {
             e.preventDefault();
             setOpen(false);
             setActive(-1);
@@ -114,7 +119,7 @@ export function ParcelAddressSearch({
         <button
           type="button"
           aria-label="Clear address search"
-          className="absolute right-1 top-1 flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          className="absolute right-0 top-0 flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           onClick={() => {
             onChange("");
             setOpen(false);
@@ -142,13 +147,14 @@ export function ParcelAddressSearch({
                 <li key={item.magicKey} role="none">
                   <button
                     id={`${listId}-${i}`}
+                    ref={active === i ? activeOption : undefined}
                     role="option"
                     aria-selected={active === i}
                     type="button"
                     tabIndex={-1}
                     onPointerDown={(e) => e.preventDefault()}
                     onClick={() => pick(item)}
-                    className={`flex w-full items-start gap-2 px-3 py-2.5 text-left text-xs ${active === i ? "bg-muted text-foreground" : "hover:bg-muted/60"}`}
+                    className={`flex min-h-11 w-full items-start gap-2 px-3 py-2.5 text-left text-sm ${active === i ? "bg-muted text-foreground" : "hover:bg-muted/60"}`}
                   >
                     <MapPin className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
                     <span className="break-words">{item.text}</span>
@@ -162,13 +168,13 @@ export function ParcelAddressSearch({
               role="status"
               className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground"
             >
-              <Loader2 className="size-3 animate-spin" />
+              <LoadingSpinner className="size-3" />
               Finding addresses…
             </p>
           )}
           {eligible && suggestions.isError && (
             <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
-              Suggestions unavailable. Enter the full address and choose Find property.
+              Suggestions unavailable. Enter the full address and choose Search.
             </p>
           )}
           {eligible && suggestions.isSuccess && !suggestions.isFetching && items.length === 0 && (

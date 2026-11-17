@@ -153,10 +153,11 @@ export const openPropertyEvaluation = createServerFn({ method: "POST" })
         throw new Error("This incoming inquiry is unavailable.");
       let parcel =
         locator.kind === "parcel" ? await verifiedParcel(locator.objectId, locator.key) : null;
+      let assignedUnit: string | undefined;
       if (locator.kind === "inquiry") {
         const { data: linked } = await context.supabase
           .from("leads")
-          .select("property_key")
+          .select("property_key,property_unit")
           .eq("org_id", orgId)
           .eq("id", locator.id)
           .maybeSingle();
@@ -168,6 +169,11 @@ export const openPropertyEvaluation = createServerFn({ method: "POST" })
             .eq("parcel_key", linked.property_key)
             .maybeSingle();
           parcel = (source?.snapshot as ParcelFeature | null) ?? null;
+          if (
+            parcel?.properties.key === linked.property_key &&
+            linked.property_unit?.startsWith("unit:")
+          )
+            assignedUnit = linked.property_unit;
         }
       }
       if (parcel) {
@@ -184,7 +190,7 @@ export const openPropertyEvaluation = createServerFn({ method: "POST" })
           .select("id")
           .eq("org_id", orgId)
           .eq("parcel_key", parcel.properties.key!)
-          .eq("unit_key", automaticHousehold(parcel.properties).key)
+          .eq("unit_key", assignedUnit ?? automaticHousehold(parcel.properties).key)
           .gt("latest_version", 0)
           .limit(2);
         if (prior.error) throw new Error("Could not check existing estimates.");
@@ -193,7 +199,7 @@ export const openPropertyEvaluation = createServerFn({ method: "POST" })
             id: null,
             householdId: prior.data[0]!.id as string,
             parcel,
-            inquiry: null,
+            inquiry,
             unavailable: false,
           };
       }

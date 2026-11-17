@@ -1,15 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { PropertyEstimateSummary } from "./property-estimate-summary";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import {
-  Loader2,
-  RotateCw,
-  Sparkles,
-  Wallet,
-  TrendingUp,
-  CircleHelp,
-  CheckCircle2,
-} from "lucide-react";
+import { RotateCw, Sparkles, Wallet, TrendingUp, CircleHelp, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   generateAutomaticEvaluation,
@@ -52,6 +46,8 @@ export function AutomaticEvaluation({
   canGenerate,
   onSaved,
   onPhase,
+  parcelMatch,
+  sourceRecords,
 }: {
   orgId: string;
   parcel: ParcelFeature;
@@ -60,6 +56,8 @@ export function AutomaticEvaluation({
   canGenerate: boolean;
   onSaved: (id: string) => void;
   onPhase?: (status: string | null) => void;
+  parcelMatch: ReactNode;
+  sourceRecords: ReactNode;
 }) {
   const client = useQueryClient();
   const generateFn = useServerFn(generateAutomaticEvaluation);
@@ -233,261 +231,287 @@ export function AutomaticEvaluation({
   if (pending || (!savedId && canGenerate && !generate.isError && !generate.isPaused))
     return (
       <div role="status" className="flex min-h-64 items-center justify-center gap-3">
-        <Loader2 className="size-5 animate-spin" />
+        <LoadingSpinner className="size-5" />
         <p>{stage}</p>
       </div>
     );
+  const summaryPayload =
+    latest && ready && !isManualEstimate(latest) ? (latest.payload as AutomaticPayload) : null;
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold">Your property estimate</h2>
-          <p className="text-sm text-muted-foreground">
-            Compare the system, budget and potential benefit. Figures remain preliminary.
-          </p>
-        </div>
-        {latest && ready && canGenerate && (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={pending || history.isFetching}
-            onClick={() => generate.mutate(true)}
-          >
-            <RotateCw className="size-4" /> Recalculate
-          </Button>
-        )}
-      </div>
-      {generate.isError && (
-        <div role="alert" className="space-y-2 rounded-lg border border-destructive p-3">
-          <p>{generate.error.message}</p>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => generate.mutate(request.current?.recalculate ?? false)}
-          >
-            Retry save
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              request.current = null;
-              void history.refetch();
-            }}
-          >
-            Refresh saved history
-          </Button>
-        </div>
-      )}
-      {history.isError && (
-        <div role="alert" className="space-y-2 rounded-lg border border-destructive p-3">
-          {savedVersion && (
-            <p>Estimate v{savedVersion} was saved successfully. Its details could not be opened.</p>
-          )}
-          <p>{history.error.message}</p>
-          <Button size="sm" variant="outline" onClick={() => void history.refetch()}>
-            Retry opening saved estimate
-          </Button>
-        </div>
-      )}
-      {paused && (
-        <p role="status" className="rounded-lg border p-4 text-sm">
-          {savedId
-            ? "You are offline. The saved estimate will open when your connection returns."
-            : "You are offline. Estimate generation will resume when your connection returns."}
-        </p>
-      )}
-      {!canGenerate && !savedId && (
-        <p>This property is waiting for a team member with estimate permission.</p>
-      )}
-      {latest && ready && (
-        <>
-          <p className="text-xs text-muted-foreground">
-            Latest · v{latest.version} · {new Date(latest.created_at).toLocaleString()} ·{" "}
-            {latest.author}
-          </p>
-          {canGenerate && (
-            <Button size="sm" variant="outline" onClick={() => setEditing(!editing)}>
-              Update property information
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.85fr)_minmax(280px,1fr)]">
+      <section
+        className="order-2 min-w-0 space-y-5 rounded-2xl border bg-card p-4 sm:p-6 lg:order-none"
+        aria-label="Heating estimate"
+      >
+        {parcelMatch}
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">Your property estimate</h2>
+            <p className="text-sm text-muted-foreground">
+              Compare the system, budget and potential benefit. Figures remain preliminary.
+            </p>
+          </div>
+          {latest && ready && canGenerate && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={pending || history.isFetching}
+              onClick={() => generate.mutate(true)}
+            >
+              <RotateCw className="size-4" /> Recalculate
             </Button>
           )}
-          {editing && (
-            <form
-              className="space-y-3 rounded-xl border bg-muted/30 p-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const data = new FormData(event.currentTarget);
-                const area = String(data.get("area") ?? "").trim();
-                const fuel = String(data.get("fuel") ?? "").trim();
-                const type = String(data.get("type") ?? "").trim();
-                const recordedFuel =
-                  effective?.fuel === "Natural Gas"
-                    ? "Gas"
-                    : effective?.fuel === "Fuel Oil"
-                      ? "Oil"
-                      : effective?.fuel;
-                const areaChanged = Boolean(area) && Number(area) !== effective?.area;
-                const fuelChanged = Boolean(fuel) && fuel !== recordedFuel;
-                const typeChanged = Boolean(type) && type !== effective?.type;
-                if (!areaChanged && !fuelChanged && !typeChanged) {
-                  setEditing(false);
-                  return;
-                }
-                corrections.current = {
-                  ...(areaChanged ? { area: Number(area) } : {}),
-                  ...(fuelChanged
-                    ? { fuel: fuel as "Gas" | "Oil" | "Propane" | "Electricity" }
-                    : {}),
-                  ...(typeChanged ? { type } : {}),
-                  source: String(data.get("source") ?? "").trim(),
-                };
+        </div>
+        {generate.isError && (
+          <div role="alert" className="space-y-2 rounded-lg border border-destructive p-3">
+            <p>{generate.error.message}</p>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => generate.mutate(request.current?.recalculate ?? false)}
+            >
+              Retry save
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
                 request.current = null;
-                generate.mutate(true);
+                void history.refetch();
               }}
             >
-              <h3 className="font-semibold">Property information in use</h3>
-              <p className="text-sm text-muted-foreground">
-                Available values are filled automatically. Update only missing or inaccurate
-                details. Corrections preserve the source records and are saved in this estimate's
-                history.
+              Refresh saved history
+            </Button>
+          </div>
+        )}
+        {history.isError && (
+          <div role="alert" className="space-y-2 rounded-lg border border-destructive p-3">
+            {savedVersion && (
+              <p>
+                Estimate v{savedVersion} was saved successfully. Its details could not be opened.
               </p>
-              {latest && !isManualEstimate(latest) && (
-                <p className="text-xs text-muted-foreground">
-                  Area: {(latest.payload as AutomaticPayload).area?.source ?? "Missing"} · Heating:
-                  {(latest.payload as AutomaticPayload).corrections?.source ??
-                    "Assessor record, where available"}
-                </p>
-              )}
-              <label className="block text-sm">
-                Residential area (sq ft)
-                <input
-                  className="mt-1 block h-10 w-full rounded border bg-background px-3"
-                  name="area"
-                  defaultValue={effective?.area ?? ""}
-                  type="number"
-                  min="1"
-                  max="100000"
-                />
-              </label>
-              <label className="block text-sm">
-                Heating fuel
-                <select
-                  className="mt-1 block h-10 w-full rounded border bg-background px-3"
-                  name="fuel"
-                  defaultValue={
+            )}
+            <p>{history.error.message}</p>
+            <Button size="sm" variant="outline" onClick={() => void history.refetch()}>
+              Retry opening saved estimate
+            </Button>
+          </div>
+        )}
+        {paused && (
+          <p role="status" className="rounded-lg border p-4 text-sm">
+            {savedId
+              ? "You are offline. The saved estimate will open when your connection returns."
+              : "You are offline. Estimate generation will resume when your connection returns."}
+          </p>
+        )}
+        {!canGenerate && !savedId && (
+          <p>This property is waiting for a team member with estimate permission.</p>
+        )}
+        {latest && ready && (
+          <>
+            <p className="text-xs text-muted-foreground">
+              Latest · v{latest.version} · {new Date(latest.created_at).toLocaleString()} ·{" "}
+              {latest.author}
+            </p>
+            {canGenerate && (
+              <Button size="sm" variant="outline" onClick={() => setEditing(!editing)}>
+                Update property information
+              </Button>
+            )}
+            {editing && (
+              <form
+                className="space-y-3 rounded-xl border bg-muted/30 p-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const data = new FormData(event.currentTarget);
+                  const area = String(data.get("area") ?? "").trim();
+                  const fuel = String(data.get("fuel") ?? "").trim();
+                  const type = String(data.get("type") ?? "").trim();
+                  const recordedFuel =
                     effective?.fuel === "Natural Gas"
                       ? "Gas"
                       : effective?.fuel === "Fuel Oil"
                         ? "Oil"
-                        : (effective?.fuel ?? "")
+                        : effective?.fuel;
+                  const areaChanged = Boolean(area) && Number(area) !== effective?.area;
+                  const fuelChanged = Boolean(fuel) && fuel !== recordedFuel;
+                  const typeChanged = Boolean(type) && type !== effective?.type;
+                  if (!areaChanged && !fuelChanged && !typeChanged) {
+                    setEditing(false);
+                    return;
                   }
-                >
-                  <option value="">Use recorded fuel</option>
-                  {["Gas", "Oil", "Propane", "Electricity"].map((fuel) => (
-                    <option key={fuel}>{fuel}</option>
+                  corrections.current = {
+                    ...(areaChanged ? { area: Number(area) } : {}),
+                    ...(fuelChanged
+                      ? { fuel: fuel as "Gas" | "Oil" | "Propane" | "Electricity" }
+                      : {}),
+                    ...(typeChanged ? { type } : {}),
+                    source: String(data.get("source") ?? "").trim(),
+                  };
+                  request.current = null;
+                  generate.mutate(true);
+                }}
+              >
+                <h3 className="font-semibold">Property information in use</h3>
+                <p className="text-sm text-muted-foreground">
+                  Available values are filled automatically. Update only missing or inaccurate
+                  details. Corrections preserve the source records and are saved in this estimate's
+                  history.
+                </p>
+                {latest && !isManualEstimate(latest) && (
+                  <p className="text-xs text-muted-foreground">
+                    Area: {(latest.payload as AutomaticPayload).area?.source ?? "Missing"} ·
+                    Heating:
+                    {(latest.payload as AutomaticPayload).corrections?.source ??
+                      "Assessor record, where available"}
+                  </p>
+                )}
+                <label className="block text-sm">
+                  Residential area (sq ft)
+                  <input
+                    className="mt-1 block h-10 w-full rounded border bg-background px-3"
+                    name="area"
+                    defaultValue={effective?.area ?? ""}
+                    type="number"
+                    min="1"
+                    max="100000"
+                  />
+                </label>
+                <label className="block text-sm">
+                  Heating fuel
+                  <select
+                    className="mt-1 block h-10 w-full rounded border bg-background px-3"
+                    name="fuel"
+                    defaultValue={
+                      effective?.fuel === "Natural Gas"
+                        ? "Gas"
+                        : effective?.fuel === "Fuel Oil"
+                          ? "Oil"
+                          : (effective?.fuel ?? "")
+                    }
+                  >
+                    <option value="">Use recorded fuel</option>
+                    {["Gas", "Oil", "Propane", "Electricity"].map((fuel) => (
+                      <option key={fuel}>{fuel}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block text-sm">
+                  Heating type
+                  <input
+                    className="mt-1 block h-10 w-full rounded border bg-background px-3"
+                    name="type"
+                    defaultValue={effective?.type ?? ""}
+                    maxLength={100}
+                    placeholder="For example, Forced Air or Hot Water"
+                  />
+                </label>
+                <label className="block text-sm">
+                  Confirmation source
+                  <input
+                    className="mt-1 block h-10 w-full rounded border bg-background px-3"
+                    name="source"
+                    minLength={3}
+                    maxLength={500}
+                    required
+                    placeholder="Site visit or household confirmation"
+                  />
+                </label>
+                <Button type="submit">Save corrections & recalculate</Button>
+                <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
+                  Cancel
+                </Button>
+              </form>
+            )}
+            <SavedEvaluation
+              key={latest.id}
+              version={latest}
+              company={options.data?.company}
+              showPropertySummary={false}
+              onEdit={() => setEditing(true)}
+              onSaveChoice={
+                canGenerate
+                  ? (id) => saveChoice.mutateAsync({ optionId: id }).then(() => undefined)
+                  : undefined
+              }
+              onSaveHouseholdSize={
+                canGenerate
+                  ? (householdSize) =>
+                      saveChoice.mutateAsync({ householdSize }).then(() => undefined)
+                  : undefined
+              }
+            />
+            {saveChoice.isError && (
+              <p role="alert" className="text-sm text-destructive">
+                {saveChoice.error.message}
+              </p>
+            )}
+            <details className="rounded-lg border p-3">
+              <summary className="cursor-pointer font-medium">
+                Estimate history ({history.data?.total})
+              </summary>
+              <label className="mt-3 block text-sm" htmlFor="automatic-evaluation-history">
+                Compare a saved version with latest
+              </label>
+              <select
+                id="automatic-evaluation-history"
+                className="my-2 h-10 w-full rounded-md border bg-background px-2 text-sm"
+                value={selected}
+                onChange={(e) => setSelected(e.target.value)}
+              >
+                <option value="">Choose a version</option>
+                {history.data?.versions
+                  .filter((v) => v.id !== latest.id)
+                  .map((v) => (
+                    <option key={v.id} value={v.id}>
+                      v{v.version} · {new Date(v.created_at).toLocaleString()} ·{" "}
+                      {isManualEstimate(v) ? "Manual" : "Automatic"}
+                    </option>
                   ))}
-                </select>
-              </label>
-              <label className="block text-sm">
-                Heating type
-                <input
-                  className="mt-1 block h-10 w-full rounded border bg-background px-3"
-                  name="type"
-                  defaultValue={effective?.type ?? ""}
-                  maxLength={100}
-                  placeholder="For example, Forced Air or Hot Water"
-                />
-              </label>
-              <label className="block text-sm">
-                Confirmation source
-                <input
-                  className="mt-1 block h-10 w-full rounded border bg-background px-3"
-                  name="source"
-                  minLength={3}
-                  maxLength={500}
-                  required
-                  placeholder="Site visit or household confirmation"
-                />
-              </label>
-              <Button type="submit">Save corrections & recalculate</Button>
-              <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
-                Cancel
-              </Button>
-            </form>
-          )}
-          <SavedEvaluation
-            key={latest.id}
-            version={latest}
-            company={options.data?.company}
-            onEdit={() => setEditing(true)}
-            onSaveChoice={
-              canGenerate
-                ? (id) => saveChoice.mutateAsync({ optionId: id }).then(() => undefined)
-                : undefined
-            }
-            onSaveHouseholdSize={
-              canGenerate
-                ? (householdSize) => saveChoice.mutateAsync({ householdSize }).then(() => undefined)
-                : undefined
-            }
-          />
-          {saveChoice.isError && (
-            <p role="alert" className="text-sm text-destructive">
-              {saveChoice.error.message}
-            </p>
-          )}
-          <details className="rounded-lg border p-3">
-            <summary className="cursor-pointer font-medium">
-              Estimate history ({history.data?.total})
-            </summary>
-            <label className="mt-3 block text-sm" htmlFor="automatic-evaluation-history">
-              Compare a saved version with latest
-            </label>
-            <select
-              id="automatic-evaluation-history"
-              className="my-2 h-10 w-full rounded-md border bg-background px-2 text-sm"
-              value={selected}
-              onChange={(e) => setSelected(e.target.value)}
-            >
-              <option value="">Choose a version</option>
-              {history.data?.versions
-                .filter((v) => v.id !== latest.id)
-                .map((v) => (
-                  <option key={v.id} value={v.id}>
-                    v{v.version} · {new Date(v.created_at).toLocaleString()} ·{" "}
-                    {isManualEstimate(v) ? "Manual" : "Automatic"}
-                  </option>
-                ))}
-            </select>
-            {(history.data?.total ?? 0) > 5 && (
-              <div className="flex justify-between">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={page === 1 || history.isFetching}
-                  onClick={() => setPage(page - 1)}
-                >
-                  Previous
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={page * 5 >= history.data!.total || history.isFetching}
-                  onClick={() => setPage(page + 1)}
-                >
-                  Next
-                </Button>
-              </div>
-            )}
-            {older && (
-              <div className="mt-4 space-y-3">
-                <h3 className="font-semibold">Earlier estimate · v{older.version}</h3>
-                <SavedEvaluation version={older} company={options.data?.company} />
-              </div>
-            )}
-          </details>
-        </>
-      )}
+              </select>
+              {(history.data?.total ?? 0) > 5 && (
+                <div className="flex justify-between">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={page === 1 || history.isFetching}
+                    onClick={() => setPage(page - 1)}
+                  >
+                    Previous
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={page * 5 >= history.data!.total || history.isFetching}
+                    onClick={() => setPage(page + 1)}
+                  >
+                    Next
+                  </Button>
+                </div>
+              )}
+              {older && (
+                <div className="mt-4 space-y-3">
+                  <h3 className="font-semibold">Earlier estimate · v{older.version}</h3>
+                  <SavedEvaluation version={older} company={options.data?.company} />
+                </div>
+              )}
+            </details>
+          </>
+        )}
+      </section>
+      <aside
+        className="order-1 min-w-0 space-y-4 lg:order-none"
+        aria-label="Property and source records"
+      >
+        <PropertyEstimateSummary
+          property={latest && ready ? latest.payload.property.properties : parcel.properties}
+          assessor={summaryPayload?.assessor}
+          estimateArea={summaryPayload?.area}
+          unit={summaryPayload?.inputs.householdType === "unit"}
+          showAssessmentId
+        />
+        {sourceRecords}
+      </aside>
     </div>
   );
 }
@@ -498,24 +522,44 @@ function SavedEvaluation({
   onEdit,
   onSaveChoice,
   onSaveHouseholdSize,
+  showPropertySummary = true,
 }: {
   onSaveHouseholdSize?: ((size: number | null) => Promise<void>) | undefined;
   onSaveChoice?: ((id: string) => Promise<void>) | undefined;
   onEdit?: () => void;
   version: SavedEvaluationVersion;
   company: Settings["company"] | undefined;
+  showPropertySummary?: boolean;
 }) {
-  if (isManualEstimate(version)) return <VersionOverview version={version} company={company} />;
+  if (isManualEstimate(version))
+    return (
+      <div className="space-y-4">
+        {showPropertySummary && (
+          <PropertyEstimateSummary property={version.payload.property.properties} />
+        )}
+        <VersionOverview version={version} company={company} />
+      </div>
+    );
   return (
-    <AutomaticResult
-      key={version.id}
-      version={version}
-      payload={version.payload as AutomaticPayload}
-      company={company}
-      onSaveChoice={onSaveChoice}
-      onSaveHouseholdSize={onSaveHouseholdSize}
-      {...(onEdit ? { onEdit } : {})}
-    />
+    <div className="space-y-4">
+      {showPropertySummary && (
+        <PropertyEstimateSummary
+          property={version.payload.property.properties}
+          assessor={(version.payload as AutomaticPayload).assessor}
+          estimateArea={(version.payload as AutomaticPayload).area}
+          unit={(version.payload as AutomaticPayload).inputs.householdType === "unit"}
+        />
+      )}
+      <AutomaticResult
+        key={version.id}
+        version={version}
+        payload={version.payload as AutomaticPayload}
+        company={company}
+        onSaveChoice={onSaveChoice}
+        onSaveHouseholdSize={onSaveHouseholdSize}
+        {...(onEdit ? { onEdit } : {})}
+      />
+    </div>
   );
 }
 

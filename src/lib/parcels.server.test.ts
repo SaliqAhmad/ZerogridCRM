@@ -5,11 +5,14 @@ import {
   clearMunicipalityCache,
   fetchAddressSuggestions,
   fetchParcels,
+  fetchStreetForParcel,
+  fetchStreetForAssignment,
   isProspectSchemaMissing,
   requireParcelAccess,
 } from "./parcels.server";
 import { requireOrgMembership } from "./org.server";
 import { resolveStreetScope } from "./parcel-scope.server";
+import { normalizeParcelResponse } from "./parcels";
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
 vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
 vi.mock("./parcel-scope.server", async (original) => ({
@@ -27,6 +30,96 @@ beforeEach(() => {
   });
 });
 afterEach(() => vi.unstubAllGlobals());
+
+function streetFixture() {
+  return {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            [
+              [-71.4, 42.5],
+              [-71.3, 42.5],
+              [-71.3, 42.7],
+              [-71.4, 42.5],
+            ],
+          ],
+        },
+        properties: {
+          OBJECTID: 10,
+          TOWN_ID: 56,
+          LOC_ID: "M_10",
+          PROP_ID: "10",
+          CITY: "CHELMSFORD",
+          FULL_STR: "WESTFORD ST",
+        },
+      },
+    ],
+  };
+}
+it("loads the same exact parcel data for map and typed street previews without requesting road or town geometry", async () => {
+  const raw = streetFixture();
+  const footprint = normalizeParcelResponse(raw).collection.features[0]!.properties.footprint;
+  const fetch = vi.fn((input: string) =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify(
+          input.includes("L3_FTP_Download") ? { features: [{ attributes: { TOWN_ID: 56 } }] } : raw,
+        ),
+      ),
+    ),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const deadline = AbortSignal.timeout(5000);
+  const map = await fetchStreetForParcel(10, footprint, deadline);
+  const typed = await fetchStreetForAssignment(
+    "Westford St, Chelmsford, MA",
+    "Chelmsford",
+    deadline,
+  );
+  expect(map.label).toBe(typed.label);
+  expect(map.collection).toEqual(typed.collection);
+  expect(resolveStreetScope).not.toHaveBeenCalled();
+  const queries = fetch.mock.calls.map(([url]) => new URL(url).searchParams);
+  expect(queries[0]?.get("objectIds")).toBe("10");
+  expect(queries[2]?.get("returnGeometry")).toBe("false");
+  expect(queries[1]?.get("where")).toBe(queries[3]?.get("where"));
+  expect(queries[1]?.get("where")).toContain("TOWN_ID=56 AND FULL_STR IN");
+  expect(queries[1]?.has("geometry")).toBe(false);
+});
+it("rejects stale map selection, a parcel from another town, and typed addresses as street previews", async () => {
+  const raw = streetFixture();
+  const footprint = normalizeParcelResponse(raw).collection.features[0]!.properties.footprint;
+  const other = streetFixture();
+  other.features[0]!.properties.TOWN_ID = 160;
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify(raw)))
+    .mockResolvedValueOnce(new Response(JSON.stringify(raw)))
+    .mockResolvedValueOnce(new Response(JSON.stringify(other)))
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ features: [{ attributes: { TOWN_ID: 56 } }] })),
+    )
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ type: "FeatureCollection", features: [] })),
+    );
+  vi.stubGlobal("fetch", fetch);
+  const deadline = AbortSignal.timeout(5000);
+  await expect(fetchStreetForParcel(10, "old footprint", deadline)).rejects.toThrow(
+    "parcel reference changed",
+  );
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await expect(fetchStreetForParcel(10, footprint, deadline)).rejects.toThrow(
+    "confirm this parcel on the street",
+  );
+  await expect(fetchStreetForAssignment("10 Westford St", "Chelmsford", deadline)).rejects.toThrow(
+    "No exact street records",
+  );
+});
+
 function membership(joined: string | null, status = "active", theme = {}) {
   const q = (data: unknown) => {
     const chain = {

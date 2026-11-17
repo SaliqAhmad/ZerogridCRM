@@ -106,7 +106,6 @@ it("uses complete municipal street geometry and exact street records, not a cent
   const fetch = vi
     .fn()
     .mockResolvedValueOnce(response(roads))
-    .mockResolvedValueOnce(response(town))
     .mockResolvedValueOnce(
       response(
         collection([
@@ -115,7 +114,8 @@ it("uses complete municipal street geometry and exact street records, not a cent
           rawParcel(3, "other", 57),
         ]),
       ),
-    );
+    )
+    .mockResolvedValueOnce(response(town));
   vi.stubGlobal("fetch", fetch);
   const result = await resolveStreetScope(
     "MAIN ST",
@@ -126,13 +126,15 @@ it("uses complete municipal street geometry and exact street records, not a cent
   expect(result.scope?.kind).toBe("street");
   expect(result.collection.features.map((f) => f.properties.objectId)).toEqual([1]);
   expect(scopeContains(result.scope!, -71.3595, 42.6)).toBe(false); // Road corridor clipped at town edge.
-  const request = fetch.mock.calls[2]![1] as RequestInit;
-  const where = (request.body as URLSearchParams).get("where");
+  const where = new URL(fetch.mock.calls[1]![0] as string).searchParams.get("where");
   expect(where).toContain("TOWN_ID=56");
   expect(where).toContain("FULL_STR IN");
 });
 it("does not fall back to a guessed neighborhood if the exact street is missing", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(collection([]))));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockImplementation(async () => response(collection([]))),
+  );
   await expect(
     resolveStreetScope(
       "MAIN ST",

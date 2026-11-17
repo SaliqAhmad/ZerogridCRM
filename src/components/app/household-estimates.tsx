@@ -1,3 +1,4 @@
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -326,7 +327,11 @@ export default function HouseholdEstimates({
               </Button>
             </p>
           )}
-          {options.isPending && <p role="status">Loading estimate settings…</p>}
+          {options.isPending && (
+            <p role="status" className="flex items-center gap-2">
+              <LoadingSpinner /> Loading estimate settings…
+            </p>
+          )}
           <div className="my-3 flex flex-wrap gap-2">
             {canGenerate && !linkedInquiry && (
               <Button size="sm" onClick={() => start()} disabled={!canStart}>
@@ -380,8 +385,8 @@ export default function HouseholdEstimates({
             </p>
           )}
           {history.isFetching && householdId && (
-            <p role="status" className="my-3">
-              Loading saved history…
+            <p role="status" className="my-3 flex items-center gap-2">
+              <LoadingSpinner /> Loading saved history…
             </p>
           )}
           {!formOpen && latest && (

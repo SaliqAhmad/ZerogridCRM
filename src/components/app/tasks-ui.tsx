@@ -1,3 +1,4 @@
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useWorkspace } from "@/components/app/workspace";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
@@ -56,6 +57,7 @@ export function useToggleTask(orgId: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["tasks", orgId] });
       queryClient.invalidateQueries({ queryKey: ["lead-tasks", orgId] });
+      queryClient.invalidateQueries({ queryKey: ["property-assignments", orgId] });
       queryClient.invalidateQueries({ queryKey: ["task-count", orgId] });
       queryClient.invalidateQueries({ queryKey: ["dashboard", orgId] });
       queryClient.invalidateQueries({ queryKey: ["lead", orgId] });
@@ -84,7 +86,11 @@ function TaskAssigneePicker({
       </PopoverTrigger>
       <PopoverContent align="start" className="z-[100] max-h-64 w-64 overflow-auto p-2">
         <p className="px-2 pb-1 text-sm font-semibold">Assignees</p>
-        {isPending && <p className="p-2 text-sm text-muted-foreground">Loading team…</p>}
+        {isPending && (
+          <p role="status" className="flex items-center gap-2 p-2 text-sm text-muted-foreground">
+            <LoadingSpinner /> Loading team…
+          </p>
+        )}
         {isError && <p className="p-2 text-sm text-destructive">Could not load the team.</p>}
         {active.map((member) => {
           const name = member.full_name ?? member.email;
@@ -265,6 +271,7 @@ function EditTaskDialog({
       toast.success("Task saved");
       queryClient.invalidateQueries({ queryKey: ["tasks", orgId] });
       queryClient.invalidateQueries({ queryKey: ["lead-tasks", orgId] });
+      queryClient.invalidateQueries({ queryKey: ["property-assignments", orgId] });
       queryClient.invalidateQueries({ queryKey: ["task-count", orgId] });
       queryClient.invalidateQueries({ queryKey: ["dashboard", orgId] });
       queryClient.invalidateQueries({ queryKey: ["lead", orgId] });
@@ -279,6 +286,7 @@ function EditTaskDialog({
       toast.success("Task deleted");
       queryClient.invalidateQueries({ queryKey: ["tasks", orgId] });
       queryClient.invalidateQueries({ queryKey: ["lead-tasks", orgId] });
+      queryClient.invalidateQueries({ queryKey: ["property-assignments", orgId] });
       queryClient.invalidateQueries({ queryKey: ["task-count", orgId] });
       queryClient.invalidateQueries({ queryKey: ["dashboard", orgId] });
       queryClient.invalidateQueries({ queryKey: ["lead", orgId] });
@@ -397,6 +405,7 @@ export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string
       setTitle("");
       queryClient.invalidateQueries({ queryKey: ["tasks", orgId] });
       queryClient.invalidateQueries({ queryKey: ["lead-tasks", orgId] });
+      queryClient.invalidateQueries({ queryKey: ["property-assignments", orgId] });
       queryClient.invalidateQueries({ queryKey: ["task-count", orgId] });
       queryClient.invalidateQueries({ queryKey: ["dashboard", orgId] });
       queryClient.invalidateQueries({ queryKey: ["lead", orgId] });

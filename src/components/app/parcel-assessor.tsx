@@ -1,7 +1,10 @@
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { ExternalLink } from "lucide-react";
 import { assessorTown, type AssessorSection } from "@/lib/assessor";
 import type { ParcelProperties } from "@/lib/parcels";
 import { useParcelAssessor } from "./use-parcel-assessor";
+import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 const messages = {
   unmatched: "No assessor card could be confirmed for this assessment.",
@@ -12,6 +15,11 @@ const messages = {
 export function ParcelAssessor({ orgId, parcel }: { orgId: string; parcel: ParcelProperties }) {
   const town = assessorTown(parcel.townId);
   const query = useParcelAssessor(orgId, parcel);
+  const client = useQueryClient();
+  useEffect(() => {
+    if (query.data && query.data.status !== "unavailable")
+      void client.invalidateQueries({ queryKey: ["explorer-fuel", orgId] });
+  }, [query.data, client, orgId]);
   if (!town) return null;
 
   const result = query.data;
@@ -39,8 +47,13 @@ export function ParcelAssessor({ orgId, parcel }: { orgId: string; parcel: Parce
         </p>
       </div>
       {message && (
-        <p className="text-xs text-muted-foreground" role="status">
-          {message}
+        <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
+          {Boolean(parcel.key) && query.isPending && query.fetchStatus !== "paused" && (
+            <LoadingSpinner className="size-3" />
+          )}
+          {query.fetchStatus === "paused" && query.isPending
+            ? "Waiting for a connection…"
+            : message}
         </p>
       )}
       {record && (

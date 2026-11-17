@@ -10,6 +10,7 @@ import {
   normalizeParcelResponse,
   PARCEL_SERVICE,
   parcelBounds,
+  parcelQueryParams,
   type ParcelCollection,
   type ParcelFeature,
   type ParcelResult,
@@ -37,13 +38,21 @@ async function readJSON(
 export async function readCompleteParcels(
   params: URLSearchParams,
   signal: AbortSignal,
+  method: "GET" | "POST" = "POST",
 ): Promise<ParcelResult> {
   const features: ParcelFeature[] = [];
   params.set("resultRecordCount", "500");
   params.delete("maxAllowableOffset");
   for (let offset = 0; offset < 5000; offset += 500) {
     params.set("resultOffset", String(offset));
-    const page = normalizeParcelResponse(await readJSON(PARCEL_SERVICE, params, signal));
+    const raw =
+      method === "GET"
+        ? await fetch(`${PARCEL_SERVICE}/query?${params}`, { signal }).then((response) => {
+            if (!response.ok) throw new Error("Parcel data is unavailable. Try again shortly.");
+            return response.json();
+          })
+        : await readJSON(PARCEL_SERVICE, params, signal);
+    const page = normalizeParcelResponse(raw);
     features.push(...page.collection.features);
     if (!page.truncated)
       return {
@@ -59,6 +68,27 @@ export async function readCompleteParcels(
   throw new SearchScopeError(
     "This search has too many records to establish a complete boundary. The previous search area has been kept.",
   );
+}
+
+// Assignment only needs the assessments. Road corridors are used to draw map search scope.
+export async function readStreetParcels(street: string, townId: number, signal: AbortSignal) {
+  const name = normalizeStreet(street);
+  if (!name) throw new SearchScopeError("Choose a street with a recorded name.");
+  const params = parcelQueryParams();
+  params.set(
+    "where",
+    `TOWN_ID=${townId} AND FULL_STR IN (${streetVariants(name).map(quote).join(",")})`,
+  );
+  const result = await readCompleteParcels(params, signal, "GET");
+  return {
+    ...result,
+    collection: {
+      ...result.collection,
+      features: result.collection.features.filter(
+        (f) => f.properties.townId === townId && normalizeStreet(f.properties.street) === name,
+      ),
+    },
+  };
 }
 export async function resolvePropertyScope(
   feature: ParcelFeature,
@@ -118,14 +148,12 @@ const roadPage = z.object({
   properties: z.object({ exceededTransferLimit: z.boolean().optional() }).optional(),
 });
 
-export async function resolveStreetScope(
-  street: string,
-  town: string,
-  municipality: { townId: number; bounds: [number, number, number, number] },
+async function readStreetCorridor(
+  name: string,
+  townName: string,
+  townId: number,
   signal: AbortSignal,
-): Promise<ParcelResult> {
-  const name = normalizeStreet(street);
-  const townName = town.trim().toUpperCase();
+) {
   const roadParams = new URLSearchParams({
     f: "geojson",
     where: `ST_NAME_STD=${quote(name)} AND (MUNI_L=${quote(townName)} OR MUNI_R=${quote(townName)})`,
@@ -158,7 +186,7 @@ export async function resolveStreetScope(
 
   const townParams = new URLSearchParams({
     f: "geojson",
-    where: `TOWN_ID=${municipality.townId}`,
+    where: `TOWN_ID=${townId}`,
     outFields: "TOWN_ID",
     outSR: "4326",
     returnGeometry: "true",
@@ -191,26 +219,22 @@ export async function resolveStreetScope(
   if (!roadArea) throw new SearchScopeError("The street boundary could not be established.");
   const corridor = intersect({ type: "FeatureCollection", features: [roadArea, townPolygon] });
   if (!corridor) throw new SearchScopeError("This street does not intersect the selected town.");
+  return corridor;
+}
 
-  // Query the entire town by street attribution, not an arbitrary road buffer:
-  // rear lots and long driveways are not excluded by their distance to the road.
-  const parcelParams = buildParcelParams({
-    mode: "viewport",
-    bounds: municipality.bounds,
-    category: "all",
-  });
-  parcelParams.set(
-    "where",
-    `TOWN_ID=${municipality.townId} AND FULL_STR IN (${streetVariants(name).map(quote).join(",")})`,
-  );
-  const result = await readCompleteParcels(parcelParams, signal);
-  result.collection.features = result.collection.features.filter(
-    (f) =>
-      f.properties.townId === municipality.townId &&
-      normalizeStreet(
-        f.properties.street || f.properties.address.replace(/^\d+[A-Z]?(?:[-/]\d+[A-Z]?)?\s+/i, ""),
-      ) === name,
-  );
+export async function resolveStreetScope(
+  street: string,
+  town: string,
+  municipality: { townId: number; bounds: [number, number, number, number] },
+  signal: AbortSignal,
+): Promise<ParcelResult> {
+  const name = normalizeStreet(street);
+  const townName = town.trim().toUpperCase();
+  // The map needs both the road corridor and all parcels attributed to this street.
+  const [corridor, result] = await Promise.all([
+    readStreetCorridor(name, townName, municipality.townId, signal),
+    readStreetParcels(name, municipality.townId, signal),
+  ]);
   return {
     ...result,
     scope: makeParcelScope("street", `${name}, ${townName}`, result.collection, corridor),

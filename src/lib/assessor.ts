@@ -1,10 +1,8 @@
-export const ASSESSOR_TOWNS = {
-  56: { name: "Chelmsford", url: "https://gis.vgsi.com/ChelmsfordMA/" },
-  160: { name: "Lowell", url: "https://gis.vgsi.com/LowellMA/" },
-} as const;
+import { visionTownPaths } from "./vision-towns";
 
 export function assessorTown(townId: number | null) {
-  return townId === 56 || townId === 160 ? ASSESSOR_TOWNS[townId] : undefined;
+  const entry = townId === null ? undefined : visionTownPaths[townId];
+  return entry ? { name: entry[0], url: `https://gis.vgsi.com/${entry[1]}/` } : undefined;
 }
 
 export type AssessorSection = {

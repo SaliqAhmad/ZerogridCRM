@@ -1,0 +1,147 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { crmUuid } from "./validation";
+import { loadActivityProfiles } from "./activity-actors.server";
+import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
+import { requireOrgMembership } from "./org.server";
+
+const workspace = z.object({ orgId: crmUuid() });
+export type SupportThread = {
+  id: string;
+  requester_id: string;
+  subject: string;
+  resolved_at: string | null;
+  delete_after: string | null;
+};
+export type SupportMessage = {
+  id: number;
+  sender_id: string | null;
+  body: string;
+  created_at: string;
+};
+
+export const readSupport = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    workspace.extend({
+      threadId: crmUuid().optional(),
+      before: z.number().int().positive().optional(),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId);
+    const [threads, agents] = await Promise.all([
+      supabase
+        .from("support_conversations")
+        .select("id,requester_id,subject,resolved_at,delete_after")
+        .eq("org_id", data.orgId)
+        .order("updated_at", { ascending: false })
+        .order("id")
+        .limit(100),
+      supabase.from("support_agents").select("user_id").eq("org_id", data.orgId),
+    ]);
+    if (
+      [threads.error, agents.error].some((error) =>
+        ["42P01", "PGRST205"].includes(error?.code ?? ""),
+      )
+    )
+      return {
+        unavailable: true,
+        threads: [] as SupportThread[],
+        agentIds: [] as string[],
+        messages: [] as SupportMessage[],
+        people: {} as Record<string, string>,
+      };
+    if (threads.error || agents.error) throw new Error("Could not load support conversations.");
+    const conversations = threads.data as SupportThread[];
+    let messages: SupportMessage[] = [];
+    if (data.threadId && !conversations.some(({ id }) => id === data.threadId)) {
+      const result = await supabase
+        .from("support_conversations")
+        .select("id,requester_id,subject,resolved_at,delete_after")
+        .eq("org_id", data.orgId)
+        .eq("id", data.threadId)
+        .maybeSingle();
+      if (result.error) throw new Error("Could not load the support conversation.");
+      if (result.data) conversations.push(result.data as SupportThread);
+    }
+    if (data.threadId && conversations.some(({ id }) => id === data.threadId)) {
+      let query = supabase
+        .from("support_messages")
+        .select("id,sender_id,body,created_at")
+        .eq("conversation_id", data.threadId);
+      if (data.before) query = query.lt("id", data.before);
+      const result = await query.order("id", { ascending: false }).limit(50);
+      if (result.error) throw new Error("Could not load support messages.");
+      messages = (result.data as SupportMessage[]).reverse();
+    }
+    const profiles = await loadActivityProfiles(getSupabaseAdmin(), [
+      ...conversations.map(({ requester_id }) => requester_id),
+      ...messages.map(({ sender_id }) => sender_id),
+    ]);
+    return {
+      unavailable: false,
+      threads: conversations,
+      agentIds: agents.data.map(({ user_id }) => user_id as string),
+      messages,
+      people: Object.fromEntries([...profiles].map(([id, profile]) => [id, profile.name])),
+    };
+  });
+
+export const writeSupport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    workspace.and(
+      z.discriminatedUnion("action", [
+        z.object({
+          action: z.literal("create"),
+          subject: z.string().trim().min(1).max(120),
+          body: z.string().trim().min(1).max(4000),
+        }),
+        z.object({
+          action: z.literal("reply"),
+          threadId: crmUuid(),
+          body: z.string().trim().min(1).max(4000),
+        }),
+        z.object({ action: z.enum(["resolve", "reopen"]), threadId: crmUuid() }),
+      ]),
+    ),
+  )
+  .handler(async ({ data, context }) => {
+    const { data: id, error } = await context.supabase.rpc("write_support_conversation", {
+      p_org: data.orgId,
+      p_id: "threadId" in data ? data.threadId : null,
+      p_action: data.action,
+      p_subject: "subject" in data ? data.subject : null,
+      p_body: "body" in data ? data.body : null,
+    });
+    if (error || typeof id !== "string")
+      throw new Error(
+        error?.code === "PGRST202"
+          ? "Apply migration 0033 to enable Support."
+          : error?.code === "42501"
+            ? "This conversation is unavailable."
+            : "The support update could not be saved. Check the conversation and try again.",
+      );
+    return { id };
+  });
+
+export const changeSupportAgent = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(workspace.extend({ userId: crmUuid(), enabled: z.boolean() }))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.rpc("set_support_agent", {
+      p_org: data.orgId,
+      p_user: data.userId,
+      p_enabled: data.enabled,
+    });
+    if (error)
+      throw new Error(
+        error.code === "42501"
+          ? "Only Super Admins can manage Support Agents."
+          : "Could not update Support Agent access.",
+      );
+    return { ok: true };
+  });

@@ -1,5 +1,6 @@
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Component, type ReactNode } from "react";
-import { AlertCircle, ArrowRight, LoaderCircle, PackageOpen, RotateCcw } from "lucide-react";
+import { AlertCircle, ArrowRight, PackageOpen, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export function Feedback({
@@ -15,7 +16,7 @@ export function Feedback({
   action?: string;
   onAction?: () => void;
 }) {
-  const Icon = kind === "loading" ? LoaderCircle : kind === "error" ? AlertCircle : PackageOpen;
+  const Icon = kind === "error" ? AlertCircle : PackageOpen;
   return (
     <div
       role={kind === "error" ? "alert" : "status"}
@@ -26,9 +27,11 @@ export function Feedback({
       }`}
     >
       <div className="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
-        <Icon
-          className={`size-5 ${kind === "loading" ? "animate-spin motion-reduce:animate-none" : ""}`}
-        />
+        {kind === "loading" ? (
+          <LoadingSpinner className="size-5" />
+        ) : (
+          <Icon className="size-5" aria-hidden="true" />
+        )}
       </div>
       <div className="min-w-0 flex-1">
         <p className="mb-1 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">

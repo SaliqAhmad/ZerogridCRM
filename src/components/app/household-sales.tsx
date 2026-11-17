@@ -1,8 +1,16 @@
+import { PendingLabel, PreLeadLoading } from "./prelead-feedback";
+import { useRefreshSales } from "./use-sales-refresh";
+import { SalesTeamPicker } from "./sales-team-picker";
+import { AssignStreet } from "./assign-street";
+import { isMultifamily, unitKey } from "@/lib/household-estimates";
 import { ArchivedLeads } from "./archived-leads";
 import { BulkActions } from "./bulk-actions";
-import { useState } from "react";
-import { Link } from "@tanstack/react-router";
-import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
+import { useId, useState } from "react";
+import { ArrowRight, Calculator, UserRoundPlus } from "lucide-react";
+import { countLabel } from "@/lib/count-label";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import type { AssignmentNavigation } from "@/lib/assignment-navigation";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,6 +19,8 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
+  DialogFooter,
   DialogDescription,
 } from "@/components/ui/dialog";
 import { useWorkspace } from "./workspace";
@@ -19,6 +29,7 @@ import { ProfileAvatar } from "./profile-avatar";
 import {
   getPropertyAssignments,
   listSalesHouseholds,
+  listAssignmentNavigation,
   assignSalesHouseholds,
   updateHouseholdOutreach,
   getSalesPerformance,
@@ -28,99 +39,106 @@ import { OUTREACH_STATUSES, OUTREACH_LABELS, type OutreachStatus } from "@/lib/h
 import { ACTIVITY_TYPES, ACTIVITY_OUTCOMES, type ActivityInput } from "@/lib/lead-activity";
 import type { ParcelProperties } from "@/lib/parcels";
 
-function useRefreshSales() {
-  const client = useQueryClient();
-  return () => {
-    void client.invalidateQueries({
-      predicate: (q) =>
-        [
-          "sales-households",
-          "sales-performance",
-          "leads",
-          "inbox-count",
-          "property-prospects",
-          "dashboard",
-          "workspace-notifications",
-          "property-assignments",
-          "property-evaluation",
-        ].includes(String(q.queryKey[0])),
-    });
-  };
-}
 export function AssignHouseholds({
   leadIds = [],
   properties = [],
   onDone,
+  label,
+  address,
+  primary = false,
 }: {
   leadIds?: string[];
   properties?: { objectId: number; key: string; unit?: string }[];
   onDone?: () => void;
+  label?: string;
+  address?: string;
+  primary?: boolean;
 }) {
   const { activeOrg, isAdmin } = useWorkspace();
   const orgId = activeOrg.org_id;
+  const count = leadIds.length + properties.length;
   const [open, setOpen] = useState(false),
-    [owner, setOwner] = useState("");
-  const { data: members } = useOrgMembers(orgId);
+    [owners, setOwners] = useState<string[]>([]);
   const assign = useServerFn(assignSalesHouseholds);
   const refresh = useRefreshSales();
   const mutation = useMutation({
-    mutationFn: () => assign({ data: { orgId, owner, leadIds, properties } }),
+    mutationFn: () => assign({ data: { orgId, owners, leadIds, properties } }),
     onSuccess: () => {
       refresh();
       setOpen(false);
       onDone?.();
-      toast.success("Households assigned.");
+      toast.success(
+        count === 1 ? "Household assigned to Sales." : `${count} households assigned to Sales.`,
+      );
     },
     onError: (e) => toast.error(e.message),
   });
   if (!isAdmin) return null;
   return (
-    <>
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={!leadIds.length && !properties.length}
-        onClick={() => setOpen(true)}
-      >
-        Assign{" "}
-        {leadIds.length + properties.length > 1
-          ? `${leadIds.length + properties.length} households`
-          : "household"}
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Assign households</DialogTitle>
-            <DialogDescription>
-              Assign or reassign {leadIds.length + properties.length} household(s). Earlier
-              activities and estimates remain linked.
-            </DialogDescription>
-          </DialogHeader>
-          <label className="text-sm">
-            Salesperson
-            <select className="field mt-2" value={owner} onChange={(e) => setOwner(e.target.value)}>
-              <option value="">Choose a salesperson</option>
-              {members
-                ?.filter(
-                  (m) =>
-                    m.status === "active" &&
-                    m.joined_at &&
-                    !["admin", "super_admin", "manager", "viewer"].includes(m.role) &&
-                    m.permissions?.includes("leads.edit"),
-                )
-                .map((m) => (
-                  <option key={m.user_id} value={m.user_id}>
-                    {m.full_name || m.email}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <Button disabled={!owner || mutation.isPending} onClick={() => mutation.mutate()}>
-            {mutation.isPending ? "Assigning…" : "Confirm assignment"}
+    <Dialog
+      open={open}
+      onOpenChange={(value) => {
+        if (mutation.isPending) return;
+        if (value) {
+          setOwners([]);
+          mutation.reset();
+        }
+        setOpen(value);
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button
+          size="sm"
+          variant={primary ? "default" : "outline"}
+          disabled={!count}
+          className="min-h-11"
+        >
+          <UserRoundPlus className="size-4" aria-hidden="true" />
+          {label ?? (count > 1 ? `Assign ${count} households` : "Assign to Sales")}
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            {count === 1 ? "Assign household to Sales" : "Assign households to Sales"}
+          </DialogTitle>
+          <DialogDescription>
+            {address && (
+              <span className="mb-1 block break-words font-medium text-foreground">{address}</span>
+            )}
+            {count === 1
+              ? "The salesperson will find this record in My households."
+              : `${count} households will appear in the selected salespeople’s My households views.`}
+          </DialogDescription>
+        </DialogHeader>
+        <SalesTeamPicker
+          owners={owners}
+          onChange={setOwners}
+          count={count}
+          disabled={mutation.isPending}
+        />
+        {mutation.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            {mutation.error.message}
+          </p>
+        )}
+        {mutation.isPending && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {mutation.isPaused ? "Waiting for a connection…" : "Saving the Sales assignment…"}
+          </p>
+        )}
+        <DialogFooter>
+          <Button variant="outline" disabled={mutation.isPending} onClick={() => setOpen(false)}>
+            Cancel
           </Button>
-        </DialogContent>
-      </Dialog>
-    </>
+          <Button disabled={!owners.length || mutation.isPending} onClick={() => mutation.mutate()}>
+            <PendingLabel pending={mutation.isPending} label="Assigning…">
+              Confirm assignment
+            </PendingLabel>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 export type AssignmentSelection = { objectId: number; key: string; unit?: string; address: string };
@@ -133,7 +151,8 @@ export function AssignExplorerHousehold({
   basket: AssignmentSelection[];
   setBasket: import("react").Dispatch<import("react").SetStateAction<AssignmentSelection[]>>;
 }) {
-  const { isAdmin, activeOrg } = useWorkspace();
+  const { isAdmin, activeOrg, hasPermission } = useWorkspace();
+  const headingId = useId();
   const [unit, setUnit] = useState("");
   const fetchAssignments = useServerFn(getPropertyAssignments);
   const assignments = useQuery({
@@ -144,92 +163,194 @@ export function AssignExplorerHousehold({
     refetchInterval: 30_000,
   });
   if (!property.key || property.category !== "residential") return null;
+  const multifamily = isMultifamily(property);
+  const unitLabel = multifamily ? unit.trim() : "";
+  const selection = {
+    objectId: property.objectId,
+    key: property.key,
+    unit: unitLabel,
+    address: property.address,
+  };
+  const ready = !multifamily || Boolean(unitLabel);
+  const canEstimate =
+    hasPermission("inbox.qualify") &&
+    hasPermission("proposals.view") &&
+    hasPermission("proposals.create");
+  const rows = assignments.data ?? [];
+  const selectedUnit = ready ? unitKey(multifamily ? "unit" : "single", unitLabel) : null;
+  const matchingHousehold = rows.find((row) => row.property_unit === selectedUnit);
+  const estimateInquiry =
+    matchingHousehold?.is_prelead && matchingHousehold.status !== "lost"
+      ? matchingHousehold.id
+      : null;
+  const hasOwner = Boolean(matchingHousehold?.assigned_to);
+  const alreadySelected = basket.some(
+    (item) => item.key === selection.key && item.unit === selection.unit,
+  );
   return (
-    <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
-      <p className="text-sm font-medium">Sales assignment</p>
-      {assignments.isError && (
-        <p role="alert" className="text-xs">
-          {assignments.error.message}
+    <section aria-labelledby={headingId} className="space-y-3 rounded-xl border bg-muted/30 p-3.5">
+      <div>
+        <h3 id={headingId} className="text-sm font-semibold">
+          Work on this property
+        </h3>
+        <div aria-live="polite" className="mt-1 space-y-1 text-xs text-muted-foreground">
+          {assignments.isPending || (assignments.isFetching && assignments.isError) ? (
+            <PreLeadLoading
+              compact
+              title="Checking Sales assignment…"
+              paused={assignments.fetchStatus === "paused"}
+            />
+          ) : assignments.isError ? (
+            <p>
+              Could not check the Sales assignment.{" "}
+              <button
+                type="button"
+                className="min-h-8 underline"
+                onClick={() => void assignments.refetch()}
+              >
+                Retry
+              </button>
+            </p>
+          ) : hasOwner ? (
+            rows
+              .filter((row) => row.assigned_to)
+              .map((row) => (
+                <p key={row.id} className="flex flex-wrap items-center gap-2">
+                  <ProfileAvatar
+                    name={row.owner.name}
+                    path={row.owner.avatarPath}
+                    className="size-5"
+                  />
+                  <span>
+                    Assigned to <strong className="text-foreground">{row.owner.name}</strong>
+                    {row.property_unit?.startsWith("unit:")
+                      ? ` · Unit ${row.property_unit.slice(5)}`
+                      : ""}
+                  </span>
+                </p>
+              ))
+          ) : (
+            <p>No salesperson assigned</p>
+          )}
+        </div>
+      </div>
+      {isAdmin && multifamily && (
+        <label className="block text-xs font-medium">
+          Unit for Sales assignment
+          <input
+            className="field mt-1"
+            value={unit}
+            maxLength={80}
+            onChange={(event) => setUnit(event.target.value)}
+            placeholder="For example, Unit 2"
+          />
+          <span className="mt-1 block font-normal text-muted-foreground">
+            Enter the apartment or unit to assign.
+          </span>
+        </label>
+      )}
+      {hasOwner && canEstimate && (
+        <p className="text-xs text-muted-foreground">
+          The salesperson can find this household in My households. You can also prepare its
+          estimate here.
         </p>
       )}
-      {assignments.data?.map((row) => (
-        <p key={row.id} className="flex items-center gap-2 text-xs">
-          <ProfileAvatar name={row.owner.name} path={row.owner.avatarPath} className="size-5" />
-          {row.property_unit === "single"
-            ? "Household"
-            : row.property_unit?.replace("unit:", "Unit ")}{" "}
-          / {row.owner.name}
-        </p>
-      ))}
+      <div className="flex flex-wrap gap-2">
+        <AssignHouseholds
+          properties={ready ? [selection] : []}
+          address={property.address}
+          label={hasOwner ? "Change Sales owner" : "Assign to Sales"}
+          primary={isAdmin && !hasOwner && !assignments.isPending}
+        />
+        {canEstimate && (
+          <Button
+            size="sm"
+            variant={!isAdmin || hasOwner ? "default" : "outline"}
+            className="min-h-11"
+            asChild
+          >
+            <Link
+              to="/property-evaluation"
+              search={
+                estimateInquiry
+                  ? { inquiry: estimateInquiry, from: "properties" }
+                  : { parcel: property.objectId, key: property.key, from: "properties" }
+              }
+            >
+              <Calculator className="size-4" aria-hidden="true" />
+              {multifamily && !estimateInquiry ? "Estimate building" : "Estimate property"}
+            </Link>
+          </Button>
+        )}
+      </div>
       {isAdmin && (
-        <>
-          <label className="block text-xs">
-            Unit identifier (required for multifamily)
-            <input
-              className="field mt-1"
-              value={unit}
-              maxLength={80}
-              onChange={(e) => setUnit(e.target.value)}
-              placeholder="For example, Unit 2"
-            />
-          </label>
-          <div className="flex flex-wrap gap-2">
+        <div className="space-y-2 border-t pt-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {property.street?.trim() && property.town?.trim() && property.townId && (
+              <AssignStreet objectId={property.objectId} expectedFootprint={property.footprint} />
+            )}
             <Button
               size="sm"
-              variant="outline"
-              onClick={() =>
-                setBasket((items) =>
-                  items.some((i) => i.key === property.key && i.unit === unit.trim())
-                    ? items
-                    : [
-                        ...items,
-                        {
-                          objectId: property.objectId,
-                          key: property.key!,
-                          unit: unit.trim(),
-                          address: property.address,
-                        },
-                      ],
-                )
-              }
-              disabled={basket.length >= 100}
+              variant="ghost"
+              className="min-h-11"
+              disabled={!ready || alreadySelected || basket.length >= 100}
+              onClick={() => setBasket((items) => [...items, selection])}
             >
-              Add to assignment
+              {alreadySelected ? "Added to batch" : "Add to assignment batch"}
             </Button>
-            <AssignHouseholds properties={basket} onDone={() => setBasket([])} />
+            {rows.some((row) => row.assigned_to) && (
+              <Link
+                to="/inbox"
+                search={{ view: "assigned" }}
+                className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium underline-offset-4 hover:underline"
+              >
+                View households <ArrowRight className="size-3.5" aria-hidden="true" />
+              </Link>
+            )}
           </div>
           {!!basket.length && (
-            <details>
-              <summary className="cursor-pointer text-xs">
-                Selected households ({basket.length})
+            <details className="rounded-lg border bg-card px-3">
+              <summary className="min-h-11 cursor-pointer py-3 text-xs font-medium">
+                Assignment batch · {basket.length} {countLabel(basket.length, "household")}
               </summary>
-              <ul className="mt-2 space-y-1 text-xs">
-                {basket.map((item, i) => (
-                  <li
-                    key={item.key + item.unit}
-                    className="flex items-center justify-between gap-2"
-                  >
-                    <span>
-                      {item.address} {item.unit}
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`Remove ${item.address} from assignment`}
-                      onClick={() => setBasket((items) => items.filter((_, j) => i !== j))}
+              <div className="space-y-2 pb-3">
+                <ul className="space-y-1 text-xs">
+                  {basket.map((item, index) => (
+                    <li
+                      key={`${item.key}:${item.unit}`}
+                      className="flex items-center justify-between gap-2"
                     >
-                      Remove
-                    </Button>
-                  </li>
-                ))}
-              </ul>
+                      <span className="min-w-0 break-words">
+                        {item.address} {item.unit}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="min-h-11"
+                        aria-label={`Remove ${item.address}${item.unit ? ` ${item.unit}` : ""} from assignment batch`}
+                        onClick={() =>
+                          setBasket((items) => items.filter((_, position) => index !== position))
+                        }
+                      >
+                        Remove
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+                <AssignHouseholds
+                  properties={basket}
+                  label={`Assign batch (${basket.length})`}
+                  onDone={() => setBasket([])}
+                />
+              </div>
             </details>
           )}
-        </>
+        </div>
       )}
-    </div>
+    </section>
   );
 }
+
 export function SalesPerformance({ full = false }: { full?: boolean }) {
   const [page, setPage] = useState(1),
     [search, setSearch] = useState("");
@@ -241,8 +362,19 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
     refetchInterval: 30_000,
     retry: false,
   });
-  if (report.isPending) return <p role="status">Loading sales performance…</p>;
-  if (report.isError) return <p role="alert">{report.error.message}</p>;
+  if (report.isPending || (report.isFetching && report.isError))
+    return (
+      <PreLeadLoading title="Loading sales performance…" paused={report.fetchStatus === "paused"} />
+    );
+  if (report.isError)
+    return (
+      <div className="space-y-3 rounded-xl border bg-card p-4 text-sm">
+        <p role="alert">{report.error.message}</p>
+        <Button size="sm" variant="outline" onClick={() => void report.refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
   if (report.data.unavailable)
     return (
       <p className="rounded-lg border p-4 text-sm">
@@ -367,15 +499,26 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
     </section>
   );
 }
-export function AssignedHouseholds({ initialOwner }: { initialOwner?: string | undefined }) {
+export function AssignedHouseholds({
+  initialOwner,
+  initialSearch = "",
+  initialStatus = "",
+}: {
+  initialOwner?: string | undefined;
+  initialSearch?: string | undefined;
+  initialStatus?: OutreachStatus | "converted" | "" | undefined;
+}) {
   const { activeOrg, isAdmin, hasPermission, session } = useWorkspace();
   const orgId = activeOrg.org_id;
   const [archived, setArchived] = useState(false);
   const broad = isAdmin || activeOrg.custom_role === "manager"; // Server always enforces the effective scope.
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const loadNavigation = useServerFn(listAssignmentNavigation);
   const [page, setPage] = useState(1),
-    [search, setSearch] = useState(""),
+    [search, setSearch] = useState(initialSearch),
     [owner, setOwner] = useState(initialOwner ?? ""),
-    [status, setStatus] = useState<OutreachStatus | "converted" | "">("");
+    [status, setStatus] = useState<OutreachStatus | "converted" | "">(initialStatus);
   const [selected, setSelected] = useState<string[]>([]);
   const [target, setTarget] = useState<{ id: string; name: string } | null>(null);
   const [next, setNext] = useState<OutreachStatus>("not_contacted"),
@@ -387,6 +530,32 @@ export function AssignedHouseholds({ initialOwner }: { initialOwner?: string | u
     update = useServerFn(updateHouseholdOutreach),
     log = useServerFn(logLeadActivity);
   const refresh = useRefreshSales();
+  const reviewContext: AssignmentNavigation | undefined =
+    !broad || owner
+      ? {
+          owner: broad ? owner : "mine",
+          ...(search ? { search } : {}),
+          ...(status ? { status } : {}),
+        }
+      : undefined;
+  const startReview = useMutation({
+    mutationFn: async (assignment: AssignmentNavigation) => {
+      const records = await client.fetchQuery({
+        queryKey: ["property-assignments", orgId, "navigation", assignment],
+        queryFn: () => loadNavigation({ data: { orgId, navigation: assignment } }),
+      });
+      if (!records[0]) {
+        toast.info("No households match the current filters.");
+        return;
+      }
+      await navigate({
+        to: "/leads/$leadId",
+        params: { leadId: records[0].id },
+        search: { assignment },
+      });
+    },
+    onError: (error) => toast.error(error.message),
+  });
   const { data: members } = useOrgMembers(orgId);
   const query = useQuery({
     queryKey: ["sales-households", orgId, session.userId, page, search, owner, status],
@@ -442,9 +611,23 @@ export function AssignedHouseholds({ initialOwner }: { initialOwner?: string | u
             {broad ? "Household assignments" : "My households"}
           </h2>
           <p className="text-sm text-muted-foreground">
-            Manage outreach, follow-ups and property estimates.
+            {broad
+              ? "Review ownership, outreach, and estimates across your team."
+              : "Open an assigned household to record outreach or work on its estimate."}
           </p>
         </div>
+        {reviewContext && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={startReview.isPending}
+            onClick={() => startReview.mutate(reviewContext)}
+          >
+            <PendingLabel pending={startReview.isPending} label="Opening assignments…">
+              Start review
+            </PendingLabel>
+          </Button>
+        )}
         {hasPermission("leads.delete") && (
           <Button
             size="sm"
@@ -457,7 +640,9 @@ export function AssignedHouseholds({ initialOwner }: { initialOwner?: string | u
             Archived households
           </Button>
         )}
-        <AssignHouseholds leadIds={selected} onDone={() => setSelected([])} />
+        {selected.length > 0 && (
+          <AssignHouseholds leadIds={selected} onDone={() => setSelected([])} />
+        )}
         {hasPermission("leads.delete") && (
           <BulkActions
             orgId={orgId}
@@ -519,10 +704,15 @@ export function AssignedHouseholds({ initialOwner }: { initialOwner?: string | u
           </select>
         )}
       </div>
-      {query.isPending ? (
-        <p role="status">Loading households…</p>
+      {query.isPending || (query.isFetching && query.isError) ? (
+        <PreLeadLoading title="Loading households…" paused={query.fetchStatus === "paused"} />
       ) : query.isError ? (
-        <p role="alert">{query.error.message}</p>
+        <div className="space-y-3 rounded-xl border bg-card p-4 text-sm">
+          <p role="alert">{query.error.message}</p>
+          <Button size="sm" variant="outline" onClick={() => void query.refetch()}>
+            Try again
+          </Button>
+        </div>
       ) : query.data.unavailable ? (
         <p>Apply migration 0026 to enable household tracking.</p>
       ) : (
@@ -537,7 +727,7 @@ export function AssignedHouseholds({ initialOwner }: { initialOwner?: string | u
             </p>
           )}
           {(isAdmin || hasPermission("leads.delete")) && !!query.data.rows.length && (
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 checked={query.data.rows.every((r) => selected.includes(r.id))}
@@ -559,6 +749,7 @@ export function AssignedHouseholds({ initialOwner }: { initialOwner?: string | u
                     <input
                       type="checkbox"
                       aria-label={`Select ${row.name}`}
+                      className="mt-1 size-4 shrink-0 accent-primary"
                       checked={selected.includes(row.id)}
                       onChange={(e) =>
                         setSelected((ids) =>
@@ -579,7 +770,7 @@ export function AssignedHouseholds({ initialOwner }: { initialOwner?: string | u
                         path={row.owner.avatarPath}
                         className="size-5"
                       />
-                      {row.owner.name}
+                      {row.assigned_to ? row.owner.name : "Unassigned"}
                       <span className="rounded-full bg-muted px-2 py-1">
                         {!row.is_prelead
                           ? "Converted"
@@ -592,7 +783,14 @@ export function AssignedHouseholds({ initialOwner }: { initialOwner?: string | u
                   {hasPermission("leads.edit") && (
                     <Button
                       size="sm"
-                      variant="outline"
+                      className="min-h-11"
+                      variant={
+                        hasPermission("proposals.view") &&
+                        row.is_prelead &&
+                        hasPermission("proposals.create")
+                          ? "outline"
+                          : "default"
+                      }
                       onClick={() => {
                         setTarget(row);
                         setNext(row.outreach_status as OutreachStatus);
@@ -603,18 +801,28 @@ export function AssignedHouseholds({ initialOwner }: { initialOwner?: string | u
                       Record outreach
                     </Button>
                   )}
-                  <Button size="sm" variant="outline" asChild>
-                    <Link to="/leads/$leadId" params={{ leadId: row.id }}>
+                  <Button size="sm" variant="ghost" className="min-h-11" asChild>
+                    <Link
+                      to="/leads/$leadId"
+                      params={{ leadId: row.id }}
+                      search={reviewContext ? { assignment: reviewContext } : {}}
+                    >
                       Details & history
                     </Link>
                   </Button>
                   {row.is_prelead && hasPermission("proposals.view") && (
-                    <Button size="sm" asChild>
+                    <Button
+                      size="sm"
+                      variant={hasPermission("proposals.create") ? "default" : "outline"}
+                      className="min-h-11"
+                      asChild
+                    >
                       <Link
                         to="/property-evaluation"
-                        search={{ inquiry: row.id, from: "inquiries" }}
+                        search={{ inquiry: row.id, from: "assigned" }}
                       >
-                        Open estimate
+                        <Calculator className="size-4" aria-hidden="true" />
+                        {hasPermission("proposals.create") ? "Estimate property" : "Open estimate"}
                       </Link>
                     </Button>
                   )}
@@ -698,7 +906,9 @@ export function AssignedHouseholds({ initialOwner }: { initialOwner?: string | u
               </select>
             </div>
             <Button variant="outline" disabled={contact.isPending} onClick={() => contact.mutate()}>
-              Save activity
+              <PendingLabel pending={contact.isPending} label="Saving activity…">
+                Save activity
+              </PendingLabel>
             </Button>
           </fieldset>
           <label className="text-sm">
@@ -728,7 +938,9 @@ export function AssignedHouseholds({ initialOwner }: { initialOwner?: string | u
             disabled={mutation.isPending || (next === "follow_up" && !date)}
             onClick={() => mutation.mutate()}
           >
-            {mutation.isPending ? "Saving…" : "Save status"}
+            <PendingLabel pending={mutation.isPending} label="Saving status…">
+              Save status
+            </PendingLabel>
           </Button>
         </DialogContent>
       </Dialog>

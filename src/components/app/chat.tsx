@@ -28,6 +28,7 @@ import {
   editChatMessage,
   listChatMessages,
   loadChatWorkspace,
+  manageChatRoom,
   sendChatMessage,
   type ChatMessage,
   type ChatPerson,
@@ -56,18 +57,23 @@ export function ChatWorkspace({
   userId,
   initialRoom = null,
   initialMentionsOnly = false,
+  canManageRooms = false,
 }: {
   orgId: string;
   userId: string;
   initialRoom?: string | null;
   initialMentionsOnly?: boolean;
+  canManageRooms?: boolean;
 }) {
   const loadWorkspace = useServerFn(loadChatWorkspace);
   const createRoom = useServerFn(createChatRoom);
+  const manageRoom = useServerFn(manageChatRoom);
   const queryClient = useQueryClient();
   const [selectedRoom, setSelectedRoom] = useState<string | null>(initialRoom);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
+  const [roomAction, setRoomAction] = useState<"rename" | "remove" | null>(null);
+  const [rename, setRename] = useState("");
   const key = ["chat-workspace", orgId, userId];
   const workspace = useQuery({
     queryKey: key,
@@ -92,6 +98,15 @@ export function ChatWorkspace({
   const activeRoom = rooms.find((room) => room.id === selectedRoom);
   const roomId = activeRoom?.id ?? null;
   const roomName = activeRoom?.name ?? "General";
+  const roomMutation = useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string | null }) =>
+      manageRoom({ data: { orgId, roomId: id, name } }),
+    onSuccess: (_, input) => {
+      if (input.name === null) setSelectedRoom(null);
+      setRoomAction(null);
+      void queryClient.invalidateQueries({ queryKey: key });
+    },
+  });
 
   if (workspace.isPending) return <CircularLoader message="Loading workspace chat…" />;
   if (workspace.isError) {
@@ -126,6 +141,7 @@ export function ChatWorkspace({
   }
 
   const channels = [{ id: null, name: "General" }, ...rooms];
+  const reservedRoomName = ["general", "support"].includes(name.trim().toLowerCase());
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden md:flex-row">
       <aside className="shrink-0 border-b border-border bg-card px-3 py-2 md:w-52 md:overflow-y-auto md:border-r md:border-b-0 md:px-4 md:py-5">
@@ -141,7 +157,7 @@ export function ChatWorkspace({
           >
             {channels.map((room) => (
               <option key={room.id ?? "general"} value={room.id ?? ""}>
-                {room.name}
+                {room.name.toLowerCase() === "support" ? "Support (shared)" : room.name}
               </option>
             ))}
           </select>
@@ -163,8 +179,7 @@ export function ChatWorkspace({
             className="mt-2 space-y-2"
             onSubmit={(event) => {
               event.preventDefault();
-              if (name.trim() && name.trim().toLowerCase() !== "general" && !creation.isPending)
-                creation.mutate();
+              if (name.trim() && !reservedRoomName && !creation.isPending) creation.mutate();
             }}
           >
             <Input
@@ -175,14 +190,12 @@ export function ChatWorkspace({
               onChange={(event) => setName(event.target.value)}
               autoFocus
             />
-            <Button
-              size="sm"
-              disabled={
-                !name.trim() || name.trim().toLowerCase() === "general" || creation.isPending
-              }
-            >
+            <Button size="sm" disabled={!name.trim() || reservedRoomName || creation.isPending}>
               Create room
             </Button>
+            {reservedRoomName && (
+              <p className="text-sm text-muted-foreground">General and Support are reserved.</p>
+            )}
             {creation.error && (
               <p className="text-sm text-destructive" role="alert">
                 {creation.error.message}
@@ -203,10 +216,91 @@ export function ChatWorkspace({
               onClick={() => setSelectedRoom(room.id)}
             >
               <Hash className="size-4 shrink-0 text-muted-foreground" />
-              <span className="truncate">{room.name}</span>
+              <span className="truncate">
+                {room.name.toLowerCase() === "support" ? "Support (shared)" : room.name}
+              </span>
             </button>
           ))}
         </nav>
+        {canManageRooms &&
+          activeRoom &&
+          !["general", "support"].includes(activeRoom.name.toLowerCase()) && (
+            <div className="mt-2 flex flex-wrap gap-1">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  roomMutation.reset();
+                  setRename(activeRoom.name);
+                  setRoomAction("rename");
+                }}
+              >
+                Rename channel
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  roomMutation.reset();
+                  setRoomAction("remove");
+                }}
+              >
+                Delete channel
+              </Button>
+            </div>
+          )}
+        <AlertDialog
+          open={Boolean(roomAction && activeRoom)}
+          onOpenChange={(open) => {
+            if (!open && !roomMutation.isPending) setRoomAction(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {roomAction === "rename" ? "Rename channel" : "Delete channel?"}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {roomAction === "rename"
+                  ? "Choose a new name for this channel."
+                  : "The channel will be removed from chat. Its message history will be retained."}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {roomAction === "rename" && (
+              <Input
+                aria-label="New channel name"
+                maxLength={60}
+                value={rename}
+                onChange={(e) => setRename(e.target.value)}
+              />
+            )}
+            {roomMutation.isError && (
+              <p role="alert" className="text-sm text-destructive">
+                {roomMutation.error.message}
+              </p>
+            )}
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={roomMutation.isPending}>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                disabled={roomMutation.isPending || (roomAction === "rename" && !rename.trim())}
+                onClick={(event) => {
+                  event.preventDefault();
+                  if (activeRoom)
+                    roomMutation.mutate({
+                      id: activeRoom.id,
+                      name: roomAction === "rename" ? rename : null,
+                    });
+                }}
+              >
+                {roomMutation.isPending
+                  ? "Saving…"
+                  : roomAction === "rename"
+                    ? "Save name"
+                    : "Delete channel"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </aside>
       <Conversation
         key={roomId ?? "general"}
@@ -727,7 +821,7 @@ function Composer({
   return (
     <form
       onSubmit={submit}
-      className="relative shrink-0 space-y-2 border-t border-border bg-card p-3 md:px-6"
+      className="relative shrink-0 space-y-2 border-t border-border bg-card p-3 pr-20 md:pl-6 md:pr-36"
     >
       {message && (
         <div className="flex items-center justify-between text-sm font-medium">

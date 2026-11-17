@@ -14,6 +14,43 @@ export const bulkCrmAction = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const access = await requireOrgMembership(supabase, userId, data.orgId);
     const admin = getSupabaseAdmin();
+    const inquiries = data.targets.filter((target) => target.kind === "inquiry");
+    if (inquiries.length) {
+      if (
+        !access.permissions.includes("inbox.view") ||
+        !access.permissions.includes("leads.delete")
+      )
+        throw new Error("Permission to delete incoming inquiries is required.");
+
+      // Recheck placement in the update itself in case an inquiry was moved to Leads.
+      let update = admin
+        .from("leads")
+        .update({ deleted_at: new Date().toISOString() })
+        .eq("org_id", data.orgId)
+        .eq("is_prelead", true)
+        .is("deleted_at", null)
+        .in(
+          "id",
+          inquiries.map(({ id }) => id),
+        );
+      if (!seesAllHouseholds(access)) update = update.eq("assigned_to", userId);
+      const { data: removed, error } = await update.select("id");
+      if (error) throw new Error("Could not delete the selected inquiries. Try again.");
+      if (!removed?.length)
+        throw new Error("The selected inquiries are no longer available. Refresh the list.");
+
+      await admin.from("audit_log").insert(
+        removed.map(({ id }) => ({
+          org_id: data.orgId,
+          actor_id: userId,
+          action: "crm.bulk_archive",
+          target_table: "lead",
+          target_id: id,
+          metadata: { source: "incoming_inquiries" },
+        })),
+      );
+      return { count: removed.length };
+    }
     const destructive = data.targets.some((t) => t.kind === "key") || data.action === "delete";
     if (destructive && access.role !== "admin")
       throw new Error("Administrator access required for permanent deletion.");
@@ -28,6 +65,7 @@ export const bulkCrmAction = createServerFn({ method: "POST" })
     const reader = await crmReadClient(supabase, userId, data.orgId);
     const items = [];
     for (const target of data.targets) {
+      if (target.kind === "inquiry") continue;
       const table = {
         lead: "leads",
         household: "estimate_households",

@@ -44,6 +44,8 @@ import {
   DEFAULT_INSTALLATION_STAGES,
   WORKFLOW_LABELS,
   workflowTransitionError,
+  workflowCompletionStages,
+  stageCompletionPrompts,
   type InstallationStageDefinition,
   type StageHistoryItem,
   type StageDeadlineInfo,
@@ -58,6 +60,9 @@ import { useWorkspace, PageHeader, ListSkeleton } from "@/components/app/workspa
 import { StatusBadge, OwnerSelect, useOrgMembers, memberName } from "@/components/app/leads-ui";
 import { LeadTasksCard } from "@/components/app/tasks-ui";
 import { ActivityLogForm } from "@/components/app/activity-log";
+import { AssignmentNavigator } from "@/components/app/assignment-navigator";
+import { assignmentNavigationSchema } from "@/lib/assignment-navigation";
+import { listAssignmentNavigation } from "@/lib/household-sales.functions";
 import { canLogActivity, formatActivityTime } from "@/lib/lead-activity";
 import { formatCurrency, formatDate } from "@/lib/active-org";
 import { Button } from "@/components/ui/button";
@@ -93,6 +98,10 @@ import {
 } from "@/components/ui/alert-dialog";
 
 export const Route = createFileRoute("/_authenticated/leads/$leadId")({
+  validateSearch: (search: Record<string, unknown>) => {
+    const assignment = assignmentNavigationSchema.safeParse(search["assignment"]);
+    return assignment.success ? { assignment: assignment.data } : {};
+  },
   head: () => ({
     meta: [
       { title: "Lead detail — Servn CRM" },
@@ -104,16 +113,30 @@ export const Route = createFileRoute("/_authenticated/leads/$leadId")({
       { name: "robots", content: "noindex" },
     ],
   }),
-  component: LeadDetailPage,
+  component: LeadDetailRoute,
 });
 
-function LeadDetailPage() {
+function LeadDetailRoute() {
   const { leadId } = Route.useParams();
+  return <LeadDetailPage key={leadId} leadId={leadId} />;
+}
+
+function LeadDetailPage({ leadId }: { leadId: string }) {
+  const { assignment } = Route.useSearch();
   const { activeOrg, isAdmin, hasPermission } = useWorkspace();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const fetchLead = useServerFn(getLead);
+  const fetchAssignmentNavigation = useServerFn(listAssignmentNavigation);
+  const assignmentQueue = useQuery({
+    queryKey: ["property-assignments", activeOrg.org_id, "navigation", assignment],
+    enabled: Boolean(assignment) && hasPermission("inbox.view"),
+    queryFn: () =>
+      fetchAssignmentNavigation({ data: { orgId: activeOrg.org_id, navigation: assignment! } }),
+    retry: false,
+    staleTime: 30_000,
+  });
   const setStatus = useServerFn(updateLeadStatus);
   const saveNote = useServerFn(addLeadNote);
   const removeLead = useServerFn(deleteLead);
@@ -176,8 +199,16 @@ function LeadDetailPage() {
   const [targetStageId, setTargetStageId] = useState("");
   const [stageDueDate, setStageDueDate] = useState("");
   const [stageNotes, setStageNotes] = useState("");
+  const [stageEvidence, setStageEvidence] = useState<Record<string, string>>({});
+  const [completeStage, setCompleteStage] = useState(false);
   const stageMutation = useMutation({
-    mutationFn: (input: { stageId: string; stageDueDate?: string | null; notes?: string }) =>
+    mutationFn: (input: {
+      stageId: string;
+      stageDueDate?: string | null;
+      notes?: string;
+      complete: boolean;
+      evidence: Record<string, string>;
+    }) =>
       updateStageFn({
         data: {
           orgId: activeOrg.org_id,
@@ -186,10 +217,12 @@ function LeadDetailPage() {
           stageName: data?.stages.find((s) => s.id === input.stageId)?.name,
           stageDueDate: input.stageDueDate ? input.stageDueDate : null,
           notes: input.notes,
+          complete: input.complete,
+          evidence: input.evidence,
         },
       }),
-    onSuccess: () => {
-      toast.success("Installation stage updated");
+    onSuccess: (_, input) => {
+      toast.success(input.complete ? "Installation completed" : "Installation stage updated");
       setStageDialogOpen(false);
       setStageNotes("");
       queryClient.invalidateQueries();
@@ -202,6 +235,8 @@ function LeadDetailPage() {
     setTargetStageId(stageId ?? current);
     setStageDueDate(!stageId || stageId === current ? (data?.workflow?.stage_due_date ?? "") : "");
     setStageNotes("");
+    setStageEvidence({});
+    setCompleteStage(false);
     setStageDialogOpen(true);
   };
 
@@ -233,6 +268,12 @@ function LeadDetailPage() {
   }
 
   const { lead, workflow, stages, notes, activities } = data;
+  const completionStages = workflowCompletionStages(
+    stages,
+    workflow.installation_stage,
+    targetStageId,
+    completeStage,
+  );
   const currentStage =
     stages.find((stage) => stage.id === workflow.installation_stage) ??
     DEFAULT_INSTALLATION_STAGES[0];
@@ -272,7 +313,7 @@ function LeadDetailPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {LEAD_STATUSES.map((s) => (
+                {LEAD_STATUSES.filter((s) => s !== "won" || lead.status === "won").map((s) => (
                   <SelectItem key={s} value={s} className="capitalize">
                     {s}
                   </SelectItem>
@@ -315,12 +356,56 @@ function LeadDetailPage() {
       />
 
       <div className="mx-auto max-w-screen-2xl space-y-4 p-4 md:p-6">
-        <Link
-          to="/leads"
-          className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" /> Back to leads
-        </Link>
+        {assignment ? (
+          <Link
+            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+            to="/inbox"
+            search={{
+              view: "assigned",
+              ...(assignment.owner === "mine" ? {} : { owner: assignment.owner }),
+              ...(assignment.search ? { householdSearch: assignment.search } : {}),
+              ...(assignment.status ? { householdStatus: assignment.status } : {}),
+            }}
+          >
+            <ArrowLeft className="h-4 w-4" /> Back to assigned households
+          </Link>
+        ) : (
+          <Link
+            to="/leads"
+            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="h-4 w-4" /> Back to leads
+          </Link>
+        )}
+
+        {assignment &&
+          (assignmentQueue.isError ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Could not load the assignment list.
+            </p>
+          ) : (
+            assignmentQueue.data && (
+              <>
+                <AssignmentNavigator
+                  records={assignmentQueue.data}
+                  activeId={leadId}
+                  disabled={Boolean(note.trim())}
+                  onOpen={(id) =>
+                    void navigate({
+                      to: "/leads/$leadId",
+                      params: { leadId: id },
+                      search: { assignment },
+                    })
+                  }
+                />
+                {note.trim() && (
+                  <p className="text-xs text-muted-foreground">
+                    Save or clear your note to continue reviewing households.
+                  </p>
+                )}
+              </>
+            )
+          ))}
 
         {workflow.workflow_type ? (
           <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
@@ -651,7 +736,7 @@ function LeadDetailPage() {
 
       {/* Installation Stage Transition Dialog */}
       <Dialog open={stageDialogOpen} onOpenChange={setStageDialogOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Layers className="h-5 w-5 text-primary" />
@@ -670,6 +755,7 @@ function LeadDetailPage() {
                 value={targetStageId}
                 onValueChange={(value) => {
                   setTargetStageId(value);
+                  setCompleteStage(false);
                   setStageDueDate(
                     value === workflow.installation_stage ? (workflow.stage_due_date ?? "") : "",
                   );
@@ -722,6 +808,45 @@ function LeadDetailPage() {
                 onChange={(e) => setStageNotes(e.target.value)}
               />
             </div>
+            {currentStage.isTerminal &&
+              targetStageId === workflow.installation_stage &&
+              !workflow.completed_at && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={completeStage}
+                    onChange={(event) => setCompleteStage(event.target.checked)}
+                  />
+                  Complete installation and mark Won
+                </label>
+              )}
+            {completionStages.map((stage) => (
+              <div key={stage.id} className="space-y-1">
+                <Label htmlFor={`evidence-${stage.id}`}>{stage.name} completion</Label>
+                <p className="text-xs text-muted-foreground">
+                  {stageCompletionPrompts[stage.id] ??
+                    "Record the completion date and supporting details."}
+                </p>
+                <Input
+                  id={`evidence-${stage.id}`}
+                  maxLength={1000}
+                  value={
+                    stageEvidence[stage.id] ?? workflow.stage_evidence?.[stage.id]?.reference ?? ""
+                  }
+                  onChange={(event) =>
+                    setStageEvidence((previous) => ({
+                      ...previous,
+                      [stage.id]: event.target.value,
+                    }))
+                  }
+                />
+              </div>
+            ))}
+            {stageMutation.isError && (
+              <p role="alert" className="text-sm text-destructive">
+                {stageMutation.error.message}
+              </p>
+            )}
           </div>
 
           <DialogFooter>
@@ -744,6 +869,10 @@ function LeadDetailPage() {
                 stageMutation.mutate({
                   stageId: targetStageId,
                   stageDueDate: stageDueDate || null,
+                  complete: completeStage,
+                  evidence: Object.fromEntries(
+                    Object.entries(stageEvidence).filter(([, value]) => value.trim()),
+                  ),
                   ...(stageNotes.trim() ? { notes: stageNotes.trim() } : {}),
                 })
               }
@@ -1068,8 +1197,11 @@ function LeadInstallationStepperCard({
           <div className="rounded-xl p-3.5 border border-emerald-500/30 bg-emerald-500/10 text-emerald-950 dark:text-emerald-200 text-xs flex items-center gap-2.5 shadow-xs">
             <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>
-              <strong>All Installation & Compliance Stages Completed!</strong> Workflow milestones
-              are complete.
+              {workflow.completed_at ? (
+                <strong>Installation and compliance completed.</strong>
+              ) : (
+                <span>Final stage reached. Use Update Stage to confirm completion.</span>
+              )}
             </span>
           </div>
         ) : currentStageId === "not_started" ? (

@@ -219,9 +219,35 @@ assert.equal(
   "contacted",
 );
 await db.exec(`reset role;select set_config('request.role','service_role',false)`);
+// Sales can insert a self-owned lead, but the read policy cannot find it during RETURNING.
+const manualLeadId = "66666666-6666-4666-8666-666666666666";
+const manualLeadSql = `insert into leads(id,org_id,created_by,assigned_to,name,email,service_type,status,source)
+  values($1,$2,$3,$4,'Manual Sales Lead','manual-lead@example.test','hvac','new','manual')`;
+await assert.rejects(
+  asUser(sales, `${manualLeadSql} returning id`, [manualLeadId, org, sales, sales]),
+  (error) => error.code === "42501",
+);
+await assert.rejects(
+  asUser(sales, manualLeadSql, [manualLeadId, org, sales, other]),
+  /New records must be assigned to yourself/,
+);
+await asUser(sales, manualLeadSql, [manualLeadId, org, sales, sales]);
+assert.deepEqual(
+  (
+    await asUser(sales, "select id, service_type, assigned_to, is_prelead from leads where id=$1", [
+      manualLeadId,
+    ])
+  ).rows,
+  [{ id: manualLeadId, service_type: "hvac", assigned_to: sales, is_prelead: false }],
+);
+assert.equal(
+  (await asUser(other, "select id from leads where id=$1", [manualLeadId])).rows.length,
+  0,
+);
+await db.exec(`reset role;select set_config('request.role','service_role',false)`);
 await db.query(`update organizations set status='suspended' where id=$1`, [org]);
 assert.equal((await asUser(other, "select count(*)::int n from leads")).rows[0].n, 0);
 console.log(
-  "Migration 0026: compiled; property dedupe, assignment/reassignment, own-record RLS, Manager/Admin scope, estimate scoping, outreach/tasks, performance, conversion credit and contact protection passed.",
+  "Migration 0026: compiled; Sales lead creation, property dedupe, assignment/reassignment, own-record RLS, Manager/Admin scope, estimate scoping, outreach/tasks, performance, conversion credit and contact protection passed.",
 );
 await db.close();

@@ -12,9 +12,8 @@ import { listMembers, type Member } from "@/lib/team.functions";
 import { assignableMembers } from "@/lib/assignable-members";
 import {
   LEAD_STATUSES,
-  SERVICE_TYPES,
-  leadInputSchema,
-  type LeadInput,
+  manualLeadInputSchema,
+  type ManualLeadInput,
   type LeadStatus,
 } from "@/lib/schemas";
 import { Button } from "@/components/ui/button";
@@ -76,10 +75,11 @@ export function StatusBadge({
 }
 
 /** Team members of the org, shared cache with the Team page. */
-export function useOrgMembers(orgId: string) {
+export function useOrgMembers(orgId: string, enabled = true) {
   const fetchMembers = useServerFn(listMembers);
   return useQuery({
     queryKey: ["members", orgId],
+    enabled,
     queryFn: () => fetchMembers({ data: { orgId } }),
     select: (members) => assignableMembers(members),
     staleTime: 60_000,
@@ -145,37 +145,42 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
   const queryClient = useQueryClient();
   const create = useServerFn(createLead);
 
-  const form = useForm<LeadInput>({
+  const form = useForm<ManualLeadInput>({
     // zod defaults make output props required while form inputs stay optional
-    resolver: zodResolver(leadInputSchema) as unknown as Resolver<LeadInput>,
+    resolver: zodResolver(manualLeadInputSchema) as unknown as Resolver<ManualLeadInput>,
 
     defaultValues: {
       name: "",
       email: "",
       phone: "",
       address: "",
-      service_type: "solar",
       status: "new",
       source: "manual",
       notes: "",
-      assigned_to: isAdmin ? "" : session.userId,
+      assigned_to: "",
     },
   });
 
   const mutation = useMutation({
-    mutationFn: (values: LeadInput) => create({ data: { orgId, lead: values } }),
+    mutationFn: (values: ManualLeadInput) => create({ data: { orgId, lead: values } }),
     onSuccess: () => {
       toast.success("Lead created");
       setOpen(false);
       form.reset();
       queryClient.invalidateQueries();
     },
-    onError: () => toast.error("Could not create the lead"),
   });
 
   if (!hasPermission("leads.create")) return null;
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (mutation.isPending) return;
+        if (next) mutation.reset();
+        setOpen(next);
+      }}
+    >
       <DialogTrigger asChild>
         <Button className="bg-[#c6f279] text-[#0c2417] hover:bg-[#b6e968] font-semibold border border-[#b6e968] shadow-sm">
           New lead
@@ -231,36 +236,18 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
               onChange={(v) => form.setValue("assigned_to", v)}
             />
           </div>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label>Service</Label>
+              <Label htmlFor="new-lead-status">Status</Label>
               <Select
-                defaultValue="solar"
-                onValueChange={(v) => form.setValue("service_type", v as LeadInput["service_type"])}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SERVICE_TYPES.map((s) => (
-                    <SelectItem key={s} value={s} className="capitalize">
-                      {s}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Status</Label>
-              <Select
-                defaultValue="new"
+                value={form.watch("status")}
                 onValueChange={(v) => form.setValue("status", v as LeadStatus)}
               >
-                <SelectTrigger>
+                <SelectTrigger id="new-lead-status">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {LEAD_STATUSES.map((s) => (
+                  {LEAD_STATUSES.filter((s) => s !== "won").map((s) => (
                     <SelectItem key={s} value={s} className="capitalize">
                       {s}
                     </SelectItem>
@@ -285,8 +272,19 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
           </div>
           <div className="space-y-2">
             <Label htmlFor="notes">Notes</Label>
-            <Textarea id="notes" rows={3} {...form.register("notes")} />
+            <Textarea id="notes" rows={3} maxLength={4000} {...form.register("notes")} />
+            {form.formState.errors.notes && (
+              <p className="text-sm text-destructive">{form.formState.errors.notes.message}</p>
+            )}
           </div>
+          {mutation.isError && (
+            <p
+              role="alert"
+              className="rounded-md border border-destructive/30 p-3 text-sm text-destructive"
+            >
+              {mutation.error.message || "The lead could not be saved. Try again."}
+            </p>
+          )}
         </form>
         <DialogFooter>
           <Button type="submit" form="new-lead-form" disabled={mutation.isPending}>

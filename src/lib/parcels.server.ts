@@ -5,21 +5,56 @@ import { requireOrgMembership } from "./org.server";
 import { resolveOrgRoles, type RoleDefinition, type PermissionKey } from "./permissions";
 import {
   buildParcelParams,
+  parcelQueryParams,
   normalizeParcelResponse,
   PARCEL_SERVICE,
   MUNICIPALITY_SERVICE,
   ADDRESS_LOCATOR,
   type ParcelResult,
   type ParcelQuery,
+  type ParcelFeature,
   addressSearchText,
   normalizeAddressSuggestions,
 } from "./parcels";
-import { matchedAddressFootprints } from "./parcel-scope";
-import { resolvePropertyScope, resolveStreetScope, SearchScopeError } from "./parcel-scope.server";
+import { matchedAddressFootprints, normalizeStreet } from "./parcel-scope";
+import {
+  readStreetParcels,
+  resolvePropertyScope,
+  resolveStreetScope,
+  SearchScopeError,
+} from "./parcel-scope.server";
 
 type Municipality = { townId: number; bounds: [number, number, number, number] };
 const municipalities = new Map<string, { value: Municipality; expires: number }>();
 export const clearMunicipalityCache = () => municipalities.clear();
+
+const parcelIdentity = z.tuple([z.number().int().positive(), z.string().min(1), z.string().min(1)]);
+
+/** Resolve exact assessments without using a map extent or guessing from an address. */
+export async function fetchParcelsByKeys(keys: string[]): Promise<ParcelFeature[]> {
+  const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
+  const matches = keys.flatMap((key) => {
+    try {
+      const parsed = parcelIdentity.safeParse(JSON.parse(key));
+      if (!parsed.success) return [];
+      const [town, location, property] = parsed.data;
+      return [`(TOWN_ID=${town} AND LOC_ID=${quote(location)} AND PROP_ID=${quote(property)})`];
+    } catch {
+      return [];
+    }
+  });
+  if (!matches.length) return [];
+  const params = parcelQueryParams();
+  params.set("where", matches.join(" OR "));
+  const response = await fetch(`${PARCEL_SERVICE}/query?${params}`, {
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) throw new Error("Could not load assigned parcel geometry.");
+  const requested = new Set(keys);
+  return normalizeParcelResponse(await response.json()).collection.features.filter(
+    ({ properties }) => properties.key && requested.has(properties.key),
+  );
+}
 
 export async function fetchAddressSuggestions(input: { town: string; text: string }) {
   try {
@@ -273,6 +308,60 @@ async function findMunicipality(town: string, signal: AbortSignal) {
   if (municipalities.size >= 64) municipalities.delete(municipalities.keys().next().value!);
   municipalities.set(cacheKey, { value, expires: Date.now() + 60 * 60_000 });
   return value;
+}
+
+export async function fetchStreetForParcel(
+  objectId: number,
+  expectedFootprint: string,
+  signal: AbortSignal,
+) {
+  const params = buildParcelParams({ mode: "detail", objectId });
+  const response = await fetch(`${PARCEL_SERVICE}/query?${params}`, { signal });
+  if (!response.ok) throw new Error("Could not verify the selected parcel. Try again.");
+  const detail = normalizeParcelResponse(await response.json());
+  const anchor = detail.collection.features[0]?.properties;
+  if (!anchor || anchor.objectId !== objectId || anchor.footprint !== expectedFootprint)
+    throw new Error("This parcel reference changed. Select the property again on the map.");
+  if (!anchor.street.trim() || !anchor.town.trim() || !anchor.townId)
+    throw new Error("This parcel has no recorded street and town. Search for the street by name.");
+
+  const result = await readStreetParcels(anchor.street, anchor.townId, signal);
+  if (!result.collection.features.some((f) => f.properties.footprint === anchor.footprint))
+    throw new Error("Could not confirm this parcel on the street. Search for the street by name.");
+  return { ...result, label: `${normalizeStreet(anchor.street)}, ${anchor.town.toUpperCase()}` };
+}
+
+export async function fetchStreetForAssignment(street: string, town: string, signal: AbortSignal) {
+  const name = normalizeStreet(street);
+  const townName = town.trim().toUpperCase();
+  const cached = municipalities.get(townName);
+  let id = cached && cached.expires > Date.now() ? cached.value.townId : undefined;
+  if (!id) {
+    const params = new URLSearchParams({
+      f: "json",
+      where: `UPPER(TOWN)='${townName.replaceAll("'", "''")}'`,
+      outFields: "TOWN_ID",
+      returnGeometry: "false",
+      resultRecordCount: "1",
+    });
+    const response = await fetch(`${MUNICIPALITY_SERVICE}/query?${params}`, { signal });
+    if (!response.ok) throw new Error("Could not verify the town. Try again.");
+    const result = z
+      .object({
+        features: z.array(
+          z.object({ attributes: z.object({ TOWN_ID: z.number().int().min(1).max(351) }) }),
+        ),
+      })
+      .parse(await response.json());
+    id = result.features[0]?.attributes.TOWN_ID;
+  }
+  if (!id) throw new Error("Choose a recorded street and town before assigning households.");
+  const result = await readStreetParcels(name, id, signal);
+  if (!result.collection.features.length)
+    throw new Error(
+      "No exact street records were found in this town. Check the street name and try again.",
+    );
+  return { ...result, label: `${name}, ${townName}` };
 }
 export function isProspectSchemaMissing(error: { code?: string } | null) {
   return error?.code === "42P01" || error?.code === "PGRST205";

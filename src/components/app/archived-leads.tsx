@@ -1,3 +1,4 @@
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -15,9 +16,7 @@ export function ArchivedLeads({ orgId, preleads = false }: { orgId: string; prel
   });
   return (
     <section className="space-y-3 p-4 md:p-8">
-      <h2 className="text-lg font-semibold">
-        {preleads ? "Archived incoming households" : "Archived leads"}
-      </h2>
+      <h2 className="text-lg font-semibold">{preleads ? "Deleted inquiries" : "Archived leads"}</h2>
       <BulkActions
         orgId={orgId}
         targets={selected.map((id) => ({ kind: "lead", id }))}
@@ -25,13 +24,15 @@ export function ArchivedLeads({ orgId, preleads = false }: { orgId: string; prel
         onDone={() => setSelected([])}
       />
       {query.isPending ? (
-        <p role="status">Loading archived leads…</p>
+        <p role="status" className="flex items-center gap-2">
+          <LoadingSpinner /> {preleads ? "Loading deleted inquiries…" : "Loading archived leads…"}
+        </p>
       ) : query.isError ? (
         <p role="alert">{query.error.message}</p>
       ) : (
         <>
           {!query.data.rows.length ? (
-            <p>No archived leads.</p>
+            <p>{preleads ? "No deleted inquiries." : "No archived leads."}</p>
           ) : (
             <label className="flex items-center gap-2 text-sm">
               <input

@@ -1,10 +1,11 @@
+import { PreLeadLoading } from "./prelead-feedback";
 import { BulkActions } from "./bulk-actions";
 import { useWorkspace } from "./workspace";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { listPropertyEvaluations } from "@/lib/property-evaluation.functions";
 
@@ -74,16 +75,10 @@ export function PropertyEvaluationList({ orgId }: { orgId: string }) {
           Select this page
         </label>
       )}
-      {query.isPending && (
-        <p
-          role="status"
-          className="flex items-center gap-2 rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground"
-        >
-          <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />
-          Loading estimates…
-        </p>
+      {(query.isPending || (query.isFetching && query.isError)) && (
+        <PreLeadLoading title="Loading estimates…" paused={query.fetchStatus === "paused"} />
       )}
-      {query.isError && (
+      {query.isError && !query.isFetching && (
         <div className="space-y-2" role="alert">
           <p>{query.error.message}</p>
           <Button size="sm" variant="outline" onClick={() => void query.refetch()}>

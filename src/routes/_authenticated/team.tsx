@@ -1,4 +1,5 @@
 import { ProfileAvatar } from "@/components/app/profile-avatar";
+import { changeSupportAgent, readSupport } from "@/lib/support.functions";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -97,6 +98,23 @@ function TeamPage() {
 
   const canInvite = isAdmin || hasPermission("team.invite");
   const isSuperAdmin = activeOrg.custom_role === "super_admin";
+  const fetchSupport = useServerFn(readSupport);
+  const grantSupport = useServerFn(changeSupportAgent);
+  const support = useQuery({
+    queryKey: ["support", activeOrg.org_id, session.userId, "team"],
+    enabled: isSuperAdmin,
+    queryFn: () => fetchSupport({ data: { orgId: activeOrg.org_id } }),
+    retry: false,
+  });
+  const supportAgentMutation = useMutation({
+    mutationFn: (input: { userId: string; enabled: boolean }) =>
+      grantSupport({ data: { orgId: activeOrg.org_id, ...input } }),
+    onSuccess: () => {
+      toast.success("Support access updated");
+      void queryClient.invalidateQueries({ queryKey: ["support", activeOrg.org_id] });
+    },
+    onError: (error) => toast.error(error.message),
+  });
   const canManageRoles = isAdmin || hasPermission("team.manage_roles");
   const canPerformActions = canInvite || canManageRoles;
 
@@ -259,6 +277,7 @@ function TeamPage() {
                   <TableHead>Member</TableHead>
                   <TableHead>Email</TableHead>
                   <TableHead>Role</TableHead>
+                  {isSuperAdmin && <TableHead>Support access</TableHead>}
                   <TableHead>Proposal Tool</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Joined / Invited</TableHead>
@@ -275,11 +294,6 @@ function TeamPage() {
                           path={member.avatar_path}
                         />
                         <span>{member.full_name ?? member.email.split("@")[0]}</span>
-                        {member.is_owner ? (
-                          <Badge variant="secondary" className="text-xs">
-                            Owner
-                          </Badge>
-                        ) : null}
                       </div>
                     </TableCell>
 
@@ -323,6 +337,35 @@ function TeamPage() {
                       )}
                     </TableCell>
 
+                    {isSuperAdmin && (
+                      <TableCell>
+                        {support.data?.unavailable ? (
+                          "Unavailable"
+                        ) : support.isError ? (
+                          "Could not load"
+                        ) : member.status === "active" && support.data ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={supportAgentMutation.isPending}
+                            onClick={() =>
+                              supportAgentMutation.mutate({
+                                userId: member.user_id,
+                                enabled: !support.data?.agentIds.includes(member.user_id),
+                              })
+                            }
+                          >
+                            {support.data.agentIds.includes(member.user_id)
+                              ? "Revoke Support"
+                              : "Grant Support"}
+                          </Button>
+                        ) : member.status === "pending" ? (
+                          "Pending invite"
+                        ) : (
+                          "Loading…"
+                        )}
+                      </TableCell>
+                    )}
                     <TableCell>
                       <button
                         type="button"

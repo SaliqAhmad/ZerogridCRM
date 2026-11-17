@@ -19,6 +19,7 @@ import {
 import { requireOrgMembership } from "./org.server";
 import { assessorTown, type AssessorResult } from "./assessor";
 import { fetchAssessorRecord } from "./assessor.server";
+import { parcelFuelObservation, storeParcelFuels } from "./parcel-fuel.server";
 
 const orgInput = z.object({ orgId: crmUuid() });
 const columns = "id,parcel_key,snapshot,retrieved_at,created_at,lead_id";
@@ -68,7 +69,11 @@ export const getParcelAssessorRecord = createServerFn({ method: "GET" })
     const parcel = result.collection.features[0]?.properties;
     if (!parcel || parcel.key !== data.expectedKey || !assessorTown(parcel.townId))
       return { status: "unmatched" };
-    return fetchAssessorRecord(parcel);
+    const assessor = await fetchAssessorRecord(parcel);
+    const observation = parcelFuelObservation(parcel.key, assessor);
+    if (observation && parcel.category === "residential")
+      await storeParcelFuels([observation]).catch(() => undefined);
+    return assessor;
   });
 
 export const listPropertyProspects = createServerFn({ method: "GET" })

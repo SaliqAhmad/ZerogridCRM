@@ -23,6 +23,7 @@ import {
   LEAD_STATUSES,
   SERVICE_TYPES,
   leadInputSchema,
+  manualLeadInputSchema,
   leadNoteSchema,
   leadUpdateSchema,
   type LeadStatus,
@@ -262,7 +263,7 @@ export const qualifyWebsiteLead = createServerFn({ method: "POST" })
       .object({
         orgId: crmUuid(),
         leadId: crmUuid(),
-        status: z.enum(["contacted", "qualified", "quoted", "won"]).default("qualified"),
+        status: z.literal("qualified").default("qualified"),
         workflowType: z.string().regex(WORKFLOW_ID_PATTERN).max(80).default("general_rebates"),
         assignedTo: crmUuid("Assign an active team member before converting."),
         estimatedValue: z.number().min(0).max(100_000_000).optional(),
@@ -435,6 +436,7 @@ export const getLead = createServerFn({ method: "GET" })
       { data: activities, error: activitiesError },
       leadWf,
       workflowConfig,
+      savedEstimate,
     ] = await Promise.all([
       supabase
         .from("lead_notes")
@@ -450,6 +452,9 @@ export const getLead = createServerFn({ method: "GET" })
         .order("created_at", { ascending: false }),
       getLeadWorkflow(getSupabaseAdmin(), data.orgId, data.leadId),
       getOrgWorkflowConfig(getSupabaseAdmin(), data.orgId),
+      lead.estimated_value == null
+        ? savedLeadEstimateValue(getSupabaseAdmin(), data.orgId, data.leadId)
+        : Promise.resolve({ value: null }),
     ]);
 
     if (notesError || activitiesError) {
@@ -479,6 +484,7 @@ export const getLead = createServerFn({ method: "GET" })
 
     const fullLead: Lead = {
       ...(lead as unknown as Lead),
+      estimated_value: lead.estimated_value ?? savedEstimate.value,
       installation_stage: leadWf.installation_stage,
       stage_updated_at: leadWf.stage_updated_at,
       stage_due_date: leadWf.stage_due_date,
@@ -526,49 +532,62 @@ export const getLead = createServerFn({ method: "GET" })
 
 export const createLead = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: unknown) => z.object({ orgId: crmUuid(), lead: leadInputSchema }).parse(input))
+  .validator((input: unknown) =>
+    z.object({ orgId: crmUuid(), lead: manualLeadInputSchema }).parse(input),
+  )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "leads.create");
+    const access = await requireOrgMembership(supabase, userId, data.orgId, "leads.create");
 
     const payload = data.lead;
-    const access = await requireOrgMembership(supabase, userId, data.orgId);
-    const assignedTo = await resolveOwner(
-      supabase,
-      data.orgId,
-      payload.assigned_to || (access.role === "admin" ? undefined : userId),
-    );
-    const { data: inserted, error } = await supabase
-      .from("leads")
-      .insert({
-        org_id: data.orgId,
-        created_by: userId,
-        name: payload.name,
-        email: payload.email ? payload.email : null,
-        phone: payload.phone ?? null,
-        address: payload.address ?? null,
-        service_type: payload.service_type,
-        status: payload.status,
-        source: payload.source ?? "manual",
-        estimated_value: payload.estimated_value ?? null,
-        notes: payload.notes ?? null,
-        assigned_to: assignedTo,
-      })
-      .select("id")
-      .single();
+    if (access.role !== "admin" && payload.assigned_to && payload.assigned_to !== userId)
+      throw new Error("You can only assign a new lead to yourself.");
+    const assignedTo =
+      access.role !== "admin"
+        ? userId
+        : payload.assigned_to
+          ? await requireActiveLeadOwner(supabase, data.orgId, payload.assigned_to)
+          : null;
+    // INSERT RETURNING evaluates the read policy before its lookup can see the new row.
+    const id = crypto.randomUUID();
+    const { error } = await supabase.from("leads").insert({
+      id,
+      org_id: data.orgId,
+      created_by: userId,
+      name: payload.name,
+      email: payload.email ? payload.email : null,
+      phone: payload.phone ?? null,
+      address: payload.address ?? null,
+      service_type: "hvac",
+      status: payload.status,
+      source: payload.source ?? "manual",
+      estimated_value: payload.estimated_value ?? null,
+      notes: payload.notes ?? null,
+      assigned_to: assignedTo,
+    });
 
-    if (error || !inserted) throw new Error(error?.message ?? "Could not create the lead");
+    if (error) {
+      if (error.code === "42501")
+        throw new Error("Your workspace access does not allow you to create this lead.");
+      if (error.code === "23514" && /leads_(check|contact_or_property)/.test(error.message))
+        throw new Error("Provide at least an email or a phone number.");
+      if (error.code === "23503")
+        throw new Error(
+          "The workspace or lead owner is no longer available. Refresh and try again.",
+        );
+      throw new Error("The lead could not be saved. Try again.");
+    }
 
     await supabase.from("lead_activities").insert({
       org_id: data.orgId,
-      lead_id: inserted["id"] as string,
+      lead_id: id,
       actor_id: userId,
       event_type: "lead_created",
       description: "Lead created manually",
       metadata: { source: payload.source ?? "manual" },
     });
 
-    return { id: inserted["id"] as string };
+    return { id };
   });
 
 export const updateLead = createServerFn({ method: "POST" })
@@ -581,6 +600,7 @@ export const updateLead = createServerFn({ method: "POST" })
     await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
 
     const payload = data.lead;
+    await requireLeadRecord(supabase, userId, data.orgId, data.leadId);
     const assignedTo = await resolveOwner(supabase, data.orgId, payload.assigned_to || undefined);
     const { error } = await supabase
       .from("leads")
@@ -591,7 +611,9 @@ export const updateLead = createServerFn({ method: "POST" })
         address: payload.address ?? null,
         service_type: payload.service_type,
         source: payload.source ?? "manual",
-        estimated_value: payload.estimated_value ?? null,
+        ...(payload.estimated_value !== undefined
+          ? { estimated_value: payload.estimated_value }
+          : {}),
         notes: payload.notes ?? null,
         assigned_to: assignedTo,
       })
@@ -637,6 +659,8 @@ export const updateLeadStatus = createServerFn({ method: "POST" })
       .maybeSingle();
     if (!current) throw new Error("Lead not found");
     const from = current["status"] as LeadStatus;
+    if (data.status === "won" && from !== "won")
+      throw new Error("Complete the final installation step to mark this lead Won.");
 
     const lostReason = data.status === "lost" ? data.lostReason || null : null;
     const { error } = await supabase
