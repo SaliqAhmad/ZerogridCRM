@@ -33,15 +33,7 @@ const options = [
   { type: "visit", label: "Visit", Icon: MapPin },
 ] as const;
 
-export function ActivityLogForm({
-  orgId,
-  leadId,
-  onLogged,
-}: {
-  orgId: string;
-  leadId: string;
-  onLogged: (suggestContacted: boolean) => void;
-}) {
+export function ActivityLogForm({ orgId, leadId }: { orgId: string; leadId: string }) {
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<ActivityInput["type"]>("call");
   const [outcome, setOutcome] = useState("none");
@@ -65,7 +57,6 @@ export function ActivityLogForm({
       setOpen(false);
       setError("");
       toast.success("Activity logged");
-      onLogged(result.suggestContacted);
       queryClient.invalidateQueries({ queryKey: ["lead", orgId, leadId] });
       queryClient.invalidateQueries({ queryKey: ["dashboard", orgId] });
     },

@@ -15,6 +15,7 @@ export function ParcelAddressSearch({
   onPick,
   invalid = false,
   descriptionId,
+  inline = false,
 }: {
   orgId: string;
   town?: string;
@@ -23,6 +24,7 @@ export function ParcelAddressSearch({
   onPick: (suggestion: AddressSuggestion) => void;
   invalid?: boolean;
   descriptionId?: string | undefined;
+  inline?: boolean;
 }) {
   const fetchSuggestions = useServerFn(suggestParcelAddresses);
   const listId = useId();
@@ -83,7 +85,7 @@ export function ParcelAddressSearch({
         required
         minLength={2}
         maxLength={160}
-        placeholder="Address or Street"
+        placeholder={inline ? "Street address and town" : "Address or Street"}
         onFocus={() => setOpen(true)}
         onClick={() => setOpen(true)}
         onChange={(e) => {
@@ -135,33 +137,69 @@ export function ParcelAddressSearch({
         You can also enter a full address manually.
       </span>
       {open && value.trim().length >= 3 && (
-        <div className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-border bg-card shadow-lg">
+        <div
+          className={
+            inline
+              ? "mt-2 overflow-hidden rounded-lg border border-border bg-card"
+              : "absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-border bg-card shadow-lg"
+          }
+        >
           {expanded && (
-            <ul
-              id={listId}
-              role="listbox"
-              aria-label="Address and street suggestions"
-              className="max-h-72 overflow-y-auto py-1"
-            >
-              {items.map((item, i) => (
-                <li key={item.magicKey} role="none">
-                  <button
-                    id={`${listId}-${i}`}
-                    ref={active === i ? activeOption : undefined}
-                    role="option"
-                    aria-selected={active === i}
-                    type="button"
-                    tabIndex={-1}
-                    onPointerDown={(e) => e.preventDefault()}
-                    onClick={() => pick(item)}
-                    className={`flex min-h-11 w-full items-start gap-2 px-3 py-2.5 text-left text-sm ${active === i ? "bg-muted text-foreground" : "hover:bg-muted/60"}`}
-                  >
-                    <MapPin className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                    <span className="break-words">{item.text}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <>
+              {inline && (
+                <p
+                  className="border-b bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground"
+                  role="status"
+                >
+                  {items.length} {items.length === 1 ? "matching address" : "matching addresses"}
+                </p>
+              )}
+              <ul
+                id={listId}
+                role="listbox"
+                aria-label="Address and street suggestions"
+                className={
+                  inline
+                    ? "max-h-[min(16rem,36dvh)] divide-y overflow-y-auto overscroll-contain"
+                    : "max-h-72 overflow-y-auto py-1"
+                }
+              >
+                {items.map((item, i) => {
+                  const divider = inline ? item.text.indexOf(",") : -1;
+                  return (
+                    <li key={item.magicKey} role="none">
+                      <button
+                        id={`${listId}-${i}`}
+                        ref={active === i ? activeOption : undefined}
+                        role="option"
+                        aria-selected={active === i}
+                        type="button"
+                        tabIndex={-1}
+                        onPointerDown={(e) => e.preventDefault()}
+                        onClick={() => pick(item)}
+                        className={`flex min-h-11 w-full items-start gap-2 px-3 py-2.5 text-left text-sm ${active === i ? "bg-muted text-foreground" : "hover:bg-muted/60"}`}
+                      >
+                        <MapPin className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                        <span className="min-w-0 break-words">
+                          {divider < 0 ? (
+                            item.text
+                          ) : (
+                            <>
+                              <span className="block font-medium">
+                                {item.text.slice(0, divider)}
+                              </span>
+                              <span className="block text-xs text-muted-foreground">
+                                {item.text.slice(divider + 1).trim()}
+                              </span>
+                            </>
+                          )}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           )}
           {(!current || suggestions.isFetching) && (
             <p
@@ -174,7 +212,9 @@ export function ParcelAddressSearch({
           )}
           {eligible && suggestions.isError && (
             <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
-              Suggestions unavailable. Enter the full address and choose Search.
+              {inline
+                ? "Address suggestions are unavailable. You can enter the address manually."
+                : "Suggestions unavailable. Enter the full address and choose Search."}
             </p>
           )}
           {eligible && suggestions.isSuccess && !suggestions.isFetching && items.length === 0 && (

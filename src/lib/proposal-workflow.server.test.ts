@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Quote } from "./proposals/types";
 import { DEFAULT_WORKFLOW_CONFIG, stagesForWorkflow } from "./workflow";
-import { saveOrgProposal } from "./proposals.server";
+import { deleteOrgProposal, saveOrgProposal } from "./proposals.server";
 
 const quote = (patch: Partial<Quote> = {}) =>
   ({ id: "quote", leadId: "lead", customer: { name: "Test" }, tiers: [], ...patch }) as Quote;
@@ -48,6 +48,25 @@ function client(
   }));
   return { admin: { from, rpc } as unknown as SupabaseClient, update, rpc, activity, filters };
 }
+
+it("deletes against the authorized snapshot without requiring a linked Lead", async () => {
+  const current = client({});
+  const expected = quote();
+  delete expected.leadId;
+  await deleteOrgProposal(current.admin, "org", "quote", expected);
+  expect(current.rpc).toHaveBeenCalledWith(
+    "save_workspace_proposal",
+    expect.objectContaining({
+      p_expected: expected,
+      p_next: null,
+      p_lead: null,
+    }),
+  );
+  const conflict = client({}, null, true);
+  await expect(deleteOrgProposal(conflict.admin, "org", "quote", expected)).rejects.toThrow(
+    "Refresh before deleting",
+  );
+});
 
 it("rejects standalone, pre-lead and wrong-stage proposals before persistence", async () => {
   const current = client({

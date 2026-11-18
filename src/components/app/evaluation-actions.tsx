@@ -1,4 +1,3 @@
-import { OwnerSelect } from "./leads-ui";
 import { formatCurrency } from "@/lib/active-org";
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -68,7 +67,6 @@ export function EvaluationActions({
     queryFn: () => readWorkflow({ data: { orgId } }),
     enabled: open,
   });
-  const [assignedTo, setAssignedTo] = useState("");
   const [editedName, setEditedName] = useState<string | null>(null);
   const ownerName = recordedOwner.trim();
   const name = editedName ?? ownerName;
@@ -107,7 +105,6 @@ export function EvaluationActions({
   const handoff = useMutation({
     mutationFn: (existingId?: string) => {
       if (!workflow) throw new Error("Choose a workflow.");
-      if (!assignedTo) throw new Error("Assign an owner before moving to Leads.");
       // A contact name is only needed for new leads. Use a placeholder solely for validation
       // when staff are searching for an existing contact.
       const parsed = state?.inquiry
@@ -124,7 +121,6 @@ export function EvaluationActions({
           orgId,
           target,
           workflow,
-          assignedTo,
           ...(parsed?.success ? { contact: parsed.data } : {}),
           ...(existingId ? { existingId } : {}),
         },
@@ -186,7 +182,6 @@ export function EvaluationActions({
               onClick={() => {
                 handoff.reset();
                 setWorkflow("general_rebates");
-                setAssignedTo(state?.assignedTo ?? "");
                 setEditedName(null);
                 setOpen(true);
               }}
@@ -350,23 +345,6 @@ export function EvaluationActions({
                 )}
               </select>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="evaluation-lead-owner">
-                Lead owner <span aria-hidden="true">*</span>
-              </Label>
-              <OwnerSelect
-                id="evaluation-lead-owner"
-                orgId={orgId}
-                value={assignedTo}
-                onChange={setAssignedTo}
-                required
-                disabled={!isAdmin || handoff.isPending}
-              />
-              <p className="text-xs text-muted-foreground">
-                Required for new or converted leads. Linking an existing Lead preserves its current
-                owner and workflow.
-              </p>
-            </div>
             <div className="rounded-lg border bg-muted/30 p-3 text-sm">
               <p className="font-medium">
                 Estimated project value:{" "}
@@ -399,7 +377,7 @@ export function EvaluationActions({
                         type="button"
                         size="sm"
                         variant="outline"
-                        disabled={handoff.isPending || !workflow || !assignedTo}
+                        disabled={handoff.isPending || !workflow}
                         onClick={() => handoff.mutate(match.id)}
                       >
                         {match.isPrelead ? "Convert and link" : "Link Lead"}
@@ -420,10 +398,7 @@ export function EvaluationActions({
               </p>
             )}
             <DialogFooter>
-              <Button
-                type="submit"
-                disabled={handoff.isPending || !workflow || !assignedTo || matches.length > 0}
-              >
+              <Button type="submit" disabled={handoff.isPending || !workflow || matches.length > 0}>
                 {handoff.isPending
                   ? "Checking…"
                   : state?.inquiry

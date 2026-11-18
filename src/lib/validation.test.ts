@@ -52,6 +52,13 @@ it("retains contact rules, form coercion, defaults, task assignments and invitat
     taskInputSchema.parse({ title: " Follow up ", due_date: "2026-11-16", assignee_ids: [owner] })
       .assignee_ids,
   ).toEqual([owner]);
+  expect(taskInputSchema.safeParse({ title: "Follow up", due_date: "2026-11-16" }).success).toBe(
+    false,
+  );
+  expect(
+    taskInputSchema.safeParse({ title: "Follow up", due_date: "2026-11-16", assignee_ids: [] })
+      .success,
+  ).toBe(false);
   expect(
     memberInviteSchema.parse({ full_name: "New Member", email: "member@example.com" }).role,
   ).toBe("sales");

@@ -34,7 +34,7 @@ function TasksPage() {
   const markRead = useServerFn(markTaskAssignmentsRead);
   const queryClient = useQueryClient();
   const today = todayLocal();
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["tasks", activeOrg.org_id, scope, today],
     queryFn: () => fetchTasks({ data: { orgId: activeOrg.org_id, scope, today } }),
     staleTime: 60_000,
@@ -80,7 +80,7 @@ function TasksPage() {
           </Tabs>
         }
       />
-      <div className="space-y-6 p-8">
+      <div className="space-y-4 p-4 pb-20 md:space-y-6 md:p-8">
         {unread.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3">
             <p className="text-sm font-medium">
@@ -98,8 +98,16 @@ function TasksPage() {
         )}
         {isLoading && !data ? (
           <ListSkeleton message="Loading task queue..." />
-        ) : error ? (
-          <EmptyState title="Could not load tasks" description="Try refreshing the page." />
+        ) : error && !data ? (
+          <EmptyState
+            title="Could not load tasks"
+            description="Try loading the task queue again."
+            action={
+              <Button variant="outline" onClick={() => void refetch()}>
+                Retry
+              </Button>
+            }
+          />
         ) : data?.unavailable ? (
           <EmptyState title="Tasks aren't set up yet" description={TASKS_UNAVAILABLE} />
         ) : data && data.overdue.length + data.today.length + data.upcoming.length === 0 ? (
@@ -108,7 +116,7 @@ function TasksPage() {
             description="Add tasks from a lead's page to see them here."
           />
         ) : data ? (
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid gap-3 md:gap-6 lg:grid-cols-3">
             <TaskGroup title="Overdue" tasks={data.overdue} orgId={activeOrg.org_id} overdue />
             <TaskGroup title="Today" tasks={data.today} orgId={activeOrg.org_id} />
             <TaskGroup title="Upcoming" tasks={data.upcoming} orgId={activeOrg.org_id} />
@@ -131,8 +139,8 @@ function TaskGroup({
   overdue?: boolean;
 }) {
   return (
-    <Card>
-      <CardHeader>
+    <Card className={tasks.length ? "" : "hidden md:block"}>
+      <CardHeader className="p-4 md:p-6">
         <CardTitle className="text-base">
           {title}{" "}
           <span className="ml-1 text-sm font-normal text-muted-foreground">
@@ -140,7 +148,7 @@ function TaskGroup({
           </span>
         </CardTitle>
       </CardHeader>
-      <CardContent>
+      <CardContent className="px-4 pb-4 md:px-6 md:pb-6">
         {tasks.length ? (
           <ul className="divide-y divide-border">
             {tasks.map((t) => (

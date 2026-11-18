@@ -193,14 +193,14 @@ Content-Type: application/json
   "email": "jane@example.com",
   "phone": "555-0134",
   "address": "12 Main St",
-  "service_type": "solar",
+  "service_type": "hvac",
   "estimated_value": 24000,
   "source": "Google Ads"
 }`}
             </pre>
             <ul className="space-y-1 text-muted-foreground">
               <li>
-                <span className="font-medium text-foreground">201</span> — lead created:{" "}
+                <span className="font-medium text-foreground">201</span> — website inquiry created:{" "}
                 {`{ "id", "created_at", "duplicate": false }`}
               </li>
               <li>
@@ -217,8 +217,9 @@ Content-Type: application/json
                 requests/minute
               </li>
               <li>
-                Name plus email or phone is required. Source is saved as a lowercase label, e.g.
-                “google-ads”.
+                Name plus email or phone is required. New submissions appear under Pre-Leads →
+                Incoming inquiries as Website Inquiry. An optional source such as “Google Ads” is
+                recorded in the activity timeline.
               </li>
             </ul>
           </CardContent>

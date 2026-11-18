@@ -921,11 +921,11 @@ function ActionItemRow({ item }: { item: DashboardActionItem }) {
 }
 
 function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }) {
-  const [selected, setSelected] = useState<WorkflowType | "legacy">("legacy");
-  const types = [...new Set(stages.map((stage) => stage.workflowType ?? "legacy"))];
-  const current = types.includes(selected) ? selected : (types[0] ?? "legacy");
+  const [selected, setSelected] = useState<WorkflowType>("general_rebates");
+  const types = [...new Set(stages.flatMap((stage) => stage.workflowType ?? []))];
+  const current = types.includes(selected) ? selected : types[0];
   const activeStages = stages.filter(
-    (s) => s.id !== "not_started" && (s.workflowType ?? "legacy") === current,
+    (s) => s.id !== "not_started" && current && s.workflowType === current,
   );
   const totalInWorkflow = activeStages.reduce((sum, s) => sum + s.count, 0);
 
@@ -946,9 +946,9 @@ function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }
             </Badge>
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            {current === "legacy"
-              ? "Workflow assignment required"
-              : (activeStages[0]?.workflowLabel ?? WORKFLOW_LABELS[current] ?? "Workflow")}
+            {current
+              ? (activeStages[0]?.workflowLabel ?? WORKFLOW_LABELS[current] ?? "Workflow")
+              : "No workflow activity yet"}
           </p>
         </div>
         <Button variant="ghost" size="sm" asChild>
@@ -959,7 +959,7 @@ function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }
         </Button>
       </CardHeader>
       <CardContent className="p-4 pt-0">
-        {types.length > 1 && (
+        {current && types.length > 1 && (
           <Tabs
             value={current}
             onValueChange={(value) => setSelected(value as typeof selected)}
@@ -968,11 +968,9 @@ function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }
             <TabsList className="h-auto flex-wrap">
               {types.map((type) => (
                 <TabsTrigger key={type} value={type}>
-                  {type === "legacy"
-                    ? "Workflow assignment required"
-                    : (stages.find((s) => s.workflowType === type)?.workflowLabel ??
-                      WORKFLOW_LABELS[type] ??
-                      "Workflow")}
+                  {stages.find((s) => s.workflowType === type)?.workflowLabel ??
+                    WORKFLOW_LABELS[type] ??
+                    "Workflow"}
                 </TabsTrigger>
               ))}
             </TabsList>

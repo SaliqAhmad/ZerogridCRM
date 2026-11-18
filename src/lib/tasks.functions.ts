@@ -207,10 +207,9 @@ export const createTask = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
-    const selected = [
+    const assignees = [
       ...new Set(data.task.assignee_ids ?? (data.task.assigned_to ? [data.task.assigned_to] : [])),
     ];
-    const assignees = selected.length ? selected : [userId];
     const insert = (multi: boolean) =>
       supabase.from("lead_tasks").insert({
         org_id: data.orgId,

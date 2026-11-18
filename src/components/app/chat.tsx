@@ -48,6 +48,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { CircularLoader, EmptyState } from "@/components/app/workspace";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 
 const dateLabel = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const timeLabel = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
@@ -109,7 +110,7 @@ export function ChatWorkspace({
   });
 
   if (workspace.isPending) return <CircularLoader message="Loading workspace chat…" />;
-  if (workspace.isError) {
+  if (workspace.isError && !workspace.data) {
     return (
       <div className="p-4 md:p-8">
         <EmptyState
@@ -144,7 +145,7 @@ export function ChatWorkspace({
   const reservedRoomName = ["general", "support"].includes(name.trim().toLowerCase());
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden md:flex-row">
-      <aside className="shrink-0 border-b border-border bg-card px-3 py-2 md:w-52 md:overflow-y-auto md:border-r md:border-b-0 md:px-4 md:py-5">
+      <aside className="shrink-0 border-b border-border bg-card px-3 py-2 md:w-56 md:overflow-y-auto md:border-r md:border-b-0 md:px-4 md:py-5">
         <div className="flex items-center gap-2">
           <h1 className="hidden flex-1 items-center gap-2 text-sm font-semibold md:flex">
             <MessagesSquare className="size-4" /> Chat
@@ -210,8 +211,8 @@ export function ChatWorkspace({
               key={room.id ?? "general"}
               aria-current={room.id === roomId ? "true" : undefined}
               className={cn(
-                "flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-muted",
-                room.id === roomId && "bg-muted font-semibold",
+                "flex min-h-10 w-full items-center gap-2 rounded-lg border border-transparent px-2.5 py-2 text-left text-sm hover:bg-muted",
+                room.id === roomId && "border-primary/15 bg-brand-soft font-semibold text-primary",
               )}
               onClick={() => setSelectedRoom(room.id)}
             >
@@ -332,6 +333,7 @@ function Conversation({
   const queryClient = useQueryClient();
   const roomQuery = ["chat-messages", orgId, userId, roomId];
   const [mentionsOnly, setMentionsOnly] = useState(initialMentionsOnly);
+  const historyKey = [...roomQuery, mentionsOnly];
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [deleting, setDeleting] = useState<ChatMessage | null>(null);
   const lastAction = useRef<HTMLButtonElement | null>(null);
@@ -343,12 +345,19 @@ function Conversation({
     },
   });
   const history = useInfiniteQuery({
-    queryKey: [...roomQuery, mentionsOnly],
+    queryKey: historyKey,
     queryFn: ({ pageParam }) =>
       listMessages({ data: { orgId, roomId, mentionsOnly, before: pageParam } }),
     initialPageParam: null as number | null,
     getNextPageParam: (page) => page.nextBefore ?? undefined,
-    refetchInterval: (query) => (query.state.data?.pages[0]?.unavailable ? false : 5_000),
+    // A history read should not refetch every page on each polling tick.
+    refetchInterval: (query) =>
+      query.state.data?.pages[0]?.unavailable || (query.state.data?.pages.length ?? 0) > 1
+        ? false
+        : 5_000,
+    refetchOnWindowFocus: (query) => (query.state.data?.pages.length ?? 0) <= 1,
+    refetchOnReconnect: (query) => (query.state.data?.pages.length ?? 0) <= 1,
+    refetchOnMount: (query) => (query.state.data?.pages.length ?? 0) <= 1,
   });
   const messages = history.data?.pages.flatMap((page) => page.messages).reverse() ?? [];
   const viewport = useRef<HTMLDivElement>(null);
@@ -357,9 +366,16 @@ function Conversation({
   const [atBottom, setAtBottom] = useState(true);
   const firstId = messages[0]?.id;
   const lastId = messages.at(-1)?.id;
+  const viewingHistory = (history.data?.pages.length ?? 0) > 1;
 
   function goToLatest() {
     pinned.current = true;
+    beforeLoad.current = null;
+    queryClient.setQueryData<typeof history.data>(historyKey, (current) =>
+      current && current.pages.length > 1
+        ? { pages: current.pages.slice(0, 1), pageParams: current.pageParams.slice(0, 1) }
+        : current,
+    );
     if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
     setAtBottom(true);
   }
@@ -405,8 +421,10 @@ function Conversation({
       className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-4 py-3 md:px-6">
-        <h2 className="flex min-w-0 items-center gap-2 font-semibold">
-          <Hash className="size-4 shrink-0 text-muted-foreground" />
+        <h2 className="flex min-w-0 items-center gap-2.5 font-semibold">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+            <Hash className="size-4" aria-hidden="true" />
+          </span>
           <span className="truncate">{roomName}</span>
         </h2>
         <Button
@@ -424,7 +442,7 @@ function Conversation({
           <AtSign /> Mentions
         </Button>
       </header>
-      <div className="relative min-h-0 flex-1">
+      <div className="relative min-h-0 flex-1 bg-muted/30">
         <div
           ref={viewport}
           tabIndex={-1}
@@ -462,7 +480,7 @@ function Conversation({
               }
             />
           ) : (
-            <div className="mx-auto max-w-5xl space-y-2.5">
+            <div className="mx-auto max-w-4xl space-y-2.5">
               {history.hasNextPage && (
                 <div className="text-center">
                   <Button
@@ -471,7 +489,13 @@ function Conversation({
                     onClick={() => void loadOlder()}
                     disabled={history.isFetching}
                   >
-                    {history.isFetchingNextPage ? "Loading…" : "Load earlier messages"}
+                    {history.isFetchingNextPage ? (
+                      <>
+                        <LoadingSpinner className="size-3.5" /> Loading…
+                      </>
+                    ) : (
+                      "Load earlier messages"
+                    )}
                   </Button>
                 </div>
               )}
@@ -483,7 +507,7 @@ function Conversation({
                     {(!previous || dateLabel.format(new Date(previous.createdAt)) !== date) && (
                       <div className="my-4 flex items-center gap-3 text-xs text-muted-foreground">
                         <span className="h-px flex-1 bg-border" />
-                        {date}
+                        <span className="rounded-full border bg-card px-2.5 py-1">{date}</span>
                         <span className="h-px flex-1 bg-border" />
                       </div>
                     )}
@@ -509,14 +533,17 @@ function Conversation({
             </div>
           )}
         </div>
-        {!atBottom && (
+        {(!atBottom || viewingHistory) && (
           <Button
             variant="outline"
             size="sm"
-            onClick={goToLatest}
+            onClick={() => {
+              goToLatest();
+              void history.refetch();
+            }}
             className="absolute right-5 bottom-3 shadow-sm"
           >
-            <ArrowDown /> Latest
+            <ArrowDown /> Back to latest
           </Button>
         )}
       </div>
@@ -527,6 +554,16 @@ function Conversation({
             Retry
           </button>
         </p>
+      )}
+      {!mentionsOnly && history.isPending && (
+        <div
+          className="flex shrink-0 items-end gap-2 border-t bg-card p-3 pr-20 md:pl-6 md:pr-36"
+          aria-hidden="true"
+        >
+          <div className="size-11 shrink-0 rounded-md bg-muted md:size-9" />
+          <div className="h-16 flex-1 rounded-md border bg-muted/40" />
+          <div className="size-11 shrink-0 rounded-md bg-muted md:size-9" />
+        </div>
       )}
       {!mentionsOnly &&
         !unavailable &&
@@ -661,7 +698,7 @@ function MessageBubble({
             : mine
               ? "rounded-tr-sm bg-primary text-primary-foreground"
               : "rounded-tl-sm border border-border bg-card",
-          mentioned && "ring-2 ring-primary/40",
+          mentioned && "border-primary/40 ring-1 ring-primary/25",
         )}
       >
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">

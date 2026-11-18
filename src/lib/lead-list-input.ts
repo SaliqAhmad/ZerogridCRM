@@ -6,6 +6,7 @@ export const leadListInputSchema = z.object({
   orgId: crmUuid(),
   record: crmUuid().optional(),
   page: z.number().int().min(1).default(1),
+  sort: z.enum(["priority", "newest"]).optional(),
   search: z.string().trim().max(120).optional(),
   status: z.enum(LEAD_STATUSES).optional(),
   serviceType: z.enum(SERVICE_TYPES).optional(),

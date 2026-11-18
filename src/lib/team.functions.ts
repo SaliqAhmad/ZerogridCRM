@@ -11,7 +11,12 @@ import {
 import { requireInvitableRole } from "@/lib/invitation-policy";
 import { removeOrganizationMember, revokeOrganizationInvitation } from "@/lib/team-removal.server";
 import { memberInviteSchema } from "@/lib/schemas";
-import { getOrgAccessConfig, saveOrgAccessConfig } from "@/lib/roles.server";
+import {
+  getOrgAccessConfig,
+  getUserRoleAndPermissions,
+  memberPermissions,
+  saveOrgAccessConfig,
+} from "@/lib/roles.server";
 import { DEFAULT_ROLES, type PermissionKey, type RoleDefinition } from "@/lib/permissions";
 
 export type Member = {
@@ -19,6 +24,7 @@ export type Member = {
   id: string;
   user_id: string;
   role: string; // custom or system role id
+  base_role?: RoleDefinition["baseRole"];
   role_name: string;
   role_color?: string | undefined;
   permissions?: PermissionKey[] | undefined;
@@ -86,19 +92,16 @@ export const listMembers = createServerFn({ method: "GET" })
         DEFAULT_ROLES[0]!;
 
       const joinedAt = (row["joined_at"] as string | null) ?? null;
-      const userProposalOverride = config.proposal_access?.[memberUserId];
-      const canGenerateProposals =
-        userProposalOverride !== undefined
-          ? userProposalOverride
-          : roleDef.permissions.includes("proposals.create");
+      const permissions = memberPermissions(config, roleDef, memberUserId);
 
       return {
         id: row["id"] as string,
         user_id: memberUserId,
         role: roleDef.id,
+        base_role: roleDef.baseRole,
         role_name: roleDef.name,
         role_color: roleDef.color,
-        permissions: roleDef.permissions,
+        permissions,
         email: p?.email ?? (row["invited_email"] as string | null) ?? "",
         full_name: p?.full_name ?? null,
         avatar_path: p?.avatar_url ?? null,
@@ -106,7 +109,7 @@ export const listMembers = createServerFn({ method: "GET" })
         invited_at: row["invited_at"] as string,
         is_owner: memberUserId === ownerId,
         status: joinedAt ? "active" : "pending",
-        can_generate_proposals: canGenerateProposals,
+        can_generate_proposals: permissions.includes("proposals.create"),
       };
     });
     const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -268,14 +271,17 @@ export const updateMemberRole = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const actor = await requireOrgMembership(supabase, userId, data.orgId, "team.manage_roles");
-
-    const config = await getOrgAccessConfig(supabase, data.orgId);
+    if (data.memberUserId === userId) throw new Error("You can’t change your own role.");
+    const [config, target] = await Promise.all([
+      getOrgAccessConfig(supabase, data.orgId, true),
+      getUserRoleAndPermissions(supabase, data.orgId, data.memberUserId, true),
+    ]);
+    if (target.baseRole === "admin" && actor.customRoleId !== "super_admin")
+      throw new Error("Only a Super Admin can change an Admin’s role.");
     const targetRole = config.custom_roles.find((r) => r.id === data.role);
     if (!targetRole) throw new Error("Role definition not found");
-    if (targetRole.baseRole === "admin" && actor.role !== "admin")
-      throw new Error("Only admins can assign administrator roles.");
-    if (targetRole.id === "super_admin" && actor.customRoleId !== "super_admin")
-      throw new Error("Only a Super Admin can grant Super Admin access.");
+    if (targetRole.baseRole === "admin" && actor.customRoleId !== "super_admin")
+      throw new Error("Only a Super Admin can assign an administrator role.");
 
     const isTargetAdmin = targetRole.id === "admin" || targetRole.baseRole === "admin";
 
@@ -296,14 +302,15 @@ export const updateMemberRole = createServerFn({ method: "POST" })
       }
     }
 
-    const { data: org } = await supabase
+    const { data: org, error: orgError } = await supabase
       .from("organizations")
       .select("owner_id")
       .eq("id", data.orgId)
       .maybeSingle();
 
-    if ((org?.["owner_id"] as string | null) === data.memberUserId && !isTargetAdmin) {
-      throw new Error("The organization owner must stay an admin");
+    if (orgError || !org) throw new Error("Could not verify workspace ownership.");
+    if (org.owner_id === data.memberUserId) {
+      throw new Error("The workspace owner’s role is protected.");
     }
 
     // Update DB base role column
@@ -332,14 +339,17 @@ export const removeMember = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "team.manage_roles");
+    const actor = await requireOrgMembership(supabase, userId, data.orgId, "team.manage_roles");
+    if (data.memberUserId === userId) throw new Error("You can’t remove yourself from Team.");
 
     const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const config = await getOrgAccessConfig(supabase, data.orgId);
-    if (config.member_roles[data.memberUserId] === "super_admin")
+    const target = await getUserRoleAndPermissions(supabase, data.orgId, data.memberUserId, true);
+    if (target.roleId === "super_admin")
       throw new Error(
         "Demote this Super Admin before removing them. Only a Super Admin can do that.",
       );
+    if (target.baseRole === "admin" && actor.customRoleId !== "super_admin")
+      throw new Error("Only a Super Admin can remove an Admin.");
     await removeOrganizationMember(getSupabaseAdmin(), data.orgId, data.memberUserId);
     return { ok: true };
   });

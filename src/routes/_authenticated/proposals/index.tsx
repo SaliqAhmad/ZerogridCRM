@@ -24,6 +24,15 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Table,
   TableBody,
   TableCell,
@@ -64,6 +73,7 @@ function ProposalsPage() {
   const removeProposal = useServerFn(deleteProposal);
 
   const [search, setSearch] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; label: string } | null>(null);
 
   const canCreate = hasPermission("proposals.create");
   const canManageCatalog = hasPermission("proposals.manage_catalog");
@@ -81,7 +91,6 @@ function ProposalsPage() {
     },
     enabled: Boolean(activeOrg?.org_id),
     staleTime: 60_000,
-    placeholderData: (prev) => prev,
   });
 
   const deleteMutation = useMutation({
@@ -89,8 +98,13 @@ function ProposalsPage() {
       if (!activeOrg?.org_id) return;
       return removeProposal({ data: { orgId: activeOrg.org_id, proposalId } });
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["org-proposals", activeOrg?.org_id] });
+    onSuccess: (_, proposalId) => {
+      const key = ["org-proposals", activeOrg.org_id];
+      queryClient.setQueryData<Quote[]>(key, (previous) =>
+        previous?.filter((quote) => quote.id !== proposalId),
+      );
+      setPendingDelete(null);
+      void queryClient.invalidateQueries({ queryKey: key });
     },
   });
 
@@ -304,11 +318,14 @@ function ProposalsPage() {
                               variant="ghost"
                               size="icon"
                               className="size-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                              title="Delete Proposal"
+                              aria-label={`Delete proposal ${quote.number || ""}`.trim()}
                               onClick={() => {
-                                if (confirm(`Delete proposal ${quote.number}?`)) {
-                                  deleteMutation.mutate(quote.id!);
-                                }
+                                if (!quote.id) return;
+                                deleteMutation.reset();
+                                setPendingDelete({
+                                  id: quote.id,
+                                  label: quote.number || "this proposal",
+                                });
                               }}
                             >
                               <Trash2 className="size-3.5" />
@@ -324,6 +341,38 @@ function ProposalsPage() {
           </div>
         )}
       </div>
+      <AlertDialog
+        open={Boolean(pendingDelete)}
+        onOpenChange={(open) => {
+          if (!open && !deleteMutation.isPending) setPendingDelete(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete proposal?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDelete?.label} will be permanently removed. The linked Lead will remain.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {deleteMutation.isError && (
+            <p role="alert" className="text-sm text-destructive">
+              {deleteMutation.error.message}
+            </p>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteMutation.isPending}>Cancel</AlertDialogCancel>
+            <Button
+              variant="destructive"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                if (pendingDelete) deleteMutation.mutate(pendingDelete.id);
+              }}
+            >
+              {deleteMutation.isPending ? "Deleting…" : "Delete proposal"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

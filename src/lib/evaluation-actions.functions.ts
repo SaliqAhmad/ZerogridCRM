@@ -5,7 +5,7 @@ import {
   requireEstimateRecord,
   requireLeadRecord,
 } from "./record-access.server";
-import { requireActiveLeadOwner } from "./lead-ownership.server";
+import { conversionOwner } from "./lead-ownership.server";
 import { estimateLeadValue } from "./lead-estimate-value";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -238,7 +238,6 @@ export const moveEvaluationToLeads = createServerFn({ method: "POST" })
       .extend({
         workflow: z.string().regex(WORKFLOW_ID_PATTERN).max(80).default("general_rebates"),
         contact: leadInputSchema.optional(),
-        assignedTo: crmUuid("Assign an active team member before converting."),
         existingId: crmUuid().optional(),
       })
       .parse(raw),
@@ -265,8 +264,6 @@ export const moveEvaluationToLeads = createServerFn({ method: "POST" })
       data.target,
       await crmReadClient(context.supabase, context.userId, data.orgId),
     );
-    if (membership.role !== "admin" && data.assignedTo !== state.assignedTo)
-      throw new Error("Only Admins can reassign households.");
     if (state.unavailable) throw new Error("Apply migration 0018 to move estimates to Leads.");
     if (state.archived) throw new Error("Restore this estimate before moving it to Leads.");
     if (state.leadId) return { leadId: state.leadId };
@@ -274,7 +271,12 @@ export const moveEvaluationToLeads = createServerFn({ method: "POST" })
       await requireConversionContact(context.supabase, data.orgId, state.inquiryId);
     if (state.needsUnit)
       throw new Error("Save an estimate for the specific unit before moving it to Leads.");
-    await requireActiveLeadOwner(context.supabase, data.orgId, data.assignedTo);
+    const owner = await conversionOwner(
+      context.supabase,
+      data.orgId,
+      context.userId,
+      state.assignedTo,
+    );
     const config = await getOrgWorkflowConfig(getSupabaseAdmin(), data.orgId);
     if (!configuredWorkflow(config, data.workflow))
       throw new Error("Choose a configured workflow.");
@@ -284,7 +286,7 @@ export const moveEvaluationToLeads = createServerFn({ method: "POST" })
       p_kind: data.target.kind,
       p_id: data.target.id,
       p_actor: context.userId,
-      p_owner: data.assignedTo,
+      p_owner: owner,
       p_workflow: data.workflow,
       p_stage: stagesForWorkflow(config, data.workflow)[0],
       p_name: data.contact?.name ?? null,

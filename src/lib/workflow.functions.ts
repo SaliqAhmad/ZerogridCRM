@@ -6,7 +6,13 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { requireOrgMembership } from "@/lib/org.server";
 import { installationAssignmentSchema } from "./lead-installation";
 import { leadPlacementFilter, withLeadPlacement } from "./lead-placement";
-import { DEFAULT_WORKFLOW_CONFIG, WORKFLOW_ID_PATTERN, type OrgWorkflowConfig } from "./workflow";
+import {
+  configuredWorkflow,
+  stagesForWorkflow,
+  DEFAULT_WORKFLOW_CONFIG,
+  WORKFLOW_ID_PATTERN,
+  type OrgWorkflowConfig,
+} from "./workflow";
 const workflowTypeSchema = z.string().regex(WORKFLOW_ID_PATTERN).max(80);
 import {
   getOrgWorkflowConfig,
@@ -235,9 +241,42 @@ export const assignLeadWorkflow = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireOrgMembership(context.supabase, context.userId, data.orgId, "admin");
-    // Retain a rejecting endpoint for already-open clients. Workflow selection
-    // belongs exclusively to pre-lead conversion; normal stage updates are separate.
     throw new Error(
       "Choose the workflow when moving a pre-lead to Leads. Existing leads can update stages within their assigned workflow.",
     );
+  });
+
+export const qualifyLegacyDirectLead = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((raw: unknown) =>
+    z
+      .object({
+        orgId: crmUuid(),
+        leadId: crmUuid(),
+        workflowType: workflowTypeSchema,
+      })
+      .parse(raw),
+  )
+  .handler(async ({ data, context }) => {
+    await requireOrgMembership(context.supabase, context.userId, data.orgId, "admin");
+    const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = getSupabaseAdmin();
+    const config = await getOrgWorkflowConfig(admin, data.orgId);
+    if (!configuredWorkflow(config, data.workflowType))
+      throw new Error("Choose a configured workflow.");
+    const stage = stagesForWorkflow(config, data.workflowType)[0];
+    if (!stage) throw new Error("The chosen workflow has no stages.");
+    const { error } = await admin.rpc("qualify_legacy_direct_lead", {
+      p_org: data.orgId,
+      p_lead: data.leadId,
+      p_actor: context.userId,
+      p_workflow: data.workflowType,
+      p_stage: stage,
+    });
+    if (error?.code === "PGRST202") throw new Error("Apply migration 0035 to correct this lead.");
+    if (error)
+      throw new Error(
+        "This lead could not be corrected. Refresh and check its current status and workflow.",
+      );
+    return { ok: true };
   });

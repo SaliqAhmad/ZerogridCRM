@@ -1,5 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+export function conversionOwner(
+  client: SupabaseClient,
+  orgId: string,
+  userId: string,
+  assignedTo: string | null,
+) {
+  return requireActiveLeadOwner(client, orgId, assignedTo ?? userId);
+}
+
 export async function requireActiveLeadOwner(
   client: SupabaseClient,
   orgId: string,

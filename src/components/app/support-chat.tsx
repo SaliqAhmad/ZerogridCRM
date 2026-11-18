@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -140,6 +140,8 @@ function SupportInbox({
   const read = useServerFn(readSupport);
   const write = useServerFn(writeSupport);
   const cache = useQueryClient();
+  const messageList = useRef<HTMLOListElement>(null);
+  const pinnedToLatest = useRef(true);
   const query = useQuery({
     enabled: open,
     queryKey: ["support", orgId, userId, selected, before],
@@ -147,7 +149,8 @@ function SupportInbox({
       read({
         data: { orgId, ...(selected ? { threadId: selected } : {}), ...(before ? { before } : {}) },
       }),
-    refetchInterval: before ? false : 5000,
+    refetchInterval: (query) =>
+      before || query.state.data?.unavailable ? false : selected ? 5000 : 15000,
     retry: false,
   });
   const mutation = useMutation({
@@ -161,6 +164,7 @@ function SupportInbox({
               : { orgId, action, threadId: selected! },
       }),
     onSuccess: ({ id }) => {
+      pinnedToLatest.current = true;
       updateView({ ...inboxView, selected: id });
       void cache.invalidateQueries({ queryKey: ["support", orgId, userId] });
     },
@@ -168,6 +172,14 @@ function SupportInbox({
   const data = query.data;
   const thread = data?.threads.find(({ id }) => id === selected);
   const agent = data?.agentIds.includes(userId);
+  const lastMessage = data?.messages.at(-1)?.id;
+  useLayoutEffect(() => {
+    pinnedToLatest.current = true;
+  }, [before, selected]);
+  useLayoutEffect(() => {
+    const list = messageList.current;
+    if (list && pinnedToLatest.current) list.scrollTop = before ? 0 : list.scrollHeight;
+  }, [before, selected, lastMessage]);
   const back = () => {
     mutation.reset();
     updateView(inboxView);
@@ -207,32 +219,43 @@ function SupportInbox({
           )}
         </div>
       )}
-      {data && !selected && !creating && (
+      {!selected && !creating && (
         <>
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-medium">{agent ? "Support inbox" : "Your conversations"}</h3>
-            <Button size="sm" onClick={() => updateView({ creating: true })}>
+            <Button size="sm" disabled={!data} onClick={() => updateView({ creating: true })}>
               <Plus aria-hidden="true" /> New conversation
             </Button>
           </div>
           <ul className="space-y-2">
-            {data.threads.map((item) => (
+            {(data?.threads ?? []).map((item) => (
               <li key={item.id}>
                 <button
                   type="button"
-                  className="flex w-full items-center gap-3 rounded-xl border p-3 text-left text-sm hover:bg-muted"
-                  onClick={() => updateView({ selected: item.id })}
+                  className="flex w-full items-center gap-3 rounded-xl border p-3 text-left text-sm hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => {
+                    pinnedToLatest.current = true;
+                    updateView({ selected: item.id });
+                  }}
                 >
-                  <MessageSquare
-                    className="size-4 shrink-0 text-muted-foreground"
-                    aria-hidden="true"
-                  />
+                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+                    <MessageSquare className="size-4" aria-hidden="true" />
+                  </span>
                   <span className="min-w-0 flex-1">
                     <span className="block break-words font-medium">{item.subject}</span>
                     <span className="block text-xs text-muted-foreground">
-                      {item.resolved_at ? "Resolved" : "Open"}
-                      {agent ? ` · ${data.people[item.requester_id] ?? "CRM member"}` : ""}
+                      {agent ? (data?.people[item.requester_id] ?? "CRM member") : null}
                     </span>
+                  </span>
+                  <span
+                    className={cn(
+                      "shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
+                      item.resolved_at
+                        ? "bg-muted text-muted-foreground"
+                        : "bg-brand-soft text-primary",
+                    )}
+                  >
+                    {item.resolved_at ? "Resolved" : "Open"}
                   </span>
                   <ChevronRight
                     className="size-4 shrink-0 text-muted-foreground"
@@ -241,7 +264,7 @@ function SupportInbox({
                 </button>
               </li>
             ))}
-            {!data.threads.length && (
+            {data && !data.threads.length && (
               <li className="grid justify-items-center gap-2 rounded-xl border border-dashed py-8 text-sm text-muted-foreground">
                 <MessageSquare className="size-6" aria-hidden="true" /> No support conversations
                 yet.
@@ -264,24 +287,39 @@ function SupportInbox({
             </p>
           )}
           <div className="flex gap-2">
-            {data.messages.length === 50 && (
+            {data.hasOlder && (
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => updateView({ before: data.messages[0]?.id })}
+                onClick={() => {
+                  pinnedToLatest.current = true;
+                  updateView({ before: data.messages[0]?.id });
+                }}
               >
                 Older messages
               </Button>
             )}
             {before && (
-              <Button size="sm" variant="ghost" onClick={() => updateView({ before: undefined })}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  pinnedToLatest.current = true;
+                  updateView({ before: undefined });
+                }}
+              >
                 Latest messages
               </Button>
             )}
           </div>
           <ol
+            ref={messageList}
             className="min-h-24 flex-1 space-y-3 overflow-y-auto rounded-xl bg-muted/45 p-3"
             aria-label="Conversation messages"
+            onScroll={(event) => {
+              const list = event.currentTarget;
+              pinnedToLatest.current = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+            }}
           >
             {data.messages.map((message) => (
               <li
@@ -306,7 +344,9 @@ function SupportInbox({
                     })}
                   </time>
                 </p>
-                <p className="whitespace-pre-wrap break-words text-sm">{message.body}</p>
+                <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm">
+                  {message.body}
+                </p>
               </li>
             ))}
           </ol>

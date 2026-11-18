@@ -37,6 +37,7 @@ export const readSupport = createServerFn({ method: "GET" })
         .from("support_conversations")
         .select("id,requester_id,subject,resolved_at,delete_after")
         .eq("org_id", data.orgId)
+        .order("resolved_at", { ascending: false, nullsFirst: true })
         .order("updated_at", { ascending: false })
         .order("id")
         .limit(100),
@@ -52,11 +53,13 @@ export const readSupport = createServerFn({ method: "GET" })
         threads: [] as SupportThread[],
         agentIds: [] as string[],
         messages: [] as SupportMessage[],
+        hasOlder: false,
         people: {} as Record<string, string>,
       };
     if (threads.error || agents.error) throw new Error("Could not load support conversations.");
     const conversations = threads.data as SupportThread[];
     let messages: SupportMessage[] = [];
+    let hasOlder = false;
     if (data.threadId && !conversations.some(({ id }) => id === data.threadId)) {
       const result = await supabase
         .from("support_conversations")
@@ -73,9 +76,10 @@ export const readSupport = createServerFn({ method: "GET" })
         .select("id,sender_id,body,created_at")
         .eq("conversation_id", data.threadId);
       if (data.before) query = query.lt("id", data.before);
-      const result = await query.order("id", { ascending: false }).limit(50);
+      const result = await query.order("id", { ascending: false }).limit(51);
       if (result.error) throw new Error("Could not load support messages.");
-      messages = (result.data as SupportMessage[]).reverse();
+      hasOlder = result.data.length > 50;
+      messages = (result.data as SupportMessage[]).slice(0, 50).reverse();
     }
     const profiles = await loadActivityProfiles(getSupabaseAdmin(), [
       ...conversations.map(({ requester_id }) => requester_id),
@@ -86,6 +90,7 @@ export const readSupport = createServerFn({ method: "GET" })
       threads: conversations,
       agentIds: agents.data.map(({ user_id }) => user_id as string),
       messages,
+      hasOlder,
       people: Object.fromEntries([...profiles].map(([id, profile]) => [id, profile.name])),
     };
   });

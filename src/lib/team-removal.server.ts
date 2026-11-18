@@ -72,6 +72,8 @@ export async function removeOrganizationMember(
     .eq("id", member.id);
   if (pendingOnly) deletion = deletion.is("joined_at", null);
   const { data: removed, error: deleteError } = await deletion.select("id").maybeSingle();
+  if (deleteError?.code === "42501" && deleteError.message.includes("Super Admin"))
+    throw new Error(deleteError.message);
   if (deleteError || !removed)
     throw new Error("The member was not removed. Refresh Teams and try again.");
   try {

@@ -10,7 +10,7 @@ import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -50,12 +50,12 @@ import {
   type StageHistoryItem,
   type StageDeadlineInfo,
 } from "@/lib/workflow";
-import { updateLeadInstallationStage } from "@/lib/workflow.functions";
+import { qualifyLegacyDirectLead, updateLeadInstallationStage } from "@/lib/workflow.functions";
 import { type LeadWorkflowRecord } from "@/lib/workflow.server";
 import { LeadInstallationAssignment } from "@/components/app/lead-installation-assignment";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
-import { LEAD_STATUSES, leadUpdateSchema, type LeadStatus, type LeadUpdate } from "@/lib/schemas";
+import { leadUpdateSchema, type LeadUpdate } from "@/lib/schemas";
 import { useWorkspace, PageHeader, ListSkeleton } from "@/components/app/workspace";
 import { StatusBadge, OwnerSelect, useOrgMembers, memberName } from "@/components/app/leads-ui";
 import { LeadTasksCard } from "@/components/app/tasks-ui";
@@ -140,13 +140,26 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
   const setStatus = useServerFn(updateLeadStatus);
   const saveNote = useServerFn(addLeadNote);
   const removeLead = useServerFn(deleteLead);
+  const qualifyLegacy = useServerFn(qualifyLegacyDirectLead);
+  const [repairWorkflow, setRepairWorkflow] = useState("");
+  const repair = useMutation({
+    mutationFn: (workflowType: string) =>
+      qualifyLegacy({
+        data: { orgId: activeOrg.org_id, leadId, workflowType },
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries();
+      toast.success("Lead qualified and workflow assigned");
+    },
+  });
 
   const [note, setNote] = useState("");
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const [pendingStatus, setPendingStatus] = useState<LeadStatus | null>(null);
+  const [activeTab, setActiveTab] = useState("overview");
+  const activityTabRef = useRef<HTMLButtonElement>(null);
+  const [closeAsLostOpen, setCloseAsLostOpen] = useState(false);
   const [lostReason, setLostReason] = useState("");
-  const [suggestContacted, setSuggestContacted] = useState(false);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["lead", activeOrg.org_id, leadId],
@@ -155,23 +168,22 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
   const membersQuery = useOrgMembers(activeOrg.org_id);
 
   const statusMutation = useMutation({
-    mutationFn: (input: { status: LeadStatus; lostReason?: string | undefined }) =>
+    mutationFn: (reason: string) =>
       setStatus({
         data: {
           orgId: activeOrg.org_id,
           leadId,
-          status: input.status,
-          lostReason: input.lostReason,
+          status: "lost",
+          lostReason: reason,
         },
       }),
     onSuccess: () => {
       toast.success("Status updated");
-      setPendingStatus(null);
+      setCloseAsLostOpen(false);
       setLostReason("");
-      setSuggestContacted(false);
       queryClient.invalidateQueries();
     },
-    onError: () => toast.error("Could not update the status"),
+    onError: (error) => toast.error(error.message),
   });
 
   const noteMutation = useMutation({
@@ -240,14 +252,6 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
     setStageDialogOpen(true);
   };
 
-  const onStatusChange = (status: LeadStatus) => {
-    if (status === "lost") {
-      setPendingStatus("lost");
-      return;
-    }
-    statusMutation.mutate({ status });
-  };
-
   if (isLoading) {
     return (
       <div className="p-8">
@@ -289,7 +293,11 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
         action={
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Lead actions">
             {hasPermission("proposals.create") && !data.proposalError && (
-              <Button asChild size="sm" className="bg-brand text-brand-soft hover:bg-brand/90">
+              <Button
+                asChild
+                size="sm"
+                className="bg-brand text-brand-soft hover:bg-brand/90 max-md:min-h-11"
+              >
                 <Link to="/proposals/builder" search={{ leadId: lead.id }}>
                   <FileText className="mr-1.5 h-4 w-4" />
                   Create Proposal
@@ -299,32 +307,50 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
             <Button
               variant="outline"
               size="sm"
+              className="max-md:min-h-11"
               disabled={!hasPermission("leads.edit")}
               onClick={() => setEditOpen(true)}
             >
               <Pencil className="mr-1.5 h-4 w-4" /> Edit
             </Button>
-            <Select
-              value={lead.status}
-              onValueChange={(v) => onStatusChange(v as LeadStatus)}
-              disabled={!hasPermission("leads.edit") || statusMutation.isPending}
+            <Button
+              variant="outline"
+              size="sm"
+              className="min-h-11 md:hidden"
+              onClick={() => {
+                setActiveTab("activity");
+                requestAnimationFrame(() => {
+                  activityTabRef.current?.focus({ preventScroll: true });
+                  activityTabRef.current?.scrollIntoView({ block: "start" });
+                });
+              }}
             >
-              <SelectTrigger className="w-36" aria-label="Lead status">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {LEAD_STATUSES.filter((s) => s !== "won" || lead.status === "won").map((s) => (
-                  <SelectItem key={s} value={s} className="capitalize">
-                    {s}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              Activity & tasks
+            </Button>
+            <StatusBadge status={lead.status} customColor={lead.status_color} />
+            {!data.isPrelead &&
+              hasPermission("leads.edit") &&
+              lead.status !== "lost" &&
+              lead.status !== "won" && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="max-md:min-h-11"
+                  onClick={() => setCloseAsLostOpen(true)}
+                >
+                  Mark as lost
+                </Button>
+              )}
             {isAdmin ? (
               <AlertDialog open={archiveOpen} onOpenChange={setArchiveOpen}>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="sm" aria-label="More lead actions">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="max-md:min-h-11"
+                      aria-label="More lead actions"
+                    >
                       More actions
                     </Button>
                   </DropdownMenuTrigger>
@@ -355,7 +381,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
         }
       />
 
-      <div className="mx-auto max-w-screen-2xl space-y-4 p-4 md:p-6">
+      <div className="mx-auto max-w-screen-2xl space-y-4 p-4 pb-24 md:p-6">
         {assignment ? (
           <Link
             className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
@@ -440,10 +466,60 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
             Incoming household - choose its workflow when moving it to Leads.
           </p>
         )}
-        <Tabs defaultValue="overview" className="space-y-4">
-          <TabsList className="flex h-auto w-fit max-w-full flex-wrap">
+        {isAdmin &&
+          lead.source === "manual" &&
+          (lead.status === "new" || lead.status === "qualified") &&
+          !data.isPrelead &&
+          !workflow.workflow_type &&
+          (!workflow.installation_stage || workflow.installation_stage === "not_started") && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Set up this direct Lead</CardTitle>
+                <CardDescription>Choose the workflow this Lead should follow.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Select
+                    value={repairWorkflow}
+                    onValueChange={setRepairWorkflow}
+                    disabled={repair.isPending}
+                  >
+                    <SelectTrigger aria-label="Workflow for this direct Lead" className="w-56">
+                      <SelectValue placeholder="Choose a workflow" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {data.workflowOptions.map(({ id, name }) => (
+                        <SelectItem key={id} value={id}>
+                          {name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    disabled={!repairWorkflow || repair.isPending}
+                    onClick={() => repair.mutate(repairWorkflow)}
+                  >
+                    {repair.isPending
+                      ? "Updating…"
+                      : lead.status === "new"
+                        ? "Qualify and assign workflow"
+                        : "Assign workflow"}
+                  </Button>
+                </div>
+                {repair.error && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {repair.error.message}
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          )}
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+          <TabsList className="flex h-auto w-full max-w-full flex-wrap max-md:[&>*]:min-h-11 max-md:[&>*]:grow md:w-fit">
             <TabsTrigger value="overview">Overview & notes</TabsTrigger>
-            <TabsTrigger value="activity">Activity & tasks</TabsTrigger>
+            <TabsTrigger ref={activityTabRef} value="activity" className="max-md:scroll-mt-4">
+              Activity & tasks
+            </TabsTrigger>
             <TabsTrigger value="installation" disabled={!workflow.workflow_type}>
               Installation workflow
             </TabsTrigger>
@@ -572,31 +648,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
               </CardHeader>
               <CardContent className="space-y-6">
                 {hasPermission("leads.edit") && canLogActivity(activeOrg.role) ? (
-                  <ActivityLogForm
-                    orgId={activeOrg.org_id}
-                    leadId={leadId}
-                    onLogged={setSuggestContacted}
-                  />
-                ) : null}
-                {suggestContacted && lead.status === "new" ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={!hasPermission("leads.edit") || statusMutation.isPending}
-                      onClick={() => onStatusChange("contacted")}
-                    >
-                      {statusMutation.isPending ? "Updating…" : "Mark as Contacted?"}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={!hasPermission("leads.edit") || statusMutation.isPending}
-                      onClick={() => setSuggestContacted(false)}
-                    >
-                      Dismiss
-                    </Button>
-                  </div>
+                  <ActivityLogForm orgId={activeOrg.org_id} leadId={leadId} />
                 ) : null}
                 {activities.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No activity recorded.</p>
@@ -678,16 +730,17 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
 
       <EditLeadDialog
         lead={lead}
+        isPrelead={data.isPrelead}
         open={editOpen}
         onOpenChange={setEditOpen}
         orgId={activeOrg.org_id}
       />
 
       <Dialog
-        open={pendingStatus === "lost"}
+        open={closeAsLostOpen}
         onOpenChange={(open) => {
           if (!open) {
-            setPendingStatus(null);
+            setCloseAsLostOpen(false);
             setLostReason("");
           }
         }}
@@ -696,7 +749,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
           <DialogHeader>
             <DialogTitle>Mark as lost</DialogTitle>
             <DialogDescription>
-              Optionally record why this lead was lost. It shows on the lead and in the timeline.
+              Record why this Lead was lost. The reason appears in its activity timeline.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -704,6 +757,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
             <Textarea
               id="lost-reason"
               rows={3}
+              maxLength={500}
               placeholder="e.g. Chose a competitor, budget cut…"
               value={lostReason}
               onChange={(e) => setLostReason(e.target.value)}
@@ -713,20 +767,15 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
             <Button
               variant="outline"
               onClick={() => {
-                setPendingStatus(null);
+                setCloseAsLostOpen(false);
                 setLostReason("");
               }}
             >
               Cancel
             </Button>
             <Button
-              disabled={!hasPermission("leads.edit") || statusMutation.isPending}
-              onClick={() =>
-                statusMutation.mutate({
-                  status: "lost",
-                  lostReason: lostReason.trim() || undefined,
-                })
-              }
+              disabled={!lostReason.trim() || statusMutation.isPending}
+              onClick={() => statusMutation.mutate(lostReason.trim())}
             >
               Mark as lost
             </Button>
@@ -888,11 +937,13 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
 
 function EditLeadDialog({
   lead,
+  isPrelead,
   open,
   onOpenChange,
   orgId,
 }: {
   lead: Lead;
+  isPrelead: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   orgId: string;
@@ -970,9 +1021,11 @@ function EditLeadDialog({
             ) : null}
           </div>
           <div className="space-y-2">
-            <Label>Owner</Label>
+            <Label htmlFor="edit-lead-owner">Owner</Label>
             <OwnerSelect
               orgId={orgId}
+              id="edit-lead-owner"
+              required={!isPrelead}
               disabled={!isAdmin}
               value={form.watch("assigned_to") ?? ""}
               onChange={(v) => form.setValue("assigned_to", v)}

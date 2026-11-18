@@ -22,7 +22,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useWorkspace, PageHeader, EmptyState, ListSkeleton } from "@/components/app/workspace";
 import { NewLeadDialog, StatusBadge, useOrgMembers, memberName } from "@/components/app/leads-ui";
-import { ExportLeadsButton, ImportLeadsDialog } from "@/components/app/lead-csv";
+import { ExportLeadsButton } from "@/components/app/lead-csv";
 import { formatCurrency, formatDate } from "@/lib/active-org";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -71,14 +71,16 @@ function LeadsPage() {
   const [status, setStatus] = useState<LeadStatus | "all">("all");
   const [installationStage, setInstallationStage] = useState<string>("all");
   const [owner, setOwner] = useState<string>("all");
+  const [sort, setSort] = useState<"priority" | "newest">("priority");
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ["leads", activeOrg.org_id, page, search, status, installationStage, owner],
+    queryKey: ["leads", activeOrg.org_id, page, search, status, installationStage, owner, sort],
     queryFn: () =>
       fetchLeads({
         data: {
           orgId: activeOrg.org_id,
           page,
+          sort,
           ...(search ? { search } : {}),
           ...(status !== "all" ? { status } : {}),
           ...(installationStage !== "all" ? { installationStage } : {}),
@@ -96,6 +98,7 @@ function LeadsPage() {
     status,
     installationStage,
     owner,
+    sort,
   ]);
   const selected = selection.key === selectionKey ? selection.ids : [];
   const setSelected = (ids: string[]) => setSelection({ key: selectionKey, ids });
@@ -120,7 +123,6 @@ function LeadsPage() {
         description={`${total} ${countLabel(total, "lead")} in ${activeOrg.name}`}
         action={
           <div className="flex flex-wrap gap-2">
-            <ImportLeadsDialog orgId={activeOrg.org_id} />
             <ExportLeadsButton
               orgId={activeOrg.org_id}
               filters={{
@@ -190,11 +192,12 @@ function LeadsPage() {
             actions={["archive"]}
             onDone={() => setSelected([])}
           />
-          <div className="space-y-4 p-4 md:p-8">
-            <div className="flex flex-wrap gap-3">
+          <div className="space-y-4 p-4 pb-20 md:p-8">
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3">
               <Input
+                aria-label="Search leads"
                 placeholder="Search name, email or phone"
-                className="w-full sm:max-w-xs"
+                className="col-span-2 w-full sm:max-w-xs"
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -227,7 +230,7 @@ function LeadsPage() {
                   setPage(1);
                 }}
               >
-                <SelectTrigger className="w-full sm:w-56">
+                <SelectTrigger className="w-full sm:w-56" aria-label="Installation stage">
                   <SelectValue placeholder="Installation Stage" />
                 </SelectTrigger>
                 <SelectContent>
@@ -270,6 +273,21 @@ function LeadsPage() {
                         </span>
                       </SelectItem>
                     ))}
+                </SelectContent>
+              </Select>
+              <Select
+                value={sort}
+                onValueChange={(value) => {
+                  setSort(value === "newest" ? "newest" : "priority");
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="w-full sm:w-44" aria-label="Sort Leads">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="priority">Action needed first</SelectItem>
+                  <SelectItem value="newest">Newest first</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -351,10 +369,12 @@ function LeadsPage() {
                             (s) => s.id === (lead.installation_stage || "not_started"),
                           ) ?? stages[0];
                         const rowHighlightClass =
-                          deadline?.rowClass ||
-                          (deadline
-                            ? getDeadlineRowClasses(deadline.severity)
-                            : "hover:bg-muted/40 transition-colors");
+                          lead.status === "lost" || lead.status === "won"
+                            ? getDeadlineRowClasses("normal")
+                            : deadline?.rowClass ||
+                              (deadline
+                                ? getDeadlineRowClasses(deadline.severity)
+                                : "hover:bg-muted/40 transition-colors");
 
                         return (
                           <TableRow
@@ -445,6 +465,8 @@ function LeadsPage() {
                             </TableCell>
                             <TableCell>
                               {deadline &&
+                              lead.status !== "lost" &&
+                              lead.status !== "won" &&
                               lead.installation_stage &&
                               lead.installation_stage !== "not_started" &&
                               !stageObj?.isTerminal ? (

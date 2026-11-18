@@ -20,7 +20,6 @@ import {
   deleteOrgProposal,
   loadProposalLead,
 } from "@/lib/proposals.server";
-import { getOrgAccessConfig, saveOrgAccessConfig } from "@/lib/roles.server";
 import type { Equipment, Quote, Settings } from "@/lib/proposals/types";
 import { proposalStageError } from "./workflow";
 import { getLeadWorkflow, getOrgWorkflowConfig } from "./workflow.server";
@@ -221,7 +220,7 @@ export const deleteProposal = createServerFn({ method: "POST" })
     z
       .object({
         orgId: crmUuid(),
-        proposalId: z.string().min(1),
+        proposalId: z.string().min(1).max(180),
       })
       .parse(input),
   )
@@ -230,8 +229,9 @@ export const deleteProposal = createServerFn({ method: "POST" })
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.create");
     const admin = getSupabaseAdmin();
     const previous = await getOrgProposalById(admin, data.orgId, data.proposalId);
-    if (previous) await requireLeadRecord(supabase, userId, data.orgId, previous.leadId);
-    await deleteOrgProposal(admin, data.orgId, data.proposalId);
+    if (!previous || !(await permittedQuotes(supabase, userId, data.orgId, [previous])).length)
+      throw new Error("This proposal is unavailable or outside your proposal access.");
+    await deleteOrgProposal(admin, data.orgId, data.proposalId, previous);
     return { success: true };
   });
 
@@ -249,20 +249,17 @@ export const setUserProposalAccess = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "team.manage_roles");
-
-    const admin = getSupabaseAdmin();
-    const config = await getOrgAccessConfig(admin, data.orgId);
-    const updatedAccess = {
-      ...(config.proposal_access || {}),
-      [data.targetUserId]: data.allowed,
-    };
-
-    const nextConfig = {
-      ...config,
-      proposal_access: updatedAccess,
-    };
-
-    await saveOrgAccessConfig(admin, data.orgId, nextConfig);
+    if (data.targetUserId === userId)
+      throw new Error("You can’t change your own Proposal Tool access.");
+    const { error } = await getSupabaseAdmin().rpc("set_workspace_member_proposal_access", {
+      p_org: data.orgId,
+      p_actor: userId,
+      p_target: data.targetUserId,
+      p_allowed: data.allowed,
+    });
+    if (error?.code === "PGRST202")
+      throw new Error("Apply migration 0041 before changing Proposal Tool access.");
+    if (error) throw new Error(error.message);
     return { success: true };
   });
 

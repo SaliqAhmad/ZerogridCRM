@@ -116,6 +116,13 @@ function TeamPage() {
     onError: (error) => toast.error(error.message),
   });
   const canManageRoles = isAdmin || hasPermission("team.manage_roles");
+  const canManageMember = (member: Member) =>
+    canManageRoles &&
+    !member.is_owner &&
+    member.user_id !== session.userId &&
+    member.status === "active" &&
+    (isSuperAdmin ||
+      (member.base_role !== "admin" && member.role !== "admin" && member.role !== "super_admin"));
   const canPerformActions = canInvite || canManageRoles;
 
   const fetchMembers = useServerFn(listMembers);
@@ -161,9 +168,9 @@ function TeamPage() {
           allowed: input.allowed,
         },
       }),
-    onSuccess: () => {
+    onSuccess: async () => {
       toast.success("Proposal generation permission updated");
-      queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] });
+      await queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] });
     },
     onError: (e: Error) => toast.error(e.message || "Could not update proposal access"),
   });
@@ -300,11 +307,7 @@ function TeamPage() {
                     <TableCell className="text-muted-foreground">{member.email}</TableCell>
 
                     <TableCell>
-                      {canManageRoles &&
-                      !member.is_owner &&
-                      (isSuperAdmin || member.role !== "super_admin") &&
-                      roles &&
-                      !member.invitation_id ? (
+                      {canManageMember(member) && roles && !member.invitation_id ? (
                         <Select
                           value={member.role}
                           onValueChange={(newRole) =>
@@ -319,7 +322,7 @@ function TeamPage() {
                           </SelectTrigger>
                           <SelectContent>
                             {roles
-                              .filter((r) => isSuperAdmin || r.id !== "super_admin")
+                              .filter((r) => isSuperAdmin || r.baseRole !== "admin")
                               .map((r) => (
                                 <SelectItem key={r.id} value={r.id} className="text-xs">
                                   <span className="font-medium">{r.name}</span>
@@ -367,48 +370,46 @@ function TeamPage() {
                       </TableCell>
                     )}
                     <TableCell>
-                      <button
-                        type="button"
-                        disabled={
-                          !canManageRoles ||
-                          member.is_owner ||
-                          Boolean(member.invitation_id) ||
-                          proposalAccessMutation.isPending
-                        }
-                        onClick={() => {
-                          proposalAccessMutation.mutate({
-                            targetUserId: member.user_id,
-                            allowed: !member.can_generate_proposals,
-                          });
-                        }}
-                        className={
-                          canManageRoles && !member.is_owner
-                            ? "cursor-pointer"
-                            : "cursor-default opacity-80"
-                        }
-                        title={
-                          canManageRoles && !member.is_owner
-                            ? `Click to ${member.can_generate_proposals ? "revoke" : "grant"} proposal generation access`
-                            : undefined
-                        }
-                      >
-                        {member.can_generate_proposals ? (
-                          <Badge
-                            variant="outline"
-                            className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20 text-xs gap-1"
+                      {canManageMember(member) &&
+                      member.role !== "super_admin" &&
+                      !member.invitation_id ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="min-h-9 gap-2 whitespace-nowrap bg-card shadow-xs"
+                          disabled={proposalAccessMutation.isPending}
+                          aria-label={`${member.can_generate_proposals ? "Disable" : "Enable"} Proposal Tool for ${member.full_name ?? member.email}`}
+                          onClick={() =>
+                            proposalAccessMutation.mutate({
+                              targetUserId: member.user_id,
+                              allowed: !member.can_generate_proposals,
+                            })
+                          }
+                        >
+                          <span
+                            className={
+                              member.can_generate_proposals
+                                ? "text-emerald-700 dark:text-emerald-400"
+                                : "text-muted-foreground"
+                            }
                           >
-                            <Check className="h-3 w-3" />
-                            Enabled
-                          </Badge>
-                        ) : (
-                          <Badge
-                            variant="outline"
-                            className="bg-muted text-muted-foreground border-border text-xs"
-                          >
-                            Disabled
-                          </Badge>
-                        )}
-                      </button>
+                            {member.can_generate_proposals ? "Enabled" : "Disabled"}
+                          </span>
+                          <span className="border-l pl-2 font-semibold">
+                            {proposalAccessMutation.isPending &&
+                            proposalAccessMutation.variables?.targetUserId === member.user_id
+                              ? "Saving…"
+                              : member.can_generate_proposals
+                                ? "Disable"
+                                : "Enable"}
+                          </span>
+                        </Button>
+                      ) : (
+                        <Badge variant="outline" className="text-xs text-muted-foreground">
+                          {member.can_generate_proposals ? "Enabled" : "Disabled"}
+                        </Badge>
+                      )}
                     </TableCell>
 
                     <TableCell>
@@ -467,9 +468,8 @@ function TeamPage() {
                           ) : null}
 
                           {member.invitation_id ||
-                          member.is_owner ||
-                          member.user_id === session.userId ||
-                          !canManageRoles ? null : (
+                          member.role === "super_admin" ||
+                          !canManageMember(member) ? null : (
                             <Button
                               variant="ghost"
                               size="sm"

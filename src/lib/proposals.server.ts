@@ -321,7 +321,7 @@ export async function getOrgProposalById(
 
   const theme = (org["theme"] as Record<string, unknown> | null) ?? {};
   const proposalsMap = (theme["proposals"] as Record<string, Quote> | undefined) ?? {};
-  return proposalsMap[proposalId] ?? null;
+  return Object.hasOwn(proposalsMap, proposalId) ? (proposalsMap[proposalId] ?? null) : null;
 }
 
 export async function loadProposalLead(admin: SupabaseClient, orgId: string, leadId: string) {
@@ -433,22 +433,12 @@ export async function deleteOrgProposal(
   admin: SupabaseClient,
   orgId: string,
   proposalId: string,
+  expected: Quote,
 ): Promise<void> {
-  const { data: org, error } = await admin
-    .from("organizations")
-    .select("theme")
-    .eq("id", orgId)
-    .single();
-
-  if (error || !org) throw new Error("Organization not found");
-
-  const theme = (org["theme"] as Record<string, unknown> | null) ?? {};
-  const proposalsMap = (theme["proposals"] as Record<string, Quote> | undefined) ?? {};
-  if (!Object.hasOwn(proposalsMap, proposalId)) return;
   const saved = await admin.rpc("save_workspace_proposal", {
     p_org: orgId,
     p_id: proposalId,
-    p_expected: proposalsMap[proposalId],
+    p_expected: expected,
     p_next: null,
     p_lead: null,
     p_expected_workflow: null,

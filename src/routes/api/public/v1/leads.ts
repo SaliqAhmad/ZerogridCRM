@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { publicLeadSchema } from "@/lib/schemas";
 import { normalizeSource } from "@/lib/lead-import";
-import { findDuplicateLead } from "@/lib/lead-dedupe";
+import { saveWebsiteInquiry } from "@/lib/lead-dedupe";
 
 // Server-to-server API. Keys must never be embedded in browser code.
 const CORS = {
@@ -13,6 +13,7 @@ const CORS = {
 
 const RATE_LIMIT_PER_MINUTE = 60;
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9._:-]{8,128}$/;
+const INTAKE_SOURCE = "website";
 
 type ErrorCode =
   | "missing_api_key"
@@ -129,75 +130,29 @@ export const Route = createFileRoute("/api/public/v1/leads")({
             });
           }
           const lead = parsed.data;
-          const source = normalizeSource(lead.source, "inquiry");
-
-          const existingId = await findDuplicateLead(admin, orgId, lead.email, lead.phone);
-          if (existingId) {
-            await admin.from("lead_activities").insert({
-              org_id: orgId,
-              lead_id: existingId,
-              event_type: "api_duplicate",
-              description: `Duplicate submission received via API (${source})`,
-              metadata: { source },
-            });
-            const body = { id: existingId, duplicate: true };
-            if (idempotencyKey) {
-              await admin.from("api_idempotency_keys").insert({
-                org_id: orgId,
-                idempotency_key: idempotencyKey,
-                lead_id: existingId,
-                response: body,
-              });
-            }
-            return json(body, 200);
+          const submittedSource = normalizeSource(lead.source, "");
+          const campaign =
+            submittedSource && submittedSource !== INTAKE_SOURCE ? submittedSource : null;
+          const { data: result, error } = await saveWebsiteInquiry(
+            admin,
+            orgId,
+            apiKeyId,
+            lead,
+            campaign,
+            idempotencyKey || null,
+          );
+          if (error?.code === "PGRST202") {
+            return fail(503, "internal_error", "Website intake is temporarily unavailable.");
           }
-
-          const { data: inserted, error: insertError } = await admin
-            .from("leads")
-            .insert({
-              org_id: orgId,
-              name: lead.name,
-              email: lead.email ? lead.email : null,
-              phone: lead.phone ?? null,
-              address: lead.address ?? null,
-              service_type: lead.service_type,
-              status: lead.status,
-              source,
-              estimated_value: lead.estimated_value ?? null,
-              notes: lead.notes ?? null,
-            })
-            .select("id, created_at")
-            .single();
-
-          if (insertError || !inserted) {
-            console.error("[servn] lead insert failed", insertError);
+          if (error || !result?.body || (result.status !== 200 && result.status !== 201)) {
+            console.error("[servn] website intake failed", error?.code);
             return fail(500, "internal_error", "Could not save the lead");
           }
-
-          const body = {
-            id: inserted["id"] as string,
-            created_at: inserted["created_at"] as string,
-            duplicate: false,
-          };
-
-          await admin.from("lead_activities").insert({
-            org_id: orgId,
-            lead_id: body.id,
-            event_type: "lead_created",
-            description: `Lead created via API (${source})`,
-            metadata: { source, api_key_id: apiKeyId },
-          });
-
-          if (idempotencyKey) {
-            await admin.from("api_idempotency_keys").insert({
-              org_id: orgId,
-              idempotency_key: idempotencyKey,
-              lead_id: body.id,
-              response: body,
-            });
-          }
-
-          return json(body, 201);
+          return json(
+            result.body,
+            result.status,
+            result.replayed ? { "Idempotent-Replayed": "true" } : {},
+          );
         } catch (error) {
           console.error("[servn] public lead endpoint error", error);
           return fail(500, "internal_error", "Something went wrong");

@@ -9,7 +9,7 @@ import { assignmentNavigationSchema, type AssignmentNavigation } from "@/lib/ass
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Inbox as InboxIcon,
@@ -26,6 +26,7 @@ import {
   Building,
   Calculator,
   Map,
+  Globe,
 } from "lucide-react";
 
 import { PropertyEvaluationList } from "@/components/app/property-evaluation-list";
@@ -55,7 +56,7 @@ import {
   ListSkeleton,
   StickyPageHeader,
 } from "@/components/app/workspace";
-import { useOrgMembers, memberName, StatusBadge, OwnerSelect } from "@/components/app/leads-ui";
+import { useOrgMembers, memberName, StatusBadge } from "@/components/app/leads-ui";
 import { ImportLeadsDialog, ExportLeadsButton } from "@/components/app/lead-csv";
 import { formatDate } from "@/lib/active-org";
 import { cn } from "@/lib/utils";
@@ -153,6 +154,7 @@ function PreLeadsPage() {
   const canView = hasPermission("inbox.view");
   const canViewEvaluations = hasPermission("proposals.view");
   const orgId = activeOrg.org_id;
+  const navigationRef = useRef<HTMLElement>(null);
   const loadInquiries = useServerFn(getInboxCount);
   const loadEvaluations = useServerFn(getActiveEvaluationCount);
   const inquiries = useQuery({
@@ -168,6 +170,15 @@ function PreLeadsPage() {
     refetchInterval: 30_000,
     retry: false,
   });
+  useEffect(() => {
+    const navigation = navigationRef.current;
+    const active = navigation?.querySelector('[aria-current="page"]');
+    if (!navigation || !active || navigation.scrollWidth <= navigation.clientWidth) return;
+    const bounds = navigation.getBoundingClientRect();
+    const tab = active.getBoundingClientRect();
+    if (tab.right > bounds.right) navigation.scrollLeft += Math.ceil(tab.right - bounds.right);
+    else if (tab.left < bounds.left) navigation.scrollLeft -= Math.ceil(bounds.left - tab.left);
+  }, [view, orgId, canView, canViewEvaluations, inquiries.isPending, evaluations.isPending]);
   if (!canView)
     return (
       <p className="p-8 text-sm text-muted-foreground">
@@ -178,7 +189,7 @@ function PreLeadsPage() {
     <div
       className={
         view === "properties"
-          ? "flex min-h-[720px] flex-col md:h-[calc(100dvh-4rem)] md:min-h-[620px]"
+          ? "flex h-[calc(var(--workspace-height,100dvh)-3.5rem)] min-h-[32rem] flex-col md:h-[calc(100dvh-4rem)] md:min-h-[620px]"
           : ""
       }
     >
@@ -198,7 +209,8 @@ function PreLeadsPage() {
                   : "Review your team’s household outreach."}
         </p>
         <nav
-          className="mt-2 flex flex-wrap gap-x-2 border-b border-border sm:gap-x-5"
+          ref={navigationRef}
+          className="mt-2 flex gap-x-2 border-b border-border max-sm:overflow-x-auto sm:flex-wrap sm:gap-x-5"
           aria-label="Pre-Leads workspace"
         >
           {!management && (
@@ -369,7 +381,6 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
   // Dialog states
   const [qualifyLead, setQualifyLead] = useState<Lead | null>(null);
   const [workflowType, setWorkflowType] = useState<WorkflowType | "">("general_rebates");
-  const [assignedTo, setAssignedTo] = useState<string>("");
   const readConversionPreview = useServerFn(getLeadConversionPreview);
   const conversionPreview = useQuery({
     queryKey: ["lead-conversion-preview", activeOrg.org_id, qualifyLead?.id],
@@ -408,7 +419,6 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
           orgId: activeOrg.org_id,
           leadId: qualifyLead!.id,
           workflowType: workflowType as WorkflowType,
-          assignedTo,
           notes: qualifyNote.trim() || undefined,
         },
       }),
@@ -694,8 +704,16 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
 
                         <Badge
                           variant="outline"
-                          className="text-[10px] py-0 border font-medium bg-muted/40 text-muted-foreground"
+                          className={cn(
+                            "text-[10px] py-0 border font-medium",
+                            lead.source === "website"
+                              ? "gap-1 border-primary/20 bg-brand-soft text-primary"
+                              : "bg-muted/40 text-muted-foreground",
+                          )}
                         >
+                          {lead.source === "website" && (
+                            <Globe className="size-3" aria-hidden="true" />
+                          )}
                           {lead.source === "website"
                             ? "Website Inquiry"
                             : lead.source === "csv-import" ||
@@ -821,7 +839,6 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                             onClick={() => {
                               setQualifyLead(lead);
                               setWorkflowType("general_rebates");
-                              setAssignedTo(lead.assigned_to || "");
                             }}
                             variant="outline"
                             className="min-h-11 gap-1.5"
@@ -937,19 +954,6 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
               This inquiry will enter Leads as Qualified.
             </p>
 
-            {/* Owner Assignment */}
-            <div className="space-y-1.5">
-              <Label htmlFor="assignee">Assign lead owner *</Label>
-              <OwnerSelect
-                id="assignee"
-                orgId={activeOrg.org_id}
-                disabled={activeOrg.role !== "admin"}
-                value={assignedTo}
-                onChange={setAssignedTo}
-                required
-              />
-            </div>
-
             {/* Estimated Value */}
             <div className="space-y-1.5">
               <Label htmlFor="est-value">Estimated Project Value ($)</Label>
@@ -1003,7 +1007,6 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
               }}
               disabled={
                 !workflowType ||
-                !assignedTo ||
                 qualifyMutation.isPending ||
                 conversionPreview.isFetching ||
                 conversionPreview.data?.unavailable === true

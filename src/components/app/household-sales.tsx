@@ -604,7 +604,7 @@ export function AssignedHouseholds({
       </div>
     );
   return (
-    <div className="space-y-4 p-4 md:p-5">
+    <div className="space-y-4 p-4 pb-20 md:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">
@@ -616,6 +616,11 @@ export function AssignedHouseholds({
               : "Open an assigned household to record outreach or work on its estimate."}
           </p>
         </div>
+        {!broad && (
+          <Button variant="outline" className="min-h-11 md:hidden" asChild>
+            <Link to="/tasks">My tasks</Link>
+          </Button>
+        )}
         {reviewContext && (
           <Button
             size="sm"
@@ -652,9 +657,9 @@ export function AssignedHouseholds({
           />
         )}
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="grid gap-2 sm:flex sm:flex-wrap">
         <input
-          className="field max-w-sm"
+          className="field w-full sm:max-w-sm"
           aria-label="Search households"
           placeholder="Search household name or address"
           value={search}
@@ -665,7 +670,7 @@ export function AssignedHouseholds({
           }}
         />
         <select
-          className="field max-w-xs"
+          className="field w-full sm:max-w-xs"
           aria-label="Outreach status"
           value={status}
           onChange={(e) => {
@@ -684,7 +689,7 @@ export function AssignedHouseholds({
         </select>
         {broad && (
           <select
-            className="field max-w-xs"
+            className="field w-full sm:max-w-xs"
             aria-label="Assigned salesperson"
             value={owner}
             onChange={(e) => {
@@ -742,7 +747,7 @@ export function AssignedHouseholds({
             {query.data.rows.map((row) => (
               <article
                 key={row.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"
+                className="flex flex-col gap-3 rounded-xl border bg-card p-4 md:flex-row md:flex-wrap md:items-center md:justify-between"
               >
                 <div className="flex min-w-0 flex-1 items-start gap-3">
                   {(isAdmin || hasPermission("leads.delete")) && (
@@ -764,7 +769,7 @@ export function AssignedHouseholds({
                     <p className="break-all text-xs text-muted-foreground">
                       {[row.email, row.phone].filter(Boolean).join(" · ")}
                     </p>
-                    <p className="mt-2 flex items-center gap-2 text-xs">
+                    <p className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                       <ProfileAvatar
                         name={row.owner.name}
                         path={row.owner.avatarPath}
@@ -779,11 +784,11 @@ export function AssignedHouseholds({
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="grid grid-cols-2 gap-2 border-t pt-3 md:flex md:flex-wrap md:border-0 md:pt-0">
                   {hasPermission("leads.edit") && (
                     <Button
                       size="sm"
-                      className="min-h-11"
+                      className="col-span-2 whitespace-normal max-md:min-h-11 md:col-auto"
                       variant={
                         hasPermission("proposals.view") &&
                         row.is_prelead &&
@@ -801,7 +806,12 @@ export function AssignedHouseholds({
                       Record outreach
                     </Button>
                   )}
-                  <Button size="sm" variant="ghost" className="min-h-11" asChild>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="whitespace-normal max-md:min-h-11"
+                    asChild
+                  >
                     <Link
                       to="/leads/$leadId"
                       params={{ leadId: row.id }}
@@ -814,7 +824,7 @@ export function AssignedHouseholds({
                     <Button
                       size="sm"
                       variant={hasPermission("proposals.create") ? "default" : "outline"}
-                      className="min-h-11"
+                      className="whitespace-normal max-md:min-h-11"
                       asChild
                     >
                       <Link

@@ -67,17 +67,16 @@ const leadContactIssue = {
 
 export const leadInputSchema = leadFields.refine(hasLeadContact, leadContactIssue);
 export const manualLeadInputSchema = leadFields
-  .omit({ service_type: true })
-  .refine(hasLeadContact, leadContactIssue)
-  .refine((lead) => lead.status !== "won", {
-    message: "Complete the installation workflow to mark a lead Won",
-    path: ["status"],
-  });
+  .omit({ service_type: true, status: true, source: true })
+  .extend({ address: z.string().trim().min(1, "Enter the property address").max(300) })
+  .refine(hasLeadContact, leadContactIssue);
 
 export type LeadInput = z.infer<typeof leadInputSchema>;
 export type ManualLeadInput = z.infer<typeof manualLeadInputSchema>;
 
-export const publicLeadSchema = leadInputSchema;
+export const publicLeadSchema = leadFields
+  .omit({ status: true, assigned_to: true })
+  .refine(hasLeadContact, leadContactIssue);
 
 /** Editable lead fields on the detail page. Must keep an email or phone (database rule). */
 export const leadUpdateSchema = z
@@ -139,12 +138,17 @@ export const orgSettingsSchema = z.object({
   theme: orgThemeSchema,
 });
 
-export const taskInputSchema = z.object({
-  title: z.string().trim().min(1, "Title is required").max(200),
-  due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a due date"),
-  assigned_to: crmUuid().optional().or(z.literal("")),
-  assignee_ids: z.array(crmUuid()).max(50).optional(),
-});
+export const taskInputSchema = z
+  .object({
+    title: z.string().trim().min(1, "Title is required").max(200),
+    due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a due date"),
+    assigned_to: crmUuid().optional().or(z.literal("")),
+    assignee_ids: z.array(crmUuid()).max(50).optional(),
+  })
+  .refine((task) => Boolean(task.assignee_ids ? task.assignee_ids.length : task.assigned_to), {
+    message: "Choose at least one assignee.",
+    path: ["assignee_ids"],
+  });
 
 export type LeadUpdate = z.infer<typeof leadUpdateSchema>;
 

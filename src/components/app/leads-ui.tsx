@@ -1,21 +1,19 @@
 import { useWorkspace } from "./workspace";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
-import { createLead } from "@/lib/leads.functions";
+import { createLead, getNewLeadProperty } from "@/lib/leads.functions";
+import { getWorkflowSettings } from "@/lib/workflow.functions";
+import { ParcelAddressSearch } from "./parcel-address-search";
+import type { AddressSuggestion } from "@/lib/parcels";
 import { listMembers, type Member } from "@/lib/team.functions";
 import { assignableMembers } from "@/lib/assignable-members";
-import {
-  LEAD_STATUSES,
-  manualLeadInputSchema,
-  type ManualLeadInput,
-  type LeadStatus,
-} from "@/lib/schemas";
+import { manualLeadInputSchema, type ManualLeadInput } from "@/lib/schemas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,7 +37,7 @@ import {
 } from "@/components/ui/select";
 
 import { cn } from "@/lib/utils";
-import { type CustomLeadStatusDefinition } from "@/lib/workflow";
+import { workflowOptions, type CustomLeadStatusDefinition } from "@/lib/workflow";
 
 const STATUS_STYLES: Record<string, string> = {
   new: "bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/30",
@@ -99,6 +97,7 @@ export function OwnerSelect({
   value,
   onChange,
   id,
+  currentOwnerLabel,
   required = false,
   disabled = false,
 }: {
@@ -106,6 +105,7 @@ export function OwnerSelect({
   value: string;
   onChange: (v: string) => void;
   id?: string;
+  currentOwnerLabel?: string | undefined;
   required?: boolean;
   disabled?: boolean;
 }) {
@@ -118,7 +118,9 @@ export function OwnerSelect({
       onValueChange={(v) => onChange(v === UNASSIGNED ? "" : v)}
     >
       <SelectTrigger id={id}>
-        <SelectValue placeholder={required ? "Choose an owner" : "Unassigned"} />
+        <SelectValue placeholder={required ? "Choose an owner" : "Unassigned"}>
+          {currentOwnerLabel}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent>
         {!required && <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>}
@@ -142,8 +144,21 @@ export function OwnerSelect({
 export function NewLeadDialog({ orgId }: { orgId: string }) {
   const { isAdmin, session, hasPermission } = useWorkspace();
   const [open, setOpen] = useState(false);
+  const [details, setDetails] = useState(false);
+  const [addressSearch, setAddressSearch] = useState("");
+  const [workflow, setWorkflow] = useState("general_rebates");
+  const [lookingUp, setLookingUp] = useState(false);
+  const [lookupError, setLookupError] = useState("");
+  const lookupId = useRef(0);
   const queryClient = useQueryClient();
   const create = useServerFn(createLead);
+  const lookup = useServerFn(getNewLeadProperty);
+  const readWorkflows = useServerFn(getWorkflowSettings);
+  const workflows = useQuery({
+    queryKey: ["workflow-settings", orgId],
+    queryFn: () => readWorkflows({ data: { orgId } }),
+    enabled: open,
+  });
 
   const form = useForm<ManualLeadInput>({
     // zod defaults make output props required while form inputs stay optional
@@ -154,19 +169,50 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
       email: "",
       phone: "",
       address: "",
-      status: "new",
-      source: "manual",
       notes: "",
-      assigned_to: "",
+      assigned_to: session.userId,
     },
   });
 
+  function resetDraft() {
+    lookupId.current++;
+    setDetails(false);
+    setAddressSearch("");
+    setWorkflow("general_rebates");
+    setLookingUp(false);
+    setLookupError("");
+    form.reset();
+  }
+
+  async function pickAddress(suggestion: AddressSuggestion) {
+    const request = ++lookupId.current;
+    setAddressSearch(suggestion.text);
+    setLookingUp(true);
+    setLookupError("");
+    try {
+      const property = await lookup({ data: { orgId, ...suggestion } });
+      if (request !== lookupId.current) return;
+      form.setValue("address", property?.address || suggestion.text);
+      form.setValue("name", property?.name.slice(0, 160) ?? "");
+      form.setValue("estimated_value", property?.estimatedValue ?? undefined);
+      setDetails(true);
+    } catch {
+      if (request === lookupId.current)
+        setLookupError(
+          "Could not load property details. Try another match or enter the address manually.",
+        );
+    } finally {
+      if (request === lookupId.current) setLookingUp(false);
+    }
+  }
+
   const mutation = useMutation({
-    mutationFn: (values: ManualLeadInput) => create({ data: { orgId, lead: values } }),
+    mutationFn: (values: ManualLeadInput) =>
+      create({ data: { orgId, lead: values, workflowType: workflow } }),
     onSuccess: () => {
       toast.success("Lead created");
       setOpen(false);
-      form.reset();
+      resetDraft();
       queryClient.invalidateQueries();
     },
   });
@@ -177,7 +223,17 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
       open={open}
       onOpenChange={(next) => {
         if (mutation.isPending) return;
-        if (next) mutation.reset();
+        if (next) {
+          mutation.reset();
+          form.reset({
+            assigned_to: session.userId,
+            name: "",
+            email: "",
+            phone: "",
+            address: "",
+            notes: "",
+          });
+        } else resetDraft();
         setOpen(next);
       }}
     >
@@ -189,108 +245,198 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
       <DialogContent className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>New lead</DialogTitle>
-          <DialogDescription>Add a lead to this organization&apos;s pipeline.</DialogDescription>
+          <DialogDescription>
+            {details
+              ? "Confirm the contact details, owner, and workflow."
+              : "Start with the property address."}
+          </DialogDescription>
         </DialogHeader>
-        <form
-          id="new-lead-form"
-          className="space-y-4"
-          onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
-          noValidate
-        >
-          <div className="space-y-2">
-            <Label htmlFor="name">Name</Label>
-            <Input id="name" maxLength={160} {...form.register("name")} />
-            {form.formState.errors.name ? (
-              <p className="text-sm text-destructive">{form.formState.errors.name.message}</p>
-            ) : null}
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
-              <Input id="email" type="email" maxLength={255} {...form.register("email")} />
-              {form.formState.errors.email ? (
-                <p className="text-sm text-destructive">{form.formState.errors.email.message}</p>
-              ) : null}
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="phone">Phone</Label>
-              <Input id="phone" type="tel" maxLength={40} {...form.register("phone")} />
-              {form.formState.errors.phone ? (
-                <p className="text-sm text-destructive">{form.formState.errors.phone.message}</p>
-              ) : null}
-            </div>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="address">Address</Label>
-            <Input id="address" maxLength={300} {...form.register("address")} />
-            {form.formState.errors.address ? (
-              <p className="text-sm text-destructive">{form.formState.errors.address.message}</p>
-            ) : null}
-          </div>
-          <div className="space-y-2">
-            <Label>Owner</Label>
-            <OwnerSelect
-              orgId={orgId}
-              disabled={!isAdmin}
-              value={isAdmin ? (form.watch("assigned_to") ?? "") : session.userId}
-              onChange={(v) => form.setValue("assigned_to", v)}
-            />
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="new-lead-status">Status</Label>
-              <Select
-                value={form.watch("status")}
-                onValueChange={(v) => form.setValue("status", v as LeadStatus)}
-              >
-                <SelectTrigger id="new-lead-status">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {LEAD_STATUSES.filter((s) => s !== "won").map((s) => (
-                    <SelectItem key={s} value={s} className="capitalize">
-                      {s}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="estimated_value">Est. value</Label>
-              <Input
-                id="estimated_value"
-                type="number"
-                min={0}
-                {...form.register("estimated_value")}
-              />
-              {form.formState.errors.estimated_value ? (
-                <p className="text-sm text-destructive">
-                  {form.formState.errors.estimated_value.message}
-                </p>
-              ) : null}
-            </div>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="notes">Notes</Label>
-            <Textarea id="notes" rows={3} maxLength={4000} {...form.register("notes")} />
-            {form.formState.errors.notes && (
-              <p className="text-sm text-destructive">{form.formState.errors.notes.message}</p>
+        {!details && (
+          <div className="space-y-3">
+            {hasPermission("inbox.view") && (
+              <>
+                <Label htmlFor="parcel-search">Property address</Label>
+                <ParcelAddressSearch
+                  orgId={orgId}
+                  inline
+                  value={addressSearch}
+                  onPick={(suggestion) => void pickAddress(suggestion)}
+                  onChange={(value) => {
+                    lookupId.current++;
+                    setLookingUp(false);
+                    setLookupError("");
+                    setAddressSearch(value);
+                  }}
+                />
+              </>
             )}
-          </div>
-          {mutation.isError && (
-            <p
-              role="alert"
-              className="rounded-md border border-destructive/30 p-3 text-sm text-destructive"
+            {lookingUp && (
+              <p role="status" className="text-sm text-muted-foreground">
+                Loading property details…
+              </p>
+            )}
+            {lookupError && (
+              <p role="alert" className="text-sm text-destructive">
+                {lookupError}
+              </p>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                lookupId.current++;
+                setLookingUp(false);
+                form.setValue("address", addressSearch);
+                setDetails(true);
+              }}
             >
-              {mutation.error.message || "The lead could not be saved. Try again."}
-            </p>
-          )}
-        </form>
-        <DialogFooter>
-          <Button type="submit" form="new-lead-form" disabled={mutation.isPending}>
-            {mutation.isPending ? "Saving…" : "Create lead"}
-          </Button>
-        </DialogFooter>
+              Enter address manually
+            </Button>
+          </div>
+        )}
+        {details && (
+          <>
+            <form
+              id="new-lead-form"
+              className="space-y-4"
+              onSubmit={form.handleSubmit((values) => {
+                if (workflow) mutation.mutate(values);
+              })}
+              noValidate
+            >
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label htmlFor="address">Property address</Label>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={mutation.isPending}
+                    onClick={resetDraft}
+                  >
+                    Change property
+                  </Button>
+                </div>
+                <Input id="address" maxLength={300} {...form.register("address")} />
+                {form.formState.errors.address ? (
+                  <p className="text-sm text-destructive">
+                    {form.formState.errors.address.message}
+                  </p>
+                ) : null}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="name">Name</Label>
+                <Input id="name" maxLength={160} {...form.register("name")} />
+                {form.formState.errors.name ? (
+                  <p className="text-sm text-destructive">{form.formState.errors.name.message}</p>
+                ) : null}
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="email">Email</Label>
+                  <Input id="email" type="email" maxLength={255} {...form.register("email")} />
+                  {form.formState.errors.email ? (
+                    <p className="text-sm text-destructive">
+                      {form.formState.errors.email.message}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="phone">Phone</Label>
+                  <Input id="phone" type="tel" maxLength={40} {...form.register("phone")} />
+                  {form.formState.errors.phone ? (
+                    <p className="text-sm text-destructive">
+                      {form.formState.errors.phone.message}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="new-lead-owner">Owner</Label>
+                <OwnerSelect
+                  orgId={orgId}
+                  id="new-lead-owner"
+                  currentOwnerLabel={
+                    !isAdmin || form.watch("assigned_to") === session.userId
+                      ? session.fullName || session.email
+                      : undefined
+                  }
+                  disabled={!isAdmin}
+                  required
+                  value={isAdmin ? form.watch("assigned_to") || session.userId : session.userId}
+                  onChange={(v) => form.setValue("assigned_to", v)}
+                />
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="new-lead-workflow">Workflow</Label>
+                  <Select
+                    value={workflow}
+                    required
+                    disabled={workflows.isPending || workflows.isError || mutation.isPending}
+                    onValueChange={setWorkflow}
+                  >
+                    <SelectTrigger id="new-lead-workflow">
+                      <SelectValue placeholder="Choose a workflow" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {workflows.data &&
+                        workflowOptions(workflows.data).map((option) => (
+                          <SelectItem key={option.id} value={option.id}>
+                            {option.name}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                  {workflows.isError && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void workflows.refetch()}
+                    >
+                      Retry loading workflows
+                    </Button>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="estimated_value">Est. value</Label>
+                  <Input
+                    id="estimated_value"
+                    type="number"
+                    min={0}
+                    {...form.register("estimated_value")}
+                  />
+                  {form.formState.errors.estimated_value ? (
+                    <p className="text-sm text-destructive">
+                      {form.formState.errors.estimated_value.message}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="notes">Notes</Label>
+                <Textarea id="notes" rows={3} maxLength={4000} {...form.register("notes")} />
+                {form.formState.errors.notes && (
+                  <p className="text-sm text-destructive">{form.formState.errors.notes.message}</p>
+                )}
+              </div>
+              {mutation.isError && (
+                <p
+                  role="alert"
+                  className="rounded-md border border-destructive/30 p-3 text-sm text-destructive"
+                >
+                  {mutation.error.message || "The lead could not be saved. Try again."}
+                </p>
+              )}
+            </form>
+            <DialogFooter>
+              <Button type="submit" form="new-lead-form" disabled={mutation.isPending || !workflow}>
+                {mutation.isPending ? "Saving…" : "Create lead"}
+              </Button>
+            </DialogFooter>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

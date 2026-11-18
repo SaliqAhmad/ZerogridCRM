@@ -3,15 +3,41 @@ import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Bell } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  AtSign,
+  Bell,
+  BellOff,
+  CheckCheck,
+  ClipboardCheck,
+  Headset,
+  UserRoundPlus,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { openSupportConversation } from "@/lib/support-navigation";
 import {
   listWorkspaceNotifications,
   markWorkspaceNotificationsRead,
+  NOTIFICATION_PAGE_SIZE,
   type WorkspaceNotification,
 } from "@/lib/workspace-notifications.functions";
+import { cn } from "@/lib/utils";
+
+const notificationTypes = {
+  task: { label: "Task", Icon: ClipboardCheck },
+  lead: { label: "Assignment", Icon: UserRoundPlus },
+  mention: { label: "Chat", Icon: AtSign },
+  support: { label: "Support", Icon: Headset },
+} satisfies Record<WorkspaceNotification["kind"], { label: string; Icon: typeof Bell }>;
+
+const timestamp = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
 
 export function WorkspaceNotifications({
   orgId,
@@ -24,14 +50,19 @@ export function WorkspaceNotifications({
 }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(1);
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const list = useServerFn(listWorkspaceNotifications);
   const mark = useServerFn(markWorkspaceNotificationsRead);
   const navigate = useNavigate();
   const client = useQueryClient();
   const key = ["workspace-notifications", orgId, userId];
   const query = useQuery({
-    queryKey: [...key, page],
-    queryFn: () => list({ data: { orgId, page } }),
+    queryKey: [...key, page, unreadOnly],
+    queryFn: () => list({ data: { orgId, page, unreadOnly } }),
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === orgId && previousQuery.queryKey[2] === userId
+        ? previous
+        : undefined,
     refetchInterval: 30_000,
     retry: false,
   });
@@ -43,7 +74,8 @@ export function WorkspaceNotifications({
       through: string;
       item?: { kind: WorkspaceNotification["kind"]; id: string };
     }) => mark({ data: { orgId, through, ...(item ? { item } : {}) } }),
-    onSuccess: () => {
+    onSuccess: (_, input) => {
+      if (!input.item && unreadOnly) setPage(1);
       void client.invalidateQueries({ queryKey: key });
       void client.invalidateQueries({ queryKey: ["tasks", orgId] });
       void client.invalidateQueries({ queryKey: ["task-count", orgId] });
@@ -51,7 +83,9 @@ export function WorkspaceNotifications({
     },
   });
   const unread = query.data?.unread ?? 0;
-  const through = query.data?.through;
+  const data = query.isPlaceholderData ? undefined : query.data;
+  const through = data?.through;
+  const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / NOTIFICATION_PAGE_SIZE));
   function openItem(item: WorkspaceNotification) {
     if (!item.read_at)
       read.mutate({
@@ -103,21 +137,52 @@ export function WorkspaceNotifications({
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[min(24rem,calc(100vw-1.5rem))] p-0">
-        <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
-          <h2 className="text-sm font-semibold">Notifications</h2>
-          {unread > 0 && through && (
+      <PopoverContent
+        align="end"
+        aria-label="Notifications"
+        className="flex w-[min(25rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl p-0"
+      >
+        <div className="shrink-0 border-b bg-muted/30 px-4 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-semibold">Notifications</h2>
+              <p className="text-xs text-muted-foreground">
+                {data ? (unread ? `${unread} unread` : "All caught up") : "Workspace updates"}
+              </p>
+            </div>
             <Button
               size="sm"
               variant="ghost"
-              disabled={read.isPending}
-              onClick={() => read.mutate({ through })}
+              disabled={read.isPending || !unread || !through}
+              onClick={() => {
+                if (through) read.mutate({ through });
+              }}
             >
-              Mark all read
+              <CheckCheck aria-hidden="true" />
+              {read.isPending && !read.variables?.item ? "Marking…" : "Mark all read"}
             </Button>
-          )}
+          </div>
+          <div className="mt-3 flex gap-1" role="group" aria-label="Filter notifications">
+            {[
+              { label: "All", unread: false },
+              { label: "Unread", unread: true },
+            ].map((filter) => (
+              <Button
+                key={filter.label}
+                variant={unreadOnly === filter.unread ? "secondary" : "ghost"}
+                size="sm"
+                aria-pressed={unreadOnly === filter.unread}
+                onClick={() => {
+                  setUnreadOnly(filter.unread);
+                  setPage(1);
+                }}
+              >
+                {filter.label}
+              </Button>
+            ))}
+          </div>
         </div>
-        {query.isPending && (
+        {(query.isPending || query.isPlaceholderData) && (
           <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
             <LoadingSpinner /> Loading notifications…
           </p>
@@ -137,62 +202,92 @@ export function WorkspaceNotifications({
             {read.error.message}
           </p>
         )}
-        {query.data?.unavailable && (
+        {data?.unavailable && (
           <p className="p-4 text-sm text-muted-foreground">
             Apply migration 0020 to enable the notification inbox.
           </p>
         )}
-        {query.data && !query.data.unavailable && query.data.notifications.length === 0 && (
-          <p className="p-4 text-sm text-muted-foreground">No notifications yet.</p>
+        {data && !data.unavailable && data.notifications.length === 0 && (
+          <div className="grid justify-items-center gap-2 px-4 py-8 text-center text-sm text-muted-foreground">
+            <BellOff className="size-5" aria-hidden="true" />
+            {page > 1
+              ? "No notifications on this page."
+              : unreadOnly
+                ? "No unread notifications."
+                : "No notifications yet."}
+          </div>
         )}
-        <ul className="max-h-[min(60dvh,28rem)] divide-y overflow-y-auto">
-          {query.data?.notifications.map((item) => (
-            <li key={`${item.kind}:${item.target_id}`}>
-              <button
-                type="button"
-                onClick={() => openItem(item)}
-                className="flex w-full items-start gap-2 px-4 py-3 text-left hover:bg-muted focus-visible:bg-muted"
-              >
-                <span
-                  aria-hidden="true"
-                  className={`mt-1.5 size-2 shrink-0 rounded-full ${item.read_at ? "" : "bg-primary"}`}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">
-                    {item.title}
-                    <span className="sr-only">{item.read_at ? "" : ", unread"}</span>
-                  </span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {item.detail}
-                  </span>
-                </span>
-                <time
-                  className="shrink-0 text-xs text-muted-foreground"
-                  dateTime={item.occurred_at}
+        <ul className="min-h-0 max-h-[min(55dvh,28rem)] divide-y overflow-y-auto overscroll-contain">
+          {data?.notifications.map((item) => {
+            const { label, Icon } = notificationTypes[item.kind];
+            return (
+              <li key={`${item.kind}:${item.target_id}`}>
+                <button
+                  type="button"
+                  onClick={() => openItem(item)}
+                  className={cn(
+                    "flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-muted focus-visible:bg-muted",
+                    !item.read_at && "bg-brand-soft/35",
+                  )}
                 >
-                  {new Date(item.occurred_at).toLocaleDateString()}
-                </time>
-              </button>
-            </li>
-          ))}
+                  <span className="relative grid size-9 shrink-0 place-items-center rounded-lg border bg-card text-muted-foreground">
+                    <Icon className="size-4" aria-hidden="true" />
+                    {!item.read_at && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-primary ring-2 ring-card"
+                      />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                      <span>{label}</span>
+                      <time dateTime={item.occurred_at}>
+                        {timestamp.format(new Date(item.occurred_at))}
+                      </time>
+                    </span>
+                    <span
+                      className={cn(
+                        "mt-0.5 block text-sm [overflow-wrap:anywhere]",
+                        !item.read_at && "font-semibold",
+                      )}
+                    >
+                      {item.title}
+                      <span className="sr-only">{item.read_at ? "" : ", unread"}</span>
+                    </span>
+                    <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                      {item.detail}
+                    </span>
+                  </span>
+                  <ArrowRight
+                    aria-hidden="true"
+                    className="mt-1 size-4 shrink-0 text-muted-foreground"
+                  />
+                </button>
+              </li>
+            );
+          })}
         </ul>
-        {(page > 1 || (query.data?.total ?? 0) > 30) && (
-          <div className="flex justify-between border-t px-3 py-2">
+        {(page > 1 || pageCount > 1) && (
+          <div className="flex shrink-0 items-center justify-between gap-1 border-t px-3 py-2">
             <Button
               size="sm"
               variant="ghost"
               disabled={page <= 1}
               onClick={() => setPage(page - 1)}
             >
-              Previous
+              <ArrowLeft aria-hidden="true" /> Previous
             </Button>
+            <span className="text-xs text-muted-foreground">
+              {data ? `Page ${page} of ${pageCount}` : `Page ${page}`}
+            </span>
             <Button
               size="sm"
               variant="ghost"
-              disabled={page * 30 >= (query.data?.total ?? 0)}
+              disabled={!data || page >= pageCount}
               onClick={() => setPage(page + 1)}
             >
-              Next
+              Next <ArrowRight aria-hidden="true" />
             </Button>
           </div>
         )}

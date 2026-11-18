@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { inviteMember, resendInvite, removeMember, revokeInvite } from "./team.functions";
 import { removeOrganizationMember, revokeOrganizationInvitation } from "./team-removal.server";
 import { requireOrgMembership } from "./org.server";
-import { getOrgAccessConfig } from "./roles.server";
+import { getOrgAccessConfig, getUserRoleAndPermissions } from "./roles.server";
 import { createOrganizationInvitation, rotateManualInvitation } from "./invitations.server";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { DEFAULT_ROLES } from "./permissions";
@@ -39,7 +39,11 @@ vi.mock("@tanstack/react-start", () => ({
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
 vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
-vi.mock("./roles.server", () => ({ getOrgAccessConfig: vi.fn(), saveOrgAccessConfig: vi.fn() }));
+vi.mock("./roles.server", () => ({
+  getOrgAccessConfig: vi.fn(),
+  getUserRoleAndPermissions: vi.fn(),
+  saveOrgAccessConfig: vi.fn(),
+}));
 vi.mock("./team-removal.server", () => ({
   removeOrganizationMember: vi.fn(),
   revokeOrganizationInvitation: vi.fn(),
@@ -81,6 +85,12 @@ beforeEach(() => {
   vi.mocked(getOrgAccessConfig).mockResolvedValue({
     custom_roles: DEFAULT_ROLES,
     member_roles: {},
+  });
+  vi.mocked(getUserRoleAndPermissions).mockResolvedValue({
+    roleId: "sales",
+    roleDef: DEFAULT_ROLES.find((role) => role.id === "sales")!,
+    baseRole: "sales",
+    permissions: [],
   });
   vi.mocked(getSupabaseAdmin).mockReturnValue(
     adminClient as unknown as ReturnType<typeof getSupabaseAdmin>,
@@ -217,6 +227,34 @@ it("does not obtain a privileged client or mutate anything when member-removal p
     remove({ data: { orgId, memberUserId }, context: { supabase: {}, userId: "caller" } }),
   ).rejects.toThrow(/permission/);
   expect(getSupabaseAdmin).not.toHaveBeenCalled();
+  expect(removeOrganizationMember).not.toHaveBeenCalled();
+});
+
+it("protects an Admin and the signed-in member from removal by a regular Admin", async () => {
+  const roleDef = DEFAULT_ROLES[0];
+  const actorId = "32345678-1234-4234-8234-123456789abc";
+  vi.mocked(requireOrgMembership).mockResolvedValue({
+    orgId,
+    role: "admin",
+    customRoleId: "admin",
+    roleDef,
+    permissions: roleDef.permissions,
+    userId: actorId,
+  });
+  vi.mocked(getUserRoleAndPermissions).mockResolvedValue({
+    roleId: "admin",
+    baseRole: "admin",
+    roleDef,
+    permissions: roleDef.permissions,
+  });
+  const remove = removeMember as unknown as TestHandler;
+  const context = { supabase: {}, userId: actorId };
+  await expect(remove({ data: { orgId, memberUserId }, context })).rejects.toThrow(
+    "Only a Super Admin",
+  );
+  await expect(remove({ data: { orgId, memberUserId: actorId }, context })).rejects.toThrow(
+    "remove yourself",
+  );
   expect(removeOrganizationMember).not.toHaveBeenCalled();
 });
 

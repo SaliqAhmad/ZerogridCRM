@@ -13,7 +13,24 @@ export type OrgAccessConfig = {
   custom_roles: RoleDefinition[];
   member_roles: Record<string, string>; // userId -> roleId
   proposal_access?: Record<string, boolean>; // userId -> allowed to generate proposals
+  admin_proposal_access?: Record<string, boolean>;
 };
+
+export function memberPermissions(config: OrgAccessConfig, role: RoleDefinition, userId: string) {
+  const permissions = rolePermissions(role);
+  if (role.id === "super_admin") return permissions;
+  const override =
+    role.baseRole === "admin"
+      ? config.admin_proposal_access?.[userId]
+      : config.proposal_access?.[userId];
+  if (override === false)
+    return permissions.filter((permission) => permission !== "proposals.create");
+  if (override === true) {
+    for (const permission of ["proposals.create", "proposals.view"] as const)
+      if (!permissions.includes(permission)) permissions.push(permission);
+  }
+  return permissions;
+}
 
 /**
  * Loads role definitions and member role assignments from the organization settings.
@@ -49,6 +66,7 @@ export async function getOrgAccessConfig(
     custom_roles: resolveOrgRoles(customRolesRaw),
     member_roles: memberRoles,
     proposal_access: proposalAccess,
+    admin_proposal_access: (theme["admin_proposal_access"] as Record<string, boolean> | null) ?? {},
   };
 }
 
@@ -125,9 +143,20 @@ export async function removeOrgMemberAccess(
   };
   delete memberRoles[userId];
   delete proposalAccess[userId];
+  const adminProposalAccess = {
+    ...((theme["admin_proposal_access"] as Record<string, boolean> | null) ?? {}),
+  };
+  delete adminProposalAccess[userId];
   const { data: saved, error: saveError } = await admin
     .from("organizations")
-    .update({ theme: { ...theme, member_roles: memberRoles, proposal_access: proposalAccess } })
+    .update({
+      theme: {
+        ...theme,
+        member_roles: memberRoles,
+        proposal_access: proposalAccess,
+        admin_proposal_access: adminProposalAccess,
+      },
+    })
     .eq("id", orgId)
     .select("id")
     .maybeSingle();
@@ -168,26 +197,7 @@ export async function getUserRoleAndPermissions(
     DEFAULT_ROLES.find((r) => r.id === member["role"]) ||
     DEFAULT_ROLES.find((r) => r.id === "viewer")!;
 
-  const explicitProposalAccess = config.proposal_access?.[userId];
-  let effectivePermissions = rolePermissions(roleDef);
-
-  if (
-    roleDef.id === "admin" ||
-    roleDef.baseRole === "admin" ||
-    (member["role"] as string) === "admin"
-  ) {
-    // Administrative permissions still exclude Super Admin financial privileges.
-    effectivePermissions = rolePermissions(roleDef);
-  } else if (explicitProposalAccess === true) {
-    if (!effectivePermissions.includes("proposals.create")) {
-      effectivePermissions.push("proposals.create");
-    }
-    if (!effectivePermissions.includes("proposals.view")) {
-      effectivePermissions.push("proposals.view");
-    }
-  } else if (explicitProposalAccess === false) {
-    effectivePermissions = effectivePermissions.filter((p) => p !== "proposals.create");
-  }
+  const effectivePermissions = memberPermissions(config, roleDef, userId);
 
   return {
     roleId: roleDef.id,

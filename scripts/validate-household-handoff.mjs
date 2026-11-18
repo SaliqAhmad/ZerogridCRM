@@ -40,6 +40,13 @@ await db.query('update leads set estimated_value=20000 where id=$1',[handoffId])
 await db.query(\`select move_estimate_to_leads($1,'household',$2,$3,'turnkey',$4,null,null,null,null,true,$5)\`,[org,hId,admin,JSON.stringify(stage),other]);
 assert.equal(Number((await db.query('select estimated_value from leads where id=$1',[handoffId])).rows[0].estimated_value),20000);
 assert.equal((await db.query('select assigned_to from leads where id=$1',[handoffId])).rows[0].assigned_to,sales);
+const backfillId='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+const skippedId='ffffffff-ffff-4fff-8fff-ffffffffffff';
+await db.query("insert into leads(id,org_id,created_by,name,email,status,is_prelead,source) values($1,$2,$3,'Existing Lead','existing@example.test','qualified',false,'manual'),($4,$2,null,'Unknown creator','unknown@example.test','qualified',false,'manual')",[backfillId,org,sales,skippedId]);
+await db.exec(readFileSync('db/migrations/0038_backfill_unassigned_lead_creators.sql','utf8'));
+assert.equal((await db.query('select assigned_to from leads where id=$1',[backfillId])).rows[0].assigned_to,sales);
+assert.equal((await db.query('select assigned_to from leads where id=$1',[skippedId])).rows[0].assigned_to,null);
+assert.equal((await db.query('select assigned_to from leads where id=$1',[handoffId])).rows[0].assigned_to,sales);
 assert.equal((await db.query('select theme from organizations where id=$1',[org])).rows[0].theme.lead_workflows[handoffId].workflow_type,'general_rebates');
 await db.query('update leads set estimated_value=null where id=$1',[handoffId]);
 await db.exec(readFileSync('db/migrations/0029_household_handoff_values.sql','utf8'));
@@ -64,7 +71,30 @@ await assert.rejects(db.query('select crm_assign_sales_batch($1,$2,$3)',[org,adm
 await assert.rejects(db.query('select crm_assign_sales_batch($1,$2,$3)',[org,admin,JSON.stringify([{owner:other,leadIds:[handoffId],properties:[],preleadOnly:true,expectedOwners:{[handoffId]:sales}}])]),/changed/);
 await assert.rejects(db.query('select crm_assign_sales_batch($1,$2,$3)',[org,admin,JSON.stringify([{...group(sales,'street-a'),preleadOnly:true,expectedOwners:{}}])]),/changed/);
 assert.equal((await db.query('select assigned_to from leads where id=$1',[handoffId])).rows[0].assigned_to,sales);
-console.log('Migrations 0029/0030: identity-based estimate value, same-record conversion, selected-option pricing, retry preservation, backfill, org isolation, atomic team assignment, owner permissions and service-only access passed.');
+await db.exec(readFileSync('db/migrations/0037_optional_lead_ownership.sql','utf8'));
+const unassignedId='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const unassignedEstimate='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+await db.query(\`insert into leads(id,org_id,created_by,name,email,status,is_prelead,assigned_to,property_key,property_unit,source) values($1,$2,$3,'Optional owner','optional@example.test','new',true,$4,'optional-house','single','property-explorer')\`,[unassignedId,org,admin,sales]);
+await db.query(\`insert into estimate_households(id,org_id,parcel_key,unit_key,latest_version,parcel_snapshot) values($1,$2,'optional-house','single',1,'{"properties":{"address":"11 Pilot Street","town":"Lowell"}}')\`,[unassignedEstimate,org]);
+const unassigned=(await db.query(\`select move_estimate_to_leads($1,'household',$2,$3,'general_rebates',$4,null,null,null,null,true,null) result\`,[org,unassignedEstimate,admin,JSON.stringify(stage)])).rows[0].result;
+assert.equal(unassigned.leadId,unassignedId);
+assert.deepEqual((await db.query('select status,assigned_to from leads where id=$1',[unassignedId])).rows[0],{status:'qualified',assigned_to:null});
+await db.exec(readFileSync('db/migrations/0039_require_active_lead_owner.sql','utf8'));
+assert.equal((await db.query('select assigned_to from leads where id=$1',[skippedId])).rows[0].assigned_to,admin);
+assert.equal((await db.query('select assigned_to from leads where id=$1',[unassignedId])).rows[0].assigned_to,admin);
+assert.equal((await db.query('select assigned_to from leads where id=$1',[handoffId])).rows[0].assigned_to,sales);
+await db.query('update leads set assigned_to=null where id=$1',[unassignedId]);
+assert.notEqual((await db.query('select assigned_to from leads where id=$1',[unassignedId])).rows[0].assigned_to,admin);
+const inbound=(await db.query("insert into leads(org_id,name,email,status,source) values($1,'Inbound','inbound@example.test','new','website') returning id,assigned_to,is_prelead",[org])).rows[0];
+assert.equal(inbound.assigned_to,null);
+assert.equal(inbound.is_prelead,true);
+assert.equal((await db.query("select convert_prelead_workflow($1,$2,'general_rebates',$3,'qualified',$4,null) as moved",[org,inbound.id,JSON.stringify(stage),admin])).rows[0].moved,true);
+assert.deepEqual((await db.query("select source,status,is_prelead,assigned_to from leads where id=$1",[inbound.id])).rows[0],
+  {source:'website',status:'qualified',is_prelead:false,assigned_to:admin});
+assert.equal((await db.query('select theme from organizations where id=$1',[org])).rows[0].theme.lead_workflows[inbound.id].installation_stage,'assessment');
+const pipeline=(await db.query("insert into leads(org_id,name,email,status,source) values($1,'Pipeline','pipeline@example.test','qualified','api') returning assigned_to,is_prelead",[org])).rows[0];
+assert.deepEqual(pipeline,{assigned_to:admin,is_prelead:false});
+console.log('Household handoff SQL: estimate values, ownership, unassigned conversion, creator backfill, org isolation, and service-only access passed.');
 `;
 const path = resolve("tmp/integrated-household-handoff.mjs");
 writeFileSync(

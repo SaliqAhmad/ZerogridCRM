@@ -7,6 +7,7 @@ import { getUserRoleAndPermissions } from "./roles.server";
 
 const org = z.object({ orgId: crmUuid() });
 const kinds = ["task", "lead", "mention", "support"] as const;
+export const NOTIFICATION_PAGE_SIZE = 30;
 export type WorkspaceNotification = {
   kind: (typeof kinds)[number];
   target_id: string;
@@ -21,7 +22,12 @@ export type WorkspaceNotification = {
 export const listWorkspaceNotifications = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((raw: unknown) =>
-    org.extend({ page: z.number().int().min(1).max(10_000).default(1) }).parse(raw),
+    org
+      .extend({
+        page: z.number().int().min(1).max(10_000).default(1),
+        unreadOnly: z.boolean().default(false),
+      })
+      .parse(raw),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -29,20 +35,22 @@ export const listWorkspaceNotifications = createServerFn({ method: "GET" })
     const { permissions } = await getUserRoleAndPermissions(supabase, orgId, userId, true);
     const visible = permissions.includes("leads.view") ? kinds : ["task", "mention", "support"];
     const through = new Date().toISOString();
+    const feedQuery = supabase
+      .from("workspace_notification_feed")
+      .select("kind,target_id,occurred_at,read_at,title,detail,lead_id,room_id", {
+        count: "exact",
+      })
+      .eq("org_id", orgId)
+      .eq("user_id", userId)
+      .in("kind", visible)
+      .lte("occurred_at", through);
+    if (data.unreadOnly) feedQuery.is("read_at", null);
     const [feed, count] = await Promise.all([
-      supabase
-        .from("workspace_notification_feed")
-        .select("kind,target_id,occurred_at,read_at,title,detail,lead_id,room_id", {
-          count: "exact",
-        })
-        .eq("org_id", orgId)
-        .eq("user_id", userId)
-        .in("kind", visible)
-        .lte("occurred_at", through)
+      feedQuery
         .order("occurred_at", { ascending: false })
         .order("kind")
         .order("target_id")
-        .range((page - 1) * 30, page * 30 - 1),
+        .range((page - 1) * NOTIFICATION_PAGE_SIZE, page * NOTIFICATION_PAGE_SIZE - 1),
       supabase
         .from("workspace_notification_feed")
         .select("target_id", { count: "exact", head: true })

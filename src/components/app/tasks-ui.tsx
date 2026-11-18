@@ -75,13 +75,30 @@ function TaskAssigneePicker({
   ids: string[];
   onChange: (ids: string[]) => void;
 }) {
-  const { data: members, isPending, isError } = useOrgMembers(orgId);
+  const { session } = useWorkspace();
+  const [search, setSearch] = useState("");
+  const { data: members, isPending, isError, refetch } = useOrgMembers(orgId);
   const active = (members ?? []).filter((member) => member.status === "active" && member.user_id);
+  const selected = active.filter((member) => ids.includes(member.user_id));
+  const matches = active.filter((member) =>
+    `${member.full_name ?? ""} ${member.email}`.toLowerCase().includes(search.trim().toLowerCase()),
+  );
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" className="w-full justify-start">
-          {ids.length ? ids.length + " selected" : "Select assignees"}
+        <Button
+          type="button"
+          variant="outline"
+          aria-label="Choose task assignees"
+          className="w-full justify-start"
+        >
+          <span className="truncate">
+            {ids.length === 1 && selected[0]
+              ? (selected[0].full_name ?? selected[0].email)
+              : ids.length
+                ? `${ids.length} selected`
+                : "Choose assignees"}
+          </span>
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="z-[100] max-h-64 w-64 overflow-auto p-2">
@@ -91,8 +108,37 @@ function TaskAssigneePicker({
             <LoadingSpinner /> Loading team…
           </p>
         )}
-        {isError && <p className="p-2 text-sm text-destructive">Could not load the team.</p>}
-        {active.map((member) => {
+        {isError && (
+          <div className="space-y-1 p-2">
+            <p className="text-sm text-destructive">Could not load the team.</p>
+            <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
+              Retry
+            </Button>
+          </div>
+        )}
+        {!ids.includes(session.userId) && ids.length < 50 && (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="mb-2 w-full justify-start"
+            onClick={() => onChange([...ids, session.userId])}
+          >
+            Assign to me
+          </Button>
+        )}
+        {active.length > 5 && (
+          <Input
+            aria-label="Find a team member"
+            placeholder="Find a team member"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        )}
+        {active.length > 0 && matches.length === 0 && (
+          <p className="p-2 text-sm text-muted-foreground">No matching team members.</p>
+        )}
+        {matches.map((member) => {
           const name = member.full_name ?? member.email;
           return (
             <label
@@ -116,7 +162,13 @@ function TaskAssigneePicker({
           );
         })}
         {ids
-          .filter((id) => !active.some((member) => member.user_id === id))
+          .filter(
+            (id) =>
+              !isPending &&
+              !isError &&
+              id !== session.userId &&
+              !active.some((member) => member.user_id === id),
+          )
           .map((id) => (
             <Button
               key={id}
@@ -161,7 +213,7 @@ export function TaskRow({
       ref={row}
       id={rowId}
       className={cn(
-        "group flex items-start gap-3 py-2.5 text-sm",
+        "group grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-start gap-x-2 gap-y-1 py-2.5 text-sm md:flex md:gap-3",
         target && "rounded-md bg-accent",
       )}
     >
@@ -170,10 +222,15 @@ export function TaskRow({
         disabled={!canEdit || mutation.isPending}
         onCheckedChange={(v) => mutation.mutate({ taskId: task.id, done: v === true })}
         aria-label={done ? "Mark as open" : "Mark as done"}
-        className="mt-0.5"
+        className="mt-0.5 size-7 justify-self-center md:size-4"
       />
       <div className="min-w-0 flex-1">
-        <p className={cn("font-medium", done && "text-muted-foreground line-through")}>
+        <p
+          className={cn(
+            "font-medium [overflow-wrap:anywhere]",
+            done && "text-muted-foreground line-through",
+          )}
+        >
           {task.title}
           {task.unread_assigned_at && (
             <Badge className="ml-2" variant="secondary">
@@ -218,7 +275,7 @@ export function TaskRow({
       </div>
       <span
         className={cn(
-          "shrink-0 text-xs",
+          "col-start-2 row-start-2 shrink-0 text-xs",
           overdue ? "font-medium text-destructive" : "text-muted-foreground",
         )}
       >
@@ -227,7 +284,7 @@ export function TaskRow({
       <Button
         variant="ghost"
         size="icon"
-        className="-my-1 h-7 w-7 shrink-0"
+        className="col-start-3 row-start-1 size-11 shrink-0 md:-my-1 md:size-7"
         aria-label="Edit task"
         disabled={!canEdit}
         onClick={() => setEditing(true)}
@@ -307,7 +364,7 @@ function EditTaskDialog({
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (title.trim() && due) saveMutation.mutate();
+            if (title.trim() && due && assignee.length) saveMutation.mutate();
           }}
         >
           <div className="space-y-1.5">
@@ -367,7 +424,7 @@ function EditTaskDialog({
                 <Trash2 className="mr-1.5 h-4 w-4" /> Delete
               </Button>
             )}
-            <Button type="submit" disabled={busy || !title.trim() || !due}>
+            <Button type="submit" disabled={busy || !title.trim() || !due || !assignee.length}>
               Save
             </Button>
           </DialogFooter>
@@ -387,7 +444,7 @@ export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string
   const [due, setDue] = useState(todayLocal());
   const [assignee, setAssignee] = useState<string[]>([]);
 
-  const { data } = useQuery({
+  const { data, isPending, isError, refetch } = useQuery({
     queryKey: ["lead-tasks", orgId, leadId],
     queryFn: () => fetchTasks({ data: { orgId, leadId } }),
   });
@@ -403,6 +460,7 @@ export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string
       }),
     onSuccess: () => {
       setTitle("");
+      setAssignee([]);
       queryClient.invalidateQueries({ queryKey: ["tasks", orgId] });
       queryClient.invalidateQueries({ queryKey: ["lead-tasks", orgId] });
       queryClient.invalidateQueries({ queryKey: ["property-assignments", orgId] });
@@ -421,19 +479,32 @@ export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string
         <CardTitle className="text-base">Tasks</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {data?.unavailable ? (
+        {isPending ? (
+          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+            <LoadingSpinner /> Loading tasks…
+          </p>
+        ) : isError && !data ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
+            Could not load tasks.
+            <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
+              Retry
+            </Button>
+          </div>
+        ) : data?.unavailable ? (
           <p className="text-sm text-muted-foreground">{TASKS_UNAVAILABLE}</p>
         ) : (
           <>
             {canEdit && (
               <form
-                className="grid gap-2 sm:grid-cols-[1fr_auto_12rem_auto]"
+                className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_12rem_auto]"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (title.trim() && due) mutation.mutate();
+                  if (title.trim() && due && assignee.length && !mutation.isPending)
+                    mutation.mutate();
                 }}
               >
                 <Input
+                  aria-label="Task title"
                   placeholder="e.g. Call back with quote"
                   value={title}
                   maxLength={200}
@@ -446,13 +517,18 @@ export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string
                   aria-label="Due date"
                 />
                 <TaskAssigneePicker orgId={orgId} ids={assignee} onChange={setAssignee} />
-                <Button type="submit" disabled={!title.trim() || !due || mutation.isPending}>
-                  Add task
+                <Button
+                  type="submit"
+                  disabled={!title.trim() || !due || !assignee.length || mutation.isPending}
+                >
+                  {mutation.isPending ? "Adding…" : "Add task"}
                 </Button>
               </form>
             )}
             {canEdit && (
-              <p className="text-xs text-muted-foreground">Unassigned tasks are assigned to you.</p>
+              <p className="text-xs text-muted-foreground">
+                Choose at least one assignee to add a task.
+              </p>
             )}
             {data && data.tasks.length ? (
               <ul className="divide-y divide-border">

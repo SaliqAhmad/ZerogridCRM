@@ -823,7 +823,7 @@ export default function PropertyExplorer() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <section
-        className="relative isolate flex min-h-[640px] flex-1 flex-col overflow-hidden border-t bg-muted md:min-h-[480px]"
+        className="relative isolate flex min-h-0 flex-1 flex-col overflow-hidden border-t bg-muted md:min-h-[480px]"
         aria-label="Massachusetts property explorer"
       >
         <div className="relative z-20 shrink-0 space-y-2 border-b border-border bg-card px-2 py-2 sm:px-4">
@@ -1089,7 +1089,7 @@ export default function PropertyExplorer() {
           )}
         </div>
         <div
-          className={`relative grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden ${panelOpen || selected ? "lg:grid-cols-[minmax(0,1fr)_clamp(20rem,30vw,25rem)]" : "grid-cols-1"}`}
+          className={`relative grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden [--property-sheet-height:52%] ${panelOpen || selected ? "lg:grid-cols-[minmax(0,1fr)_clamp(20rem,30vw,25rem)]" : "grid-cols-1"}`}
         >
           <div className="relative min-h-0 overflow-hidden">
             <Suspense
@@ -1150,10 +1150,10 @@ export default function PropertyExplorer() {
               className={`absolute left-3 z-10 max-w-[calc(100%-4rem)] rounded-lg border border-border bg-card shadow-sm ${
                 showAssignmentControls
                   ? panelOpen || selected
-                    ? "bottom-[calc(52%+4.5rem)] lg:bottom-28"
+                    ? "max-md:hidden bottom-[calc(var(--property-sheet-height)+4.5rem)] lg:bottom-28"
                     : "bottom-28"
                   : panelOpen || selected
-                    ? "bottom-[calc(52%+0.5rem)] lg:bottom-10"
+                    ? "bottom-[calc(var(--property-sheet-height)+0.5rem)] lg:bottom-10"
                     : "bottom-10"
               }`}
             >
@@ -1206,7 +1206,7 @@ export default function PropertyExplorer() {
             </details>
             {showAssignmentControls && (
               <div
-                className={`absolute inset-x-2 z-10 mx-auto max-w-sm ${panelOpen || selected ? "bottom-[calc(52%+0.5rem)] lg:bottom-10" : "bottom-10"}`}
+                className={`absolute inset-x-2 z-10 mx-auto max-w-sm ${panelOpen || selected ? "bottom-[calc(var(--property-sheet-height)+0.5rem)] lg:bottom-10" : "bottom-10"}`}
               >
                 <AssignmentNavigator
                   records={visibleAssignments}
@@ -1221,7 +1221,7 @@ export default function PropertyExplorer() {
             id={resultsId}
             ref={resultsPanel}
             hidden={!panelOpen && !selected}
-            className={`${panelOpen || selected ? "flex" : "hidden"} absolute inset-x-0 top-[48%] bottom-0 z-10 min-h-0 flex-col overflow-hidden rounded-t-xl border-t border-border bg-card shadow-lg lg:static lg:rounded-none lg:border-l lg:border-t-0 lg:shadow-none`}
+            className={`${panelOpen || selected ? "flex" : "hidden"} absolute inset-x-0 bottom-0 z-10 h-[var(--property-sheet-height)] min-h-0 flex-col overflow-hidden rounded-t-xl border-t border-border bg-card shadow-lg lg:static lg:h-auto lg:rounded-none lg:border-l lg:border-t-0 lg:shadow-none`}
             aria-label="Property details and results"
             onKeyDown={(event) => {
               if (
@@ -1321,7 +1321,10 @@ export default function PropertyExplorer() {
               </header>
             )}
             {p && selected ? (
-              <div key={p.key ?? p.objectId} className="flex-1 space-y-4 overflow-y-auto p-4">
+              <div
+                key={p.key ?? p.objectId}
+                className="flex-1 space-y-4 overflow-y-auto p-4 max-lg:pb-20"
+              >
                 <AssignExplorerHousehold
                   property={p}
                   basket={assignmentBasket}
@@ -1557,7 +1560,7 @@ export default function PropertyExplorer() {
                     </Button>
                   )}
                 </div>
-                <div className="flex-1 overflow-y-auto">
+                <div className="flex-1 overflow-y-auto max-lg:pb-20">
                   {view === "saved" && pendingSaved && (
                     <div className="space-y-2 border-b bg-muted/35 px-4 py-3 text-sm">
                       <p role="status">This saved property is outside the current search area.</p>
