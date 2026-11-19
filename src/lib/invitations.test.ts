@@ -190,11 +190,12 @@ it("never overwrites existing account credentials, including a concurrent signup
   const f = fixture();
   f.createUser.mockResolvedValue({
     data: { user: null },
-    error: { message: "already registered" },
+    error: { code: "email_exists", message: "already registered" },
   });
-  await expect(registerManualInvitee(f.admin, token, "attack-password")).rejects.toThrow(
-    /sign in instead/,
-  );
+  expect(await registerManualInvitee(f.admin, token, "attack-password")).toEqual({
+    email: invitation.email,
+    outcome: "existing_account",
+  });
   expect(f.rpc).not.toHaveBeenCalled();
   expect(f.forbidden).not.toHaveBeenCalled();
 });
@@ -224,6 +225,28 @@ it("revalidates inviter authority before creating an account", async () => {
   vi.mocked(requireOrgMembership).mockRejectedValue(new Error("No longer authorized"));
   await expect(registerManualInvitee(f.admin, token, "new-password")).rejects.toThrow(/authorized/);
   expect(f.createUser).not.toHaveBeenCalled();
+});
+
+it("lets the new account sign in and retry when membership acceptance fails", async () => {
+  const f = fixture();
+  f.rpc.mockResolvedValue({ data: null, error: { message: "Invitation changed" } });
+  expect(await registerManualInvitee(f.admin, token, "new-password")).toEqual({
+    email: invitation.email,
+    outcome: "acceptance_pending",
+  });
+  expect(f.createUser).toHaveBeenCalledTimes(1);
+  expect(f.forbidden).not.toHaveBeenCalled();
+});
+
+it.each([
+  [{ code: "weak_password" }, /stronger password/],
+  [{ status: 429 }, /Too many attempts/],
+])("explains signup failure without modifying an existing account", async (error, message) => {
+  const f = fixture();
+  f.createUser.mockResolvedValue({ data: { user: null }, error });
+  await expect(registerManualInvitee(f.admin, token, "new-password")).rejects.toThrow(message);
+  expect(f.rpc).not.toHaveBeenCalled();
+  expect(f.forbidden).not.toHaveBeenCalled();
 });
 
 it("validates APP_URL before creating a link", async () => {

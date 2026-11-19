@@ -1,3 +1,4 @@
+import { ContextualHelp } from "@/components/app/contextual-help";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
   DropdownMenu,
@@ -835,7 +836,13 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="stage-due-date">Custom Target Due Date (Optional)</Label>
+              <div className="flex items-center gap-1">
+                <Label htmlFor="stage-due-date">Custom Target Due Date (Optional)</Label>
+                <ContextualHelp
+                  label="Custom Target Due Date"
+                  description="Set a specific deadline for this lead's stage. Leave it blank to use the workflow's default timing."
+                />
+              </div>
               <Input
                 id="stage-due-date"
                 type="date"

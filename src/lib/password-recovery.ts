@@ -2,6 +2,21 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 type RecoveryAuth = Pick<SupabaseClient["auth"], "updateUser" | "signInWithPassword" | "signOut">;
 
+export async function requestPasswordRecovery(
+  auth: Pick<SupabaseClient["auth"], "resetPasswordForEmail">,
+  email: string,
+  redirectTo: string,
+): Promise<void> {
+  const { error } = await auth.resetPasswordForEmail(email, { redirectTo });
+  if (!error) return;
+  if (error.status === 429 || /rate|too many/i.test(error.message)) {
+    throw new Error("Too many requests. Wait a minute and try again.");
+  }
+  throw new Error(
+    "We could not request a password reset. Try again later or contact your administrator.",
+  );
+}
+
 /** Recovery access alone does not prove the account can sign in with a password. */
 export async function saveAndVerifyPassword(auth: RecoveryAuth, password: string): Promise<void> {
   const updated = await auth.updateUser({ password });

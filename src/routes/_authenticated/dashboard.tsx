@@ -1,29 +1,30 @@
+import { ContextualHelp } from "@/components/app/contextual-help";
+import { DashboardCalendar } from "@/components/app/dashboard-calendar";
 import { SalesPerformance } from "@/components/app/household-sales";
 import { DashboardOverviewMetrics } from "@/components/app/dashboard-overview-metrics";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
-import { WORKFLOW_LABELS, type WorkflowType } from "@/lib/workflow";
+import { useState, type ReactNode } from "react";
 import {
-  AlertTriangle,
+  getDeadlineBadgeClasses,
+  getDeadlineRowClasses,
+  WORKFLOW_LABELS,
+  type WorkflowType,
+} from "@/lib/workflow";
+import { cn } from "@/lib/utils";
+import {
   ArrowRight,
   ArrowUpRight,
   Calendar,
-  CalendarClock,
-  CalendarDays,
   CheckCheck,
   CheckCircle2,
   ChevronRight,
-  Clock,
-  Flame,
   Layers,
   ListChecks,
-  Mail,
   Phone,
   Sparkles,
-  TrendingUp,
   UserCheck,
   Wrench,
   type LucideIcon,
@@ -44,6 +45,14 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 
 const validTabs = ["attention", "today", "upcoming", "workflows", "overview"] as const;
 type DashboardTab = (typeof validTabs)[number];
@@ -94,7 +103,7 @@ const stageStyle: Record<string, { bar: string; dot: string; stroke: string }> =
 };
 
 function DashboardPage() {
-  const { activeOrg } = useWorkspace();
+  const { activeOrg, session } = useWorkspace();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const fetchDashboard = useServerFn(getDashboard);
@@ -105,815 +114,742 @@ function DashboardPage() {
     navigate({ search: (prev) => ({ ...prev, tab }), replace: true });
   };
 
-  const [attentionFilter, setAttentionFilter] = useState<"all" | "workflow" | "task">("all");
-
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["dashboard", activeOrg.org_id, today],
+    queryKey: ["dashboard", activeOrg.org_id, today, session.userId, activeOrg.custom_role],
     queryFn: () => fetchDashboard({ data: { orgId: activeOrg.org_id, today } }),
     staleTime: 60_000,
-    placeholderData: (previousData) => previousData,
   });
 
   const operations = data?.operations;
 
-  // Filtered overdue items for Needs Attention tab
-  const filteredOverdue = (operations?.overdueItems ?? []).filter((item) => {
-    if (attentionFilter === "all") return true;
-    return item.type === attentionFilter;
-  });
+  const dashboardStatus = isError ? (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive"
+    >
+      Could not load the dashboard operations data.
+      <Button variant="outline" size="sm" onClick={() => refetch()}>
+        Try again
+      </Button>
+    </div>
+  ) : isLoading || !data || !operations ? (
+    <div className="rounded-xl border border-border/70 bg-card/50 p-8 shadow-xs">
+      <CircularLoader size="lg" message="Loading operations & actionable work queue..." />
+    </div>
+  ) : null;
 
   return (
-    <div className="mx-auto max-w-[1600px] space-y-5 p-4 md:p-8">
-      {/* 1. Compact Header */}
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 pb-5">
-        <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {activeOrg.name} / Workspace
-          </p>
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">
-            Operations Dashboard
-          </h1>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Actionable work queue, milestone deadlines, and installation progress.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span>Today</span>
-            {new Date().toLocaleDateString(undefined, {
-              weekday: "short",
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-            })}
-          </span>
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/tasks">
-              <ListChecks className="mr-1.5 h-3.5 w-3.5" />
-              Manage Tasks
-            </Link>
-          </Button>
-          <NewLeadDialog orgId={activeOrg.org_id} />
-        </div>
-      </header>
-
-      <SalesPerformance />
-      {isError ? (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive"
-        >
-          Could not load the dashboard operations data.
-          <Button variant="outline" size="sm" onClick={() => refetch()}>
-            Try again
-          </Button>
-        </div>
-      ) : isLoading || !data || !operations ? (
-        <div className="rounded-xl border border-border/70 bg-card/50 p-8 shadow-xs">
-          <CircularLoader size="lg" message="Loading operations & actionable work queue..." />
-        </div>
-      ) : (
-        <>
-          {/* Primary Tab Navigation */}
-          <Tabs
-            value={activeTab}
-            onValueChange={(val) => setActiveTab(val as DashboardTab)}
-            className="w-full"
+    <div className="mx-auto max-w-[1600px] px-3 pt-3 pb-20 sm:px-5 md:pt-4">
+      <Tabs
+        value={activeTab}
+        onValueChange={(val) => setActiveTab(val as DashboardTab)}
+        className="w-full"
+      >
+        <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Dashboard</h1>
+          <TabsList
+            aria-label="Dashboard sections"
+            className="grid h-auto w-full grid-cols-3 sm:w-fit sm:grid-cols-5 md:h-auto"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <TabsList className="inline-flex h-auto flex-wrap items-center gap-1.5 rounded-xl border border-border/80 bg-muted/60 p-1.5 text-muted-foreground shadow-xs">
-                {/* Tab 1: Needs Attention */}
-                <TabsTrigger
-                  value="attention"
-                  className="cursor-pointer gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all data-[state=active]:bg-background data-[state=active]:text-destructive data-[state=active]:shadow-xs data-[state=active]:ring-1 data-[state=active]:ring-border/80 hover:text-foreground"
-                >
-                  <AlertTriangle className="h-3.5 w-3.5" />
-                  <span>Needs Attention</span>
-                  <span
-                    className={`inline-grid h-4.5 min-w-4.5 place-items-center rounded-full px-1.5 text-[10px] font-bold ${
-                      operations.counts.overdue > 0
-                        ? "bg-destructive text-white"
-                        : "bg-muted text-muted-foreground"
-                    }`}
-                  >
-                    {operations.counts.overdue}
-                  </span>
-                </TabsTrigger>
+            <TabsTrigger className="min-h-10" value="attention">
+              Schedule
+            </TabsTrigger>
+            <TabsTrigger className="min-h-10" value="today">
+              Due today
+            </TabsTrigger>
+            <TabsTrigger className="min-h-10" value="upcoming">
+              Upcoming
+            </TabsTrigger>
+            <TabsTrigger className="min-h-10" value="workflows">
+              Workflows
+            </TabsTrigger>
+            <TabsTrigger className="min-h-10" value="overview">
+              Overview
+            </TabsTrigger>
+          </TabsList>
+          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/tasks">
+                <ListChecks className="mr-1.5 h-3.5 w-3.5" />
+                Manage Tasks
+              </Link>
+            </Button>
+            <NewLeadDialog orgId={activeOrg.org_id} />
+          </div>
+        </header>
+        <TabsContent value="attention" className="mt-3 focus-visible:outline-none">
+          <DashboardCalendar
+            key={`${activeOrg.org_id}:${session.userId}:${activeOrg.custom_role}`}
+            attention={
+              <DashboardAttention items={operations?.overdueItems ?? []} status={dashboardStatus} />
+            }
+          />
+        </TabsContent>
 
-                {/* Tab 2: Due Today */}
-                <TabsTrigger
-                  value="today"
-                  className="cursor-pointer gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs data-[state=active]:ring-1 data-[state=active]:ring-border/80 hover:text-foreground"
-                >
-                  <Flame className="h-3.5 w-3.5 text-amber-500" />
-                  <span>Due Today</span>
-                  <span
-                    className={`inline-grid h-4.5 min-w-4.5 place-items-center rounded-full px-1.5 text-[10px] font-bold ${
-                      operations.counts.dueToday > 0
-                        ? "bg-amber-500 text-amber-950 dark:text-amber-100"
-                        : "bg-muted text-muted-foreground"
-                    }`}
-                  >
-                    {operations.counts.dueToday}
-                  </span>
-                </TabsTrigger>
+        {activeTab !== "attention" &&
+          (dashboardStatus ??
+            (data && operations && (
+              <>
+                {/* TAB 2: DUE TODAY */}
+                <TabsContent value="today" className="mt-4 focus-visible:outline-none">
+                  <Card className="dashboard-panel overflow-hidden border-border shadow-xs">
+                    <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border bg-card/60 px-5 py-3.5">
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-semibold text-foreground">
+                          {operations.counts.dueToday}{" "}
+                          {countLabel(operations.counts.dueToday, "action")} scheduled for
+                          completion today
+                        </p>
+                      </div>
+                    </CardHeader>
+                    <CardContent className="p-0">
+                      {operations.dueTodayItems.length === 0 ? (
+                        <EmptyState
+                          icon={CheckCircle2}
+                          title="Nothing Due Today"
+                          description="No tasks or installation milestones scheduled for completion today."
+                        />
+                      ) : (
+                        <ul className="divide-y divide-border">
+                          {operations.dueTodayItems.map((item) => (
+                            <ActionItemRow key={item.id} item={item} />
+                          ))}
+                        </ul>
+                      )}
+                    </CardContent>
+                  </Card>
+                </TabsContent>
 
-                {/* Tab 3: Upcoming */}
-                <TabsTrigger
-                  value="upcoming"
-                  className="cursor-pointer gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs data-[state=active]:ring-1 data-[state=active]:ring-border/80 hover:text-foreground"
-                >
-                  <CalendarClock className="h-3.5 w-3.5 text-sky-500" />
-                  <span>Upcoming</span>
-                  <span className="inline-grid h-4.5 min-w-4.5 place-items-center rounded-full bg-muted/80 px-1.5 text-[10px] font-bold text-muted-foreground">
-                    {operations.counts.upcoming}
-                  </span>
-                </TabsTrigger>
+                {/* TAB 3: UPCOMING */}
+                <TabsContent value="upcoming" className="mt-4 focus-visible:outline-none">
+                  <Card className="dashboard-panel overflow-hidden border-border shadow-xs">
+                    <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border bg-card/60 px-5 py-3.5">
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-semibold text-foreground">
+                          {operations.counts.upcoming} upcoming{" "}
+                          {countLabel(operations.counts.upcoming, "deadline")} in the next 7–14 days
+                        </p>
+                        <span className="text-xs text-muted-foreground hidden sm:inline">
+                          · Chronologically ordered
+                        </span>
+                      </div>
+                    </CardHeader>
+                    <CardContent className="p-0">
+                      {operations.upcomingItems.length === 0 ? (
+                        <EmptyState
+                          icon={Calendar}
+                          title="No Upcoming Deadlines"
+                          description="You are caught up on all near-term milestone dates."
+                        />
+                      ) : (
+                        <ul className="divide-y divide-border">
+                          {operations.upcomingItems.map((item) => (
+                            <ActionItemRow key={item.id} item={item} />
+                          ))}
+                        </ul>
+                      )}
+                    </CardContent>
+                  </Card>
+                </TabsContent>
 
-                {/* Tab 4: All Workflows */}
-                <TabsTrigger
+                {/* TAB 4: ALL WORKFLOWS */}
+                <TabsContent
                   value="workflows"
-                  className="cursor-pointer gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs data-[state=active]:ring-1 data-[state=active]:ring-border/80 hover:text-foreground"
+                  className="mt-4 space-y-5 focus-visible:outline-none"
                 >
-                  <Wrench className="h-3.5 w-3.5 text-primary" />
-                  <span>All Workflows</span>
-                  <span className="inline-grid h-4.5 min-w-4.5 place-items-center rounded-full bg-primary/20 px-1.5 text-[10px] font-bold text-primary">
-                    {operations.counts.activeInstallations}
-                  </span>
-                </TabsTrigger>
+                  {/* 8-Stage Progression Tracker */}
+                  <StagePipelineTracker stages={operations.stageDistribution} />
 
-                {/* Tab 5: Overview & Analytics */}
-                <TabsTrigger
-                  value="overview"
-                  className="cursor-pointer gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs data-[state=active]:ring-1 data-[state=active]:ring-border/80 hover:text-foreground"
-                >
-                  <TrendingUp className="h-3.5 w-3.5 text-muted-foreground" />
-                  <span>Overview & Analytics</span>
-                </TabsTrigger>
-              </TabsList>
-            </div>
-
-            {/* TAB 1: NEEDS ATTENTION (DEFAULT) */}
-            <TabsContent value="attention" className="mt-4 focus-visible:outline-none">
-              <Card className="dashboard-panel overflow-hidden border-border shadow-xs">
-                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border bg-card/60 px-5 py-3.5">
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm font-semibold text-foreground">
-                      {operations.counts.overdue} {countLabel(operations.counts.overdue, "action")}{" "}
-                      requiring attention
-                    </p>
-                    <span className="text-xs text-muted-foreground hidden sm:inline">
-                      · Prioritized by deadline urgency
-                    </span>
-                  </div>
-
-                  {operations.counts.overdue > 0 ? (
-                    <div className="flex items-center gap-1 rounded-lg border border-border/80 bg-muted/40 p-0.5 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => setAttentionFilter("all")}
-                        className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                          attentionFilter === "all"
-                            ? "bg-background text-foreground shadow-xs font-semibold"
-                            : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        All ({operations.counts.overdue})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAttentionFilter("workflow")}
-                        className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                          attentionFilter === "workflow"
-                            ? "bg-background text-foreground shadow-xs font-semibold"
-                            : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        Workflows (
-                        {operations.overdueItems.filter((i) => i.type === "workflow").length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAttentionFilter("task")}
-                        className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                          attentionFilter === "task"
-                            ? "bg-background text-foreground shadow-xs font-semibold"
-                            : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        Tasks ({operations.overdueItems.filter((i) => i.type === "task").length})
-                      </button>
-                    </div>
-                  ) : null}
-                </CardHeader>
-
-                <CardContent className="p-0">
-                  {filteredOverdue.length === 0 ? (
-                    <EmptyState
-                      icon={Sparkles}
-                      title="Zero Overdue Actions"
-                      description="All lead installation milestones and scheduled tasks are currently on schedule."
-                      accentClass="text-emerald-600 dark:text-emerald-400"
-                    />
-                  ) : (
-                    <ul className="divide-y divide-border">
-                      {filteredOverdue.map((item) => (
-                        <ActionItemRow key={item.id} item={item} />
-                      ))}
-                    </ul>
-                  )}
-                </CardContent>
-              </Card>
-            </TabsContent>
-
-            {/* TAB 2: DUE TODAY */}
-            <TabsContent value="today" className="mt-4 focus-visible:outline-none">
-              <Card className="dashboard-panel overflow-hidden border-border shadow-xs">
-                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border bg-card/60 px-5 py-3.5">
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm font-semibold text-foreground">
-                      {operations.counts.dueToday}{" "}
-                      {countLabel(operations.counts.dueToday, "action")} scheduled for completion
-                      today
-                    </p>
-                  </div>
-                </CardHeader>
-                <CardContent className="p-0">
-                  {operations.dueTodayItems.length === 0 ? (
-                    <EmptyState
-                      icon={CheckCircle2}
-                      title="Nothing Due Today"
-                      description="No tasks or installation milestones scheduled for completion today."
-                    />
-                  ) : (
-                    <ul className="divide-y divide-border">
-                      {operations.dueTodayItems.map((item) => (
-                        <ActionItemRow key={item.id} item={item} />
-                      ))}
-                    </ul>
-                  )}
-                </CardContent>
-              </Card>
-            </TabsContent>
-
-            {/* TAB 3: UPCOMING */}
-            <TabsContent value="upcoming" className="mt-4 focus-visible:outline-none">
-              <Card className="dashboard-panel overflow-hidden border-border shadow-xs">
-                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border bg-card/60 px-5 py-3.5">
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm font-semibold text-foreground">
-                      {operations.counts.upcoming} upcoming{" "}
-                      {countLabel(operations.counts.upcoming, "deadline")} in the next 7–14 days
-                    </p>
-                    <span className="text-xs text-muted-foreground hidden sm:inline">
-                      · Chronologically ordered
-                    </span>
-                  </div>
-                </CardHeader>
-                <CardContent className="p-0">
-                  {operations.upcomingItems.length === 0 ? (
-                    <EmptyState
-                      icon={Calendar}
-                      title="No Upcoming Deadlines"
-                      description="You are caught up on all near-term milestone dates."
-                    />
-                  ) : (
-                    <ul className="divide-y divide-border">
-                      {operations.upcomingItems.map((item) => (
-                        <ActionItemRow key={item.id} item={item} />
-                      ))}
-                    </ul>
-                  )}
-                </CardContent>
-              </Card>
-            </TabsContent>
-
-            {/* TAB 4: ALL WORKFLOWS */}
-            <TabsContent value="workflows" className="mt-4 space-y-5 focus-visible:outline-none">
-              {/* 8-Stage Progression Tracker */}
-              <StagePipelineTracker stages={operations.stageDistribution} />
-
-              {/* Active Installation Workflows List */}
-              <Card className="dashboard-panel overflow-hidden border-border shadow-xs">
-                <CardHeader className="flex flex-row items-center justify-between border-b border-border bg-card/60 p-4">
-                  <div>
-                    <CardTitle className="text-base font-bold flex items-center gap-2 text-foreground">
-                      <Wrench className="h-4 w-4 text-primary" />
-                      Active Installation Pipelines ({operations.counts.activeInstallations})
-                    </CardTitle>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      All leads currently progressing through heat pump electrification workflows.
-                    </p>
-                  </div>
-                  <Button variant="ghost" size="sm" asChild>
-                    <Link to="/leads">
-                      View All Leads
-                      <ArrowUpRight className="h-4 w-4 ml-1" />
-                    </Link>
-                  </Button>
-                </CardHeader>
-                <CardContent className="p-0">
-                  {operations.activeInstallations.length === 0 ? (
-                    <EmptyState
-                      icon={Wrench}
-                      title="No Active Installation Workflows"
-                      description="Leads appear here once they advance to an installation workflow stage."
-                    />
-                  ) : (
-                    <ul className="divide-y divide-border">
-                      {operations.activeInstallations.map((item) => (
-                        <ActionItemRow key={item.id} item={item} />
-                      ))}
-                    </ul>
-                  )}
-                </CardContent>
-              </Card>
-            </TabsContent>
-
-            {/* TAB 5: OVERVIEW & ANALYTICS */}
-            <TabsContent value="overview" className="mt-4 space-y-6 focus-visible:outline-none">
-              <DashboardOverviewMetrics totals={data.totals} />
-
-              {/* Pipeline Donut and Sources */}
-              <div className="grid gap-5 xl:grid-cols-[1.65fr_1fr]">
-                {/* Pipeline Overview Chart */}
-                <Card className="dashboard-panel min-w-0">
-                  <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0 p-5">
-                    <div>
-                      <CardTitle className="text-base font-semibold">
-                        Pipeline distribution
-                      </CardTitle>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        All leads by current status
-                      </p>
-                    </div>
-                    <Button variant="ghost" size="sm" asChild>
-                      <Link to="/leads">
-                        View leads
-                        <ArrowUpRight className="h-4 w-4 ml-1" />
-                      </Link>
-                    </Button>
-                  </CardHeader>
-                  <CardContent className="p-5 pt-0">
-                    <div className="flex flex-col items-center gap-6 sm:flex-row">
-                      <div className="relative h-40 w-40 shrink-0">
-                        <svg
-                          viewBox="0 0 160 160"
-                          className="h-full w-full -rotate-90"
-                          role="img"
-                          aria-label={`Pipeline distribution across ${data.totals.leads} ${countLabel(data.totals.leads, "lead")}`}
-                        >
-                          <circle
-                            cx="80"
-                            cy="80"
-                            r="64"
-                            fill="none"
-                            strokeWidth="16"
-                            className="stroke-muted"
-                          />
-                          {data.pipeline.map((row, index) => {
-                            const total = data.totals.leads;
-                            const share = total ? row.count / total : 0;
-                            const offset = total
-                              ? data.pipeline
-                                  .slice(0, index)
-                                  .reduce((sum, item) => sum + item.count, 0) / total
-                              : 0;
-                            return share > 0 ? (
-                              <circle
-                                key={row.status}
-                                cx="80"
-                                cy="80"
-                                r="64"
-                                fill="none"
-                                pathLength="100"
-                                strokeWidth="16"
-                                strokeDasharray={`${Math.max(share * 100 - 0.7, 0)} ${100 - Math.max(share * 100 - 0.7, 0)}`}
-                                strokeDashoffset={-offset * 100}
-                                className={stageStyle[row.status]?.stroke ?? "stroke-primary"}
-                              >
-                                <title>
-                                  {row.status}: {row.count}
-                                </title>
-                              </circle>
-                            ) : null;
-                          })}
-                        </svg>
-                        <div className="absolute inset-0 flex flex-col items-center justify-center">
-                          <span className="text-3xl font-semibold tabular-nums">
-                            {data.totals.leads}
-                          </span>
-                          <span className="mt-0.5 text-xs text-muted-foreground">
-                            Total {countLabel(data.totals.leads, "lead")}
-                          </span>
-                        </div>
+                  {/* Active Installation Workflows List */}
+                  <Card className="dashboard-panel overflow-hidden border-border shadow-xs">
+                    <CardHeader className="flex flex-row items-center justify-between border-b border-border bg-card/60 p-4">
+                      <div>
+                        <CardTitle className="text-base font-bold flex items-center gap-2 text-foreground">
+                          <Wrench className="h-4 w-4 text-primary" />
+                          Active Installation Pipelines ({operations.counts.activeInstallations})
+                        </CardTitle>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          All leads currently progressing through heat pump electrification
+                          workflows.
+                        </p>
                       </div>
-                      <div className="w-full min-w-0 flex-1 space-y-2.5">
-                        {data.pipeline.map((row) => (
-                          <div key={row.status}>
-                            <div className="mb-1 flex items-center justify-between gap-3 text-xs">
-                              <span className="flex items-center gap-2 capitalize text-muted-foreground">
-                                <span
-                                  className={`h-2 w-2 rounded-full ${stageStyle[row.status]?.dot ?? "bg-primary"}`}
-                                />
-                                {row.status}
-                              </span>
-                              <span className="font-medium tabular-nums">
-                                {row.count}
-                                <span className="ml-2 text-muted-foreground">
-                                  {data.totals.leads
-                                    ? Math.round((row.count / data.totals.leads) * 100)
-                                    : 0}
-                                  %
-                                </span>
-                              </span>
-                            </div>
-                            <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                              <div
-                                className={`h-full rounded-full ${stageStyle[row.status]?.bar ?? "bg-primary"}`}
-                                style={{
-                                  width: `${data.totals.leads ? (row.count / data.totals.leads) * 100 : 0}%`,
-                                }}
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                {/* Leads by source */}
-                <Card className="dashboard-panel min-w-0">
-                  <CardHeader className="p-5">
-                    <CardTitle className="text-base font-semibold">Leads by source</CardTitle>
-                    <p className="text-xs text-muted-foreground">
-                      Where customer acquisition originates
-                    </p>
-                  </CardHeader>
-                  <CardContent className="max-h-60 space-y-3.5 overflow-y-auto p-5 pt-0">
-                    {data.bySource.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">No data yet.</p>
-                    ) : (
-                      data.bySource.map((row, index) => (
-                        <div key={row.source}>
-                          <div className="mb-1.5 flex items-center justify-between gap-2 text-sm">
-                            <span className="break-words capitalize">
-                              {row.source.replace(/-/g, " ")}
-                            </span>
-                            <span className="shrink-0 font-medium tabular-nums">{row.count}</span>
-                          </div>
-                          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                            <div
-                              className={`h-full rounded-full ${index % 3 === 0 ? "bg-stage-contacted" : index % 3 === 1 ? "bg-stage-quoted" : "bg-stage-won"}`}
-                              style={{
-                                width: `${data.totals.leads ? (row.count / data.totals.leads) * 100 : 0}%`,
-                              }}
-                            />
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </CardContent>
-                </Card>
-              </div>
-
-              {/* Opportunities & Activity Section */}
-              <div className="grid items-start gap-5 xl:grid-cols-[1.65fr_1fr]">
-                <div className="min-w-0 space-y-5">
-                  {/* Top open opportunities */}
-                  <Card className="dashboard-panel flex h-96 min-w-0 flex-col overflow-hidden">
-                    <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 p-4">
-                      <CardTitle className="text-base font-semibold">
-                        Top open opportunities
-                      </CardTitle>
-                      <Button asChild variant="ghost" size="sm">
-                        <Link to="/leads" aria-label="View all leads">
-                          View all
+                      <Button variant="ghost" size="sm" asChild>
+                        <Link to="/leads">
+                          View All Leads
                           <ArrowUpRight className="h-4 w-4 ml-1" />
                         </Link>
                       </Button>
                     </CardHeader>
-                    <div className="grid grid-cols-[1fr_auto] border-y border-border bg-muted px-4 py-2 text-[11px] font-medium uppercase text-muted-foreground">
-                      <span>Lead / Status</span>
-                      <span>Est. value</span>
-                    </div>
-                    <CardContent
-                      className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-0"
-                      tabIndex={0}
-                      role="region"
-                      aria-label="Top open opportunities list"
-                    >
-                      {data.topLeads.length === 0 ? (
-                        <p className="p-4 text-sm text-muted-foreground">No open leads yet.</p>
+                    <CardContent className="p-0">
+                      {operations.activeInstallations.length === 0 ? (
+                        <EmptyState
+                          icon={Wrench}
+                          title="No Active Installation Workflows"
+                          description="Leads appear here once they advance to an installation workflow stage."
+                        />
                       ) : (
                         <ul className="divide-y divide-border">
-                          {data.topLeads.map((lead, index) => (
-                            <li key={lead.id}>
-                              <Link
-                                to="/leads/$leadId"
-                                params={{ leadId: lead.id }}
-                                className="flex items-center gap-3 px-4 py-3 text-sm transition-colors hover:bg-muted/60"
-                              >
-                                <span className="hidden h-7 w-7 shrink-0 place-items-center rounded-full bg-brand-soft text-xs font-semibold text-primary sm:grid">
-                                  {lead.name.trim().slice(0, 2).toUpperCase() || index + 1}
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                  <p className="break-words font-medium">{lead.name}</p>
-                                  <div className="mt-0.5">
-                                    <StatusBadge status={lead.status} />
-                                  </div>
-                                </div>
-                                <span className="shrink-0 font-medium tabular-nums">
-                                  {lead.estimated_value
-                                    ? formatCurrency(Number(lead.estimated_value))
-                                    : "—"}
-                                </span>
-                                <ArrowUpRight className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block" />
-                              </Link>
-                            </li>
+                          {operations.activeInstallations.map((item) => (
+                            <ActionItemRow key={item.id} item={item} />
                           ))}
                         </ul>
                       )}
                     </CardContent>
                   </Card>
+                </TabsContent>
 
-                  {/* Value by service */}
-                  <Card className="dashboard-panel">
-                    <CardHeader className="p-4">
-                      <CardTitle className="text-base font-semibold">
-                        {data.totals.pipelineValue === null
-                          ? "Leads by service"
-                          : "Value by service"}
-                      </CardTitle>
-                      <p className="text-xs text-muted-foreground">
-                        All non-lost leads, including won deals
-                      </p>
-                    </CardHeader>
-                    <CardContent className="grid gap-4 p-4 pt-0 sm:grid-cols-3">
-                      {data.byService.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">No data yet.</p>
-                      ) : (
-                        data.byService.map((row) => (
-                          <div
-                            key={row.service_type}
-                            className="min-w-0 border-l-2 border-stage-quoted pl-3"
-                          >
-                            <p className="text-xs capitalize text-muted-foreground font-medium">
-                              {row.service_type}
-                            </p>
-                            {row.value !== null && (
-                              <p className="mt-1 break-words text-xl font-bold tabular-nums">
-                                {formatCurrency(row.value)}
-                              </p>
-                            )}
-                            <p className="mt-0.5 text-xs text-muted-foreground">
-                              {row.count} {countLabel(row.count, "lead")}
-                            </p>
+                {/* TAB 5: OVERVIEW & ANALYTICS */}
+                <TabsContent value="overview" className="mt-4 space-y-6 focus-visible:outline-none">
+                  <DashboardOverviewMetrics totals={data.totals} />
+                  <SalesPerformance />
+
+                  {/* Pipeline Donut and Sources */}
+                  <div className="grid gap-5 xl:grid-cols-[1.65fr_1fr]">
+                    {/* Pipeline Overview Chart */}
+                    <Card className="dashboard-panel min-w-0">
+                      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0 p-5">
+                        <div>
+                          <CardTitle className="text-base font-semibold">
+                            Pipeline distribution
+                          </CardTitle>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            All leads by current status
+                          </p>
+                        </div>
+                        <Button variant="ghost" size="sm" asChild>
+                          <Link to="/leads">
+                            View leads
+                            <ArrowUpRight className="h-4 w-4 ml-1" />
+                          </Link>
+                        </Button>
+                      </CardHeader>
+                      <CardContent className="p-5 pt-0">
+                        <div className="flex flex-col items-center gap-6 sm:flex-row">
+                          <div className="relative h-40 w-40 shrink-0">
+                            <svg
+                              viewBox="0 0 160 160"
+                              className="h-full w-full -rotate-90"
+                              role="img"
+                              aria-label={`Pipeline distribution across ${data.totals.leads} ${countLabel(data.totals.leads, "lead")}`}
+                            >
+                              <circle
+                                cx="80"
+                                cy="80"
+                                r="64"
+                                fill="none"
+                                strokeWidth="16"
+                                className="stroke-muted"
+                              />
+                              {data.pipeline.map((row, index) => {
+                                const total = data.totals.leads;
+                                const share = total ? row.count / total : 0;
+                                const offset = total
+                                  ? data.pipeline
+                                      .slice(0, index)
+                                      .reduce((sum, item) => sum + item.count, 0) / total
+                                  : 0;
+                                return share > 0 ? (
+                                  <circle
+                                    key={row.status}
+                                    cx="80"
+                                    cy="80"
+                                    r="64"
+                                    fill="none"
+                                    pathLength="100"
+                                    strokeWidth="16"
+                                    strokeDasharray={`${Math.max(share * 100 - 0.7, 0)} ${100 - Math.max(share * 100 - 0.7, 0)}`}
+                                    strokeDashoffset={-offset * 100}
+                                    className={stageStyle[row.status]?.stroke ?? "stroke-primary"}
+                                  >
+                                    <title>
+                                      {row.status}: {row.count}
+                                    </title>
+                                  </circle>
+                                ) : null;
+                              })}
+                            </svg>
+                            <div className="absolute inset-0 flex flex-col items-center justify-center">
+                              <span className="text-3xl font-semibold tabular-nums">
+                                {data.totals.leads}
+                              </span>
+                              <span className="mt-0.5 text-xs text-muted-foreground">
+                                Total {countLabel(data.totals.leads, "lead")}
+                              </span>
+                            </div>
                           </div>
-                        ))
-                      )}
-                    </CardContent>
-                  </Card>
-                </div>
-
-                <div className="min-w-0 space-y-5">
-                  {/* Recent Activity */}
-                  <Card className="dashboard-panel flex h-96 min-w-0 flex-col overflow-hidden">
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 p-4">
-                      <CardTitle className="text-base font-semibold">Recent activity</CardTitle>
-                      <span className="h-2 w-2 rounded-full bg-stage-won" />
-                    </CardHeader>
-                    <CardContent
-                      className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pt-0"
-                      tabIndex={0}
-                      role="region"
-                      aria-label="Recent activity list"
-                    >
-                      {data.recent.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">No activity yet.</p>
-                      ) : (
-                        <ul>
-                          {data.recent.map((item) => (
-                            <li key={item.id} className="relative flex gap-3 pb-4 last:pb-0">
-                              <div className="relative flex shrink-0 flex-col items-center">
-                                <span className="z-10 grid h-7 w-7 place-items-center rounded-full border border-border bg-background text-muted-foreground shadow-xs">
-                                  {item.event_type.endsWith("_logged") ? (
-                                    <Phone className="h-3 w-3" />
-                                  ) : (
-                                    <CheckCheck className="h-3 w-3" />
-                                  )}
-                                </span>
-                                <span className="absolute bottom-0 top-7 w-px bg-border" />
+                          <div className="w-full min-w-0 flex-1 space-y-2.5">
+                            {data.pipeline.map((row) => (
+                              <div key={row.status}>
+                                <div className="mb-1 flex items-center justify-between gap-3 text-xs">
+                                  <span className="flex items-center gap-2 capitalize text-muted-foreground">
+                                    <span
+                                      className={`h-2 w-2 rounded-full ${stageStyle[row.status]?.dot ?? "bg-primary"}`}
+                                    />
+                                    {row.status}
+                                  </span>
+                                  <span className="font-medium tabular-nums">
+                                    {row.count}
+                                    <span className="ml-2 text-muted-foreground">
+                                      {data.totals.leads
+                                        ? Math.round((row.count / data.totals.leads) * 100)
+                                        : 0}
+                                      %
+                                    </span>
+                                  </span>
+                                </div>
+                                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                                  <div
+                                    className={`h-full rounded-full ${stageStyle[row.status]?.bar ?? "bg-primary"}`}
+                                    style={{
+                                      width: `${data.totals.leads ? (row.count / data.totals.leads) * 100 : 0}%`,
+                                    }}
+                                  />
+                                </div>
                               </div>
-                              <div className="min-w-0 flex-1 text-sm">
-                                {item.lead_id ? (
+                            ))}
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+
+                    {/* Leads by source */}
+                    <Card className="dashboard-panel min-w-0">
+                      <CardHeader className="p-5">
+                        <CardTitle className="text-base font-semibold">Leads by source</CardTitle>
+                        <p className="text-xs text-muted-foreground">
+                          Where customer acquisition originates
+                        </p>
+                      </CardHeader>
+                      <CardContent className="max-h-60 space-y-3.5 overflow-y-auto p-5 pt-0">
+                        {data.bySource.length === 0 ? (
+                          <p className="text-sm text-muted-foreground">No data yet.</p>
+                        ) : (
+                          data.bySource.map((row, index) => (
+                            <div key={row.source}>
+                              <div className="mb-1.5 flex items-center justify-between gap-2 text-sm">
+                                <span className="break-words capitalize">
+                                  {row.source.replace(/-/g, " ")}
+                                </span>
+                                <span className="shrink-0 font-medium tabular-nums">
+                                  {row.count}
+                                </span>
+                              </div>
+                              <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                                <div
+                                  className={`h-full rounded-full ${index % 3 === 0 ? "bg-stage-contacted" : index % 3 === 1 ? "bg-stage-quoted" : "bg-stage-won"}`}
+                                  style={{
+                                    width: `${data.totals.leads ? (row.count / data.totals.leads) * 100 : 0}%`,
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </CardContent>
+                    </Card>
+                  </div>
+
+                  {/* Opportunities & Activity Section */}
+                  <div className="grid items-start gap-5 xl:grid-cols-[1.65fr_1fr]">
+                    <div className="min-w-0 space-y-5">
+                      {/* Top open opportunities */}
+                      <Card className="dashboard-panel flex h-96 min-w-0 flex-col overflow-hidden">
+                        <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 p-4">
+                          <CardTitle className="text-base font-semibold">
+                            Top open opportunities
+                          </CardTitle>
+                          <Button asChild variant="ghost" size="sm">
+                            <Link to="/leads" aria-label="View all leads">
+                              View all
+                              <ArrowUpRight className="h-4 w-4 ml-1" />
+                            </Link>
+                          </Button>
+                        </CardHeader>
+                        <div className="grid grid-cols-[1fr_auto] border-y border-border bg-muted px-4 py-2 text-[11px] font-medium uppercase text-muted-foreground">
+                          <span>Lead / Status</span>
+                          <span>Est. value</span>
+                        </div>
+                        <CardContent
+                          className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-0"
+                          tabIndex={0}
+                          role="region"
+                          aria-label="Top open opportunities list"
+                        >
+                          {data.topLeads.length === 0 ? (
+                            <p className="p-4 text-sm text-muted-foreground">No open leads yet.</p>
+                          ) : (
+                            <ul className="divide-y divide-border">
+                              {data.topLeads.map((lead, index) => (
+                                <li key={lead.id}>
                                   <Link
                                     to="/leads/$leadId"
-                                    params={{ leadId: item.lead_id }}
-                                    className="break-words font-medium hover:text-primary transition-colors"
+                                    params={{ leadId: lead.id }}
+                                    className="flex items-center gap-3 px-4 py-3 text-sm transition-colors hover:bg-muted/60"
                                   >
-                                    {item.leadName}
+                                    <span className="hidden h-7 w-7 shrink-0 place-items-center rounded-full bg-brand-soft text-xs font-semibold text-primary sm:grid">
+                                      {lead.name.trim().slice(0, 2).toUpperCase() || index + 1}
+                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                      <p className="break-words font-medium">{lead.name}</p>
+                                      <div className="mt-0.5">
+                                        <StatusBadge status={lead.status} />
+                                      </div>
+                                    </div>
+                                    <span className="shrink-0 font-medium tabular-nums">
+                                      {lead.estimated_value
+                                        ? formatCurrency(Number(lead.estimated_value))
+                                        : "—"}
+                                    </span>
+                                    <ArrowUpRight className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block" />
                                   </Link>
-                                ) : (
-                                  <span className="break-words font-medium">{item.leadName}</span>
-                                )}
-                                <p className="mt-0.5 whitespace-pre-wrap break-words text-xs leading-relaxed text-muted-foreground">
-                                  {item.description ?? item.event_type}
-                                </p>
-                                {item.note && !item.description?.endsWith(`: ${item.note}`) ? (
-                                  <p className="mt-0.5 whitespace-pre-wrap break-words text-xs text-muted-foreground">
-                                    {item.note}
-                                  </p>
-                                ) : null}
-                                <p className="mt-1.5 flex flex-wrap items-center gap-x-1 break-words text-[11px] text-muted-foreground">
-                                  <ProfileAvatar
-                                    name={item.actor}
-                                    path={item.avatarPath}
-                                    className="size-4 text-xs"
-                                  />
-                                  <span>by {item.actor} ·</span>
-                                  {["call_logged", "text_logged", "visit_logged"].includes(
-                                    item.event_type,
-                                  )
-                                    ? formatActivityTime(item.occurredAt)
-                                    : formatDate(item.created_at)}
-                                </p>
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </CardContent>
-                  </Card>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </CardContent>
+                      </Card>
+                    </div>
 
-                  {/* My Tasks Card */}
-                  <MyTasksCard orgId={activeOrg.org_id} />
-                </div>
-              </div>
-            </TabsContent>
-          </Tabs>
-        </>
-      )}
+                    <div className="min-w-0 space-y-5">
+                      {/* Recent Activity */}
+                      <Card className="dashboard-panel flex h-96 min-w-0 flex-col overflow-hidden">
+                        <CardHeader className="flex flex-row items-center justify-between space-y-0 p-4">
+                          <CardTitle className="text-base font-semibold">Recent activity</CardTitle>
+                          <span className="h-2 w-2 rounded-full bg-stage-won" />
+                        </CardHeader>
+                        <CardContent
+                          className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pt-0"
+                          tabIndex={0}
+                          role="region"
+                          aria-label="Recent activity list"
+                        >
+                          {data.recent.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">No activity yet.</p>
+                          ) : (
+                            <ul>
+                              {data.recent.map((item) => (
+                                <li key={item.id} className="relative flex gap-3 pb-4 last:pb-0">
+                                  <div className="relative flex shrink-0 flex-col items-center">
+                                    <span className="z-10 grid h-7 w-7 place-items-center rounded-full border border-border bg-background text-muted-foreground shadow-xs">
+                                      {item.event_type.endsWith("_logged") ? (
+                                        <Phone className="h-3 w-3" />
+                                      ) : (
+                                        <CheckCheck className="h-3 w-3" />
+                                      )}
+                                    </span>
+                                    <span className="absolute bottom-0 top-7 w-px bg-border" />
+                                  </div>
+                                  <div className="min-w-0 flex-1 text-sm">
+                                    {item.lead_id ? (
+                                      <Link
+                                        to="/leads/$leadId"
+                                        params={{ leadId: item.lead_id }}
+                                        className="break-words font-medium hover:text-primary transition-colors"
+                                      >
+                                        {item.leadName}
+                                      </Link>
+                                    ) : (
+                                      <span className="break-words font-medium">
+                                        {item.leadName}
+                                      </span>
+                                    )}
+                                    <p className="mt-0.5 whitespace-pre-wrap break-words text-xs leading-relaxed text-muted-foreground">
+                                      {item.description ?? item.event_type}
+                                    </p>
+                                    {item.note && !item.description?.endsWith(`: ${item.note}`) ? (
+                                      <p className="mt-0.5 whitespace-pre-wrap break-words text-xs text-muted-foreground">
+                                        {item.note}
+                                      </p>
+                                    ) : null}
+                                    <p className="mt-1.5 flex flex-wrap items-center gap-x-1 break-words text-[11px] text-muted-foreground">
+                                      <ProfileAvatar
+                                        name={item.actor}
+                                        path={item.avatarPath}
+                                        className="size-4 text-xs"
+                                      />
+                                      <span>by {item.actor} ·</span>
+                                      {["call_logged", "text_logged", "visit_logged"].includes(
+                                        item.event_type,
+                                      )
+                                        ? formatActivityTime(item.occurredAt)
+                                        : formatDate(item.created_at)}
+                                    </p>
+                                  </div>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </CardContent>
+                      </Card>
+
+                      {/* My Tasks Card */}
+                      <MyTasksCard orgId={activeOrg.org_id} />
+                    </div>
+                  </div>
+                </TabsContent>
+              </>
+            )))}
+      </Tabs>
     </div>
   );
 }
 
-/** Action Item Row for Needs Attention, Due Today, Upcoming, and Active lists. */
-function ActionItemRow({ item }: { item: DashboardActionItem }) {
-  const isOverdue = item.status === "overdue";
-  const isDueToday = item.status === "due_today";
-  const isCritical = item.severity === "critical";
+function DashboardAttention({
+  items,
+  status,
+}: {
+  items: DashboardActionItem[];
+  status: ReactNode;
+}) {
+  const [filter, setFilter] = useState<"all" | "task" | "workflow">("all");
+  const filtered = filter === "all" ? items : items.filter((item) => item.type === filter);
+  const overdueCount = `${items.length} overdue ${countLabel(items.length, "item")}`;
+  const filters = [
+    { value: "all", label: "All", count: items.length },
+    { value: "task", label: "Tasks", count: items.filter((item) => item.type === "task").length },
+    {
+      value: "workflow",
+      label: "Workflows",
+      count: items.filter((item) => item.type === "workflow").length,
+    },
+  ] as const;
 
-  const severityBorder = isCritical
-    ? "border-l-4 border-l-rose-600 bg-rose-500/[0.03] dark:bg-rose-950/20"
-    : isOverdue
-      ? "border-l-4 border-l-amber-500 bg-amber-500/[0.03] dark:bg-amber-950/20"
-      : isDueToday
-        ? "border-l-4 border-l-primary bg-primary/[0.03]"
-        : item.severity === "warning"
-          ? "border-l-4 border-l-sky-500 bg-sky-500/[0.02]"
-          : "border-l-4 border-l-transparent hover:border-l-muted-foreground/30";
+  return (
+    <section
+      className="flex min-h-0 flex-col overflow-hidden border-t"
+      aria-labelledby="dashboard-attention-title"
+    >
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-0 px-3 py-1">
+        <div>
+          <h2 id="dashboard-attention-title" className="text-sm font-semibold">
+            Needs attention
+          </h2>
+          {!status && <p className="text-xs text-muted-foreground">{items.length} overdue</p>}
+        </div>
+        {!status && items.length > 0 && (
+          <Dialog
+            onOpenChange={(open) => {
+              if (open) setFilter("all");
+            }}
+          >
+            <DialogTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="min-h-11 gap-1 px-2"
+                aria-label="View all overdue"
+              >
+                View all
+                <ArrowUpRight className="size-3.5" aria-hidden="true" />
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="flex h-dvh max-h-dvh w-full max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-auto sm:max-h-[85dvh] sm:w-[calc(100%-2rem)] sm:max-w-3xl sm:rounded-xl sm:p-0">
+              <DialogHeader className="shrink-0 px-4 pt-5 pr-14 pb-3 sm:px-5 sm:pr-14">
+                <DialogTitle>Overdue work</DialogTitle>
+                <DialogDescription>{overdueCount}. Most overdue first.</DialogDescription>
+              </DialogHeader>
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 pb-3 sm:px-5">
+                <div
+                  role="group"
+                  aria-label="Filter overdue work"
+                  className="flex flex-wrap gap-1 rounded-lg bg-muted p-1"
+                >
+                  {filters.map(({ value, label, count }) => (
+                    <Button
+                      key={value}
+                      type="button"
+                      size="sm"
+                      variant={filter === value ? "outline" : "ghost"}
+                      className="min-h-11 gap-1.5 px-2.5"
+                      aria-pressed={filter === value}
+                      onClick={() => setFilter(value)}
+                    >
+                      {label}
+                      <span className="rounded-full bg-muted px-1.5 text-[11px] tabular-nums">
+                        {count}
+                      </span>
+                    </Button>
+                  ))}
+                </div>
+                <p role="status" className="sr-only">
+                  {filtered.length} {countLabel(filtered.length, "item")}
+                </p>
+              </div>
+              <div
+                key={filter}
+                role="region"
+                aria-label="Overdue results"
+                tabIndex={0}
+                className="min-h-0 overflow-y-auto overscroll-contain bg-muted/25 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5"
+              >
+                {filtered.length ? (
+                  <ul className="divide-y divide-border overflow-hidden rounded-lg border bg-card">
+                    {filtered.map((item) => (
+                      <ActionItemRow key={item.id} item={item} />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="px-4 py-5 text-sm text-muted-foreground">
+                    No overdue items match this filter.
+                  </p>
+                )}
+              </div>
+            </DialogContent>
+          </Dialog>
+        )}
+      </div>
+      {status ??
+        (items.length ? (
+          <ul
+            tabIndex={0}
+            aria-label="Overdue items"
+            className="min-h-0 max-h-[clamp(12rem,36dvh,23rem)] divide-y divide-border overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring @min-[54rem]:max-h-none"
+          >
+            {items.map((item) => (
+              <ActionItemRow key={item.id} item={item} compact />
+            ))}
+          </ul>
+        ) : (
+          <p className="px-3 py-4 text-sm text-muted-foreground">Nothing overdue.</p>
+        ))}
+    </section>
+  );
+}
+
+/** Action Item Row for Needs Attention, Due Today, Upcoming, and Active lists. */
+function ActionItemRow({
+  item,
+  compact = false,
+}: {
+  item: DashboardActionItem;
+  compact?: boolean;
+}) {
+  const lateDays = item.daysRemaining == null ? null : Math.abs(item.daysRemaining);
+  const isOverdue = item.status === "overdue";
+  const deadlineLabel = isOverdue
+    ? lateDays
+      ? `${lateDays} ${countLabel(lateDays, "day")} overdue`
+      : "Overdue"
+    : item.status === "due_today"
+      ? "Due today"
+      : (item.dueDateFormatted ?? "No deadline");
+  const deadlineDetails = [
+    `${item.urgencyLabel}.`,
+    item.dueDateFormatted ? "Deadline: " + item.dueDateFormatted + "." : null,
+    item.daysInStage
+      ? item.daysInStage + " " + countLabel(item.daysInStage, "day") + " in this stage."
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const assignees = item.assignees ?? (item.assignedTo ? [item.assignedTo] : []);
+  const kind =
+    item.type === "task" ? "Task" : item.type === "workflow" ? "Workflow stage" : "Follow-up";
+  const WorkIcon =
+    item.type === "task" ? ListChecks : item.type === "workflow" ? Wrench : UserCheck;
+  const severity = item.severity === "today" ? "normal" : item.severity;
+  const rowTone =
+    severity === "normal"
+      ? item.severity === "today"
+        ? "border-l-4 border-l-primary bg-brand-soft/40"
+        : "border-l-4 border-l-transparent"
+      : getDeadlineRowClasses(severity);
+  const deadlineTone =
+    severity === "normal" ? "border-border bg-card" : getDeadlineBadgeClasses(severity);
+  const actionLabel = item.type === "task" ? "Open task" : "Open lead";
+  const deadline = compact ? (
+    <ContextualHelp
+      label={item.title + " deadline"}
+      description={deadlineDetails}
+      triggerText={deadlineLabel}
+      triggerClassName={
+        severity === "critical"
+          ? "text-rose-700 dark:text-rose-300"
+          : "text-amber-800 dark:text-amber-300"
+      }
+    />
+  ) : (
+    <div className="flex min-w-0 items-center gap-0.5">
+      <span className={cn("rounded-full border px-2 py-0.5 text-xs font-semibold", deadlineTone)}>
+        {deadlineLabel}
+      </span>
+      <ContextualHelp label={item.title + " deadline"} description={deadlineDetails} />
+    </div>
+  );
 
   return (
     <li
-      className={`group relative flex flex-col gap-3 p-3.5 transition-all hover:bg-muted/50 sm:flex-row sm:items-center sm:justify-between ${severityBorder}`}
+      className={cn(
+        "grid min-w-0 gap-1 px-3",
+        compact ? "grid-cols-[minmax(0,1fr)_auto] items-center py-1.5" : "py-2.5",
+        !compact && "sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-3 sm:px-4",
+        compact ? "hover:bg-muted/30" : rowTone,
+      )}
     >
-      <div className="flex min-w-0 items-start gap-3">
+      <div className={cn("flex min-w-0 items-start", compact ? "gap-2" : "gap-2.5")}>
         <span
-          className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-xs font-semibold ${
-            isCritical
-              ? "bg-rose-500/15 text-rose-700 dark:text-rose-400"
-              : isOverdue
-                ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                : isDueToday
-                  ? "bg-primary/15 text-primary"
-                  : "bg-muted text-muted-foreground"
-          }`}
-        >
-          {item.type === "workflow" ? (
-            <Wrench className="h-3.5 w-3.5" />
-          ) : item.type === "task" ? (
-            <ListChecks className="h-3.5 w-3.5" />
-          ) : (
-            <UserCheck className="h-3.5 w-3.5" />
+          title={compact ? kind : undefined}
+          className={cn(
+            "mt-0.5 grid shrink-0 place-items-center",
+            !compact && "size-8 rounded-md border border-border bg-card text-muted-foreground",
+            compact &&
+              (item.type === "task"
+                ? "size-6 text-sky-800 dark:text-sky-200"
+                : "size-6 text-violet-800 dark:text-violet-200"),
           )}
+        >
+          <WorkIcon className="size-4" aria-hidden="true" />
         </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 break-words">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <p className="text-sm font-semibold">{item.title}</p>
+            <span className={compact ? "sr-only" : "text-xs text-muted-foreground"}>{kind}</span>
+          </div>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            <span className={compact ? undefined : "font-medium text-foreground"}>
+              {item.leadName}
+            </span>
+            {" · "}
+            {assignees.map(({ name }) => name).join(", ") || "Unassigned"}
+          </p>
+          {compact && deadline}
+        </div>
+      </div>
+      <div
+        className={cn(
+          compact ? "contents" : "flex flex-wrap items-center justify-between gap-1 sm:justify-end",
+        )}
+      >
+        {!compact && deadline}
+        <Button
+          variant="ghost"
+          size={compact ? "icon" : "sm"}
+          className={cn("min-h-11", compact && "min-w-11")}
+          asChild
+        >
+          {item.type === "task" && item.canOpenLead === false ? (
+            <Link
+              to="/tasks"
+              hash={item.id}
+              aria-label={`Open task ${item.title}`}
+              title={actionLabel}
+            >
+              {compact ? <ArrowRight aria-hidden="true" /> : actionLabel}
+            </Link>
+          ) : (
             <Link
               to="/leads/$leadId"
               params={{ leadId: item.leadId }}
-              className="break-words font-semibold text-foreground hover:text-primary hover:underline transition-colors text-sm"
+              {...(item.type === "task" && { hash: item.id })}
+              aria-label={
+                item.type === "task" ? "Open task " + item.title : "Open lead " + item.leadName
+              }
+              title={actionLabel}
             >
-              {item.leadName}
+              {!compact && actionLabel}
+              <ArrowRight aria-hidden="true" />
             </Link>
-            <StatusBadge status={item.leadStatus} />
-            <Badge
-              variant="outline"
-              className={`text-[10px] font-semibold uppercase tracking-wider py-0 px-1.5 ${
-                item.type === "workflow"
-                  ? "border-primary/30 bg-brand-soft text-primary"
-                  : item.type === "task"
-                    ? "border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-400"
-                    : "border-slate-500/30 bg-slate-500/10 text-slate-700 dark:text-slate-400"
-              }`}
-            >
-              {item.type === "workflow"
-                ? "Workflow Stage"
-                : item.type === "task"
-                  ? "Task"
-                  : "Follow-up"}
-            </Badge>
-          </div>
-          <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-foreground/90 font-medium">
-            <span>{item.title}</span>
-            {item.daysInStage != null && item.daysInStage > 0 ? (
-              <span className="text-[11px] font-normal text-muted-foreground">
-                ({item.daysInStage}d in stage)
-              </span>
-            ) : null}
-          </p>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            {item.assignedTo ? (
-              (item.assignees ?? [item.assignedTo]).map((person) => (
-                <span
-                  key={person.id}
-                  className="flex items-center gap-1 font-medium text-foreground/80"
-                >
-                  <ProfileAvatar
-                    name={person.name}
-                    path={person.avatarPath}
-                    className="size-4 text-xs"
-                  />
-                  {person.name}
-                </span>
-              ))
-            ) : (
-              <span className="text-muted-foreground/70 italic text-[11px]">Unassigned</span>
-            )}
-            {item.phone ? (
-              <a
-                href={`tel:${item.phone}`}
-                className="flex items-center gap-1 hover:text-primary transition-colors text-[11px]"
-                title={`Call ${item.phone}`}
-              >
-                <Phone className="h-3 w-3" />
-                {item.phone}
-              </a>
-            ) : null}
-            {item.email ? (
-              <a
-                href={`mailto:${item.email}`}
-                className="hidden items-center gap-1 hover:text-primary transition-colors text-[11px] md:flex"
-                title={`Email ${item.email}`}
-              >
-                <Mail className="h-3 w-3" />
-                {item.email}
-              </a>
-            ) : null}
-          </div>
-        </div>
-      </div>
-
-      <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/40 pt-2 sm:border-t-0 sm:pt-0">
-        <div className="flex flex-col sm:items-end">
-          <span
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-              isCritical
-                ? "bg-rose-500/15 text-rose-700 dark:text-rose-400"
-                : isOverdue
-                  ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                  : isDueToday
-                    ? "bg-primary/15 text-primary"
-                    : "bg-sky-500/15 text-sky-700 dark:text-sky-400"
-            }`}
-          >
-            {isCritical || isOverdue ? (
-              <AlertTriangle className="h-3 w-3" />
-            ) : isDueToday ? (
-              <Flame className="h-3 w-3" />
-            ) : (
-              <Clock className="h-3 w-3" />
-            )}
-            {item.urgencyLabel}
-          </span>
-          {item.dueDateFormatted ? (
-            <span className="mt-0.5 text-[11px] text-muted-foreground font-medium">
-              Due: {item.dueDateFormatted}
-            </span>
-          ) : null}
-        </div>
-        <Button variant="ghost" size="sm" asChild className="group-hover:bg-background shadow-xs">
-          <Link
-            to="/leads/$leadId"
-            params={{ leadId: item.leadId }}
-            aria-label={`Open lead ${item.leadName}`}
-          >
-            <span className="hidden sm:inline font-medium text-xs">Take Action</span>
-            <ArrowRight className="h-3.5 w-3.5 sm:ml-1" />
-          </Link>
+          )}
         </Button>
       </div>
     </li>

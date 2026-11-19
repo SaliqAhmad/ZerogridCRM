@@ -53,6 +53,7 @@ export const readSupport = createServerFn({ method: "GET" })
         threads: [] as SupportThread[],
         agentIds: [] as string[],
         messages: [] as SupportMessage[],
+        unreadThrough: null,
         hasOlder: false,
         people: {} as Record<string, string>,
       };
@@ -60,6 +61,7 @@ export const readSupport = createServerFn({ method: "GET" })
     const conversations = threads.data as SupportThread[];
     let messages: SupportMessage[] = [];
     let hasOlder = false;
+    let unreadThrough: string | null = null;
     if (data.threadId && !conversations.some(({ id }) => id === data.threadId)) {
       const result = await supabase
         .from("support_conversations")
@@ -71,6 +73,19 @@ export const readSupport = createServerFn({ method: "GET" })
       if (result.data) conversations.push(result.data as SupportThread);
     }
     if (data.threadId && conversations.some(({ id }) => id === data.threadId)) {
+      if (!data.before) {
+        // Capture the unread update before loading messages so a later reply stays unread.
+        const { data: notice } = await supabase
+          .from("workspace_notifications")
+          .select("occurred_at")
+          .eq("org_id", data.orgId)
+          .eq("user_id", userId)
+          .eq("kind", "support")
+          .eq("target_id", data.threadId)
+          .is("read_at", null)
+          .maybeSingle();
+        unreadThrough = notice?.occurred_at ?? null;
+      }
       let query = supabase
         .from("support_messages")
         .select("id,sender_id,body,created_at")
@@ -90,6 +105,7 @@ export const readSupport = createServerFn({ method: "GET" })
       threads: conversations,
       agentIds: agents.data.map(({ user_id }) => user_id as string),
       messages,
+      unreadThrough,
       hasOlder,
       people: Object.fromEntries([...profiles].map(([id, profile]) => [id, profile.name])),
     };

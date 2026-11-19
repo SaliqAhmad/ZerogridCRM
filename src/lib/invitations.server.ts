@@ -185,11 +185,31 @@ export async function registerManualInvitee(
     email_confirm: true,
     user_metadata: { full_name: invitation.full_name },
   });
-  if (error || !data.user)
+  if (error?.code === "email_exists" || error?.code === "user_already_exists") {
+    return { email: invitation.email, outcome: "existing_account" as const };
+  }
+  if (error?.code === "weak_password") {
     throw new Error(
-      "Account could not be created. If you already have an account, sign in instead.",
+      "Choose a stronger password that meets this workspace’s password requirements.",
     );
+  }
+  if (error?.status === 429) {
+    throw new Error("Too many attempts. Wait a minute before trying again.");
+  }
+  if (error || !data.user) {
+    console.error("[servn] invitation account creation failed", {
+      code: error?.code,
+      status: error?.status,
+    });
+    throw new Error("Account creation is temporarily unavailable. Please try again later.");
+  }
   // A failed acceptance leaves no new membership. The person can sign in and retry.
-  await acceptManualInvitation(admin, token, data.user.id);
+  try {
+    await acceptManualInvitation(admin, token, data.user.id);
+  } catch {
+    // Auth creation and SQL acceptance are separate operations. Keep the account
+    // so its owner can authenticate and retry without attempting another signup.
+    return { email: invitation.email, outcome: "acceptance_pending" as const };
+  }
   return { email: invitation.email };
 }

@@ -139,6 +139,13 @@ export const ADMIN_PERMISSIONS = ALL_PERMISSIONS.filter(
 );
 export function rolePermissions(role: RoleDefinition): PermissionKey[] {
   if (role.id === "super_admin") return [...ALL_PERMISSIONS];
+  if (role.id === "sales")
+    return role.permissions.filter(
+      (permission) =>
+        !SALES_RESTRICTED_PERMISSIONS.includes(permission) &&
+        permission !== "finances.view" &&
+        permission !== "proposals.manage_catalog",
+    );
   if (role.id === "admin" || role.baseRole === "admin") return [...ADMIN_PERMISSIONS];
   return role.permissions.filter((p) => p !== "finances.view" && p !== "proposals.manage_catalog");
 }
@@ -152,6 +159,13 @@ export type RoleDefinition = {
   permissions: PermissionKey[];
   color?: string;
 };
+
+const SALES_RESTRICTED_PERMISSIONS: PermissionKey[] = [
+  "team.view",
+  "team.invite",
+  "team.manage_roles",
+  "api_keys.manage",
+];
 
 export const DEFAULT_ROLES: [RoleDefinition, ...RoleDefinition[]] = [
   {
@@ -209,7 +223,6 @@ export const DEFAULT_ROLES: [RoleDefinition, ...RoleDefinition[]] = [
       "leads.edit",
       "inbox.view",
       "inbox.qualify",
-      "team.view",
       "proposals.view",
     ],
     color: "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30",
@@ -267,6 +280,8 @@ export function hasPermission(
   requiredPermission: PermissionKey,
   userOverride?: boolean,
 ): boolean {
+  if (roleDef?.id === "sales" && SALES_RESTRICTED_PERMISSIONS.includes(requiredPermission))
+    return false;
   if (requiredPermission === "finances.view" || requiredPermission === "proposals.manage_catalog")
     return roleDef?.id === "super_admin";
   if (userOverride !== undefined) return userOverride;

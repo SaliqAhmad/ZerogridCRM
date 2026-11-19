@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ContextualHelp } from "@/components/app/contextual-help";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -439,6 +440,10 @@ export function WorkflowSettingsManager({ orgId }: { orgId: string }) {
                 <div className="flex items-center gap-1.5 font-semibold text-xs text-foreground">
                   <AlertTriangle className="h-4 w-4 text-destructive" />
                   Critical Escalation
+                  <ContextualHelp
+                    label="Critical Escalation"
+                    description="When a stage is this many days past its deadline, the Leads list highlights it as critically overdue."
+                  />
                 </div>
                 <Badge
                   variant="outline"

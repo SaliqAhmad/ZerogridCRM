@@ -29,6 +29,12 @@ export const NAV: NavItem[] = [
   { to: "/customers", label: "Customers", icon: Users2 },
   { to: "/chat", label: "Chat", icon: MessagesSquare },
   { to: "/team", label: "Team", icon: Users, permission: "team.view" },
-  { to: "/api-keys", label: "API Keys", icon: KeyRound, permission: "api_keys.manage" },
+  {
+    to: "/api-keys",
+    label: "API Keys",
+    icon: KeyRound,
+    permission: "api_keys.manage",
+    adminOnly: true,
+  },
   { to: "/settings", label: "Settings", icon: Settings, permission: "settings.view" },
 ];

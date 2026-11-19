@@ -1,3 +1,4 @@
+import { ContextualHelp } from "@/components/app/contextual-help";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
@@ -282,7 +283,13 @@ function CreateRoleDialog({
 
           <div className="space-y-3 pt-2">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <Label className="text-sm font-semibold">Module Permissions</Label>
+              <div className="flex items-center gap-1">
+                <Label className="text-sm font-semibold">Module Permissions</Label>
+                <ContextualHelp
+                  label="Module Permissions"
+                  description="These choices control which parts of the CRM people with this role can use and what they can do there."
+                />
+              </div>
               <span className="text-xs text-muted-foreground">
                 {selectedPermissions.length} permissions selected
               </span>
@@ -479,7 +486,13 @@ function EditRoleDialog({
 
           <div className="space-y-3 pt-2">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <Label className="text-sm font-semibold">Configured Permissions</Label>
+              <div className="flex items-center gap-1">
+                <Label className="text-sm font-semibold">Configured Permissions</Label>
+                <ContextualHelp
+                  label="Configured Permissions"
+                  description="Saving changes updates access for everyone who has this role."
+                />
+              </div>
               <span className="text-xs text-muted-foreground">
                 {selectedPermissions.length} enabled
               </span>

@@ -4,18 +4,25 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   ArrowLeft,
+  CheckCircle2,
   ChevronRight,
   Headset,
   LockKeyhole,
   MessageSquare,
-  Minus,
   Plus,
+  Search,
   Send,
+  X,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { cn } from "@/lib/utils";
 import { supportOpenEvent } from "@/lib/support-navigation";
 import { readSupport, writeSupport } from "@/lib/support.functions";
+import {
+  getSupportUnread,
+  markWorkspaceNotificationsRead,
+} from "@/lib/workspace-notifications.functions";
+import { countLabel } from "@/lib/count-label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -43,12 +50,38 @@ const inboxView: SupportView = {
   before: undefined,
 };
 
-export function SupportChat({ orgId, userId }: { orgId: string; userId: string }) {
+export function SupportChat({
+  orgId,
+  userId,
+  panelHost,
+}: {
+  orgId: string;
+  userId: string;
+  panelHost: HTMLDivElement | null;
+}) {
   const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const [docked, setDocked] = useState(false);
   const [view, setView] = useState(inboxView);
+  const fetchUnread = useServerFn(getSupportUnread);
+  const unreadQuery = useQuery({
+    queryKey: ["workspace-notifications", orgId, userId, "support-unread"],
+    queryFn: () => fetchUnread({ data: { orgId } }),
+    refetchInterval: 30_000,
+    retry: false,
+  });
+  const unread = unreadQuery.data?.unread ?? 0;
+  const launcherLabel = unread
+    ? `Support, ${unread} unread ${countLabel(unread, "conversation")}`
+    : "Support";
   const updateView = (changes: Partial<SupportView>) =>
     setView((current) => ({ ...current, ...changes }));
+  useEffect(() => {
+    const viewport = window.matchMedia("(min-width: 1024px)");
+    const updatePlacement = () => setDocked(viewport.matches);
+    updatePlacement();
+    viewport.addEventListener("change", updatePlacement);
+    return () => viewport.removeEventListener("change", updatePlacement);
+  }, []);
   useEffect(() => {
     const openThread = (event: Event) => {
       const detail = (event as CustomEvent<{ orgId: string; threadId: string }>).detail;
@@ -64,61 +97,65 @@ export function SupportChat({ orgId, userId }: { orgId: string; userId: string }
     return () => window.removeEventListener(supportOpenEvent, openThread);
   }, [orgId]);
   return (
-    <Dialog modal={false} open={open} onOpenChange={setOpen}>
+    <Dialog modal={!docked} open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button
-          ref={trigger}
           type="button"
-          variant={open ? "outline" : "default"}
-          title={open ? "Minimize Support" : "Open private support"}
-          className="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 size-11 rounded-full p-0 shadow-md md:w-auto md:px-4"
+          variant="outline"
+          aria-label={launcherLabel}
+          title={launcherLabel}
+          className="relative size-11 shrink-0 border-primary/15 bg-brand-soft p-0 text-foreground shadow-none hover:bg-brand-soft/75 lg:w-auto lg:px-3"
         >
-          {open ? <Minus aria-hidden="true" /> : <Headset aria-hidden="true" />}
-          <span className="sr-only md:not-sr-only">Support</span>
+          <Headset aria-hidden="true" />
+          <span className="sr-only lg:not-sr-only">Support</span>
+          {unread > 0 && (
+            <span
+              aria-hidden="true"
+              className="absolute -top-1 -right-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-card bg-destructive px-0.5 text-[10px] leading-none font-semibold text-white tabular-nums"
+            >
+              {unread > 99 ? "99+" : unread}
+            </span>
+          )}
         </Button>
       </DialogTrigger>
-      <DialogPrimitive.Portal
-        container={trigger.current?.closest(".workspace-light") as HTMLElement | null}
-      >
-        <DialogPrimitive.Content
-          onInteractOutside={(event) => event.preventDefault()}
-          className={cn(
-            "fixed right-4 bottom-[calc(max(1rem,env(safe-area-inset-bottom))+3.5rem)] z-40 flex max-h-[calc(100dvh-9rem)] w-[min(26rem,calc(100vw-2rem))] min-h-0 origin-bottom-right flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-xl sm:max-h-[calc(100dvh-6rem)]",
-            "motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=open]:slide-in-from-bottom-2 motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0 motion-safe:data-[state=closed]:slide-out-to-bottom-2 motion-safe:duration-150",
-            view.selected || view.creating ? "h-[35rem]" : "h-[23rem]",
-          )}
-        >
-          <DialogHeader className="relative shrink-0 flex-row items-center gap-3 space-y-0 border-b bg-muted/45 px-4 py-3 pr-14">
-            <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
-              <Headset className="size-5" aria-hidden="true" />
-            </span>
-            <div className="space-y-1">
-              <DialogTitle>Support</DialogTitle>
-              <DialogDescription className="flex items-center gap-1.5 text-xs">
-                <LockKeyhole className="size-3" aria-hidden="true" /> Private workspace support
-              </DialogDescription>
-            </div>
-            <DialogPrimitive.Close asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="absolute top-2 right-2"
-                aria-label="Minimize Support"
-              >
-                <Minus aria-hidden="true" />
-              </Button>
-            </DialogPrimitive.Close>
-          </DialogHeader>
-          <SupportInbox
-            orgId={orgId}
-            userId={userId}
-            open={open}
-            view={view}
-            updateView={updateView}
-          />
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
+      {panelHost && (
+        <DialogPrimitive.Portal container={panelHost}>
+          <DialogPrimitive.Content
+            onInteractOutside={(event) => event.preventDefault()}
+            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-card text-card-foreground outline-none"
+          >
+            <DialogHeader className="relative shrink-0 flex-row items-center gap-2.5 space-y-0 border-b bg-muted/30 px-3 py-2.5 pr-14">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-foreground">
+                <Headset className="size-4" aria-hidden="true" />
+              </span>
+              <div className="space-y-1">
+                <DialogTitle>Support</DialogTitle>
+                <DialogDescription className="flex items-center gap-1 text-xs">
+                  <LockKeyhole className="size-3" aria-hidden="true" /> Private workspace support
+                </DialogDescription>
+              </div>
+              <DialogPrimitive.Close asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="absolute top-2 right-2 border border-border bg-card"
+                  aria-label="Close Support"
+                >
+                  <X aria-hidden="true" />
+                </Button>
+              </DialogPrimitive.Close>
+            </DialogHeader>
+            <SupportInbox
+              orgId={orgId}
+              userId={userId}
+              open={open}
+              view={view}
+              updateView={updateView}
+            />
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      )}
     </Dialog>
   );
 }
@@ -139,9 +176,14 @@ function SupportInbox({
   const { selected, creating, subject, body, before } = view;
   const read = useServerFn(readSupport);
   const write = useServerFn(writeSupport);
+  const markRead = useServerFn(markWorkspaceNotificationsRead);
   const cache = useQueryClient();
   const messageList = useRef<HTMLOListElement>(null);
   const pinnedToLatest = useRef(true);
+  const [filter, setFilter] = useState<"all" | "open" | "resolved" | null>(null);
+  const [search, setSearch] = useState("");
+  const subjectInput = useRef<HTMLInputElement>(null);
+  const threadHeading = useRef<HTMLHeadingElement>(null);
   const query = useQuery({
     enabled: open,
     queryKey: ["support", orgId, userId, selected, before],
@@ -169,9 +211,30 @@ function SupportInbox({
       void cache.invalidateQueries({ queryKey: ["support", orgId, userId] });
     },
   });
+  const { mutate: acknowledgeUpdate } = useMutation({
+    mutationFn: ({ id, through }: { id: string; through: string }) =>
+      markRead({ data: { orgId, through, item: { kind: "support", id } } }),
+    onSuccess: () => {
+      void cache.invalidateQueries({ queryKey: ["workspace-notifications", orgId, userId] });
+    },
+  });
   const data = query.data;
   const thread = data?.threads.find(({ id }) => id === selected);
   const agent = data?.agentIds.includes(userId);
+  const sending =
+    mutation.isPending && (mutation.variables === "create" || mutation.variables === "reply");
+  const activeFilter = filter ?? (agent ? "open" : "all");
+  const threads = data?.threads ?? [];
+  const needle = search.trim().toLowerCase();
+  const visibleThreads = threads.filter((item) => {
+    const status = item.resolved_at ? "resolved" : "open";
+    return (
+      (activeFilter === "all" || status === activeFilter) &&
+      (!needle ||
+        item.subject.toLowerCase().includes(needle) ||
+        (agent && (data?.people[item.requester_id] ?? "").toLowerCase().includes(needle)))
+    );
+  });
   const lastMessage = data?.messages.at(-1)?.id;
   useLayoutEffect(() => {
     pinnedToLatest.current = true;
@@ -179,7 +242,20 @@ function SupportInbox({
   useLayoutEffect(() => {
     const list = messageList.current;
     if (list && pinnedToLatest.current) list.scrollTop = before ? 0 : list.scrollHeight;
-  }, [before, selected, lastMessage]);
+  }, [before, selected, lastMessage, thread?.resolved_at]);
+  useEffect(() => {
+    if (creating) subjectInput.current?.focus();
+  }, [creating]);
+  const threadId = thread?.id;
+  const unreadThrough = data?.unreadThrough;
+  useEffect(() => {
+    if (open && !before && threadId && unreadThrough) {
+      acknowledgeUpdate({ id: threadId, through: unreadThrough });
+    }
+  }, [acknowledgeUpdate, before, open, threadId, unreadThrough]);
+  useEffect(() => {
+    if (threadId) threadHeading.current?.focus();
+  }, [threadId]);
   const back = () => {
     mutation.reset();
     updateView(inboxView);
@@ -187,24 +263,24 @@ function SupportInbox({
   if (data?.unavailable)
     return (
       <p className="p-4 text-sm text-muted-foreground">
-        Support is unavailable until migration 0033 is applied.
+        Support is unavailable in this workspace. Contact your workspace administrator for help.
       </p>
     );
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain p-4">
+    <div className="flex min-h-0 flex-1 flex-col">
       {(creating || selected) && (
         <Button
           variant="ghost"
           size="sm"
-          className="self-start"
+          className="mx-3 mt-2 min-h-9 shrink-0 self-start"
           disabled={mutation.isPending}
           onClick={back}
         >
-          <ArrowLeft aria-hidden="true" /> Conversations
+          <ArrowLeft aria-hidden="true" /> {agent ? "Support inbox" : "Conversations"}
         </Button>
       )}
       {(query.isPending || query.isError) && !creating && (
-        <div role="status" className="text-sm text-muted-foreground">
+        <div role="status" className="px-4 py-3 text-sm text-muted-foreground">
           {query.isError ? (
             <>
               Could not load Support.{" "}
@@ -221,18 +297,75 @@ function SupportInbox({
       )}
       {!selected && !creating && (
         <>
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-medium">{agent ? "Support inbox" : "Your conversations"}</h3>
-            <Button size="sm" disabled={!data} onClick={() => updateView({ creating: true })}>
-              <Plus aria-hidden="true" /> New conversation
-            </Button>
-          </div>
-          <ul className="space-y-2">
-            {(data?.threads ?? []).map((item) => (
+          {data && (
+            <div className="shrink-0 space-y-3 border-b px-3 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold">
+                  {agent ? "Support inbox" : "Your conversations"}
+                </h3>
+                <Button
+                  size="sm"
+                  className="min-h-11"
+                  onClick={() => updateView({ creating: true })}
+                >
+                  <Plus aria-hidden="true" /> New request
+                </Button>
+              </div>
+              {threads.length > 0 && (
+                <>
+                  <div className="relative">
+                    <Search
+                      className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <Input
+                      type="search"
+                      aria-label="Search support conversations"
+                      placeholder={agent ? "Search requests or people" : "Search conversations"}
+                      className="min-h-11 pl-9"
+                      value={search}
+                      onChange={(event) => setSearch(event.target.value)}
+                    />
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Conversation status"
+                    className="grid grid-cols-3 gap-1 rounded-lg bg-muted/50 p-1"
+                  >
+                    {(["all", "open", "resolved"] as const).map((option) => (
+                      <Button
+                        key={option}
+                        type="button"
+                        size="sm"
+                        variant={activeFilter === option ? "outline" : "ghost"}
+                        className="min-h-10 px-1.5 capitalize"
+                        aria-pressed={activeFilter === option}
+                        onClick={() => setFilter(option)}
+                      >
+                        {option === "all" ? "All" : option === "open" ? "Open" : "Resolved"}
+                        <span className="tabular-nums text-muted-foreground">
+                          {option === "all"
+                            ? threads.length
+                            : threads.filter(
+                                (item) => Boolean(item.resolved_at) === (option === "resolved"),
+                              ).length}
+                        </span>
+                      </Button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          <ul
+            className="min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain"
+            aria-label="Support conversations"
+          >
+            {visibleThreads.map((item) => (
               <li key={item.id}>
                 <button
                   type="button"
-                  className="flex w-full items-center gap-3 rounded-xl border p-3 text-left text-sm hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex min-h-14 w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                   onClick={() => {
                     pinnedToLatest.current = true;
                     updateView({ selected: item.id });
@@ -243,9 +376,13 @@ function SupportInbox({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block break-words font-medium">{item.subject}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      {agent ? (data?.people[item.requester_id] ?? "CRM member") : null}
-                    </span>
+                    {agent && (
+                      <span className="block break-words text-xs text-muted-foreground">
+                        {item.requester_id === userId
+                          ? "Your request"
+                          : (data?.people[item.requester_id] ?? "CRM member")}
+                      </span>
+                    )}
                   </span>
                   <span
                     className={cn(
@@ -264,58 +401,93 @@ function SupportInbox({
                 </button>
               </li>
             ))}
-            {data && !data.threads.length && (
-              <li className="grid justify-items-center gap-2 rounded-xl border border-dashed py-8 text-sm text-muted-foreground">
-                <MessageSquare className="size-6" aria-hidden="true" /> No support conversations
-                yet.
+            {data && !visibleThreads.length && (
+              <li className="grid justify-items-center gap-2 px-4 py-8 text-center text-sm text-muted-foreground">
+                <MessageSquare className="size-6" aria-hidden="true" />
+                {!threads.length
+                  ? agent
+                    ? "No requests in your inbox yet."
+                    : "No conversations yet. Start a request when you need help."
+                  : needle
+                    ? "No conversations match your search."
+                    : `No ${activeFilter} conversations.`}
               </li>
             )}
           </ul>
         </>
       )}
       {selected && data && !thread && (
-        <p role="status" className="text-sm">
+        <p role="status" className="px-4 py-3 text-sm">
           This conversation is no longer available.
         </p>
       )}
       {thread && data && (
         <>
-          <h3 className="break-words font-semibold">{thread.subject}</h3>
-          {thread.delete_after && (
-            <p className="text-xs text-muted-foreground">
-              Resolved · Deletes {new Date(thread.delete_after).toLocaleString()}.
-            </p>
-          )}
-          <div className="flex gap-2">
-            {data.hasOlder && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  pinnedToLatest.current = true;
-                  updateView({ before: data.messages[0]?.id });
-                }}
-              >
-                Older messages
-              </Button>
-            )}
-            {before && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  pinnedToLatest.current = true;
-                  updateView({ before: undefined });
-                }}
-              >
-                Latest messages
-              </Button>
-            )}
+          <div className="shrink-0 space-y-2 border-b px-4 pt-1 pb-2">
+            <h3
+              ref={threadHeading}
+              tabIndex={-1}
+              className="break-words text-sm font-semibold focus-visible:outline-none"
+            >
+              {thread.subject}
+            </h3>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+              {!thread.resolved_at && (
+                <span className="rounded-full bg-brand-soft px-2 py-0.5 font-medium text-foreground">
+                  Open
+                </span>
+              )}
+              {agent && thread.requester_id !== userId && (
+                <span>{data.people[thread.requester_id] ?? "CRM member"}</span>
+              )}
+              {agent && thread.requester_id !== userId && !thread.resolved_at && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="min-h-10"
+                  disabled={mutation.isPending}
+                  onClick={() => mutation.mutate("resolve")}
+                >
+                  {mutation.isPending && mutation.variables === "resolve"
+                    ? "Resolving…"
+                    : "Mark resolved"}
+                </Button>
+              )}
+            </div>
           </div>
+          {(data.hasOlder || before) && (
+            <div className="flex shrink-0 gap-2 border-b px-3 py-1">
+              {data.hasOlder && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    pinnedToLatest.current = true;
+                    updateView({ before: data.messages[0]?.id });
+                  }}
+                >
+                  Older messages
+                </Button>
+              )}
+              {before && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    pinnedToLatest.current = true;
+                    updateView({ before: undefined });
+                  }}
+                >
+                  Latest messages
+                </Button>
+              )}
+            </div>
+          )}
           <ol
             ref={messageList}
-            className="min-h-24 flex-1 space-y-3 overflow-y-auto rounded-xl bg-muted/45 p-3"
+            className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-muted/20 p-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
             aria-label="Conversation messages"
+            tabIndex={0}
             onScroll={(event) => {
               const list = event.currentTarget;
               pinnedToLatest.current = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
@@ -349,32 +521,47 @@ function SupportInbox({
                 </p>
               </li>
             ))}
+            {thread.resolved_at && !before && (
+              <li className="mt-4 space-y-2 border-t border-border pt-3 text-center">
+                <div className="flex items-center justify-center gap-1.5 text-xs font-semibold">
+                  <CheckCircle2
+                    className="size-4 text-emerald-700 dark:text-emerald-300"
+                    aria-hidden="true"
+                  />
+                  Conversation resolved
+                </div>
+                {thread.delete_after && (
+                  <p className="text-xs text-muted-foreground">
+                    Available until {new Date(thread.delete_after).toLocaleString()}
+                  </p>
+                )}
+                {thread.requester_id === userId && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-10"
+                    disabled={mutation.isPending}
+                    onClick={() => mutation.mutate("reopen")}
+                  >
+                    {mutation.isPending && mutation.variables === "reopen"
+                      ? "Reopening…"
+                      : "Reopen conversation"}
+                  </Button>
+                )}
+              </li>
+            )}
           </ol>
-          {agent && thread.requester_id !== userId && !thread.resolved_at && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={mutation.isPending}
-              onClick={() => mutation.mutate("resolve")}
-            >
-              Mark resolved
-            </Button>
-          )}
-          {thread.requester_id === userId && thread.resolved_at && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={mutation.isPending}
-              onClick={() => mutation.mutate("reopen")}
-            >
-              Reopen conversation
-            </Button>
-          )}
         </>
       )}
       {(creating || (thread && !thread.resolved_at && !before)) && (
         <form
-          className="space-y-2 border-t pt-3"
+          className={cn(
+            "space-y-2 px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]",
+            creating
+              ? "min-h-0 flex-1 overflow-y-auto"
+              : "grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 border-t bg-card",
+          )}
           onSubmit={(event) => {
             event.preventDefault();
             if (!mutation.isPending && body.trim() && (!creating || subject.trim()))
@@ -382,34 +569,44 @@ function SupportInbox({
           }}
         >
           {creating && (
-            <Input
-              aria-label="Subject"
-              placeholder="Subject"
-              maxLength={120}
-              value={subject}
-              onChange={(event) => updateView({ subject: event.target.value })}
-            />
+            <>
+              <h3 className="text-sm font-semibold">New support request</h3>
+              <label className="block space-y-1 text-xs font-medium">
+                <span>Subject</span>
+                <Input
+                  ref={subjectInput}
+                  placeholder="Summarize the issue"
+                  maxLength={120}
+                  value={subject}
+                  onChange={(event) => updateView({ subject: event.target.value })}
+                />
+              </label>
+            </>
           )}
           <Textarea
             aria-label="Support message"
-            placeholder={creating ? "What do you need help with?" : "Write a reply"}
+            placeholder={creating ? "What happened, and where in the CRM?" : "Write a reply"}
             maxLength={4000}
-            rows={3}
+            rows={creating ? 5 : 2}
+            className={cn("resize-none", !creating && "min-h-12")}
             value={body}
             onChange={(event) => updateView({ body: event.target.value })}
           />
           <Button
-            className="ml-auto flex"
-            size="sm"
+            type="submit"
+            className={creating ? "ml-auto flex min-h-11" : "mb-2 min-h-11 min-w-11"}
+            size={creating ? "sm" : "icon"}
+            aria-label={creating ? undefined : sending ? "Sending reply" : "Send reply"}
+            title={creating ? undefined : "Send reply"}
             disabled={mutation.isPending || !body.trim() || (creating && !subject.trim())}
           >
-            {mutation.isPending ? <LoadingSpinner /> : <Send aria-hidden="true" />}
-            {mutation.isPending ? "Sending…" : "Send message"}
+            {sending ? <LoadingSpinner /> : <Send aria-hidden="true" />}
+            {creating && (sending ? "Sending…" : "Send request")}
           </Button>
         </form>
       )}
       {mutation.isError && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="shrink-0 px-3 pb-2 text-sm text-destructive">
           {mutation.error.message}
         </p>
       )}

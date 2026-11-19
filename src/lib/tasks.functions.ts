@@ -113,6 +113,7 @@ export const listMyTasks = createServerFn({ method: "GET" })
         orgId: crmUuid(),
         scope: z.enum(["mine", "team"]).default("mine"),
         today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        taskId: crmUuid().optional(),
       })
       .parse(input),
   )
@@ -123,7 +124,7 @@ export const listMyTasks = createServerFn({ method: "GET" })
     }): Promise<{ overdue: Task[]; today: Task[]; upcoming: Task[]; unavailable: boolean }> => {
       const { supabase, userId } = context;
       await requireOrgMembership(supabase, userId, data.orgId);
-      const load = (multi: boolean) => {
+      const load = (multi: boolean, taskId?: string) => {
         let q = supabase
           .from("lead_tasks")
           .select(multi ? MULTI_COLUMNS : TASK_COLUMNS)
@@ -133,7 +134,7 @@ export const listMyTasks = createServerFn({ method: "GET" })
           .limit(200);
         if (data.scope === "mine")
           q = multi ? q.contains("assignee_ids", [userId]) : q.eq("assigned_to", userId);
-        return q;
+        return taskId ? q.eq("id", taskId) : q;
       };
       let result = await load(true);
       if (missingTaskAssignees(result.error)) result = await load(false);
@@ -144,6 +145,12 @@ export const listMyTasks = createServerFn({ method: "GET" })
         throw new Error("Could not load tasks");
       }
       const tasks = ((rows ?? []) as unknown as Record<string, unknown>[]).map(mapTask);
+      if (data.taskId && !tasks.some(({ id }) => id === data.taskId)) {
+        let target = await load(true, data.taskId);
+        if (missingTaskAssignees(target.error)) target = await load(false, data.taskId);
+        if (target.error) throw new Error("Could not load the linked task");
+        tasks.push(...(target.data as unknown as Record<string, unknown>[]).map(mapTask));
+      }
       if (data.scope === "mine" && tasks.length) {
         const { data: notices } = await supabase
           .from("task_assignment_notifications")

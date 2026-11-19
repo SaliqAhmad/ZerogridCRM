@@ -11,7 +11,7 @@ import { createLead, getNewLeadProperty } from "@/lib/leads.functions";
 import { getWorkflowSettings } from "@/lib/workflow.functions";
 import { ParcelAddressSearch } from "./parcel-address-search";
 import type { AddressSuggestion } from "@/lib/parcels";
-import { listMembers, type Member } from "@/lib/team.functions";
+import { listAssignableMembers, type AssignableMember } from "@/lib/team.functions";
 import { assignableMembers } from "@/lib/assignable-members";
 import { manualLeadInputSchema, type ManualLeadInput } from "@/lib/schemas";
 import { Button } from "@/components/ui/button";
@@ -72,11 +72,11 @@ export function StatusBadge({
   );
 }
 
-/** Team members of the org, shared cache with the Team page. */
+/** Active identities for lead owners and task assignees. */
 export function useOrgMembers(orgId: string, enabled = true) {
-  const fetchMembers = useServerFn(listMembers);
+  const fetchMembers = useServerFn(listAssignableMembers);
   return useQuery({
-    queryKey: ["members", orgId],
+    queryKey: ["members", orgId, "assignable"],
     enabled,
     queryFn: () => fetchMembers({ data: { orgId } }),
     select: (members) => assignableMembers(members),
@@ -84,7 +84,7 @@ export function useOrgMembers(orgId: string, enabled = true) {
   });
 }
 
-export function memberName(members: Member[] | undefined, userId: string | null) {
+export function memberName(members: AssignableMember[] | undefined, userId: string | null) {
   if (!userId) return null;
   const m = members?.find((x) => x.user_id === userId);
   return m ? (m.full_name ?? m.email) : "Former member";

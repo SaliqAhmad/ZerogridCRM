@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
@@ -11,6 +11,7 @@ import { useWorkspace, PageHeader, EmptyState, ListSkeleton } from "@/components
 import { TaskRow, TASKS_UNAVAILABLE, todayLocal } from "@/components/app/tasks-ui";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { crmUuid } from "@/lib/validation";
 
 export const Route = createFileRoute("/_authenticated/tasks")({
   head: () => ({
@@ -34,9 +35,11 @@ function TasksPage() {
   const markRead = useServerFn(markTaskAssignmentsRead);
   const queryClient = useQueryClient();
   const today = todayLocal();
+  const hash = useLocation({ select: (location) => location.hash });
+  const taskId = hash.startsWith("task-") ? crmUuid().safeParse(hash.slice(5)).data : undefined;
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["tasks", activeOrg.org_id, scope, today],
-    queryFn: () => fetchTasks({ data: { orgId: activeOrg.org_id, scope, today } }),
+    queryKey: ["tasks", activeOrg.org_id, scope, today, taskId],
+    queryFn: () => fetchTasks({ data: { orgId: activeOrg.org_id, scope, today, taskId } }),
     staleTime: 60_000,
     refetchInterval: 30_000,
   });

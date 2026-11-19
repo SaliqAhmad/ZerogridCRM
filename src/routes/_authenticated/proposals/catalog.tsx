@@ -1,3 +1,4 @@
+import { ContextualHelp } from "@/components/app/contextual-help";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -486,9 +487,15 @@ function ProposalCatalogPage() {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="space-y-1.5">
-                    <Label htmlFor="margin-pct" className="text-xs font-semibold">
-                      Global Target Gross Margin (%)
-                    </Label>
+                    <div className="flex items-center gap-1">
+                      <Label htmlFor="margin-pct" className="text-xs font-semibold">
+                        Global Target Gross Margin (%)
+                      </Label>
+                      <ContextualHelp
+                        label="Global Target Gross Margin"
+                        description="This sets how much of the equipment selling price should remain after paying the wholesale cost."
+                      />
+                    </div>
                     <Input
                       id="margin-pct"
                       type="number"

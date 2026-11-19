@@ -22,7 +22,12 @@ export const listRoles = createServerFn({ method: "GET" })
   .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
   .handler(async ({ data, context }): Promise<RoleWithCount[]> => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
+    const access = await requireOrgMembership(supabase, userId, data.orgId);
+    if (
+      !access.permissions.includes("team.view") &&
+      !access.permissions.includes("settings.manage_roles")
+    )
+      throw new Error("Permission to view team roles is required.");
 
     const [config, { data: members }] = await Promise.all([
       getOrgAccessConfig(supabase, data.orgId),

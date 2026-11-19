@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { ContextualHelp } from "@/components/app/contextual-help";
 import { CircleHelp, CircleCheck, CircleX, Users, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -43,6 +44,10 @@ export function IncomeQualification({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/30 px-5 py-4">
         <h3 className="flex items-center gap-2 font-semibold">
           <Users className="size-4" /> Income & ZIP screening
+          <ContextualHelp
+            label="Income & ZIP screening"
+            description="The property location and number of people in the household help find the relevant income range. Use it as a reference before confirming eligibility."
+          />
         </h3>
         <span
           className={`inline-flex max-w-full items-start gap-1.5 rounded-xl sm:rounded-full border px-2.5 py-1 text-xs font-medium ${covered ? "border-sky-600/25 bg-sky-500/10 text-sky-900 dark:text-sky-200" : unavailable ? "border-border bg-muted text-muted-foreground" : "border-amber-600/25 bg-amber-500/10 text-amber-900 dark:text-amber-200"}`}

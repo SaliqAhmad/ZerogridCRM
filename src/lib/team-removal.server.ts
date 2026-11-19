@@ -1,6 +1,75 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isInvitationSchemaMissing } from "./invitations.server";
 import { removeOrgMemberAccess } from "./roles.server";
+import { z } from "zod";
+
+const removalPreviewSchema = z.object({
+  leadCount: z.number().int().nonnegative(),
+  preleadCount: z.number().int().nonnegative(),
+  taskCount: z.number().int().nonnegative(),
+  openTaskCount: z.number().int().nonnegative(),
+  revision: z.string().regex(/^[a-f0-9]{32}$/),
+  leads: z.array(
+    z.object({
+      id: z.string().uuid(),
+      name: z.string(),
+      isPrelead: z.boolean(),
+      archived: z.boolean(),
+    }),
+  ),
+  tasks: z.array(
+    z.object({ id: z.string().uuid(), title: z.string(), status: z.enum(["open", "done"]) }),
+  ),
+  replacements: z.array(z.object({ userId: z.string().uuid(), name: z.string() })),
+});
+export type MemberRemovalPreview = z.infer<typeof removalPreviewSchema>;
+
+function checkRemovalError(error: { code?: string; message?: string } | null) {
+  if (!error) return;
+  if (isInvitationSchemaMissing(error)) {
+    throw new Error("Member removal is unavailable until migration 0043 is applied.");
+  }
+  if (["42501", "23514", "40001", "P0001"].includes(error.code ?? "") && error.message) {
+    throw new Error(error.message);
+  }
+  throw new Error("Could not confirm member removal. Refresh Team before trying again.");
+}
+
+export async function previewMemberRemoval(
+  admin: SupabaseClient,
+  orgId: string,
+  actorId: string,
+  targetId: string,
+): Promise<MemberRemovalPreview> {
+  const { data, error } = await admin.rpc("member_removal_impact", {
+    p_org: orgId,
+    p_actor: actorId,
+    p_target: targetId,
+  });
+  checkRemovalError(error);
+  const parsed = removalPreviewSchema.safeParse(data);
+  if (!parsed.success)
+    throw new Error("Could not load the member removal preview. Refresh and try again.");
+  return parsed.data;
+}
+
+export async function transferAndRemoveMember(
+  admin: SupabaseClient,
+  orgId: string,
+  actorId: string,
+  targetId: string,
+  revision: string,
+  replacementId?: string,
+): Promise<void> {
+  const { error } = await admin.rpc("remove_workspace_member", {
+    p_org: orgId,
+    p_actor: actorId,
+    p_target: targetId,
+    p_replacement: replacementId ?? null,
+    p_revision: revision,
+  });
+  checkRemovalError(error);
+}
 
 /** Call only after the caller's organization permission has been checked. */
 export async function removeOrganizationMember(

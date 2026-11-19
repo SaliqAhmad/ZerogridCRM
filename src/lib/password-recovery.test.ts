@@ -1,7 +1,33 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { saveAndVerifyPassword } from "./password-recovery";
+import { requestPasswordRecovery, saveAndVerifyPassword } from "./password-recovery";
 
 const account = { id: "restored-account", email: "account@example.com" };
+
+it("requests recovery for the invited email using the configured reset destination", async () => {
+  const resetPasswordForEmail = vi.fn().mockResolvedValue({ error: null });
+  await requestPasswordRecovery(
+    { resetPasswordForEmail } as unknown as Parameters<typeof requestPasswordRecovery>[0],
+    account.email,
+    "https://crm.example/auth/reset-password",
+  );
+  expect(resetPasswordForEmail).toHaveBeenCalledWith(account.email, {
+    redirectTo: "https://crm.example/auth/reset-password",
+  });
+});
+
+it.each([
+  [{ status: 429, message: "Limited" }, /Too many requests/],
+  [{ status: 500, message: "SMTP unavailable" }, /could not request a password reset/],
+])("does not claim a reset was sent after an Auth failure", async (error, message) => {
+  const resetPasswordForEmail = vi.fn().mockResolvedValue({ error });
+  await expect(
+    requestPasswordRecovery(
+      { resetPasswordForEmail } as unknown as Parameters<typeof requestPasswordRecovery>[0],
+      account.email,
+      "https://crm.example/auth/reset-password",
+    ),
+  ).rejects.toThrow(message);
+});
 const updateUser = vi.fn();
 const signInWithPassword = vi.fn();
 const signOut = vi.fn();

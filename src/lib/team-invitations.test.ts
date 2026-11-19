@@ -1,6 +1,19 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { inviteMember, resendInvite, removeMember, revokeInvite } from "./team.functions";
-import { removeOrganizationMember, revokeOrganizationInvitation } from "./team-removal.server";
+import {
+  inviteMember,
+  resendInvite,
+  removeMember,
+  revokeInvite,
+  listMembers,
+  listAssignableMembers,
+  updateMemberRole,
+} from "./team.functions";
+import { workspaceCoowners } from "./coownership.server";
+import {
+  removeOrganizationMember,
+  revokeOrganizationInvitation,
+  transferAndRemoveMember,
+} from "./team-removal.server";
 import { requireOrgMembership } from "./org.server";
 import { getOrgAccessConfig, getUserRoleAndPermissions } from "./roles.server";
 import { createOrganizationInvitation, rotateManualInvitation } from "./invitations.server";
@@ -39,14 +52,18 @@ vi.mock("@tanstack/react-start", () => ({
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
 vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
+vi.mock("./coownership.server", () => ({ workspaceCoowners: vi.fn() }));
 vi.mock("./roles.server", () => ({
   getOrgAccessConfig: vi.fn(),
   getUserRoleAndPermissions: vi.fn(),
   saveOrgAccessConfig: vi.fn(),
+  memberPermissions: (_config: unknown, role: { permissions: string[] }) => role.permissions,
 }));
 vi.mock("./team-removal.server", () => ({
   removeOrganizationMember: vi.fn(),
   revokeOrganizationInvitation: vi.fn(),
+  previewMemberRemoval: vi.fn(),
+  transferAndRemoveMember: vi.fn(),
 }));
 vi.mock("./invitations.server", () => ({
   createOrganizationInvitation: vi.fn(),
@@ -74,6 +91,7 @@ const adminClient = { marker: "server-only-client" };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(workspaceCoowners).mockResolvedValue({ available: false, userIds: [] });
   vi.mocked(requireOrgMembership).mockResolvedValue({
     orgId,
     role: "sales",
@@ -97,6 +115,74 @@ beforeEach(() => {
   );
   vi.mocked(createOrganizationInvitation).mockResolvedValue(safeDelivery);
   vi.mocked(rotateManualInvitation).mockResolvedValue(safeDelivery);
+});
+
+it("protects a Super Admin from another Super Admin changing their role", async () => {
+  const roleDef = DEFAULT_ROLES.find((role) => role.id === "super_admin")!;
+  vi.mocked(requireOrgMembership).mockResolvedValue({
+    orgId,
+    role: "admin",
+    customRoleId: "super_admin",
+    roleDef,
+    permissions: roleDef.permissions,
+    userId: "caller",
+  });
+  vi.mocked(getUserRoleAndPermissions).mockResolvedValue({
+    roleId: "super_admin",
+    baseRole: "admin",
+    roleDef,
+    permissions: roleDef.permissions,
+  });
+  vi.mocked(workspaceCoowners).mockResolvedValue({ available: true, userIds: [memberUserId] });
+  await expect(
+    (updateMemberRole as unknown as TestHandler)({
+      data: { orgId, memberUserId, role: "admin" },
+      context: { supabase: {}, userId: "caller" },
+    }),
+  ).rejects.toThrow("This Super Admin’s role is protected.");
+});
+
+it("requires Team visibility before reading management details", async () => {
+  vi.mocked(requireOrgMembership).mockRejectedValue(
+    new Error("Missing required permission: team.view"),
+  );
+  const list = listMembers as unknown as TestHandler;
+  await expect(
+    list({ data: { orgId }, context: { supabase: {}, userId: "sales" } }),
+  ).rejects.toThrow("team.view");
+  expect(requireOrgMembership).toHaveBeenCalledWith({}, "sales", orgId, "team.view");
+  expect(getSupabaseAdmin).not.toHaveBeenCalled();
+});
+
+it("keeps active assignee lookup available without Team management access", async () => {
+  const query = {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    not: vi.fn().mockResolvedValue({
+      data: [{ user_id: memberUserId, role: "sales", joined_at: "2026-11-01" }],
+      error: null,
+    }),
+    in: vi.fn().mockResolvedValue({
+      data: [
+        {
+          id: memberUserId,
+          full_name: "Salesperson",
+          email: "sales@example.com",
+          avatar_url: null,
+        },
+      ],
+      error: null,
+    }),
+  };
+  const supabase = { from: vi.fn().mockReturnValue(query) };
+  const list = listAssignableMembers as unknown as TestHandler;
+  const result = await list({ data: { orgId }, context: { supabase, userId: "sales" } });
+  expect(requireOrgMembership).toHaveBeenCalledWith(supabase, "sales", orgId);
+  expect(query.not).toHaveBeenCalledWith("joined_at", "is", null);
+  expect(result).toEqual([
+    expect.objectContaining({ user_id: memberUserId, full_name: "Salesperson", status: "active" }),
+  ]);
+  expect(result).toEqual([expect.not.objectContaining({ is_owner: expect.anything() })]);
 });
 
 it("public inspection reveals only recipient details and no authorization/credential data", async () => {
@@ -214,17 +300,30 @@ it("legacy pending invitations produce a manual link after checking membership s
 it("checks role-management permission before performing service-role member removal", async () => {
   const remove = removeMember as unknown as TestHandler;
   expect(
-    await remove({ data: { orgId, memberUserId }, context: { supabase: {}, userId: "caller" } }),
+    await remove({
+      data: { orgId, memberUserId, revision: "a".repeat(32) },
+      context: { supabase: {}, userId: "caller" },
+    }),
   ).toEqual({ ok: true });
   expect(requireOrgMembership).toHaveBeenCalledWith({}, "caller", orgId, "team.manage_roles");
-  expect(removeOrganizationMember).toHaveBeenCalledWith(adminClient, orgId, memberUserId);
+  expect(transferAndRemoveMember).toHaveBeenCalledWith(
+    adminClient,
+    orgId,
+    "caller",
+    memberUserId,
+    "a".repeat(32),
+    undefined,
+  );
 });
 
 it("does not obtain a privileged client or mutate anything when member-removal permission is denied", async () => {
   vi.mocked(requireOrgMembership).mockRejectedValue(new Error("Missing permission"));
   const remove = removeMember as unknown as TestHandler;
   await expect(
-    remove({ data: { orgId, memberUserId }, context: { supabase: {}, userId: "caller" } }),
+    remove({
+      data: { orgId, memberUserId, revision: "a".repeat(32) },
+      context: { supabase: {}, userId: "caller" },
+    }),
   ).rejects.toThrow(/permission/);
   expect(getSupabaseAdmin).not.toHaveBeenCalled();
   expect(removeOrganizationMember).not.toHaveBeenCalled();
@@ -249,12 +348,12 @@ it("protects an Admin and the signed-in member from removal by a regular Admin",
   });
   const remove = removeMember as unknown as TestHandler;
   const context = { supabase: {}, userId: actorId };
-  await expect(remove({ data: { orgId, memberUserId }, context })).rejects.toThrow(
-    "Only a Super Admin",
-  );
-  await expect(remove({ data: { orgId, memberUserId: actorId }, context })).rejects.toThrow(
-    "remove yourself",
-  );
+  await expect(
+    remove({ data: { orgId, memberUserId, revision: "a".repeat(32) }, context }),
+  ).rejects.toThrow("Only a Super Admin");
+  await expect(
+    remove({ data: { orgId, memberUserId: actorId, revision: "a".repeat(32) }, context }),
+  ).rejects.toThrow("remove yourself");
   expect(removeOrganizationMember).not.toHaveBeenCalled();
 });
 

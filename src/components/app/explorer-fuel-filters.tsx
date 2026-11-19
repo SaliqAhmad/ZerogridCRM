@@ -1,3 +1,4 @@
+import { ContextualHelp } from "@/components/app/contextual-help";
 import { useId, useState } from "react";
 import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -127,9 +128,15 @@ export function ExplorerFuelFilters({
             <p className="self-center text-sm text-muted-foreground">Showing your assignments</p>
           )}
           <div className="min-w-0">
-            <label htmlFor={`${filterId}-stage`} className="block text-sm font-medium">
-              CRM stage
-            </label>
+            <div className="flex items-center gap-1">
+              <label htmlFor={`${filterId}-stage`} className="text-sm font-medium">
+                CRM stage
+              </label>
+              <ContextualHelp
+                label="CRM stage"
+                description="Pre-Leads are still being reviewed or contacted. Leads are already in the sales pipeline."
+              />
+            </div>
             <select
               id={`${filterId}-stage`}
               className="field mt-1 min-h-11"

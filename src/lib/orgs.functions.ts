@@ -151,6 +151,7 @@ export type DashboardActionItem = {
     avatarPath: string | null;
   } | null;
   assignees?: NonNullable<DashboardActionItem["assignedTo"]>[];
+  canOpenLead?: boolean;
   leadStatus: LeadStatus;
   phone: string | null;
   email: string | null;
@@ -201,7 +202,6 @@ export type DashboardData = {
   };
   pipeline: { status: LeadStatus; count: number }[];
   bySource: { source: string; count: number }[];
-  byService: { service_type: string; count: number; value: number | null }[];
   topLeads: {
     id: string;
     name: string;
@@ -313,7 +313,6 @@ export const getDashboard = createServerFn({ method: "GET" })
 
     const counts: Record<string, number> = {};
     const sourceCounts: Record<string, number> = {};
-    const serviceAgg: Record<string, { count: number; value: number }> = {};
     const pipelineValue = calculatePipelineValue(
       rows.map((row) => ({
         status: row["status"] as LeadStatus,
@@ -330,10 +329,6 @@ export const getDashboard = createServerFn({ method: "GET" })
       if (status === "won") wonValue += value;
       const source = (row["source"] as string | null) || "manual";
       sourceCounts[source] = (sourceCounts[source] ?? 0) + 1;
-      const service = (row["service_type"] as string | null) || "solar";
-      serviceAgg[service] ??= { count: 0, value: 0 };
-      serviceAgg[service].count += 1;
-      if (status !== "lost") serviceAgg[service].value += value;
       if (new Date(row["created_at"] as string).getTime() >= thirtyDaysAgo) newLast30 += 1;
     }
 
@@ -541,6 +536,7 @@ export const getDashboard = createServerFn({ method: "GET" })
         daysRemaining: diffDays,
         assignedTo: assignedUser,
         assignees,
+        canOpenLead: Boolean(leadInfo),
         leadStatus: leadInfo?.status ?? "qualified",
         phone: leadInfo?.phone ?? null,
         email: leadInfo?.email ?? null,
@@ -639,13 +635,6 @@ export const getDashboard = createServerFn({ method: "GET" })
       bySource: Object.entries(sourceCounts)
         .map(([source, count]) => ({ source, count }))
         .sort((a, b) => b.count - a.count),
-      byService: Object.entries(serviceAgg)
-        .map(([service_type, agg]) => ({
-          service_type,
-          ...agg,
-          value: financial ? agg.value : null,
-        }))
-        .sort((a, b) => (financial ? (b.value ?? 0) - (a.value ?? 0) : b.count - a.count)),
       topLeads,
       recent: (recent ?? []).map((r) => {
         const actor = activityActorProfile(profiles, r["actor_id"] as string | null);

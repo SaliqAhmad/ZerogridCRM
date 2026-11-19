@@ -1,5 +1,11 @@
 import { expect, it } from "vitest";
-import { ALL_PERMISSIONS, DEFAULT_ROLES, hasPermission, resolveOrgRoles } from "./permissions";
+import {
+  ALL_PERMISSIONS,
+  DEFAULT_ROLES,
+  hasPermission,
+  resolveOrgRoles,
+  rolePermissions,
+} from "./permissions";
 import {
   customerSettings,
   customerCatalog,
@@ -23,6 +29,37 @@ it("reserves wholesale/catalog and organization finance access for Super Admin",
   expect(forged[0]?.permissions).not.toContain("finances.view");
   expect(forged[0]?.permissions).not.toContain("proposals.manage_catalog");
   expect(hasPermission(DEFAULT_ROLES[0], "proposals.create")).toBe(true);
+});
+
+it("removes Team and API Key permissions from Sales, including previously saved grants", () => {
+  const sales = DEFAULT_ROLES.find((role) => role.id === "sales")!;
+  const legacySales = { ...sales, permissions: [...ALL_PERMISSIONS] };
+  const resolved = resolveOrgRoles([legacySales]).find((role) => role.id === "sales")!;
+  for (const permission of [
+    "team.view",
+    "team.invite",
+    "team.manage_roles",
+    "api_keys.manage",
+  ] as const) {
+    expect(rolePermissions(sales)).not.toContain(permission);
+    expect(rolePermissions(legacySales)).not.toContain(permission);
+    expect(resolved.permissions).not.toContain(permission);
+    expect(hasPermission(legacySales, permission, true)).toBe(false);
+  }
+  expect(hasPermission(sales, "leads.edit")).toBe(true);
+  expect(hasPermission(sales, "inbox.view")).toBe(true);
+  expect(
+    hasPermission(
+      DEFAULT_ROLES.find((role) => role.id === "manager"),
+      "team.view",
+    ),
+  ).toBe(true);
+  expect(
+    hasPermission(
+      DEFAULT_ROLES.find((role) => role.id === "admin"),
+      "api_keys.manage",
+    ),
+  ).toBe(true);
 });
 
 it("preserves customer proposal prices while excluding wholesale costs and actual margins", () => {

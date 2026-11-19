@@ -19,6 +19,23 @@ export type WorkspaceNotification = {
   room_id: string | null;
 };
 
+export const getSupportUnread = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator(org)
+  .handler(async ({ data: { orgId }, context: { supabase, userId } }) => {
+    await getUserRoleAndPermissions(supabase, orgId, userId, true);
+    const { count, error } = await supabase
+      .from("workspace_notifications")
+      .select("target_id", { count: "exact", head: true })
+      .eq("org_id", orgId)
+      .eq("user_id", userId)
+      .eq("kind", "support")
+      .is("read_at", null);
+    if (estimateSchemaUnavailable(error)) return { unread: 0 };
+    if (error) throw new Error("Could not count unread support updates.");
+    return { unread: count ?? 0 };
+  });
+
 export const listWorkspaceNotifications = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((raw: unknown) =>

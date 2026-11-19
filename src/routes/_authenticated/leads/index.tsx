@@ -1,4 +1,5 @@
 import { BulkActions } from "@/components/app/bulk-actions";
+import { ContextualHelp } from "@/components/app/contextual-help";
 import { ArchivedLeads } from "@/components/app/archived-leads";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -275,21 +276,27 @@ function LeadsPage() {
                     ))}
                 </SelectContent>
               </Select>
-              <Select
-                value={sort}
-                onValueChange={(value) => {
-                  setSort(value === "newest" ? "newest" : "priority");
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger className="w-full sm:w-44" aria-label="Sort Leads">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="priority">Action needed first</SelectItem>
-                  <SelectItem value="newest">Newest first</SelectItem>
-                </SelectContent>
-              </Select>
+              <div className="col-span-2 flex items-center gap-1">
+                <Select
+                  value={sort}
+                  onValueChange={(value) => {
+                    setSort(value === "newest" ? "newest" : "priority");
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="min-w-0 flex-1 sm:w-44" aria-label="Sort Leads">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="priority">Action needed first</SelectItem>
+                    <SelectItem value="newest">Newest first</SelectItem>
+                  </SelectContent>
+                </Select>
+                <ContextualHelp
+                  label="Lead sort order"
+                  description="Action needed first puts overdue leads and those nearing their stage deadline at the top. Newest first sorts by when the lead was created."
+                />
+              </div>
             </div>
 
             {isLoading && !data ? (

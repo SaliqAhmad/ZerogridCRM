@@ -130,6 +130,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [supportPanelHost, setSupportPanelHost] = useState<HTMLDivElement | null>(null);
   const shellRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -410,16 +411,27 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                 userId={session.userId}
                 canViewLeads={checkPermission("leads.view")}
               />
+              <SupportChat
+                key={`${activeOrg.org_id}:${session.userId}`}
+                orgId={activeOrg.org_id}
+                userId={session.userId}
+                panelHost={supportPanelHost}
+              />
             </div>
           </header>
-          <main
-            id="workspace-content"
-            tabIndex={-1}
-            className="workspace-content min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto focus:outline-none"
-          >
-            {children}
-          </main>
-          <SupportChat key={activeOrg.org_id} orgId={activeOrg.org_id} userId={session.userId} />
+          <div className="relative flex min-h-0 flex-1">
+            <main
+              id="workspace-content"
+              tabIndex={-1}
+              className="workspace-content min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto focus:outline-none"
+            >
+              {children}
+            </main>
+            <div
+              ref={setSupportPanelHost}
+              className="absolute inset-0 z-40 flex min-h-0 bg-card empty:hidden lg:static lg:w-[min(25rem,34vw)] lg:shrink-0 lg:border-l lg:border-border"
+            />
+          </div>
         </div>
       </div>
     </WorkspaceContext.Provider>

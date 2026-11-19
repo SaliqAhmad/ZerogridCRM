@@ -1,3 +1,4 @@
+import { ContextualHelp } from "@/components/app/contextual-help";
 import { BulkActions } from "@/components/app/bulk-actions";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -175,7 +176,13 @@ function ApiKeysPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Lead capture endpoint</CardTitle>
+            <div className="flex items-center gap-1">
+              <CardTitle className="text-base">Lead capture endpoint</CardTitle>
+              <ContextualHelp
+                label="Lead capture endpoint"
+                description="This is the address your website's form service sends submissions to. A new submission appears under Pre-Leads → Incoming inquiries."
+              />
+            </div>
             <CardDescription>
               Send leads from your own server or form tool. Never put the key in website code
               visitors can see.

@@ -1,4 +1,5 @@
 import { ProfileAvatar } from "@/components/app/profile-avatar";
+import { ContextualHelp } from "@/components/app/contextual-help";
 import { changeSupportAgent, readSupport } from "@/lib/support.functions";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -25,6 +26,7 @@ import {
   inviteMember,
   listMembers,
   removeMember,
+  getMemberRemovalPreview,
   resendInvite,
   revokeInvite,
   updateMemberRole,
@@ -36,6 +38,7 @@ import { memberInviteSchema } from "@/lib/schemas";
 import { canInviteRole } from "@/lib/invitation-policy";
 import { useWorkspace, PageHeader, ListSkeleton } from "@/components/app/workspace";
 import { formatDate } from "@/lib/active-org";
+import { countLabel } from "@/lib/count-label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -92,8 +95,14 @@ export const Route = createFileRoute("/_authenticated/team")({
 
 type InviteValues = z.infer<typeof memberInviteSchema>;
 
+const supportAccessHelp =
+  "Lets a member read and reply to private support requests from teammates and mark them resolved.";
+const proposalToolHelp =
+  "Controls whether a member can use the Proposal Tool to create customer proposals.";
+
 function TeamPage() {
   const { activeOrg, isAdmin, hasPermission, session, permissions } = useWorkspace();
+  const canViewTeam = hasPermission("team.view");
   const queryClient = useQueryClient();
 
   const canInvite = isAdmin || hasPermission("team.invite");
@@ -102,7 +111,7 @@ function TeamPage() {
   const grantSupport = useServerFn(changeSupportAgent);
   const support = useQuery({
     queryKey: ["support", activeOrg.org_id, session.userId, "team"],
-    enabled: isSuperAdmin,
+    enabled: canViewTeam && isSuperAdmin,
     queryFn: () => fetchSupport({ data: { orgId: activeOrg.org_id } }),
     retry: false,
   });
@@ -129,6 +138,7 @@ function TeamPage() {
   const fetchRoles = useServerFn(listRoles);
   const setRole = useServerFn(updateMemberRole);
   const kick = useServerFn(removeMember);
+  const fetchRemovalPreview = useServerFn(getMemberRemovalPreview);
   const revoke = useServerFn(revokeInvite);
   const resend = useServerFn(resendInvite);
   const setProposalAccess = useServerFn(setUserProposalAccess);
@@ -136,6 +146,20 @@ function TeamPage() {
     action: "remove" | "revoke";
     member: Member;
   } | null>(null);
+  const [replacementUserId, setReplacementUserId] = useState("");
+  const removalPreview = useQuery({
+    queryKey: ["member-removal-preview", activeOrg.org_id, pendingRemoval?.member.user_id],
+    queryFn: () =>
+      fetchRemovalPreview({
+        data: { orgId: activeOrg.org_id, memberUserId: pendingRemoval!.member.user_id },
+      }),
+    enabled: pendingRemoval?.action === "remove",
+    retry: false,
+    staleTime: 0,
+  });
+  const requiresReplacement = Boolean(
+    removalPreview.data && removalPreview.data.leadCount + removalPreview.data.taskCount > 0,
+  );
 
   const [linkModalData, setLinkModalData] = useState<{
     email: string;
@@ -148,6 +172,7 @@ function TeamPage() {
   const { data: members, isLoading: membersLoading } = useQuery({
     queryKey: ["members", activeOrg.org_id],
     queryFn: () => fetchMembers({ data: { orgId: activeOrg.org_id } }),
+    enabled: canViewTeam,
     staleTime: 60_000,
     placeholderData: (prev) => prev,
   });
@@ -155,6 +180,7 @@ function TeamPage() {
   const { data: roles } = useQuery({
     queryKey: ["roles", activeOrg.org_id],
     queryFn: () => fetchRoles({ data: { orgId: activeOrg.org_id } }),
+    enabled: canViewTeam,
     staleTime: 60_000,
     placeholderData: (prev) => prev,
   });
@@ -236,17 +262,56 @@ function TeamPage() {
   });
 
   const removeMutation = useMutation({
-    mutationFn: (memberUserId: string) => kick({ data: { orgId: activeOrg.org_id, memberUserId } }),
+    mutationFn: (memberUserId: string) => {
+      if (!removalPreview.data) throw new Error("Load the removal preview before continuing.");
+      return kick({
+        data: {
+          orgId: activeOrg.org_id,
+          memberUserId,
+          revision: removalPreview.data.revision,
+          ...(replacementUserId ? { replacementUserId } : {}),
+        },
+      });
+    },
     onSuccess: () => {
-      toast.success("Member removed");
+      toast.success(
+        requiresReplacement ? "Member removed and assigned work transferred." : "Member removed.",
+      );
       setPendingRemoval(null);
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] });
       queryClient.invalidateQueries({ queryKey: ["roles", activeOrg.org_id] });
+      for (const key of [
+        "leads",
+        "lead",
+        "tasks",
+        "lead-tasks",
+        "sales-households",
+        "property-assignments",
+        "dashboard",
+        "workspace-notifications",
+        "support",
+      ]) {
+        void queryClient.invalidateQueries({ queryKey: [key, activeOrg.org_id] });
+      }
     },
-    onError: (e: Error) => toast.error(e.message || "Could not remove member"),
+    onError: (e: Error) => {
+      toast.error(e.message || "Could not remove member");
+      void removalPreview.refetch();
+    },
   });
+
+  if (!canViewTeam) {
+    return (
+      <div className="p-6">
+        <h1 className="text-lg font-semibold">Team access restricted</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Your role does not have access to team management.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -278,14 +343,42 @@ function TeamPage() {
           <ListSkeleton rows={4} />
         ) : (
           <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+            <div className="flex flex-wrap gap-x-3 border-b px-3 text-xs font-medium text-muted-foreground sm:hidden">
+              {isSuperAdmin && (
+                <span className="inline-flex items-center">
+                  Support access
+                  <ContextualHelp label="Support access" description={supportAccessHelp} />
+                </span>
+              )}
+              <span className="inline-flex items-center">
+                Proposal Tool
+                <ContextualHelp label="Proposal Tool" description={proposalToolHelp} />
+              </span>
+            </div>
             <Table mobileLayout="cards">
               <TableHeader>
                 <TableRow>
                   <TableHead>Member</TableHead>
                   <TableHead>Email</TableHead>
                   <TableHead>Role</TableHead>
-                  {isSuperAdmin && <TableHead>Support access</TableHead>}
-                  <TableHead>Proposal Tool</TableHead>
+                  {isSuperAdmin && (
+                    <TableHead>
+                      <span className="inline-flex items-center whitespace-nowrap">
+                        Support access
+                        <span className="hidden sm:inline-flex">
+                          <ContextualHelp label="Support access" description={supportAccessHelp} />
+                        </span>
+                      </span>
+                    </TableHead>
+                  )}
+                  <TableHead>
+                    <span className="inline-flex items-center whitespace-nowrap">
+                      Proposal Tool
+                      <span className="hidden sm:inline-flex">
+                        <ContextualHelp label="Proposal Tool" description={proposalToolHelp} />
+                      </span>
+                    </span>
+                  </TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Joined / Invited</TableHead>
                   {canPerformActions ? <TableHead className="text-right">Actions</TableHead> : null}
@@ -325,7 +418,7 @@ function TeamPage() {
                               .filter((r) => isSuperAdmin || r.baseRole !== "admin")
                               .map((r) => (
                                 <SelectItem key={r.id} value={r.id} className="text-xs">
-                                  <span className="font-medium">{r.name}</span>
+                                  {r.name}
                                 </SelectItem>
                               ))}
                           </SelectContent>
@@ -475,7 +568,11 @@ function TeamPage() {
                               size="sm"
                               className="h-8 text-xs text-muted-foreground hover:text-destructive"
                               disabled={removeMutation.isPending}
-                              onClick={() => setPendingRemoval({ action: "remove", member })}
+                              onClick={() => {
+                                setReplacementUserId("");
+                                removeMutation.reset();
+                                setPendingRemoval({ action: "remove", member });
+                              }}
                             >
                               Remove
                             </Button>
@@ -498,7 +595,7 @@ function TeamPage() {
             setPendingRemoval(null);
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <AlertDialogHeader>
             <AlertDialogTitle>
               {pendingRemoval?.action === "revoke" ? "Revoke invitation?" : "Remove team member?"}
@@ -510,12 +607,152 @@ function TeamPage() {
               Their account and access to other workspaces will be kept.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {pendingRemoval?.action === "remove" && (
+            <div className="space-y-4">
+              {removalPreview.isPending ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  Checking assigned work…
+                </p>
+              ) : removalPreview.isError ? (
+                <div className="space-y-2">
+                  <p role="alert" className="text-sm text-destructive">
+                    {removalPreview.error.message}
+                  </p>
+                  <Button
+                    variant="outline"
+                    disabled={removalPreview.isFetching}
+                    onClick={() => void removalPreview.refetch()}
+                  >
+                    Retry preview
+                  </Button>
+                </div>
+              ) : (
+                removalPreview.data && (
+                  <>
+                    <p className="text-sm">
+                      {removalPreview.data.preleadCount}{" "}
+                      {countLabel(removalPreview.data.preleadCount, "Pre-Lead")}
+                      {" · "}
+                      {removalPreview.data.leadCount - removalPreview.data.preleadCount}{" "}
+                      {countLabel(
+                        removalPreview.data.leadCount - removalPreview.data.preleadCount,
+                        "Lead",
+                      )}
+                      {" · "}
+                      {removalPreview.data.taskCount}{" "}
+                      {countLabel(removalPreview.data.taskCount, "task")} (
+                      {removalPreview.data.openTaskCount} open).
+                    </p>
+                    {!!removalPreview.data.leadCount && (
+                      <details className="rounded-md border p-3">
+                        <summary className="cursor-pointer text-sm font-medium">
+                          Affected Pre-Leads and Leads
+                        </summary>
+                        <ul className="mt-2 max-h-36 space-y-2 overflow-y-auto text-sm">
+                          {removalPreview.data.leads.map((lead) => (
+                            <li key={lead.id} className="break-words">
+                              {lead.name}{" "}
+                              <span className="text-muted-foreground">
+                                · {lead.isPrelead ? "Pre-Lead" : "Lead"}
+                                {lead.archived ? " · Archived" : ""}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        {removalPreview.data.leadCount > 50 && (
+                          <p className="mt-2 text-xs text-muted-foreground">
+                            Showing the first 50. All {removalPreview.data.leadCount} households
+                            will transfer.
+                          </p>
+                        )}
+                      </details>
+                    )}
+                    {!!removalPreview.data.taskCount && (
+                      <details className="rounded-md border p-3">
+                        <summary className="cursor-pointer text-sm font-medium">
+                          Affected tasks
+                        </summary>
+                        <ul className="mt-2 max-h-36 space-y-2 overflow-y-auto text-sm">
+                          {removalPreview.data.tasks.map((task) => (
+                            <li key={task.id} className="break-words">
+                              {task.title}
+                              <span className="text-muted-foreground">
+                                {" "}
+                                · {task.status === "open" ? "Open" : "Completed"}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        {removalPreview.data.taskCount > 50 && (
+                          <p className="mt-2 text-xs text-muted-foreground">
+                            Showing the first 50. All {removalPreview.data.taskCount} tasks will
+                            transfer.
+                          </p>
+                        )}
+                      </details>
+                    )}
+                    {requiresReplacement && (
+                      <div className="space-y-2">
+                        <Label htmlFor="removal-replacement">Transfer assigned work to</Label>
+                        <Select
+                          value={replacementUserId}
+                          onValueChange={setReplacementUserId}
+                          disabled={removeMutation.isPending}
+                        >
+                          <SelectTrigger id="removal-replacement">
+                            <SelectValue placeholder="Choose a replacement member" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {removalPreview.data.replacements.map((member) => (
+                              <SelectItem key={member.userId} value={member.userId}>
+                                {member.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">
+                          This member takes over all assignments, including archived households and
+                          completed tasks. Other assignees on shared tasks stay assigned.
+                        </p>
+                        {!removalPreview.data.replacements.length && (
+                          <p role="alert" className="text-sm text-destructive">
+                            Add an active replacement member before removing this person.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {removalPreview.isFetching && (
+                      <p role="status" className="text-xs text-muted-foreground">
+                        Updating preview…
+                      </p>
+                    )}
+                    {removeMutation.error && (
+                      <p role="alert" className="text-sm text-destructive">
+                        {removeMutation.error.message}
+                      </p>
+                    )}
+                  </>
+                )
+              )}
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={removeMutation.isPending || revokeMutation.isPending}>
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
-              disabled={removeMutation.isPending || revokeMutation.isPending}
+              disabled={
+                removeMutation.isPending ||
+                revokeMutation.isPending ||
+                (pendingRemoval?.action === "remove" &&
+                  (!removalPreview.data ||
+                    removalPreview.isError ||
+                    removalPreview.isFetching ||
+                    (requiresReplacement &&
+                      !removalPreview.data.replacements.some(
+                        (member) => member.userId === replacementUserId,
+                      ))))
+              }
               onClick={(event) => {
                 event.preventDefault();
                 if (!pendingRemoval) return;
@@ -528,7 +765,9 @@ function TeamPage() {
                 ? "Please wait…"
                 : pendingRemoval?.action === "revoke"
                   ? "Revoke invitation"
-                  : "Remove member"}
+                  : requiresReplacement
+                    ? "Transfer work and remove"
+                    : "Remove member"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
