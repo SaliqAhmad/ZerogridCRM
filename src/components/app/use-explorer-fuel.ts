@@ -62,6 +62,9 @@ export function useExplorerFuel(orgId: string, features: ParcelFeature[], enable
   const available = candidates.filter(({ key }) => !attempted.has(key));
   useEffect(() => () => abort.current?.abort(), []);
   const mutation = useMutation({
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ["town-map-fuel", orgId] });
+    },
     mutationFn: async () => {
       const parcels = available.slice(0, 40);
       const controller = new AbortController();

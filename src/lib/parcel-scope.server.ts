@@ -12,6 +12,7 @@ import {
   parcelBounds,
   parcelQueryParams,
   type ParcelCollection,
+  type MapRoad,
   type ParcelFeature,
   type ParcelResult,
 } from "./parcels";
@@ -220,6 +221,39 @@ async function readStreetCorridor(
   const corridor = intersect({ type: "FeatureCollection", features: [roadArea, townPolygon] });
   if (!corridor) throw new SearchScopeError("This street does not intersect the selected town.");
   return corridor;
+}
+
+export async function readMapRoads(bounds: [number, number, number, number], detail: boolean) {
+  const params = new URLSearchParams({
+    f: "geojson",
+    where: detail ? "ROAD_CLASS BETWEEN 1 AND 5" : "ROAD_CLASS BETWEEN 1 AND 3",
+    geometry: bounds.join(","),
+    geometryType: "esriGeometryEnvelope",
+    inSR: "4326",
+    outSR: "4326",
+    outFields: "OBJECTID,ROAD_CLASS,ST_NAME_STD",
+    returnGeometry: "true",
+    maxAllowableOffset: detail ? "0.000014" : "0.00008",
+    resultRecordCount: "1000",
+    orderByFields: "ROAD_CLASS ASC,OBJECTID ASC",
+  });
+  const roads: MapRoad[] = [];
+  const signal = AbortSignal.timeout(10_000);
+  for (const offset of [0, 1000]) {
+    params.set("resultOffset", String(offset));
+    const page = roadPage.parse(await readJSON(ROADS_SERVICE, params, signal));
+    for (const feature of page.features) {
+      const { ROAD_CLASS, ST_NAME_STD } = feature.properties;
+      const roadClass = Number(ROAD_CLASS);
+      if (!Number.isInteger(roadClass) || roadClass < 1 || roadClass > (detail ? 5 : 3)) continue;
+      roads.push({
+        ...feature,
+        properties: { roadClass, name: typeof ST_NAME_STD === "string" ? ST_NAME_STD.trim() : "" },
+      });
+    }
+    if (!page.exceededTransferLimit && !page.properties?.exceededTransferLimit) break;
+  }
+  return roads;
 }
 
 export async function resolveStreetScope(

@@ -4,6 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   clearMunicipalityCache,
   fetchAddressSuggestions,
+  suggestParcelTowns,
+  fetchMunicipalityOverview,
+  fetchTownParcelPage,
   fetchParcels,
   fetchStreetForParcel,
   fetchStreetForAssignment,
@@ -30,6 +33,203 @@ beforeEach(() => {
   });
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it("loads complete municipality geometry and caches only a complete statewide response", async () => {
+  const geometry = {
+    type: "Polygon",
+    coordinates: [
+      [
+        [-71.4, 42.5],
+        [-71.3, 42.5],
+        [-71.3, 42.6],
+        [-71.4, 42.5],
+      ],
+    ],
+  };
+  const features = Array.from({ length: 351 }, (_, index) => ({
+    type: "Feature",
+    geometry,
+    properties: { TOWN_ID: index + 1, TOWN: `Town ${index + 1}` },
+  }));
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({ type: "FeatureCollection", features: features.slice(0, 350) }),
+    )
+    .mockResolvedValueOnce(Response.json({ type: "FeatureCollection", features }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(fetchMunicipalityOverview()).rejects.toThrow("incomplete");
+  const result = await fetchMunicipalityOverview();
+  expect(result).toHaveLength(351);
+  expect(result[0]?.properties).toEqual({ id: 1, name: "Town 1" });
+  expect(await fetchMunicipalityOverview()).toBe(result);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(new URL(fetch.mock.calls[0]![0]).searchParams.get("outFields")).toBe("TOWN_ID,TOWN");
+});
+
+it("suggests Woburn from the town directory and reuses it for more keystrokes", async () => {
+  const fetch = vi.fn().mockResolvedValue(
+    Response.json({
+      features: [
+        { attributes: { TOWN_ID: 347, TOWN: "WOBURN" } },
+        { attributes: { TOWN_ID: 348, TOWN: "WORCESTER" } },
+      ],
+    }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const woburn = [{ kind: "town", text: "Woburn", magicKey: "town:347" }];
+  expect(await suggestParcelTowns("wob")).toEqual(woburn);
+  expect(await suggestParcelTowns("Woburn, MA")).toEqual(woburn);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(new URL(fetch.mock.calls[0]![0]).searchParams.get("returnGeometry")).toBe("false");
+});
+
+it("resolves a bare town name without querying parcel geometry", async () => {
+  const fetch = vi.fn().mockResolvedValue(
+    Response.json({
+      features: [
+        {
+          attributes: { TOWN_ID: 160 },
+          geometry: {
+            rings: [
+              [
+                [-71.4, 42.5],
+                [-71.3, 42.5],
+                [-71.3, 42.6],
+                [-71.4, 42.5],
+              ],
+            ],
+          },
+        },
+      ],
+    }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  expect(await fetchParcels({ mode: "town", town: "lowell" })).toMatchObject({
+    townId: 160,
+    collection: { features: [] },
+  });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(new URL(fetch.mock.calls[0]![0]).searchParams.get("where")).toBe("UPPER(TOWN)='LOWELL'");
+});
+
+it("requests a single municipal boundary and scopes parcel lookups to its town", async () => {
+  const boundary = {
+    type: "Feature",
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [-71.4, 42.5],
+          [-71.3, 42.5],
+          [-71.3, 42.6],
+          [-71.4, 42.5],
+        ],
+      ],
+    },
+    properties: { TOWN_ID: 347, TOWN: "Woburn" },
+  };
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ type: "FeatureCollection", features: [boundary] }))
+    .mockImplementation(() =>
+      Promise.resolve(Response.json({ type: "FeatureCollection", features: [] })),
+    );
+  vi.stubGlobal("fetch", fetch);
+  expect(await fetchMunicipalityOverview(347)).toMatchObject([{ properties: { id: 347 } }]);
+  await fetchParcels(
+    { mode: "viewport", bounds: [-71.4, 42.5, -71.39, 42.51], category: "all" },
+    347,
+  );
+  await fetchParcels({ mode: "point", longitude: -71.4, latitude: 42.5 }, 347);
+  const where = fetch.mock.calls.map(([url]) => new URL(url).searchParams.get("where"));
+  expect(where).toEqual(["TOWN_ID=347", "TOWN_ID=347 AND (1=1)", "TOWN_ID=347 AND (1=1)"]);
+});
+
+it("reads a second ArcGIS page for a dense viewport and preserves the transfer limit", async () => {
+  const features = (id: number) => [
+    {
+      type: "Feature",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [-71.4, 42.5],
+            [-71.39, 42.5],
+            [-71.39, 42.51],
+            [-71.4, 42.5],
+          ],
+        ],
+      },
+      properties: { OBJECTID: id },
+    },
+  ];
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        type: "FeatureCollection",
+        features: features(1),
+        exceededTransferLimit: true,
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        type: "FeatureCollection",
+        features: features(2),
+        exceededTransferLimit: true,
+      }),
+    );
+  vi.stubGlobal("fetch", fetch);
+  const result = await fetchParcels({
+    mode: "viewport",
+    bounds: [-71.41, 42.49, -71.38, 42.52],
+    category: "all",
+  });
+  expect(result.collection.features.map(({ properties }) => properties.objectId)).toEqual([1, 2]);
+  expect(result.truncated).toBe(true);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  const page = new URL(fetch.mock.calls[1]![0]);
+  expect(page.searchParams.get("resultOffset")).toBe("500");
+  expect(page.searchParams.get("orderByFields")).toBe("OBJECTID ASC");
+});
+
+it("continues town browsing from the last assessment without exposing owner fields", async () => {
+  const feature = (id: number) => ({
+    type: "Feature",
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [-71.4, 42.5],
+          [-71.39, 42.5],
+          [-71.39, 42.51],
+          [-71.4, 42.5],
+        ],
+      ],
+    },
+    properties: { OBJECTID: id, TOWN_ID: 56, LOC_ID: "shared", PROP_ID: String(id) },
+  });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        type: "FeatureCollection",
+        features: [feature(2), feature(9)],
+        exceededTransferLimit: true,
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({ type: "FeatureCollection", features: [feature(13)] }));
+  vi.stubGlobal("fetch", fetch);
+  const first = await fetchTownParcelPage(56, 0);
+  expect(first.next).toBe(9);
+  const second = await fetchTownParcelPage(56, first.next!);
+  expect(second.next).toBeNull();
+  expect(first.features[0]?.properties.footprint).toBe(second.features[0]?.properties.footprint);
+  const request = new URL(fetch.mock.calls[1]![0]);
+  expect(request.searchParams.get("where")).toBe("TOWN_ID=56 AND OBJECTID>9");
+  expect(request.searchParams.get("outFields")).not.toContain("OWNER1");
+});
 
 function streetFixture() {
   return {

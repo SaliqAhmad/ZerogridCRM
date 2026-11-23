@@ -12,6 +12,9 @@ import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { addressSuggestSchema, parcelQuerySchema, type PropertyProspect } from "./parcels";
 import {
   fetchAddressSuggestions,
+  suggestParcelTowns,
+  fetchMunicipalityOverview,
+  fetchTownParcelPage,
   fetchParcels,
   isProspectSchemaMissing,
   requireParcelAccess,
@@ -20,16 +23,104 @@ import { requireOrgMembership } from "./org.server";
 import { assessorTown, type AssessorResult } from "./assessor";
 import { fetchAssessorRecord } from "./assessor.server";
 import { parcelFuelObservation, storeParcelFuels } from "./parcel-fuel.server";
+import { readMapRoads } from "./parcel-scope.server";
+import { readTownParcelSnapshot } from "./parcel-town-snapshot.server";
+import { queryParcelPilot, readParcelPilot, suggestParcelPilot } from "./parcel-pilot.server";
+import { parcelPilotTownId, type TownParcelSnapshot } from "./parcel-town-snapshot";
 
 const orgInput = z.object({ orgId: crmUuid() });
 const columns = "id,parcel_key,snapshot,retrieved_at,created_at,lead_id";
+export const getParcelMunicipalities = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    orgInput.extend({ townId: z.number().int().min(1).max(351).optional() }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    return fetchMunicipalityOverview(data.townId);
+  });
+
+export const getTownParcelPage = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    orgInput
+      .extend({
+        townId: z.number().int().min(1).max(351),
+        after: z.number().int().nonnegative(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    return fetchTownParcelPage(data.townId, data.after);
+  });
+
+export const getTownParcelSnapshot = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    orgInput
+      .extend({
+        townId: z.number().int().min(1).max(351),
+        wholeTown: z.boolean().optional(),
+        spatialOnly: z.boolean().optional(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }): Promise<TownParcelSnapshot | null> => {
+    await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    const pilot = data.wholeTown ? null : await readParcelPilot(data.townId);
+    if (pilot)
+      return {
+        spatial: true,
+        urls: [],
+        version: pilot.version,
+        recordCount: pilot.recordCount,
+        publishedAt: pilot.publishedAt,
+        checkedAt: pilot.publishedAt,
+        fiscalYearMin: null,
+        fiscalYearMax: null,
+      };
+    return data.spatialOnly ? null : readTownParcelSnapshot(data.townId);
+  });
+
+export const getParcelMapRoads = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    orgInput
+      .extend({
+        bounds: z.tuple([
+          z.number().min(-73.6).max(-69.8),
+          z.number().min(41).max(43),
+          z.number().min(-73.6).max(-69.8),
+          z.number().min(41).max(43),
+        ]),
+        detail: z.boolean(),
+      })
+      .refine(
+        ({ bounds: [w, s, e, n], detail }) =>
+          e > w && n > s && e - w <= (detail ? 0.36 : 1.2) && n - s <= (detail ? 0.36 : 0.9),
+      )
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    return readMapRoads(data.bounds, data.detail);
+  });
+
 export const suggestParcelAddresses = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) => orgInput.extend({ search: addressSuggestSchema }).parse(input))
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
-    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
-    return fetchAddressSuggestions(data.search);
+    await crmReadClient(context.supabase, context.userId, data.orgId);
+    if (data.search.includeTowns) {
+      const towns = await suggestParcelTowns(data.search.text).catch(() => []);
+      if (towns.length) return towns;
+    }
+    return (
+      (await suggestParcelPilot(data.search.town, data.search.text)) ??
+      fetchAddressSuggestions(data.search)
+    );
   });
 export const getPropertyProspect = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -48,11 +139,36 @@ export const getPropertyProspect = createServerFn({ method: "GET" })
   });
 export const queryParcels = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .validator((input: unknown) => orgInput.extend({ query: parcelQuerySchema }).parse(input))
+  .validator((input: unknown) =>
+    orgInput
+      .extend({
+        query: parcelQuerySchema,
+        townId: z.number().int().min(1).max(351).optional(),
+        fullAssessments: z.boolean().optional(),
+        snapshotVersion: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+      })
+      .parse(input),
+  )
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
-    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
-    return fetchParcels(data.query);
+    await crmReadClient(context.supabase, context.userId, data.orgId);
+    const pilotTown =
+      data.query.mode === "search" ? parcelPilotTownId(data.query.town) : data.townId;
+    if (pilotTown) {
+      const stored = await queryParcelPilot(
+        pilotTown,
+        data.query,
+        data.fullAssessments,
+        data.snapshotVersion,
+      );
+      if (stored) return stored;
+    }
+    if (data.snapshotVersion)
+      throw new Error("The saved parcel map changed. Retry to reload its blocks.");
+    return fetchParcels(data.query, data.townId);
   });
 
 export const getParcelAssessorRecord = createServerFn({ method: "GET" })

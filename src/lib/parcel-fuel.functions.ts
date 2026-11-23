@@ -7,7 +7,12 @@ import { requireParcelAccess } from "./parcels.server";
 import { assessorTown } from "./assessor";
 import { fetchAssessorRecord } from "./assessor.server";
 import { normalizeParcelResponse, parcelQueryParams, PARCEL_SERVICE } from "./parcels";
-import { parcelFuelObservation, readParcelFuels, storeParcelFuels } from "./parcel-fuel.server";
+import {
+  parcelFuelObservation,
+  readParcelFuels,
+  readTownParcelFuels,
+  storeParcelFuels,
+} from "./parcel-fuel.server";
 
 const input = z.object({ orgId: crmUuid() });
 const parcelKey = z.string().min(1).max(250);
@@ -18,6 +23,16 @@ export const listParcelFuels = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
     return readParcelFuels([...new Set(data.keys)]);
+  });
+
+export const listTownParcelFuels = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((raw: unknown) =>
+    input.extend({ townId: z.number().int().min(1).max(351) }).parse(raw),
+  )
+  .handler(async ({ data, context }) => {
+    await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    return readTownParcelFuels(data.townId);
   });
 
 export const checkParcelFuels = createServerFn({ method: "POST" })

@@ -140,7 +140,7 @@ Important operating rules:
 
 ### 5.2 Property search and map interaction
 
-The map uses **MapLibre GL**. The search UI provides a combined address/street entry with autocomplete, search modes, and property-type filtering. Search resolution identifies a town and the intended property or street scope.
+The Canvas map draws town boundaries and parcel geometry from the MassGIS ArcGIS APIs. The search UI provides a combined address/street entry with autocomplete, search modes, and property-type filtering. Search resolution identifies a town and the intended property or street scope.
 
 - Address searches scope parcel interactions to the matched property.
 - Street searches scope relevant properties to that street within the resolved town.
@@ -467,7 +467,7 @@ Proposal-library monetary summaries use default proposal settings when recomputi
 | Application framework    | TanStack Start and TanStack Router file-based routes.                                  |
 | Data fetching            | TanStack Query and authenticated server functions.                                     |
 | Forms/validation         | React Hook Form and Zod; validation also exists on server boundaries.                  |
-| Maps/geometry            | MapLibre GL and Turf helpers.                                                          |
+| Maps/geometry            | Canvas, MassGIS ArcGIS feature data, and Turf helpers.                                  |
 | Charts                   | Recharts over existing aggregate data.                                                 |
 | Assessor parsing         | Server-side fetch plus parse5.                                                         |
 | Estimate PDFs            | jsPDF, dynamically loaded for export.                                                  |

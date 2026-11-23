@@ -546,7 +546,7 @@ export const getPropertyAssignments = createServerFn({ method: "GET" })
     const visibleLeads = () => {
       let query = supabase
         .from("leads")
-        .select("id,property_unit,assigned_to,is_prelead,status")
+        .select("id,property_unit,assigned_to,is_prelead,status,outreach_status")
         .eq("org_id", data.orgId)
         .is("deleted_at", null);
       if (!seesAllHouseholds(access)) query = query.eq("assigned_to", userId);

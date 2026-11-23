@@ -7,15 +7,21 @@ import {
   buildParcelParams,
   parcelQueryParams,
   normalizeParcelResponse,
+  geometrySchema,
+  PARCEL_LIMIT,
   PARCEL_SERVICE,
   MUNICIPALITY_SERVICE,
   ADDRESS_LOCATOR,
   type ParcelResult,
   type ParcelQuery,
   type ParcelFeature,
+  type MunicipalityFeature,
+  type AddressSuggestion,
   addressSearchText,
   normalizeAddressSuggestions,
 } from "./parcels";
+import { mapLabel } from "./parcel-map-view";
+import { TOWN_PARCEL_FIELDS } from "./parcel-town-snapshot";
 import { matchedAddressFootprints, normalizeStreet } from "./parcel-scope";
 import {
   readStreetParcels,
@@ -29,6 +35,143 @@ const municipalities = new Map<string, { value: Municipality; expires: number }>
 export const clearMunicipalityCache = () => municipalities.clear();
 
 const parcelIdentity = z.tuple([z.number().int().positive(), z.string().min(1), z.string().min(1)]);
+
+const municipalityOverviews = new Map<
+  number,
+  { features: MunicipalityFeature[]; expires: number }
+>();
+const municipalityNamesSchema = z.object({
+  features: z.array(
+    z.object({
+      attributes: z.object({
+        TOWN_ID: z.number().int().min(1).max(351),
+        TOWN: z.string().trim().min(1),
+      }),
+    }),
+  ),
+});
+let townDirectory:
+  | {
+      expires: number;
+      names: Promise<{ id: number; name: string }[]>;
+    }
+  | undefined;
+
+export async function suggestParcelTowns(text: string): Promise<AddressSuggestion[]> {
+  const term = text
+    .trim()
+    .replace(/,\s*(?:MA|Massachusetts)$/i, "")
+    .toUpperCase();
+  if (!/^[A-Z .'-]{3,40}$/.test(term)) return [];
+  if (!townDirectory || townDirectory.expires <= Date.now()) {
+    const names = (async () => {
+      const params = new URLSearchParams({
+        f: "json",
+        where: "TOWN_ID BETWEEN 1 AND 351",
+        outFields: "TOWN_ID,TOWN",
+        returnGeometry: "false",
+        resultRecordCount: "1000",
+      });
+      const response = await fetch(`${MUNICIPALITY_SERVICE}/query?${params}`, {
+        signal: AbortSignal.timeout(4_000),
+      });
+      if (!response.ok) throw new Error("Town suggestions are unavailable.");
+      const source = municipalityNamesSchema.parse(await response.json());
+      return [
+        ...new Map(
+          source.features.map(({ attributes }) => [
+            attributes.TOWN_ID,
+            { id: attributes.TOWN_ID, name: attributes.TOWN },
+          ]),
+        ).values(),
+      ];
+    })();
+    townDirectory = { expires: Date.now() + 24 * 60 * 60_000, names };
+    void names.catch(() => {
+      if (townDirectory?.names === names) townDirectory = undefined;
+    });
+  }
+  return (await townDirectory.names)
+    .filter(({ name }) => name.toUpperCase().startsWith(term))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, 6)
+    .map(({ id, name }) => ({ kind: "town", text: mapLabel(name), magicKey: `town:${id}` }));
+}
+
+export async function fetchMunicipalityOverview(townId?: number): Promise<MunicipalityFeature[]> {
+  const cacheKey = townId ?? 0;
+  const cached = municipalityOverviews.get(cacheKey);
+  if (cached && cached.expires > Date.now()) {
+    return cached.features;
+  }
+  const params = new URLSearchParams({
+    f: "geojson",
+    where: townId ? `TOWN_ID=${townId}` : "TOWN_ID BETWEEN 1 AND 351",
+    outFields: "TOWN_ID,TOWN",
+    outSR: "4326",
+    returnGeometry: "true",
+    maxAllowableOffset: "0.0004",
+    resultRecordCount: "1000",
+  });
+  const response = await fetch(`${MUNICIPALITY_SERVICE}/query?${params}`, {
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (!response.ok) throw new Error("Municipality boundaries are unavailable.");
+  const result = z
+    .object({
+      type: z.literal("FeatureCollection"),
+      features: z.array(
+        z.object({
+          type: z.literal("Feature"),
+          geometry: geometrySchema,
+          properties: z.object({
+            TOWN_ID: z.number().int().min(1).max(351),
+            TOWN: z.string().trim().min(1),
+          }),
+        }),
+      ),
+    })
+    .parse(await response.json());
+  const features = result.features.map(({ type, geometry, properties }) => ({
+    type,
+    geometry,
+    properties: { id: properties.TOWN_ID, name: properties.TOWN },
+  }));
+  if (
+    townId
+      ? !features.length || features.some(({ properties }) => properties.id !== townId)
+      : new Set(features.map(({ properties }) => properties.id)).size !== 351
+  )
+    throw new Error("Municipality boundaries are incomplete.");
+  if (municipalityOverviews.size >= 64)
+    municipalityOverviews.delete(municipalityOverviews.keys().next().value!);
+  municipalityOverviews.set(cacheKey, { features, expires: Date.now() + 24 * 60 * 60_000 });
+  return features;
+}
+
+export async function fetchTownParcelPage(townId: number, after: number) {
+  const params = parcelQueryParams();
+  params.set("where", `TOWN_ID=${townId} AND OBJECTID>${after}`);
+  params.set("outFields", TOWN_PARCEL_FIELDS);
+  params.set("maxAllowableOffset", "0.000008");
+  const response = await fetch(`${PARCEL_SERVICE}/query?${params}`, {
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error("Town parcels are unavailable.");
+  const { collection, truncated } = normalizeParcelResponse(await response.json());
+  const features = collection.features.filter(
+    ({ properties }) => properties.townId === townId && properties.objectId > after,
+  );
+  const lastId = features.reduce(
+    (last, { properties }) => Math.max(last, properties.objectId),
+    after,
+  );
+  if (truncated && lastId === after) throw new Error("Town parcel loading could not continue.");
+  return {
+    features,
+    next: truncated || features.length === PARCEL_LIMIT ? lastId : null,
+  };
+}
 
 /** Resolve exact assessments without using a map extent or guessing from an address. */
 export async function fetchParcelsByKeys(keys: string[]): Promise<ParcelFeature[]> {
@@ -119,25 +262,69 @@ export async function requireParcelAccess(
     throw new Error("You do not have permission to access property prospects");
 }
 
-export async function fetchParcels(input: ParcelQuery) {
+export async function fetchParcels(input: ParcelQuery, townId?: number): Promise<ParcelResult> {
   try {
     const signal = AbortSignal.timeout(
       input.mode === "search" || input.mode === "property" ? 30_000 : 15_000,
     );
+    if (input.mode === "town") {
+      try {
+        const municipality = await findMunicipality(input.town, signal);
+        return {
+          townId: municipality.townId,
+          collection: { type: "FeatureCollection" as const, features: [] },
+          truncated: false,
+          retrievedAt: new Date().toISOString(),
+        };
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== "Town not found") throw error;
+        if (input.withinTown)
+          return fetchParcels({
+            mode: "search",
+            field: "address",
+            town: input.withinTown,
+            term: input.town,
+            category: "all",
+          });
+        throw new SearchScopeError(
+          "Town not found. Enter a Massachusetts town, or add the town after a street or address.",
+        );
+      }
+    }
     const municipality =
       input.mode === "search" ? await findMunicipality(input.town, signal) : undefined;
-    if (input.mode === "search" && input.field === "address" && municipality)
-      return await findAddressParcels(input, municipality, signal);
-    const response = await fetch(
-      `${PARCEL_SERVICE}/query?${buildParcelParams(input, municipality)}`,
-      {
+    if (input.mode === "search" && input.field === "address" && municipality) {
+      const result = await findAddressParcels(input, municipality, signal);
+      return result.scope || result.collection.features.length
+        ? { ...result, townId: municipality.townId }
+        : result;
+    }
+    const params = buildParcelParams(input, municipality);
+    if (townId && (input.mode === "viewport" || input.mode === "point")) {
+      params.set("where", `TOWN_ID=${townId} AND (${params.get("where")})`);
+    }
+    const readPage = async () => {
+      const response = await fetch(`${PARCEL_SERVICE}/query?${params}`, {
         signal,
         headers: { Accept: "application/geo+json,application/json" },
-      },
-    );
-    if (!response.ok) throw new Error("Upstream unavailable");
-    // ArcGIS may return an error object with HTTP 200. Never treat it as no results.
-    const result = normalizeParcelResponse(await response.json());
+      });
+      if (!response.ok) throw new Error("Upstream unavailable");
+      // ArcGIS can return an error object with HTTP 200.
+      return normalizeParcelResponse(await response.json());
+    };
+    const result = await readPage();
+    if (input.mode === "viewport" && result.truncated) {
+      params.set("resultOffset", String(PARCEL_LIMIT));
+      const next = await readPage();
+      const byId = new Map(
+        [...result.collection.features, ...next.collection.features].map((feature) => [
+          feature.properties.objectId,
+          feature,
+        ]),
+      );
+      result.collection.features = [...byId.values()];
+      result.truncated = next.truncated;
+    }
     if (input.mode === "property") {
       const feature = result.collection.features[0];
       if (!feature || feature.properties.footprint !== input.expectedFootprint)

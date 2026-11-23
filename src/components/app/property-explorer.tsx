@@ -1,7 +1,7 @@
-import { ExplorerFuelFilters } from "./explorer-fuel-filters";
+import { ExplorerFuelFilters, ExplorerPropertyFilters } from "./explorer-fuel-filters";
 import { useExplorerFuel } from "./use-explorer-fuel";
-import { AssignmentNavigator } from "./assignment-navigator";
 import { useExplorerCrmFilter } from "./use-explorer-crm-filter";
+import { useParcelBlocks } from "./use-parcel-blocks";
 import { useOrgMembers } from "./leads-ui";
 import type { ParcelCrmStage } from "@/lib/parcel-crm-filter";
 import { FUEL_STYLES, type ParcelFuel } from "@/lib/parcel-fuel";
@@ -15,6 +15,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bookmark,
+  Camera,
   Check,
   ChevronLeft,
   ExternalLink,
@@ -22,12 +23,16 @@ import {
   LocateFixed,
   List,
   MapPin,
+  Map as MapIcon,
   Search,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   queryParcels,
+  getParcelMunicipalities,
+  getParcelMapRoads,
+  getTownParcelSnapshot,
   listPropertyProspects,
   savePropertyProspect,
   removePropertyProspect,
@@ -35,7 +40,10 @@ import {
   getPropertyProspect,
 } from "@/lib/parcels.functions";
 import { getEstimateMapStatus } from "@/lib/household-estimates.functions";
-import { getPropertyAssignments, listAssignedMapProperties } from "@/lib/household-sales.functions";
+import { listParcelFuels } from "@/lib/parcel-fuel.functions";
+import type { AssessorResult } from "@/lib/assessor";
+import { OUTREACH_LABELS, type OutreachStatus } from "@/lib/household-sales";
+import { getPropertyAssignments } from "@/lib/household-sales.functions";
 import type { ParcelHoverTarget } from "./parcel-map";
 import { listLeads } from "@/lib/leads.functions";
 import {
@@ -45,6 +53,7 @@ import {
   PARCEL_ESTIMATE_STYLES,
   PARCEL_MIN_ZOOM,
   parcelCollectionBounds,
+  parcelBounds,
   parcelDisplayCollection,
   singleParcelSelection,
   type AddressSuggestion,
@@ -61,12 +70,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ParcelAddressSearch } from "./parcel-address-search";
 import { ParcelAssessor } from "./parcel-assessor";
-import { scopeContains } from "@/lib/parcel-scope";
 import { countLabel } from "@/lib/count-label";
-import { booleanPointInPolygon } from "@turf/boolean-point-in-polygon";
-
+import { mapBoundsCenter, mapGeometryBounds, mapLabel, roadViewport } from "@/lib/parcel-map-view";
+import { PARCEL_PILOT_TOWNS, parcelPilotViewport } from "@/lib/parcel-town-snapshot";
 const MapCanvas = lazy(() => import("./parcel-map"));
 const empty: ParcelCollection = { type: "FeatureCollection", features: [] };
+const noMunicipalities: NonNullable<Awaited<ReturnType<typeof getParcelMunicipalities>>> = [];
 const money = (v: number | null | undefined) =>
   v == null
     ? "Not recorded"
@@ -84,17 +93,18 @@ export default function PropertyExplorer() {
   const orgId = activeOrg.org_id;
   const management = isAdmin || activeOrg.custom_role === "manager";
   const canViewLeads = hasPermission("leads.view");
+  const [townId, setTownId] = useState<number | null>(null);
   const members = useOrgMembers(orgId, management && hasPermission("team.view"));
   const [ownerFilter, setOwnerFilter] = useState("all");
   const [stageFilter, setStageFilter] = useState<ParcelCrmStage>("all");
   const owner = management ? ownerFilter : "mine";
   const stage = !canViewLeads && stageFilter === "lead" ? "all" : stageFilter;
   const crmActive = owner !== "all" || stage !== "all";
-  const specificOwner = owner !== "all" && owner !== "unassigned";
-  const [followAssignments, setFollowAssignments] = useState(true);
-  const showAssignments = specificOwner && followAssignments;
   const canSave = hasPermission("inbox.qualify");
   const fetchParcels = useServerFn(queryParcels);
+  const fetchMunicipalities = useServerFn(getParcelMunicipalities);
+  const fetchRoads = useServerFn(getParcelMapRoads);
+  const fetchParcelFuel = useServerFn(listParcelFuels);
   const fetchSaved = useServerFn(listPropertyProspects);
   const save = useServerFn(savePropertyProspect);
   const remove = useServerFn(removePropertyProspect);
@@ -102,35 +112,11 @@ export default function PropertyExplorer() {
   const client = useQueryClient();
   const fetchEstimateStatus = useServerFn(getEstimateMapStatus);
   const fetchAssignments = useServerFn(getPropertyAssignments);
-  const fetchAssignedMap = useServerFn(listAssignedMapProperties);
-  const [requestedAssignment, setRequestedAssignment] = useState({ owner, stage });
-  useEffect(() => {
-    const timer = window.setTimeout(() => setRequestedAssignment({ owner, stage }), 160);
-    return () => window.clearTimeout(timer);
-  }, [owner, stage]);
-  const assignedMap = useQuery({
-    queryKey: ["property-assignments", orgId, "workspace-map", owner, stage],
-    queryFn: ({ signal }) => fetchAssignedMap({ data: { orgId, owner, stage }, signal }),
-    enabled:
-      showAssignments && requestedAssignment.owner === owner && requestedAssignment.stage === stage,
-    retry: false,
-    staleTime: 30_000,
-  });
   const [hoverParcel, setHoverParcel] = useState<ParcelHoverTarget | null>(null);
   const [category, setCategory] = useState<ParcelCategory>("all");
   const [panelOpen, setPanelOpen] = useState(false);
   const [colorByFuel, setColorByFuel] = useState(false);
   const [activeFuels, setActiveFuels] = useState<ParcelFuel[]>([]);
-  const [fitPending, setFitPending] = useState(false);
-  const [filterBounds, setFilterBounds] = useState<ReturnType<typeof parcelCollectionBounds>>(null);
-  const [filterNotice, setFilterNotice] = useState("");
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setFilterNotice("");
-      setFitPending(true);
-    }, 220);
-    return () => window.clearTimeout(timer);
-  }, [category, activeFuels, owner, stage, showAssignments]);
   const fuelMode = colorByFuel || activeFuels.length > 0;
   const resultsToggle = useRef<HTMLButtonElement>(null);
   const savedToggle = useRef<HTMLButtonElement>(null);
@@ -141,16 +127,75 @@ export default function PropertyExplorer() {
     zoom: number;
     filterFit: boolean;
   } | null>(null);
+
+  const municipalities = useQuery({
+    queryKey: ["parcel-municipality", orgId, "overview"],
+    queryFn: ({ signal }) => fetchMunicipalities({ data: { orgId }, signal }),
+    staleTime: 24 * 60 * 60_000,
+    retry: false,
+  });
+  const overviewTown = municipalities.data?.find(({ properties }) => properties.id === townId);
+  const individualTown = useQuery({
+    queryKey: ["parcel-municipality", orgId, townId],
+    queryFn: ({ signal }) => fetchMunicipalities({ data: { orgId, townId: townId! }, signal }),
+    enabled: townId !== null && !overviewTown,
+    staleTime: 24 * 60 * 60_000,
+    retry: false,
+  });
+  const town =
+    overviewTown ?? individualTown.data?.find(({ properties }) => properties.id === townId);
+  const townOptions = useMemo(
+    () =>
+      (municipalities.data ?? (town ? [town] : []))
+        .map(({ properties }) => ({
+          id: properties.id,
+          name: mapLabel(properties.name),
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [municipalities.data, town],
+  );
+  const boundaries = townId === null ? municipalities : individualTown;
+  const boundariesPending = !town && boundaries.isPending;
+  const boundariesError = !town && boundaries.isError;
+  const townBounds = useMemo(() => (town ? mapGeometryBounds(town.geometry) : null), [town]);
+  const [streetReady, setStreetReady] = useState<boolean | null>(null);
+  const overviewRoadArea = townBounds && roadViewport(townBounds, 10);
+  const [fallbackArea, setFallbackArea] = useState<ReturnType<typeof roadViewport>>(null);
+  useEffect(() => {
+    if (streetReady !== false || !viewport || !townBounds) return;
+    const timer = window.setTimeout(() => {
+      const [w, s, e, n] = viewport.bounds;
+      const area = roadViewport(
+        [
+          Math.max(w, townBounds[0]),
+          Math.max(s, townBounds[1]),
+          Math.min(e, townBounds[2]),
+          Math.min(n, townBounds[3]),
+        ],
+        viewport.zoom,
+      );
+      setFallbackArea(area?.detail ? area : null);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [streetReady, viewport, townBounds]);
+  const roadArea = fallbackArea ?? overviewRoadArea;
+  const fallbackRoads = useQuery({
+    queryKey: ["parcel-map-fallback-roads", orgId, townId, roadArea],
+    queryFn: ({ signal }) => fetchRoads({ data: { orgId, ...roadArea! }, signal }),
+    enabled: streetReady === false && Boolean(town && roadArea),
+    staleTime: 30 * 60_000,
+    retry: false,
+    placeholderData: (previous, prior) => (prior?.queryKey[2] === townId ? previous : undefined),
+  });
   const [area, setArea] = useState<ParcelQuery | null>(null);
   const [searchQuery, setSearchQuery] = useState<ParcelQuery | null>(null);
+  const [searchPropertyTown, setSearchPropertyTown] = useState<number | null>(null);
   const [point, setPoint] = useState<ParcelQuery | null>(null);
   const [term, setTerm] = useState("");
   const [pickedAddress, setPickedAddress] = useState<AddressSuggestion | null>(null);
   const [searchRevision, setSearchRevision] = useState(0);
-  const [field, setField] = useState<"address" | "parcel">("address");
   const [view, setView] = useState<"area" | "search" | "saved" | "point">("area");
   const [selected, setSelected] = useState<ParcelFeature | null>(null);
-  const [activeAssignmentId, setActiveAssignmentId] = useState<string | null>(null);
   const [autoSelect, setAutoSelect] = useState(false);
   const [focus, setFocus] = useState<ParcelFeature | null>(null);
   const [savedPage, setSavedPage] = useState(1);
@@ -159,9 +204,20 @@ export default function PropertyExplorer() {
   const [isSavedSnapshot, setIsSavedSnapshot] = useState(false);
   const [selectedSaved, setSelectedSaved] = useState<PropertyProspect | null>(null);
   const [lockedResult, setLockedResult] = useState<ParcelResult | null>(null);
-  const activeScope = showAssignments ? null : (lockedResult?.scope ?? null);
+  const [mapTownFocus, setMapTownFocus] = useState<[number, number, number, number] | null>(null);
+  const activeScope = lockedResult?.scope ?? null;
+  const searchFocus = useMemo(
+    () =>
+      lockedResult?.scope?.bounds ??
+      (lockedResult ? parcelCollectionBounds(lockedResult.collection) : null) ??
+      mapTownFocus ??
+      townBounds,
+    [lockedResult, mapTownFocus, townBounds],
+  );
+  const spatialTown = townId !== null && Object.hasOwn(PARCEL_PILOT_TOWNS, townId) ? townId : null;
   const [pendingSaved, setPendingSaved] = useState<PropertyProspect | null>(null);
   const [focusRequest, setFocusRequest] = useState(0);
+  const [showWholeTown, setShowWholeTown] = useState(true);
   const onViewport = useCallback(
     (bounds: [number, number, number, number], zoom: number, filterFit = false) =>
       setViewport({ bounds, zoom, filterFit }),
@@ -169,7 +225,7 @@ export default function PropertyExplorer() {
   );
   const onPoint = useCallback(
     (longitude: number, latitude: number) => {
-      if (lockedResult?.scope && !scopeContains(lockedResult.scope, longitude, latitude)) return;
+      if (!town) return;
       setPoint({ mode: "point", longitude, latitude });
       setView("point");
       setPanelOpen(true);
@@ -177,56 +233,136 @@ export default function PropertyExplorer() {
       setSelected(null);
       setSelectedSaved(null);
     },
-    [lockedResult],
+    [town],
   );
-  const zoomedIn =
-    viewport && viewport.zoom >= PARCEL_MIN_ZOOM && boundsSchema.safeParse(viewport.bounds).success;
-  useEffect(() => {
-    if (!zoomedIn || !viewport) return;
-    setArea((previous) =>
-      previous?.mode === "viewport"
-        ? previous.category === category
-          ? previous
-          : { ...previous, category }
-        : { mode: "viewport", bounds: viewport.bounds, category },
-    );
-  }, [viewport, category, zoomedIn]);
-  const areaMoved =
-    !showAssignments &&
-    zoomedIn &&
-    viewport &&
-    !viewport.filterFit &&
-    area?.mode === "viewport" &&
-    viewport.bounds.some((bound, index) => Math.abs(bound - area.bounds[index]!) > 0.0001);
-  const areaQuery = useQuery({
-    queryKey: ["parcels", orgId, area],
-    queryFn: ({ signal }) => fetchParcels({ data: { orgId, query: area! }, signal }),
-    enabled: Boolean(area) && !lockedResult?.scope && !showAssignments,
-    staleTime: 5 * 60_000,
-    gcTime: 10 * 60_000,
+  const parcelViewport = useMemo(() => {
+    if (!viewport || !townBounds || viewport.zoom < PARCEL_MIN_ZOOM) return null;
+    const [w, s, e, n] = viewport.bounds;
+    const clipped = boundsSchema.safeParse([
+      Math.max(w, townBounds[0]),
+      Math.max(s, townBounds[1]),
+      Math.min(e, townBounds[2]),
+      Math.min(n, townBounds[3]),
+    ]);
+    return clipped.success ? clipped.data : null;
+  }, [viewport, townBounds]);
+  const zoomedIn = Boolean(parcelViewport);
+  const fetchSnapshot = useServerFn(getTownParcelSnapshot);
+  const snapshot = useQuery({
+    queryKey: ["parcel-block-snapshot", orgId, spatialTown],
+    queryFn: ({ signal }) =>
+      fetchSnapshot({ data: { orgId, townId: spatialTown!, spatialOnly: true }, signal }),
+    enabled: spatialTown !== null,
+    staleTime: 60_000,
     retry: false,
   });
-  const activeQuery =
-    view === "search" ? searchQuery : view === "point" && !lockedResult?.scope ? point : null;
+  const pilotBlocks = useParcelBlocks({
+    orgId,
+    townId: spatialTown,
+    version: snapshot.data?.spatial ? snapshot.data.version : undefined,
+    bounds: parcelViewport,
+    townBounds,
+    category,
+    fullAssessments: fuelMode,
+  });
+  useEffect(() => {
+    if (!parcelViewport || !town) return;
+    const timer = window.setTimeout(() => {
+      const snapped = spatialTown ? parcelPilotViewport(parcelViewport) : parcelViewport;
+      const bounds = boundsSchema.safeParse(snapped).success ? snapped : parcelViewport;
+      setArea((previous) => {
+        if (
+          previous?.mode === "viewport" &&
+          previous.category === category &&
+          !bounds.some((bound, index) => Math.abs(bound - previous.bounds[index]!) > 0.0001)
+        )
+          return previous;
+        return { mode: "viewport", bounds, category };
+      });
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [parcelViewport, category, town, spatialTown]);
+  const viewportQuery = useQuery({
+    queryKey: ["parcels", orgId, townId, area, Boolean(spatialTown && fuelMode)],
+    queryFn: ({ signal }) =>
+      fetchParcels({
+        data: { orgId, query: area!, townId: townId!, fullAssessments: fuelMode },
+        signal,
+      }),
+    enabled: Boolean(
+      area && town && zoomedIn && !pilotBlocks.active && !(spatialTown && snapshot.isPending),
+    ),
+    placeholderData: (previous, prior) =>
+      prior?.queryKey[2] === townId && prior?.queryKey[4] === Boolean(spatialTown && fuelMode)
+        ? previous
+        : undefined,
+    staleTime: 5 * 60_000,
+    gcTime: 5 * 60_000,
+    retry: false,
+  });
+  const areaQuery = pilotBlocks.active ? pilotBlocks : viewportQuery;
+  const activeQuery = view === "search" ? searchQuery : view === "point" ? point : null;
+  const queryTown =
+    activeQuery?.mode === "point"
+      ? townId
+      : activeQuery?.mode === "property"
+        ? searchPropertyTown
+        : null;
   const results = useQuery({
-    queryKey: ["parcel-search", orgId, activeQuery],
-    queryFn: ({ signal }) => fetchParcels({ data: { orgId, query: activeQuery! }, signal }),
-    enabled: Boolean(activeQuery) && !showAssignments,
+    queryKey: queryTown
+      ? ["parcel-search", orgId, activeQuery, queryTown]
+      : ["parcel-search", orgId, activeQuery],
+    queryFn: ({ signal }) =>
+      fetchParcels({
+        data: { orgId, query: activeQuery!, ...(queryTown ? { townId: queryTown } : {}) },
+        signal,
+      }),
+    enabled: Boolean(activeQuery),
     staleTime: 5 * 60_000,
     retry: false,
   });
   useEffect(() => {
-    if (
-      !showAssignments &&
-      view === "search" &&
-      results.isSuccess &&
-      !results.isFetching &&
-      results.data?.scope
-    ) {
-      setLockedResult(results.data);
-      setPendingSaved(null);
+    if (view !== "search" || !results.isSuccess || results.isFetching) return;
+    const result = results.data;
+    const matchedTown =
+      result.townId ??
+      result.collection.features.find(({ properties }) => properties.townId !== null)?.properties
+        .townId;
+    if (!matchedTown) return;
+    if (searchQuery?.mode === "search" || searchQuery?.mode === "town") {
+      if (matchedTown !== townId) {
+        setArea(null);
+        setViewport(null);
+        setFallbackArea(null);
+        setTownId(matchedTown);
+      }
+      setLockedResult(result);
+      setMapTownFocus(null);
+      setShowWholeTown(false);
+      if (searchQuery.mode === "town" && !result.scope && !result.collection.features.length) {
+        setView("area");
+        setPanelOpen(false);
+      }
+    } else if (matchedTown === townId && result.scope) {
+      setLockedResult(result);
+      setSelected((current) =>
+        current
+          ? (result.collection.features.find(
+              ({ properties }) => properties.key === current.properties.key,
+            ) ?? current)
+          : current,
+      );
     }
-  }, [results.data, results.isSuccess, results.isFetching, view, searchRevision, showAssignments]);
+    setPendingSaved(null);
+  }, [
+    results.data,
+    results.isSuccess,
+    results.isFetching,
+    view,
+    searchRevision,
+    searchQuery,
+    townId,
+  ]);
   const saved = useQuery({
     queryKey: ["property-prospects", orgId, savedPage],
     queryFn: () => fetchSaved({ data: { orgId, page: savedPage } }),
@@ -268,82 +404,43 @@ export default function PropertyExplorer() {
     onError: (e) => toast.error(e.message),
   });
   const data = view === "area" ? areaQuery : results;
-  const localScope = Boolean(lockedResult?.scope && view !== "search" && view !== "saved");
+  const mapAreaFeatures = areaQuery.data?.collection.features ?? empty.features;
   const parcelListPending =
     view === "saved"
       ? saved.isPending
-      : !localScope && Boolean(activeQuery || area) && data.isPending;
-  const listError = showAssignments
-    ? assignedMap.isError
-    : view === "saved"
-      ? saved.isError
-      : !localScope && data.isError;
-  const listNotice = showAssignments
-    ? undefined
-    : localScope
-      ? lockedResult?.notice
-      : data.data?.notice;
-  const scopedCollection = lockedResult?.collection;
-  const scopedFeatures = (scopedCollection?.features ?? []).filter(
-    (f) => category === "all" || f.properties.category === category,
-  );
+      : Boolean(activeQuery || (town && zoomedIn)) && data.isPending;
+  const listError = view === "saved" ? saved.isError : data.isError;
+  const listNotice = data.data?.notice;
   const baseFeatures =
     view === "saved"
-      ? (saved.data?.prospects.map((p) => p.snapshot) ?? [])
-      : lockedResult?.scope && view !== "search"
-        ? view === "point" && point?.mode === "point"
-          ? lockedResult.collection.features.filter((f) =>
-              booleanPointInPolygon([point.longitude, point.latitude], f),
-            )
-          : scopedFeatures
-        : (data.data?.collection.features ?? []).filter(
-            (f) => !data.data?.scope || category === "all" || f.properties.category === category,
-          );
+      ? (saved.data?.prospects.map((prospect) => prospect.snapshot) ?? [])
+      : view === "area"
+        ? zoomedIn
+          ? mapAreaFeatures
+          : empty.features
+        : (data.data?.collection.features ?? empty.features);
+  const neighborhood = zoomedIn ? mapAreaFeatures : empty.features;
   const fuelFeatures = useMemo(() => {
-    const source = showAssignments
-      ? (assignedMap.data?.parcels ?? empty.features)
-      : view === "saved"
-        ? (saved.data?.prospects.map((prospect) => prospect.snapshot) ?? [])
-        : (lockedResult?.collection.features ??
-          (view === "search"
-            ? results.data?.collection.features
-            : areaQuery.data?.collection.features) ??
-          empty.features);
-    return source.filter(
-      ({ properties }) => category === "all" || properties.category === category,
-    );
-  }, [
-    showAssignments,
-    assignedMap.data,
-    view,
-    saved.data,
-    lockedResult,
-    results.data,
-    areaQuery.data,
-    category,
-  ]);
+    const source =
+      view === "saved"
+        ? [...neighborhood, ...(saved.data?.prospects.map((prospect) => prospect.snapshot) ?? [])]
+        : [...neighborhood, ...(view === "area" ? [] : (results.data?.collection.features ?? []))];
+    return [
+      ...new Map(
+        source
+          .filter(({ properties }) => category === "all" || properties.category === category)
+          .map((feature) => [feature.properties.objectId, feature]),
+      ).values(),
+    ];
+  }, [view, saved.data, results.data, neighborhood, category]);
   const fuel = useExplorerFuel(orgId, fuelFeatures, fuelMode);
-  const fromSaved = !showAssignments && view === "saved" && (fuelMode || crmActive);
   const rawMapFeatures =
-    showAssignments || fromSaved
-      ? fuelFeatures
-      : (lockedResult?.collection.features ??
-        areaQuery.data?.collection.features ??
-        empty.features);
-  const crm = useExplorerCrmFilter(
-    orgId,
-    [rawMapFeatures, baseFeatures],
-    showAssignments ? "all" : owner,
-    showAssignments ? "all" : stage,
-  );
-  const listPending = showAssignments ? assignedMap.isPending : parcelListPending || crm.pending;
-  const assignedParcelKeys = useMemo(
-    () => new Set(assignedMap.data?.parcels.map(({ properties }) => properties.key)),
-    [assignedMap.data],
-  );
-  const matchesCrm = (key: string | null) =>
-    !crmActive ||
-    Boolean(key && (showAssignments ? assignedParcelKeys.has(key) : crm.matches.has(key)));
+    zoomedIn && pilotBlocks.active && !fuelMode && !crmActive
+      ? pilotBlocks.mapFeatures
+      : neighborhood;
+  const crm = useExplorerCrmFilter(orgId, [neighborhood, baseFeatures], owner, stage);
+  const listPending = parcelListPending || crm.pending;
+  const matchesCrm = (key: string | null) => !crmActive || Boolean(key && crm.matches.has(key));
   const hoverKeys = useMemo(() => {
     if (!hoverParcel) return [];
     return [
@@ -375,57 +472,84 @@ export default function PropertyExplorer() {
     staleTime: 30_000,
     retry: false,
   });
-  const crmPreview = useMemo(() => {
+  const hoverFuel = useQuery({
+    queryKey: ["parcel-hover-fuel", orgId, hoverParcel?.key],
+    queryFn: ({ signal }) => fetchParcelFuel({ data: { orgId, keys: [hoverParcel!.key] }, signal }),
+    enabled: Boolean(hoverParcel) && !fuelMode,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const hoverAssessor =
+    hoverParcel &&
+    client.getQueryData<AssessorResult>([
+      "parcel-assessor",
+      orgId,
+      hoverParcel.key,
+      hoverParcel.objectId,
+    ]);
+  const crmPreview = (() => {
     if (!hoverParcel) return undefined;
     const rows = hoverAssignments.data;
-    let lines: string[];
-    if (hoverAssignments.isError) lines = ["CRM status unavailable"];
-    else if (!rows) lines = ["Checking CRM status…"];
-    else if (!rows.length) lines = ["No visible CRM record"];
-    else {
-      lines = rows.slice(0, 3).map((row) => {
-        const unit = row.property_unit?.startsWith("unit:")
-          ? `Unit ${row.property_unit.slice(5)} · `
-          : "";
-        const placement = !row.is_prelead
-          ? "In Leads"
+    return {
+      ...hoverParcel,
+      fuel:
+        hoverFuel.data && !hoverFuel.data.unavailable
+          ? (hoverFuel.data.rows[0]?.fuel ?? "unknown")
+          : undefined,
+      heatingType:
+        hoverAssessor?.status === "found" && hoverAssessor.record.heating.length === 1
+          ? hoverAssessor.record.heating[0]?.type
+          : undefined,
+      crmError: hoverAssignments.isError,
+      records: rows?.slice(0, 2).map((row) => ({
+        id: row.id,
+        unit: row.property_unit?.startsWith("unit:") ? row.property_unit.slice(5) : null,
+        placement: !row.is_prelead
+          ? "Lead"
           : row.status === "lost"
             ? "Archived inquiry"
-            : "In Pre-Leads";
-        return `${unit}${row.assigned_to ? `Assigned to ${row.owner.name}` : "Unassigned"} · ${placement}`;
-      });
-      if (rows.length > 3) lines.push(`+${rows.length - 3} more linked records`);
-    }
-    return { ...hoverParcel, lines };
-  }, [hoverParcel, hoverAssignments.data, hoverAssignments.isError]);
-  const fuelFor = (feature: ParcelFeature) =>
-    fuel.byFootprint[feature.properties.footprint] ?? "unknown";
-  const features = (showAssignments ? rawMapFeatures : baseFeatures).filter(
+            : "Pre-Lead",
+        status:
+          row.is_prelead && row.status !== "lost"
+            ? (OUTREACH_LABELS[row.outreach_status as OutreachStatus] ??
+              row.status.replaceAll("_", " "))
+            : row.status !== "lost" || !row.is_prelead
+              ? row.status.replaceAll("_", " ")
+              : "",
+        assignee: row.assigned_to ? row.owner.name : "Unassigned",
+      })),
+      extraRecords: Math.max(0, (rows?.length ?? 0) - 2),
+    };
+  })();
+  const mapFuels = fuel.byFootprint;
+  const mapFuelQuery = fuel.query;
+  const fuelFor = (feature: ParcelFeature) => mapFuels[feature.properties.footprint] ?? "unknown";
+  const features = baseFeatures.filter(
     (feature) =>
       (category === "all" || feature.properties.category === category) &&
-      (!activeFuels.length || activeFuels.includes(fuelFor(feature))) &&
-      (showAssignments || matchesCrm(feature.properties.key)),
+      (view !== "area" || !townId || feature.properties.townId === townId) &&
+      (!activeFuels.length ||
+        Boolean(
+          mapFuelQuery.data &&
+          !mapFuelQuery.data.unavailable &&
+          activeFuels.includes(fuelFor(feature)),
+        )) &&
+      matchesCrm(feature.properties.key),
   );
-  const unknownFuelCount = Object.values(fuel.byFootprint).filter(
-    (value) => value === "unknown",
-  ).length;
+  const unknownFuelCount = Object.values(mapFuels).filter((value) => value === "unknown").length;
   const fuelColors = useMemo(
     () =>
       colorByFuel
         ? Object.fromEntries(
-            Object.entries(fuel.byFootprint).map(([key, value]) => [key, FUEL_STYLES[value].color]),
+            Object.entries(mapFuels).map(([key, value]) => [key, FUEL_STYLES[value].color]),
           )
         : undefined,
-    [colorByFuel, fuel.byFootprint],
+    [colorByFuel, mapFuels],
   );
-  const selectionResult = localScope
-    ? lockedResult
-    : !data.isFetching && data.isSuccess
-      ? data.data
-      : null;
+  const selectionResult = !data.isFetching && data.isSuccess ? data.data : null;
   // Explicit address searches may open a parcel hidden by a visual filter.
   const automaticMatch =
-    !showAssignments && autoSelect && selectionResult && (view === "point" || view === "search")
+    autoSelect && selectionResult && (view === "point" || view === "search")
       ? singleParcelSelection(
           selectionResult,
           view === "search" && !crmActive ? selectionResult.collection.features : features,
@@ -435,13 +559,7 @@ export default function PropertyExplorer() {
       : null;
   const selectionRetrievedAt = selectionResult?.retrievedAt ?? null;
   useEffect(() => {
-    if (
-      showAssignments ||
-      !autoSelect ||
-      (view !== "point" && view !== "search") ||
-      !selectionResult ||
-      crm.pending
-    )
+    if (!autoSelect || (view !== "point" && view !== "search") || !selectionResult || crm.pending)
       return;
     setAutoSelect(false);
     if (!automaticMatch) return;
@@ -451,15 +569,7 @@ export default function PropertyExplorer() {
     setSnapshotAt(selectionRetrievedAt);
     setIsSavedSnapshot(false);
     setConfirmRemove(false);
-  }, [
-    autoSelect,
-    automaticMatch,
-    selectionResult,
-    selectionRetrievedAt,
-    view,
-    crm.pending,
-    showAssignments,
-  ]);
+  }, [autoSelect, automaticMatch, selectionResult, selectionRetrievedAt, view, crm.pending]);
   const collection = useMemo(
     () =>
       parcelDisplayCollection({
@@ -468,97 +578,22 @@ export default function PropertyExplorer() {
           ({ properties }) =>
             (category === "all" || properties.category === category) &&
             (!activeFuels.length ||
-              activeFuels.includes(fuel.byFootprint[properties.footprint] ?? "unknown")) &&
-            (showAssignments ||
-              !crmActive ||
-              Boolean(properties.key && crm.matches.has(properties.key))),
+              Boolean(
+                mapFuelQuery.data &&
+                !mapFuelQuery.data.unavailable &&
+                activeFuels.includes(mapFuels[properties.footprint] ?? "unknown"),
+              )) &&
+            (!crmActive || Boolean(properties.key && crm.matches.has(properties.key))),
         ),
       }),
-    [
-      rawMapFeatures,
-      category,
-      activeFuels,
-      fuel.byFootprint,
-      showAssignments,
-      crmActive,
-      crm.matches,
-    ],
+    [rawMapFeatures, category, activeFuels, mapFuels, mapFuelQuery.data, crmActive, crm.matches],
   );
-  useEffect(() => {
-    if (!fitPending) return;
-    if (category === "all" && !activeFuels.length && !crmActive) {
-      setFitPending(false);
-      return;
-    }
-    if (
-      showAssignments
-        ? assignedMap.isPending || assignedMap.isFetching
-        : fromSaved
-          ? saved.isFetching
-          : !lockedResult?.scope && areaQuery.isFetching
-    )
-      return;
-    if (
-      !showAssignments &&
-      !fromSaved &&
-      !lockedResult?.scope &&
-      zoomedIn &&
-      area?.mode === "viewport" &&
-      area.category !== category
-    )
-      return;
-    if (crm.pending || crm.fetching || (activeFuels.length && fuel.query.isFetching)) return;
-    setFitPending(false);
-    if (
-      (showAssignments
-        ? assignedMap.isError
-        : fromSaved
-          ? saved.isError
-          : !lockedResult?.scope && areaQuery.isError) ||
-      (activeFuels.length && fuel.query.isError) ||
-      crm.error
-    ) {
-      setFilterNotice("Could not load all filter matches.");
-      return;
-    }
-    const bounds = parcelCollectionBounds(collection);
-    setFilterNotice(
-      bounds
-        ? ""
-        : showAssignments
-          ? "No matching assignments with a confirmed map location."
-          : !fromSaved && !area && !lockedResult?.scope
-            ? "Zoom in or search an address to find matching parcels."
-            : "No matching parcels in the loaded area.",
-    );
-    if (bounds) setFilterBounds(bounds);
-  }, [
-    fitPending,
-    showAssignments,
-    assignedMap.isFetching,
-    assignedMap.isPending,
-    assignedMap.isError,
-    fromSaved,
-    crmActive,
-    crm.pending,
-    crm.fetching,
-    crm.error,
-    lockedResult,
-    area,
-    zoomedIn,
-    category,
-    areaQuery.isFetching,
-    areaQuery.isError,
-    saved.isFetching,
-    saved.isError,
-    activeFuels.length,
-    fuel.query.isFetching,
-    fuel.query.isError,
-    collection,
-  ]);
   const estimateFootprints = useMemo(
-    () => [...new Set(collection.features.map((f) => f.properties.footprint))].sort(),
-    [collection],
+    () =>
+      zoomedIn
+        ? [...new Set(collection.features.map((f) => f.properties.footprint))].sort().slice(0, 5000)
+        : [],
+    [collection, zoomedIn],
   );
   const estimateStatus = useQuery({
     queryKey: ["household-estimates", orgId, "map", estimateFootprints],
@@ -581,23 +616,19 @@ export default function PropertyExplorer() {
     : (saved.data?.prospects.find((p) => p.parcel_key === selected?.properties.key) ??
       selectedSaved);
   const choose = (feature: ParcelFeature, fromSaved?: PropertyProspect, moveFocus = true) => {
-    if (
-      fromSaved &&
-      activeScope &&
-      !activeScope.footprints.includes(feature.properties.footprint)
-    ) {
+    if (fromSaved && townId !== null && feature.properties.townId !== townId) {
       setPendingSaved(fromSaved);
       return;
     }
     if (
-      !showAssignments &&
-      ((view === "search" && results.data?.requiresParcelChoice) || (fromSaved && !activeScope))
+      (view === "search" && results.data?.requiresParcelChoice) ||
+      (fromSaved && !activeScope) ||
+      (spatialTown && view === "area")
     ) {
       focusAfterSelection.current = true;
       openPropertyScope(feature, fromSaved);
       return;
     }
-    if (activeScope && !activeScope.footprints.includes(feature.properties.footprint)) return;
     focusAfterSelection.current = moveFocus;
     setPanelOpen(true);
     setSelected(feature);
@@ -628,6 +659,8 @@ export default function PropertyExplorer() {
     setSnapshotAt(fromSaved?.retrieved_at ?? data.data?.retrievedAt ?? null);
     setIsSavedSnapshot(Boolean(fromSaved));
     setFocus(null);
+    if (townId === null) setTownId(feature.properties.townId);
+    setSearchPropertyTown(feature.properties.townId);
     setSearchQuery(query);
     setView("search");
     setPanelOpen(true);
@@ -661,7 +694,8 @@ export default function PropertyExplorer() {
       focusAfterSelection.current = false;
     }
   }, [selected]);
-  const clearSearch = () => {
+  const browseTown = (nextTownId: number | null, center?: [number, number]) => {
+    setHoverParcel(null);
     setSearchError("");
     setAutoSelect(false);
     setLockedResult(null);
@@ -674,35 +708,54 @@ export default function PropertyExplorer() {
     setTerm("");
     setPickedAddress(null);
     setView("area");
+    setTownId(nextTownId);
+    setMapTownFocus(center ? [center[0], center[1], center[0], center[1]] : null);
+    setShowWholeTown(nextTownId === null);
+    setFocusRequest((n) => n + 1);
+    setArea(null);
+    setViewport(null);
+    setFallbackArea(null);
+    setPanelOpen(false);
   };
+  const clearSearch = () => browseTown(null);
+  const townName = town ? mapLabel(town.properties.name) : "";
   const startSearch = (suggestion?: AddressSuggestion) => {
-    const location = searchLocation(suggestion?.text ?? term);
-    if (!location) {
-      setSearchError(
-        field === "parcel"
-          ? "Include the town after the parcel ID, for example 61-165-79, Chelmsford."
-          : "Choose a suggestion or include the town, for example Heritage Dr, Woburn.",
-      );
+    const input = suggestion?.text ?? term.trim();
+    const townTerm = input.replace(/,\s*(?:MA|Massachusetts)$/i, "").trim();
+    const townSearch =
+      suggestion?.kind === "town" || (!suggestion && /^[a-z .'-]{2,40}$/i.test(townTerm));
+    const searchText =
+      !input.includes(",") && townName && !townSearch ? `${input}, ${townName}` : input;
+    const location = searchLocation(searchText);
+    if (!townSearch && (!location || location.query.length < 2)) {
+      setSearchError("Enter a town name, or choose or enter an address or street with its town.");
       return;
     }
     setSearchError("");
-    setFollowAssignments(false);
-    setAutoSelect(true);
+    setAutoSelect(false);
     setSelected(null);
     setSelectedSaved(null);
     setFocus(null);
-    const query: ParcelQuery = {
-      mode: "search",
-      town: location.town,
-      term: field === "parcel" ? location.query : (suggestion?.text ?? term.trim()),
-      field,
-      category: "all",
-      ...(field === "address" && suggestion ? { magicKey: suggestion.magicKey } : {}),
-    };
+    const query: ParcelQuery = townSearch
+      ? {
+          mode: "town",
+          town: townTerm,
+          ...(townName && !input.includes(",") ? { withinTown: townName } : {}),
+        }
+      : {
+          mode: "search",
+          town: location!.town,
+          term: searchText,
+          field: "address",
+          category: "all",
+          ...(suggestion && !suggestion.magicKey.startsWith("monthly-parcels:")
+            ? { magicKey: suggestion.magicKey }
+            : {}),
+        };
     setSearchQuery(query);
     setSearchRevision((n) => n + 1);
     setView("search");
-    setPanelOpen(true);
+    setPanelOpen(false);
     void client.invalidateQueries({ queryKey: ["parcel-search", orgId, query] });
   };
   const submitSearch = (event: React.FormEvent) => {
@@ -710,65 +763,44 @@ export default function PropertyExplorer() {
     startSearch(pickedAddress ?? undefined);
   };
   const visibleSelected = selected && matchesCrm(selected.properties.key) ? selected : null;
-  const featuresByKey = new Map(features.map((feature) => [feature.properties.key, feature]));
-  const visibleAssignments = (assignedMap.data?.records ?? []).filter(
-    (record) =>
-      !record.parcelKeys.length || record.parcelKeys.some((key) => featuresByKey.has(key)),
-  );
-  const showAssignmentControls = showAssignments && visibleAssignments.length > 0;
-  const activeAssignment = showAssignments
-    ? visibleAssignments.find(({ id }) => id === activeAssignmentId)
-    : undefined;
-  const openAssignment = (id: string, moveFocus = true) => {
-    const record = visibleAssignments.find((row) => row.id === id);
-    if (!record) return;
-    setActiveAssignmentId(id);
-    const parcel = record.parcelKeys.map((key) => featuresByKey.get(key)).find(Boolean);
-    if (parcel) choose(parcel, undefined, moveFocus);
-    else {
-      setSelected(null);
-      setSelectedSaved(null);
-      setFocus(null);
-      setPanelOpen(true);
-    }
-  };
+  const matchedParcel =
+    lockedResult?.scope?.kind === "address" ? lockedResult.collection.features[0] : undefined;
   const p = visibleSelected?.properties;
+  const coordinates = visibleSelected ? mapBoundsCenter(parcelBounds(visibleSelected)) : null;
+  const propertyLocation = coordinates
+    ? `${coordinates[1].toFixed(6)},${coordinates[0].toFixed(6)}`
+    : null;
   const selectedEstimate = p ? mapEstimateStatus[p.footprint] : undefined;
   const searching = view === "search" && Boolean(activeQuery) && results.isFetching;
-  const showResultsCount = showAssignments
-    ? !listPending && !assignedMap.isError
-    : !listPending &&
-      !listError &&
-      !automaticMatch &&
-      (view === "saved"
-        ? Boolean(saved.data && !saved.data.unavailable)
-        : Boolean(localScope || activeQuery || area));
+  const showResultsCount =
+    !listPending &&
+    !listError &&
+    !automaticMatch &&
+    (view === "saved"
+      ? Boolean(saved.data && !saved.data.unavailable)
+      : Boolean(activeQuery || area));
   const filtersActive = category !== "all" || activeFuels.length > 0 || crmActive;
-  const resultsCount = showAssignments
-    ? visibleAssignments.length
-    : view === "saved" && !filtersActive
-      ? (saved.data?.total ?? 0)
-      : features.length;
+  const resultsCount =
+    view === "saved" && !filtersActive ? (saved.data?.total ?? 0) : features.length;
   const closeResults = () => {
     setPendingSaved(null);
-    setActiveAssignmentId(null);
     setPanelOpen(false);
     (view === "saved" ? savedToggle : resultsToggle).current?.focus();
   };
   const fuelStatus = fuelMode && (
     <div className="space-y-2 rounded-lg border bg-card p-2.5 text-xs shadow-sm">
       <p role="status" className="font-medium">
-        {fuel.query.isFetching
+        {mapFuelQuery.isFetching
           ? "Loading recorded fuels…"
-          : fuel.query.isError
+          : mapFuelQuery.isError
             ? "Could not load recorded fuels."
-            : `${Object.keys(fuel.byFootprint).length - unknownFuelCount} parcels with fuel · ${unknownFuelCount} unknown`}
+            : `${Object.keys(mapFuels).length - unknownFuelCount} parcels with fuel · ${unknownFuelCount} unknown`}
       </p>
-      {fuel.query.data?.unavailable && (
+      {mapFuelQuery.data?.unavailable && (
         <p className="text-muted-foreground">Apply migration 0031 to enable saved heating fuel.</p>
       )}
-      {fuel.query.isError && (
-        <Button size="sm" variant="outline" onClick={() => void fuel.query.refetch()}>
+      {mapFuelQuery.isError && (
+        <Button size="sm" variant="outline" onClick={() => void mapFuelQuery.refetch()}>
           Retry fuel data
         </Button>
       )}
@@ -811,8 +843,8 @@ export default function PropertyExplorer() {
       )}
       {activeFuels.length > 0 && (
         <p className="text-muted-foreground">
-          {collection.features.length} matching parcels on the map. Street assignment covers the
-          full street.
+          {collection.features.length.toLocaleString()} matching parcels on the map. Street
+          assignment covers the full street.
         </p>
       )}
       {fuel.progress.unavailable > 0 && (
@@ -833,53 +865,36 @@ export default function PropertyExplorer() {
               role="search"
               aria-label="Find a property"
               onSubmit={submitSearch}
-              className="relative z-10 min-w-0 xl:w-full xl:max-w-[38rem]"
+              className="relative z-10 min-w-0 flex-1 xl:max-w-[38rem]"
               aria-busy={searching}
             >
               <Label htmlFor="parcel-search" className="sr-only">
-                {field === "address" ? "Address or street" : "Parcel ID and town"}
+                Town, address, or street
               </Label>
               <div className="flex items-center gap-1.5">
                 <div className="min-w-0 flex-1">
-                  {field === "address" ? (
-                    <ParcelAddressSearch
-                      orgId={orgId}
-                      value={term}
-                      invalid={Boolean(searchError)}
-                      descriptionId={searchError ? "parcel-search-error" : undefined}
-                      onChange={(value) => {
-                        setSearchError("");
-                        if (!value.trim() && lockedResult?.scope) {
-                          clearSearch();
-                          return;
-                        }
-                        setTerm(value);
-                        setPickedAddress(null);
-                      }}
-                      onPick={(suggestion) => {
-                        setTerm(suggestion.text);
-                        setPickedAddress(suggestion);
-                        startSearch(suggestion);
-                      }}
-                    />
-                  ) : (
-                    <Input
-                      id="parcel-search"
-                      value={term}
-                      aria-invalid={Boolean(searchError)}
-                      aria-describedby={searchError ? "parcel-search-error" : undefined}
-                      onChange={(e) => {
-                        setSearchError("");
-                        if (!e.target.value.trim() && lockedResult?.scope) clearSearch();
-                        else setTerm(e.target.value);
-                      }}
-                      required
-                      minLength={2}
-                      maxLength={160}
-                      placeholder="Parcel ID and town"
-                      className="h-11"
-                    />
-                  )}
+                  <ParcelAddressSearch
+                    orgId={orgId}
+                    includeTowns
+                    town={term.includes(",") ? "" : townName}
+                    value={term}
+                    invalid={Boolean(searchError)}
+                    descriptionId={searchError ? "parcel-search-error" : undefined}
+                    onChange={(value) => {
+                      setSearchError("");
+                      if (!value.trim() && lockedResult?.scope) {
+                        clearSearch();
+                        return;
+                      }
+                      setTerm(value);
+                      setPickedAddress(null);
+                    }}
+                    onPick={(suggestion) => {
+                      setTerm(suggestion.text);
+                      setPickedAddress(suggestion);
+                      startSearch(suggestion);
+                    }}
+                  />
                 </div>
                 <Button type="submit" className="h-11 min-w-11 shrink-0 gap-2 px-3">
                   {searching ? (
@@ -887,28 +902,8 @@ export default function PropertyExplorer() {
                   ) : (
                     <Search aria-hidden="true" />
                   )}
-                  <span className="sr-only sm:not-sr-only">
-                    {searching ? "Searching…" : "Search"}
-                  </span>
+                  <span>{searching ? "Searching…" : "Search"}</span>
                 </Button>
-                <button
-                  type="button"
-                  aria-label={
-                    field === "address" ? "Search by parcel ID" : "Search by address or street"
-                  }
-                  onClick={() => {
-                    setField(field === "address" ? "parcel" : "address");
-                    setSearchError("");
-                    setTerm("");
-                    setPickedAddress(null);
-                    window.requestAnimationFrame(() =>
-                      searchForm.current?.querySelector("input")?.focus(),
-                    );
-                  }}
-                  className="min-h-11 shrink-0 rounded-md px-2 text-xs font-medium text-muted-foreground underline-offset-2 hover:bg-muted hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  {field === "address" ? "Parcel ID" : "Address"}
-                </button>
               </div>
               {searchError && (
                 <p
@@ -920,22 +915,16 @@ export default function PropertyExplorer() {
                 </p>
               )}
             </form>
-            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-              <ExplorerFuelFilters
+            <div className="flex flex-wrap items-center gap-1.5">
+              <ExplorerFuelFilters fuels={activeFuels} onFuels={setActiveFuels} />
+              <ExplorerPropertyFilters
                 category={category}
                 onCategory={setCategory}
-                fuels={activeFuels}
-                onFuels={(next) => {
-                  if (next.length > activeFuels.length) setColorByFuel(true);
-                  setActiveFuels(next);
-                }}
                 owner={owner}
                 onOwner={(next) => {
                   setOwnerFilter(next);
-                  setFollowAssignments(true);
                   setSelected(null);
                   setFocus(null);
-                  setActiveAssignmentId(null);
                   if (next !== "all" && next !== "unassigned") setPanelOpen(true);
                 }}
                 stage={stage}
@@ -965,11 +954,9 @@ export default function PropertyExplorer() {
                       return;
                     }
                     setPendingSaved(null);
-                    if (view === "saved" || view === "point")
-                      setView(lockedResult?.scope ? "search" : "area");
+                    if (view === "saved" || view === "point") setView("area");
                     setPanelOpen(true);
                     setSelected(null);
-                    setActiveAssignmentId(null);
                     setSelectedSaved(null);
                     if (event.detail === 0)
                       window.requestAnimationFrame(() => resultsHeading.current?.focus());
@@ -991,8 +978,6 @@ export default function PropertyExplorer() {
                       return;
                     }
                     setView("saved");
-                    setFollowAssignments(false);
-                    setActiveAssignmentId(null);
                     setPanelOpen(true);
                     setSelected(null);
                     setSelectedSaved(null);
@@ -1004,89 +989,92 @@ export default function PropertyExplorer() {
                   Saved{saved.data && !saved.data.unavailable ? ` (${saved.data.total})` : ""}
                 </Button>
               </div>
-              {areaMoved && !lockedResult?.scope && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="min-h-11"
-                  onClick={(event) => {
-                    setArea({ mode: "viewport", bounds: viewport.bounds, category });
-                    setView("area");
-                    setSelected(null);
-                    setSelectedSaved(null);
-                    setPanelOpen(true);
-                    if (event.detail === 0)
-                      window.requestAnimationFrame(() => resultsHeading.current?.focus());
-                  }}
-                >
-                  <LocateFixed className="size-4" aria-hidden="true" /> Search this area
-                </Button>
-              )}
             </div>
           </div>
-          {activeScope && (
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t pt-1">
-              <p
-                className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
-                role="status"
-              >
-                <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
-                <span className="break-words">
-                  <strong className="font-medium text-foreground">Search area</strong> ·{" "}
-                  {activeScope.label}
-                </span>
+          {view === "search" &&
+            !searching &&
+            (results.isError ||
+              (results.isSuccess &&
+                !results.data.townId &&
+                !results.data.collection.features.length)) && (
+              <p role="status" className="px-1 text-xs text-muted-foreground">
+                {results.isError
+                  ? results.error.message
+                  : (results.data?.notice ?? "No matching properties found.")}
               </p>
+            )}
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t pt-1">
+            <select
+              aria-label="Select a city or town"
+              className="h-11 max-w-full rounded-md border border-border bg-card px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+              value={townId ?? ""}
+              onChange={(event) =>
+                browseTown(event.target.value ? Number(event.target.value) : null)
+              }
+              disabled={townId === null && !townOptions.length}
+            >
+              <option value="">All of Massachusetts</option>
+              {townId !== null && !townOptions.some(({ id }) => id === townId) && (
+                <option value={townId}>Selected town</option>
+              )}
+              {townOptions.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            {townId !== null && (
               <div className="flex flex-wrap gap-1">
-                {activeScope.kind === "street" &&
-                  searchQuery?.mode === "search" &&
-                  searchQuery.field === "address" && (
-                    <AssignStreet
-                      key={`${searchQuery.town}:${searchQuery.term}`}
-                      town={searchQuery.town}
-                      street={searchQuery.term}
-                      magicKey={searchQuery.magicKey}
-                    />
-                  )}
-                <Button size="sm" variant="ghost" onClick={() => setFocusRequest((n) => n + 1)}>
-                  <LocateFixed className="size-3.5" /> Recenter
-                </Button>
-                <Button size="sm" variant="ghost" onClick={clearSearch}>
-                  <X className="size-3.5" /> Clear search
-                </Button>
+                {activeScope?.kind === "street" && searchQuery?.mode === "search" && (
+                  <AssignStreet
+                    key={`${searchQuery.town}:${searchQuery.term}`}
+                    town={searchQuery.town}
+                    street={searchQuery.term}
+                    magicKey={searchQuery.magicKey}
+                  />
+                )}
+                {lockedResult?.scope && view !== "area" && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setView("area");
+                      setSelected(null);
+                      setFocus(null);
+                      setPanelOpen(true);
+                    }}
+                  >
+                    Nearby properties
+                  </Button>
+                )}
+                {(activeScope || zoomedIn) && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setShowWholeTown(!activeScope || !showWholeTown);
+                      setFocusRequest((n) => n + 1);
+                    }}
+                  >
+                    <LocateFixed className="size-3.5" />{" "}
+                    {activeScope && showWholeTown ? "Zoom to match" : "Whole town"}
+                  </Button>
+                )}
+                {term.trim() && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      browseTown(townId);
+                      searchForm.current?.querySelector("input")?.focus();
+                    }}
+                  >
+                    <X className="size-3.5" /> Clear search
+                  </Button>
+                )}
               </div>
-            </div>
-          )}
-          {showAssignments && lockedResult?.scope && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setFollowAssignments(false);
-                if (management) setOwnerFilter("all");
-                setSelected(null);
-                setFocus(null);
-                setView("search");
-                setPanelOpen(true);
-              }}
-            >
-              <ChevronLeft className="size-4" aria-hidden="true" /> Return to{" "}
-              {lockedResult.scope.kind === "street" ? "street search" : "property search"}
-            </Button>
-          )}
-          {specificOwner && !showAssignments && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setFollowAssignments(true);
-                setSelected(null);
-                setFocus(null);
-                setPanelOpen(true);
-              }}
-            >
-              Show all assignments
-            </Button>
-          )}
+            )}
+          </div>
         </div>
         <div
           className={`relative grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden [--property-sheet-height:52%] ${panelOpen || selected ? "lg:grid-cols-[minmax(0,1fr)_clamp(20rem,30vw,25rem)]" : "grid-cols-1"}`}
@@ -1105,28 +1093,32 @@ export default function PropertyExplorer() {
               }
             >
               <MapCanvas
-                collection={collection}
-                estimateStatus={mapEstimateStatus}
-                selected={visibleSelected}
-                focus={focus}
-                scope={activeScope}
-                focusRequest={focusRequest}
-                filterBounds={filterBounds}
-                assignmentOverview={showAssignments}
-                panelOpen={panelOpen || Boolean(selected)}
-                showAllBoundaries={!filtersActive && !activeScope}
-                {...(showAssignments
-                  ? {
-                      onVisibleParcel: (key: string) => {
-                        const record = visibleAssignments.find(({ parcelKeys }) =>
-                          parcelKeys.includes(key),
-                        );
-                        if (record) openAssignment(record.id);
-                      },
-                    }
+                collection={zoomedIn ? collection : empty}
+                municipalities={municipalities.data ?? individualTown.data ?? noMunicipalities}
+                {...(town ? { townBoundary: town } : {})}
+                initialFocus={searchFocus}
+                fitWholeTown={showWholeTown}
+                focusTownParcels={
+                  !mapTownFocus && !activeScope && !lockedResult?.collection.features.length
+                }
+                streetBasemap
+                onStreetReady={setStreetReady}
+                {...(streetReady === false && fallbackRoads.data
+                  ? { roads: fallbackRoads.data }
                   : {})}
+                showParcelZoom={Boolean(town && !zoomedIn && !panelOpen)}
+                estimateStatus={mapEstimateStatus}
+                selected={visibleSelected ?? matchedParcel ?? null}
+                focus={focus}
+                scope={null}
+                {...(activeScope?.kind === "street" ? { searchOutline: activeScope.geometry } : {})}
+                focusRequest={focusRequest}
+                panelOpen={panelOpen || Boolean(selected)}
+                townLoading={zoomedIn && !areaQuery.data && !areaQuery.isError}
+                townId={townId}
+                onBrowse={browseTown}
                 {...(fuelColors ? { parcelColors: fuelColors } : {})}
-                {...(fuelMode ? { parcelFuels: fuel.byFootprint } : {})}
+                {...(fuelMode ? { parcelFuels: mapFuels } : {})}
                 restrictToVisible={filtersActive}
                 {...(crmPreview ? { crmPreview } : {})}
                 onHoverParcel={setHoverParcel}
@@ -1134,27 +1126,93 @@ export default function PropertyExplorer() {
                 onPoint={onPoint}
               />
             </Suspense>
-            {filtersActive && (crm.error || crm.pending || fitPending || filterNotice) && (
+            {boundariesPending && (
               <p
                 role="status"
-                className="pointer-events-none absolute left-3 top-3 z-10 max-w-[calc(100%-5rem)] rounded-md border bg-card px-3 py-2 text-xs shadow-sm"
+                className="pointer-events-none absolute bottom-3 left-3 rounded-md border bg-card px-3 py-2 text-xs shadow-sm"
+              >
+                Loading town boundaries…
+              </p>
+            )}
+            {boundariesError && (
+              <p
+                role="status"
+                className="absolute bottom-3 left-3 right-3 w-fit rounded-md border bg-card px-3 py-2 text-xs shadow-sm"
+              >
+                Town boundaries could not load. Address search is available.{" "}
+                <button className="underline" onClick={() => void boundaries.refetch()}>
+                  Retry boundaries
+                </button>
+              </p>
+            )}
+            {!boundariesPending && !boundariesError && !town && !panelOpen && !selected && (
+              <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-5rem)] rounded-md border bg-card px-3 py-2 text-xs shadow-sm">
+                Choose a town on the map or use the search above.
+              </p>
+            )}
+            {town && zoomedIn && (areaQuery.isError || pilotBlocks.failed) && (
+              <p
+                role="status"
+                className="absolute bottom-3 left-3 max-w-[calc(100%-5rem)] rounded-md border bg-card px-3 py-2 text-xs shadow-sm"
+              >
+                {areaQuery.data ? "Some properties could not load." : "This area could not load."}{" "}
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() => {
+                    if (pilotBlocks.active) void snapshot.refetch();
+                    void areaQuery.refetch();
+                  }}
+                >
+                  Retry parcels
+                </button>
+              </p>
+            )}
+            {pilotBlocks.active &&
+              pilotBlocks.isFetching &&
+              areaQuery.data &&
+              !pilotBlocks.failed &&
+              !panelOpen && (
+                <p
+                  role="status"
+                  className="pointer-events-none absolute bottom-3 right-3 max-w-[calc(100%-5rem)] rounded-md border bg-card px-3 py-2 text-xs shadow-sm"
+                >
+                  Loading nearby properties…
+                </p>
+              )}
+            {town &&
+              zoomedIn &&
+              areaQuery.data &&
+              !areaQuery.isFetching &&
+              !panelOpen &&
+              !selected &&
+              (areaQuery.data.truncated ||
+                (!areaQuery.data.collection.features.length && !filtersActive)) && (
+                <p
+                  role="status"
+                  className="pointer-events-none absolute bottom-3 right-3 max-w-[calc(100%-5rem)] rounded-md border bg-card px-3 py-2 text-xs shadow-sm"
+                >
+                  {areaQuery.data.truncated
+                    ? "Zoom in to see more properties in this area."
+                    : "No properties in view. Pan the map or search for an address."}
+                </p>
+              )}
+            {filtersActive && (crm.error || crm.pending) && (
+              <p
+                role="status"
+                className="pointer-events-none absolute bottom-3 right-3 z-10 max-w-[calc(100%-5rem)] rounded-md border bg-card px-3 py-2 text-xs shadow-sm"
               >
                 {crm.error
                   ? "CRM filter results are unavailable."
-                  : crm.pending || fitPending
-                    ? "Finding matching parcels…"
-                    : filterNotice}
+                  : "Finding matching parcels\u2026"}
               </p>
             )}
             <details
+              hidden={!town || !zoomedIn || areaQuery.isError || pilotBlocks.failed}
               className={`absolute left-3 z-10 max-w-[calc(100%-4rem)] rounded-lg border border-border bg-card shadow-sm ${
-                showAssignmentControls
-                  ? panelOpen || selected
-                    ? "max-md:hidden bottom-[calc(var(--property-sheet-height)+4.5rem)] lg:bottom-28"
-                    : "bottom-28"
-                  : panelOpen || selected
-                    ? "bottom-[calc(var(--property-sheet-height)+0.5rem)] lg:bottom-10"
-                    : "bottom-10"
+                panelOpen || selected
+                  ? "bottom-[calc(var(--property-sheet-height)+0.5rem)] lg:bottom-3"
+                  : "bottom-3"
               }`}
             >
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 px-3 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
@@ -1204,18 +1262,6 @@ export default function PropertyExplorer() {
                 </li>
               </ul>
             </details>
-            {showAssignmentControls && (
-              <div
-                className={`absolute inset-x-2 z-10 mx-auto max-w-sm ${panelOpen || selected ? "bottom-[calc(var(--property-sheet-height)+0.5rem)] lg:bottom-10" : "bottom-10"}`}
-              >
-                <AssignmentNavigator
-                  records={visibleAssignments}
-                  activeId={activeAssignment?.id ?? null}
-                  onOpen={(id) => openAssignment(id, false)}
-                  allowStart
-                />
-              </div>
-            )}
           </div>
           <aside
             id={resultsId}
@@ -1227,7 +1273,6 @@ export default function PropertyExplorer() {
               if (
                 event.key === "Escape" &&
                 !selected &&
-                !activeAssignment &&
                 !event.defaultPrevented &&
                 event.currentTarget.contains(event.target as Node)
               )
@@ -1243,7 +1288,6 @@ export default function PropertyExplorer() {
                     onClick={() => {
                       setAutoSelect(false);
                       setSelected(null);
-                      setActiveAssignmentId(null);
                       setSelectedSaved(null);
                       if (view === "point") setView("area");
                       window.requestAnimationFrame(restoreResultFocus);
@@ -1299,6 +1343,41 @@ export default function PropertyExplorer() {
                     {p.town}, MA {p.zip} · {p.useDescription || p.useCode || "Unclassified"}
                   </p>
                 </div>
+                {propertyLocation && (
+                  <div className="flex flex-wrap gap-2">
+                    <Button asChild size="sm" variant="outline" className="min-h-11">
+                      <a
+                        href={`https://www.google.com/maps/search/?${new URLSearchParams({
+                          api: "1",
+                          query:
+                            p.address && p.town
+                              ? `${p.address}, ${p.town}, MA ${p.zip}`.trim()
+                              : propertyLocation,
+                        })}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label="Open map view in Google Maps"
+                      >
+                        <MapIcon aria-hidden="true" /> Map view <ExternalLink aria-hidden="true" />
+                      </a>
+                    </Button>
+                    <Button asChild size="sm" variant="outline" className="min-h-11">
+                      <a
+                        href={`https://www.google.com/maps/@?${new URLSearchParams({
+                          api: "1",
+                          map_action: "pano",
+                          viewpoint: propertyLocation,
+                        })}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label="Open Street View in Google Maps"
+                      >
+                        <Camera aria-hidden="true" /> Street View{" "}
+                        <ExternalLink aria-hidden="true" />
+                      </a>
+                    </Button>
+                  </div>
+                )}
                 {p.residentialArea != null && p.residentialArea > 0 && (
                   <p className="text-xs text-muted-foreground">
                     {number(p.residentialArea)} sq ft residential area
@@ -1478,28 +1557,6 @@ export default function PropertyExplorer() {
                   <ExternalLink className="size-3" />
                 </a>
               </div>
-            ) : activeAssignment && !activeAssignment.parcelKeys.length ? (
-              <div className="flex-1 space-y-3 overflow-auto p-4">
-                <Button size="sm" variant="ghost" onClick={() => setActiveAssignmentId(null)}>
-                  <ChevronLeft aria-hidden="true" /> Back to results
-                </Button>
-                <h2 className="break-words text-lg font-semibold">{activeAssignment.name}</h2>
-                {activeAssignment.address && (
-                  <p className="break-words text-sm">{activeAssignment.address}</p>
-                )}
-                <p className="text-sm text-muted-foreground">Map location unavailable</p>
-                <Button asChild size="sm" variant="outline">
-                  {activeAssignment.isPrelead ? (
-                    <Link to="/inbox" search={{ view: "inquiries", record: activeAssignment.id }}>
-                      Open inquiry
-                    </Link>
-                  ) : (
-                    <Link to="/leads/$leadId" params={{ leadId: activeAssignment.id }}>
-                      Open lead
-                    </Link>
-                  )}
-                </Button>
-              </div>
             ) : (
               <>
                 <div className="shrink-0 border-b border-border px-3 py-2">
@@ -1518,17 +1575,15 @@ export default function PropertyExplorer() {
                     className="flex items-center gap-2 rounded text-base font-semibold"
                   >
                     <List className="size-4 shrink-0" aria-hidden="true" />
-                    {showAssignments
-                      ? "Assigned properties"
-                      : view === "saved"
-                        ? "Saved properties"
-                        : view === "search"
-                          ? "Search results"
-                          : view === "point"
-                            ? "Assessments at this location"
-                            : lockedResult?.scope
-                              ? "Search properties"
-                              : "Properties in view"}
+                    {view === "saved"
+                      ? "Saved properties"
+                      : view === "search"
+                        ? "Search results"
+                        : view === "point"
+                          ? "Assessments at this location"
+                          : lockedResult?.scope
+                            ? "Search properties"
+                            : "Properties in view"}
                     {showResultsCount && (
                       <span
                         className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground"
@@ -1543,17 +1598,15 @@ export default function PropertyExplorer() {
                     )}
                   </h2>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {showAssignments
-                      ? `${visibleAssignments.filter(({ parcelKeys }) => parcelKeys.length).length} mapped · ${visibleAssignments.filter(({ parcelKeys }) => !parcelKeys.length).length} without a confirmed map location`
-                      : view === "point" && features.length > 1
-                        ? "Select the assessment for the property or unit you want to open."
-                        : view === "saved"
-                          ? filtersActive
-                            ? "Showing matches on this page."
-                            : "Open a saved property to continue."
-                          : "Choose a property below or select it on the map."}
+                    {view === "point" && features.length > 1
+                      ? "Select the assessment for the property or unit you want to open."
+                      : view === "saved"
+                        ? filtersActive
+                          ? "Showing matches on this page."
+                          : "Open a saved property to continue."
+                        : "Choose a property below or select it on the map."}
                   </p>
-                  {!showAssignments && view === "search" && !lockedResult?.scope && (
+                  {view === "search" && !lockedResult?.scope && (
                     <Button variant="ghost" size="sm" className="mt-2" onClick={clearSearch}>
                       <X className="mr-1 size-3" />
                       Clear search
@@ -1563,18 +1616,19 @@ export default function PropertyExplorer() {
                 <div className="flex-1 overflow-y-auto max-lg:pb-20">
                   {view === "saved" && pendingSaved && (
                     <div className="space-y-2 border-b bg-muted/35 px-4 py-3 text-sm">
-                      <p role="status">This saved property is outside the current search area.</p>
+                      <p role="status">Search for this property to switch towns.</p>
                       <div className="flex flex-wrap gap-2">
                         <Button
                           ref={confirmSavedButton}
                           size="sm"
                           onClick={() => {
-                            focusAfterSelection.current = true;
-                            openPropertyScope(pendingSaved.snapshot, pendingSaved);
-                            setPendingSaved(null);
+                            const property = pendingSaved.snapshot.properties;
+                            const text = `${property.address}, ${property.town}`;
+                            setTerm(text);
+                            startSearch({ text, magicKey: "monthly-parcels:saved" });
                           }}
                         >
-                          Open property and replace search
+                          Search this address
                         </Button>
                         <Button
                           size="sm"
@@ -1601,40 +1655,32 @@ export default function PropertyExplorer() {
                       className="flex items-center gap-2 p-5 text-sm text-muted-foreground"
                     >
                       <LoadingSpinner />
-                      {showAssignments
-                        ? "Loading assignments…"
-                        : automaticMatch
-                          ? "Opening property…"
-                          : view === "saved"
-                            ? "Loading saved properties…"
-                            : "Loading properties…"}
+                      {automaticMatch
+                        ? "Opening property…"
+                        : view === "saved"
+                          ? "Loading saved properties…"
+                          : "Loading properties…"}
                     </p>
                   )}
                   {listError && (
                     <div role="alert" className="space-y-3 p-5 text-xs">
                       <p>
-                        {showAssignments
-                          ? "Assigned properties could not be loaded."
-                          : view === "saved"
-                            ? "Saved properties could not be loaded."
-                            : data.error?.message}
+                        {view === "saved"
+                          ? "Saved properties could not be loaded."
+                          : data.error?.message}
                       </p>
                       <Button
                         size="sm"
                         variant="outline"
                         onClick={() => {
-                          void (showAssignments
-                            ? assignedMap.refetch()
-                            : view === "saved"
-                              ? saved.refetch()
-                              : data.refetch());
+                          void (view === "saved" ? saved.refetch() : data.refetch());
                         }}
                       >
                         Try again
                       </Button>
                     </div>
                   )}
-                  {!showAssignments && view !== "saved" && !localScope && data.data?.truncated && (
+                  {view !== "saved" && data.data?.truncated && (
                     <p className="m-4 rounded-xl bg-muted p-3 text-xs">
                       Showing a limited set of records. Zoom in or narrow your search to see all
                       matches.
@@ -1650,70 +1696,13 @@ export default function PropertyExplorer() {
                       CRM filter results are unavailable. Reopen Filters to change the selection.
                     </p>
                   )}
-                  {listPending ||
-                  listError ||
-                  crm.error ||
-                  automaticMatch ? null : showAssignments ? (
-                    <>
-                      {assignedMap.data?.geometryUnavailable && (
-                        <p role="status" className="p-3 text-xs text-muted-foreground">
-                          Some parcel locations could not be loaded. The CRM records are listed
-                          below.
-                        </p>
-                      )}
-                      {!visibleAssignments.length && (
-                        <p className="p-4 text-sm text-muted-foreground">
-                          No assignments match these filters.
-                        </p>
-                      )}
-                      {visibleAssignments.map((record) => {
-                        const parcel = record.parcelKeys
-                          .map((key) => featuresByKey.get(key))
-                          .find(Boolean);
-                        return (
-                          <div key={record.id} className="space-y-1 border-b p-3">
-                            {record.isPrelead ? (
-                              <Link
-                                className="block break-words text-sm font-semibold hover:underline"
-                                to="/inbox"
-                                search={{ view: "inquiries", record: record.id }}
-                              >
-                                {record.name}
-                              </Link>
-                            ) : (
-                              <Link
-                                className="block break-words text-sm font-semibold hover:underline"
-                                to="/leads/$leadId"
-                                params={{ leadId: record.id }}
-                              >
-                                {record.name}
-                              </Link>
-                            )}
-                            {record.address && (
-                              <p className="break-words text-xs text-muted-foreground">
-                                {record.address}
-                              </p>
-                            )}
-                            <p className="text-xs text-muted-foreground">
-                              {record.isPrelead ? "Pre-Leads" : "Leads"}
-                              {parcel ? "" : " · Map location unavailable"}
-                              {record.followupDue ? " · Follow-up due" : ""}
-                            </p>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => openAssignment(record.id)}
-                            >
-                              {parcel ? "Show property" : "Review household"}
-                            </Button>
-                          </div>
-                        );
-                      })}
-                    </>
-                  ) : view === "area" && !zoomedIn && !lockedResult?.scope ? (
+                  {listPending || listError || crm.error || automaticMatch ? null : view ===
+                      "area" && !zoomedIn ? (
                     <div className="p-6 text-center text-sm text-muted-foreground">
                       <MapPin className="mx-auto mb-3 size-8 opacity-50" />
-                      Zoom into a neighborhood, or search an address or street with its town.
+                      {town
+                        ? "Select a parcel on the map for its household record, or zoom in to list the neighborhood."
+                        : "Choose a town, zoom into a neighborhood, or search by address."}
                     </div>
                   ) : features.length === 0 ? (
                     <p className="p-5 text-sm text-muted-foreground">
@@ -1826,8 +1815,21 @@ export default function PropertyExplorer() {
           </button>
         </p>
       )}
-      <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-        MassGIS and municipal assessor data · Approximate parcel boundaries
+      <p className="mt-2 flex flex-wrap gap-x-3 text-[11px] leading-relaxed text-muted-foreground">
+        <span>MassGIS and municipal assessor data · Approximate parcel boundaries</span>
+        <span>
+          <a className="underline" href="https://openfreemap.org/">
+            OpenFreeMap
+          </a>
+          {" · "}
+          <a className="underline" href="https://www.openmaptiles.org/">
+            © OpenMapTiles
+          </a>
+          {" · "}
+          <a className="underline" href="https://www.openstreetmap.org/copyright">
+            © OpenStreetMap contributors
+          </a>
+        </span>
       </p>
     </div>
   );

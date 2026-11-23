@@ -16,6 +16,7 @@ export function ParcelAddressSearch({
   invalid = false,
   descriptionId,
   inline = false,
+  includeTowns = false,
 }: {
   orgId: string;
   town?: string;
@@ -25,6 +26,7 @@ export function ParcelAddressSearch({
   invalid?: boolean;
   descriptionId?: string | undefined;
   inline?: boolean;
+  includeTowns?: boolean;
 }) {
   const fetchSuggestions = useServerFn(suggestParcelAddresses);
   const listId = useId();
@@ -34,14 +36,15 @@ export function ParcelAddressSearch({
   const [active, setActive] = useState(-1);
   const [debounced, setDebounced] = useState({ text: "", town: "" });
   useEffect(() => {
-    const timer = setTimeout(() => setDebounced({ text: value.trim(), town: town.trim() }), 400);
+    const timer = setTimeout(() => setDebounced({ text: value.trim(), town: town.trim() }), 300);
     return () => clearTimeout(timer);
   }, [value, town]);
   const current = debounced.text === value.trim() && debounced.town === town.trim();
   const eligible = current && debounced.text.length >= 3;
   const suggestions = useQuery({
-    queryKey: ["parcel-address-suggestions", orgId, debounced],
-    queryFn: ({ signal }) => fetchSuggestions({ data: { orgId, search: debounced }, signal }),
+    queryKey: ["parcel-address-suggestions", orgId, debounced, includeTowns],
+    queryFn: ({ signal }) =>
+      fetchSuggestions({ data: { orgId, search: { ...debounced, includeTowns } }, signal }),
     enabled: open && eligible,
     staleTime: 5 * 60_000,
     gcTime: 5 * 60_000,
@@ -85,7 +88,15 @@ export function ParcelAddressSearch({
         required
         minLength={2}
         maxLength={160}
-        placeholder={inline ? "Street address and town" : "Address or Street"}
+        placeholder={
+          includeTowns
+            ? "Town, address, or street"
+            : inline
+              ? "Street address and town"
+              : town
+                ? `Search in ${town}`
+                : "Address or street, town"
+        }
         onFocus={() => setOpen(true)}
         onClick={() => setOpen(true)}
         onChange={(e) => {
@@ -157,15 +168,19 @@ export function ParcelAddressSearch({
               <ul
                 id={listId}
                 role="listbox"
-                aria-label="Address and street suggestions"
+                aria-label={
+                  includeTowns
+                    ? "Town, address, and street suggestions"
+                    : "Address and street suggestions"
+                }
                 className={
                   inline
                     ? "max-h-[min(16rem,36dvh)] divide-y overflow-y-auto overscroll-contain"
-                    : "max-h-72 overflow-y-auto py-1"
+                    : "max-h-[min(16rem,40dvh)] overflow-y-auto overscroll-contain py-1"
                 }
               >
                 {items.map((item, i) => {
-                  const divider = inline ? item.text.indexOf(",") : -1;
+                  const divider = item.text.indexOf(",");
                   return (
                     <li key={item.magicKey} role="none">
                       <button
@@ -181,7 +196,14 @@ export function ParcelAddressSearch({
                       >
                         <MapPin className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
                         <span className="min-w-0 break-words">
-                          {divider < 0 ? (
+                          {item.kind === "town" ? (
+                            <>
+                              <span className="block font-medium">{item.text}</span>
+                              <span className="block text-xs text-muted-foreground">
+                                Massachusetts town
+                              </span>
+                            </>
+                          ) : divider < 0 ? (
                             item.text
                           ) : (
                             <>
@@ -207,7 +229,9 @@ export function ParcelAddressSearch({
               className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground"
             >
               <LoadingSpinner className="size-3" />
-              Finding addresses…
+              {includeTowns
+                ? "Finding towns, addresses, and streets…"
+                : "Finding addresses and streets…"}
             </p>
           )}
           {eligible && suggestions.isError && (
@@ -219,7 +243,9 @@ export function ParcelAddressSearch({
           )}
           {eligible && suggestions.isSuccess && !suggestions.isFetching && items.length === 0 && (
             <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
-              No matching addresses. Include a Massachusetts city or town to narrow your search.
+              {town
+                ? "No suggestions in this town. Press Enter to search the map."
+                : "No suggestions. Try adding a Massachusetts city or town."}
             </p>
           )}
         </div>

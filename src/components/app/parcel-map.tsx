@@ -1,527 +1,1167 @@
+import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { useEffect, useRef, useState } from "react";
-import type { Map as ParcelMap, GeoJSONSource, MapMouseEvent } from "maplibre-gl";
-import { FUEL_STYLES, type ParcelFuel } from "@/lib/parcel-fuel";
-import "maplibre-gl/dist/maplibre-gl.css";
-import mapWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
+import { Map as MapIcon, Minus, Plus } from "lucide-react";
 import {
-  MASSGIS_TILES,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+} from "react";
+import type { MultiPolygon, Polygon } from "geojson";
+import { FUEL_STYLES, type ParcelFuel } from "@/lib/parcel-fuel";
+import {
   PARCEL_COLORS,
   PARCEL_ESTIMATE_STYLES,
   PARCEL_MIN_ZOOM,
   parcelBounds,
+  type MapRoad,
+  type MunicipalityFeature,
   type ParcelCollection,
-  type ParcelFeature,
   type ParcelEstimateState,
+  type ParcelFeature,
   type ParcelProperties,
 } from "@/lib/parcels";
-import { scopeContains, scopeNavigationBounds, type ParcelScope } from "@/lib/parcel-scope";
+import { scopeContains, type ParcelScope, type ScopePolygon } from "@/lib/parcel-scope";
+import { booleanPointInPolygon } from "@turf/boolean-point-in-polygon";
+import { PARCEL_PILOT_CENTERS } from "@/lib/parcel-town-snapshot";
+import {
+  MASSACHUSETTS_BOUNDS,
+  mapBoundsCenter,
+  mapFit,
+  mapGeometry,
+  mapGeometryBounds,
+  mapLabel,
+  mapGesture,
+  mapPoint,
+  mapScale,
+  mapViewport,
+  project,
+  unproject,
+  type MapBounds,
+  type MapSize,
+  type MapView,
+} from "@/lib/parcel-map-view";
 
-const empty: ParcelCollection = { type: "FeatureCollection", features: [] };
+const PropertyStreetMap = lazy(() => import("./property-street-map"));
 
-function parcelFitPadding(instance: ParcelMap, panelOpen?: boolean) {
-  const { clientWidth, clientHeight } = instance.getContainer();
-  const inset = Math.round(Math.min(56, clientWidth / 8, clientHeight / 8));
-  const narrow = window.matchMedia("(max-width: 1023px)").matches;
-  const panelInset = narrow && panelOpen ? Math.round(clientHeight * 0.52) : 0;
-  return { top: inset, bottom: inset + panelInset, left: inset, right: inset };
-}
-export type ParcelHoverTarget = { key: string; footprint: string };
+type Point = [number, number];
+export type ParcelHoverTarget = { key: string; footprint: string; objectId: number };
+type ParcelPreview = ParcelHoverTarget & {
+  property?: ParcelProperties | undefined;
+  detailsPending?: boolean;
+  fuel?: ParcelFuel | undefined;
+  heatingType?: string | undefined;
+  crmError?: boolean;
+  records?:
+    | { id: string; unit: string | null; placement: string; status: string; assignee: string }[]
+    | undefined;
+  extraRecords?: number;
+};
 type Props = {
   collection: ParcelCollection;
+  municipalities: MunicipalityFeature[];
+  roads?: MapRoad[];
+  streetBasemap?: boolean;
+  onStreetReady?: (ready: boolean) => void;
+  showParcelZoom?: boolean;
   estimateStatus: Record<string, ParcelEstimateState>;
   selected: ParcelFeature | null;
   focus: ParcelFeature | null;
   scope: ParcelScope | null;
+  searchOutline?: ScopePolygon;
   focusRequest: number;
-  filterBounds?: [number, number, number, number] | null;
+  filterBounds?: MapBounds | null;
   panelOpen?: boolean;
-  assignmentOverview?: boolean;
-  showAllBoundaries: boolean;
+  townLoading?: boolean;
+  townMinZoom?: number;
+  townBoundary?: MunicipalityFeature;
+  initialFocus?: MapBounds | null;
+  fitWholeTown?: boolean;
+  focusTownParcels?: boolean;
+  townId: number | null;
   parcelColors?: Record<string, string>;
   parcelFuels?: Record<string, ParcelFuel>;
   restrictToVisible?: boolean;
-  crmPreview?: ParcelHoverTarget & { lines: string[] };
+  crmPreview?: ParcelPreview;
+  onBrowse: (townId: number | null, center?: Point) => void;
   onHoverParcel?: (target: ParcelHoverTarget | null) => void;
-  onViewport: (bounds: [number, number, number, number], zoom: number, filterFit?: boolean) => void;
+  onTownIntent?: (townId: number | null) => void;
+  onViewport: (bounds: MapBounds, zoom: number, filterFit?: boolean) => void;
   onPoint: (longitude: number, latitude: number) => void;
   onVisibleParcel?: (key: string) => void;
 };
 
-function applySearchView(
-  instance: ParcelMap,
-  scope: ParcelScope | null,
-  assignmentOverview = false,
-) {
-  instance.stop();
-  instance.setMinZoom(assignmentOverview ? 5 : 7);
-  instance.setMaxBounds(
-    assignmentOverview
-      ? null
-      : [
-          [-74, 40.8],
-          [-69.4, 43.3],
-        ],
-  );
-  if (!scope) {
-    instance.getCanvas().style.cursor = "";
-    instance.dragRotate.enable();
-    instance.touchZoomRotate.enableRotation();
-    instance.touchPitch.enable();
-    return;
+function shape(geometry: Polygon | MultiPolygon) {
+  const path = new Path2D();
+  for (const polygon of mapGeometry(geometry)) {
+    for (const ring of polygon) {
+      ring.forEach(([longitude, latitude], index) => {
+        const [x, y] = project(longitude!, latitude!);
+        if (index === 0) path.moveTo(x, y);
+        else path.lineTo(x, y);
+      });
+      path.closePath();
+    }
   }
-  instance.dragRotate.disable();
-  instance.touchZoomRotate.disableRotation();
-  instance.touchPitch.disable();
-  instance.setBearing(0);
-  instance.setPitch(0);
-  const container = instance.getContainer();
-  const [w, s, e, n] = scopeNavigationBounds(
-    scope.bounds,
-    container.clientWidth,
-    container.clientHeight,
-  );
-  const bounds: [[number, number], [number, number]] = [
-    [w, s],
-    [e, n],
-  ];
-  instance.fitBounds(bounds, { padding: 0, maxZoom: 20, duration: 0 });
+  return path;
 }
+
+function mapShape<T extends MunicipalityFeature | ParcelFeature>(feature: T) {
+  const bounds = mapGeometryBounds(feature.geometry);
+  const [west, south, east, north] = bounds;
+  const [left, top] = project(west, north);
+  const [right, bottom] = project(east, south);
+  let path: Path2D | undefined;
+  return {
+    feature,
+    bounds,
+    left,
+    top,
+    right,
+    bottom,
+    get path() {
+      return (path ??= shape(feature.geometry));
+    },
+  };
+}
+
+type MapShape = ReturnType<typeof mapShape>;
+const parcelShapes = new WeakMap<ParcelFeature, ReturnType<typeof mapShape<ParcelFeature>>>();
+
+function cachedParcelShape(feature: ParcelFeature) {
+  const existing = parcelShapes.get(feature);
+  if (existing) return existing;
+  const result = mapShape(feature);
+  parcelShapes.set(feature, result);
+  return result;
+}
+
+function mapRoad({ geometry, properties }: MapRoad) {
+  const path = new Path2D();
+  const lines = geometry.type === "LineString" ? [geometry.coordinates] : geometry.coordinates;
+  let anchor: Point | undefined;
+  let longest = 0;
+  let angle = 0;
+  for (const line of lines) {
+    let previous: Point | undefined;
+    for (const [longitude, latitude] of line) {
+      const point = project(longitude!, latitude!);
+      if (previous) {
+        path.lineTo(...point);
+        const length = Math.hypot(point[0] - previous[0], point[1] - previous[1]);
+        if (length > longest) {
+          longest = length;
+          anchor = [(point[0] + previous[0]) / 2, (point[1] + previous[1]) / 2];
+          angle = Math.atan2(point[1] - previous[1], point[0] - previous[0]);
+        }
+      } else {
+        path.moveTo(...point);
+      }
+      previous = point;
+    }
+  }
+  if (Math.abs(angle) > Math.PI / 2) angle -= Math.sign(angle) * Math.PI;
+  return { ...properties, anchor, angle, path };
+}
+
+const overviewTowns = new Set([
+  "Boston",
+  "Worcester",
+  "Springfield",
+  "Pittsfield",
+  "Lowell",
+  "New Bedford",
+  "Barnstable",
+  "Greenfield",
+  "Provincetown",
+  "Nantucket",
+]);
+function findShape(context: CanvasRenderingContext2D, shapes: MapShape[], [x, y]: Point) {
+  context.save();
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  const found = shapes.find(
+    (candidate) =>
+      candidate.left <= x &&
+      x <= candidate.right &&
+      candidate.top <= y &&
+      y <= candidate.bottom &&
+      context.isPointInPath(candidate.path, x, y, "evenodd"),
+  );
+  context.restore();
+  return found?.feature;
+}
+
+const distance = ([ax, ay]: Point, [bx, by]: Point) => Math.hypot(ax - bx, ay - by);
+const midpoint = ([ax, ay]: Point, [bx, by]: Point): Point => [(ax + bx) / 2, (ay + by) / 2];
 
 export default function ParcelMapCanvas(props: Props) {
   const container = useRef<HTMLDivElement>(null);
-  const map = useRef<ParcelMap | null>(null);
-  const callbacks = useRef(props);
-  const refreshPreview = useRef<() => void>(undefined);
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    callbacks.current = props;
-  });
-  useEffect(() => {
-    refreshPreview.current?.();
-  }, [props.crmPreview]);
-  useEffect(() => {
-    setReady(false);
-    setError(false);
-    let cancelled = false;
-    let cleanup = () => {};
-    void import("maplibre-gl")
-      .then((lib) => {
-        if (cancelled || !container.current) return;
-        try {
-          // MapLibre 6 ships a separate ESM worker. Let Vite bundle its imports
-          // rather than resolving a relative worker beside an optimized module.
-          lib.setWorkerUrl(mapWorkerUrl);
-          const instance = new lib.Map({
-            container: container.current,
-            center: [-71.35, 42.6],
-            zoom: 15.2,
-            minZoom: 7,
-            maxZoom: 20,
-            maxBounds: [
-              [-74, 40.8],
-              [-69.4, 43.3],
-            ],
-            attributionControl: { compact: true },
-            style: {
-              version: 8,
-              sources: {
-                base: {
-                  type: "raster",
-                  tiles: [`${MASSGIS_TILES}/MassGISBasemap/MapServer/tile/{z}/{y}/{x}`],
-                  tileSize: 256,
-                  maxzoom: 19,
-                  attribution:
-                    "Bureau of Geographic Information (MassGIS), Commonwealth of Massachusetts, Executive Office of Technology and Security Services",
-                },
-                boundaries: {
-                  type: "raster",
-                  tiles: [`${MASSGIS_TILES}/MassGIS_Level3_Parcels/MapServer/tile/{z}/{y}/{x}`],
-                  tileSize: 256,
-                  minzoom: 15,
-                  maxzoom: 20,
-                },
-                parcels: { type: "geojson", data: empty },
-                selected: { type: "geojson", data: empty },
-                scope: { type: "geojson", data: empty },
-                mask: { type: "geojson", data: empty },
-              },
-              layers: [
-                {
-                  id: "base",
-                  type: "raster",
-                  source: "base",
-                  paint: { "raster-saturation": -0.7, "raster-opacity": 0.85 },
-                },
-                {
-                  id: "boundaries",
-                  type: "raster",
-                  source: "boundaries",
-                  minzoom: PARCEL_MIN_ZOOM,
-                  paint: { "raster-opacity": 0.35 },
-                },
-                {
-                  id: "parcel-fill",
-                  type: "fill",
-                  source: "parcels",
-                  paint: {
-                    "fill-color": ["coalesce", ["get", "displayColor"], PARCEL_COLORS.other],
-                    "fill-opacity": 0.4,
-                  },
-                },
-                {
-                  id: "parcel-line",
-                  type: "line",
-                  source: "parcels",
-                  paint: {
-                    "line-color": ["coalesce", ["get", "displayColor"], "#456456"],
-                    "line-width": 1.4,
-                    "line-opacity": 0.9,
-                  },
-                },
-                {
-                  id: "estimate-indicator",
-                  type: "line",
-                  source: "parcels",
-                  filter: ["has", "estimateState"],
-                  paint: {
-                    "line-color": [
-                      "match",
-                      ["get", "estimateState"],
-                      "updated",
-                      PARCEL_ESTIMATE_STYLES.updated.color,
-                      PARCEL_ESTIMATE_STYLES.estimated.color,
-                    ],
-                    "line-width": 3,
-                    "line-dasharray": [2, 1],
-                    "line-gap-width": 4,
-                  },
-                },
-                {
-                  id: "selection-fill",
-                  type: "fill",
-                  source: "selected",
-                  paint: { "fill-color": "#c6f279", "fill-opacity": 0.5 },
-                },
-                {
-                  id: "selection-line",
-                  type: "line",
-                  source: "selected",
-                  paint: { "line-color": "#173c29", "line-width": 3 },
-                },
-                {
-                  id: "outside-scope",
-                  type: "fill",
-                  source: "mask",
-                  paint: { "fill-color": "#f4f3ec", "fill-opacity": 0.28, "fill-antialias": false },
-                },
-                {
-                  id: "scope-outline",
-                  type: "line",
-                  source: "scope",
-                  paint: { "line-color": "#315b3e", "line-width": 2 },
-                },
-              ],
-            },
-          });
-          map.current = instance;
-          const publish = (filterFit = false) => {
-            const b = instance.getBounds();
-            callbacks.current.onViewport(
-              [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()],
-              instance.getZoom(),
-              filterFit,
-            );
-          };
-          instance.addControl(new lib.NavigationControl({ showCompass: false }), "top-right");
-          instance.addControl(new lib.ScaleControl(), "bottom-left");
-          instance.on("load", () => {
-            if (!cancelled) {
-              setReady(true);
-              publish();
-            }
-          });
-          instance.on("moveend", (event) =>
-            publish("filterFit" in event && event.filterFit === true),
-          );
-          const outside = (longitude: number, latitude: number) =>
-            Boolean(
-              callbacks.current.scope &&
-              !scopeContains(callbacks.current.scope, longitude, latitude),
-            );
-          const preview = new lib.Popup({
-            className: "parcel-map-preview pointer-events-none",
-            closeButton: false,
-            closeOnClick: false,
-            focusAfterOpen: false,
-            maxWidth: "min(16rem, 78vw)",
-            offset: 12,
-          });
-          let pointer: MapMouseEvent | undefined;
-          let frame = 0;
-          let currentContent = "";
-          let hoverTimer: ReturnType<typeof setTimeout> | undefined;
-          let hovered: ParcelHoverTarget | null = null;
-          const hidePreview = (notify = true) => {
-            cancelAnimationFrame(frame);
-            frame = 0;
-            clearTimeout(hoverTimer);
-            if (hovered && notify) callbacks.current.onHoverParcel?.(null);
-            hovered = null;
-            currentContent = "";
-            if (preview.isOpen()) preview.remove();
-          };
-          const updatePreview = () => {
-            frame = 0;
-            if (!pointer || !instance.getLayer("parcel-fill")) return;
-            const { point, lngLat, originalEvent } = pointer;
-            const outsideScope = outside(lngLat.lng, lngLat.lat);
-            const moving = Boolean(originalEvent.buttons) || instance.isMoving();
-            const hit =
-              !moving && !outsideScope
-                ? instance.queryRenderedFeatures(point, {
-                    layers: [
-                      "selection-line",
-                      "selection-fill",
-                      "estimate-indicator",
-                      "parcel-fill",
-                    ],
-                  })[0]
-                : undefined;
-            instance.getCanvas().style.cursor = moving ? "grabbing" : hit ? "pointer" : "";
-            if (!hit) {
-              hidePreview();
-              return;
-            }
-            const parcel = hit.properties as ParcelProperties;
-            const current = callbacks.current;
-            if (parcel.key !== hovered?.key || parcel.footprint !== hovered?.footprint) {
-              clearTimeout(hoverTimer);
-              hovered = parcel.key ? { key: parcel.key, footprint: parcel.footprint } : null;
-              if (hovered) {
-                const target = hovered;
-                hoverTimer = setTimeout(() => callbacks.current.onHoverParcel?.(target), 240);
-              } else {
-                current.onHoverParcel?.(null);
-              }
-            }
-            const crm = current.crmPreview;
-            const fuel = current.parcelFuels?.[parcel.footprint] ?? "unknown";
-            const estimate = current.estimateStatus[parcel.footprint];
-            const estimateStyle = estimate ? PARCEL_ESTIMATE_STYLES[estimate] : undefined;
-            const lines = [
-              parcel.address || parcel.mapId || "Parcel",
-              [parcel.town, parcel.useDescription].filter(Boolean).join(" · "),
-              `Map fill: ${
-                current.parcelColors?.[parcel.footprint]
-                  ? FUEL_STYLES[fuel].label + " heating fuel"
-                  : parcel.category + " property type"
-              }`,
-              current.parcelFuels && !current.parcelColors?.[parcel.footprint]
-                ? `Heating fuel: ${FUEL_STYLES[fuel].label}`
-                : "",
-              estimateStyle ? `${estimateStyle.outline}: ${estimateStyle.label}` : "",
-              hit.layer.id.startsWith("selection-") ? "Green highlight: Selected parcel" : "",
-              ...(crm && crm.key === parcel.key && crm.footprint === parcel.footprint
-                ? crm.lines
-                : []),
-            ].filter(Boolean);
-            const contentKey = lines.join("\n");
-            if (contentKey !== currentContent) {
-              currentContent = contentKey;
-              const content = document.createElement("div");
-              content.setAttribute("aria-hidden", "true");
-              content.className = "space-y-1 break-words text-xs";
-              for (const [index, line] of lines.entries()) {
-                const row = document.createElement(index ? "p" : "strong");
-                row.textContent = line;
-                content.append(row);
-              }
-              preview.setDOMContent(content);
-            }
-            preview.setLngLat(lngLat);
-            if (!preview.isOpen()) preview.addTo(instance);
-          };
-          refreshPreview.current = () => {
-            if (preview.isOpen() && !frame) frame = requestAnimationFrame(updatePreview);
-          };
-          const dismissPreview = (event: KeyboardEvent) => {
-            if (event.key === "Escape") hidePreview();
-          };
-          document.addEventListener("keydown", dismissPreview);
-          instance.on("mousemove", (event) => {
-            pointer = event;
-            if (!frame) frame = requestAnimationFrame(updatePreview);
-          });
-          instance.on("mouseout", () => {
-            instance.getCanvas().style.cursor = "";
-            hidePreview();
-          });
-          instance.on("movestart", () => hidePreview());
-          instance.on("sourcedata", (event) => {
-            if (event.sourceId === "parcels" && event.isSourceLoaded && preview.isOpen() && !frame)
-              frame = requestAnimationFrame(updatePreview);
-          });
-          instance.on("click", (event) => {
-            hidePreview();
-            const onVisibleParcel = callbacks.current.onVisibleParcel;
-            if (onVisibleParcel) {
-              const hit = instance.queryRenderedFeatures(event.point, {
-                layers: ["parcel-fill"],
-              })[0];
-              const key = hit?.properties?.["key"];
-              if (typeof key === "string") onVisibleParcel(key);
-              return;
-            }
-            if (
-              callbacks.current.restrictToVisible &&
-              !instance.queryRenderedFeatures(event.point, { layers: ["parcel-fill"] }).length
-            )
-              return;
-            if (
-              callbacks.current.scope &&
-              !scopeContains(callbacks.current.scope, event.lngLat.lng, event.lngLat.lat)
-            )
-              return;
-            if (callbacks.current.scope || instance.getZoom() >= PARCEL_MIN_ZOOM)
-              callbacks.current.onPoint(event.lngLat.lng, event.lngLat.lat);
-          });
-          instance.on("error", () => {
-            if (!cancelled) setError(true);
-          });
-          const resize = new ResizeObserver(() => {
-            instance.resize();
-          });
-          resize.observe(container.current);
-          cleanup = () => {
-            resize.disconnect();
-            document.removeEventListener("keydown", dismissPreview);
-            refreshPreview.current = undefined;
-            hidePreview(false);
-            instance.remove();
-            map.current = null;
-          };
-        } catch {
-          setError(true);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const context = useRef<CanvasRenderingContext2D | null>(null);
+  const [size, setSize] = useState<MapSize | null>(null);
+  const [view, setView] = useState<MapView | null>(null);
+  const camera = useRef<MapView | null>(null);
+  const overview = useRef(true);
+  const pointers = useRef(new Map<number, Point>());
+  const gesture = useRef<{ start: Point; moved: boolean } | null>(null);
+  const [hover, setHover] = useState<{
+    feature: ParcelFeature | MunicipalityFeature;
+    point: Point;
+  } | null>(null);
+  const previewNode = useRef<HTMLDivElement>(null);
+  const [previewHeight, setPreviewHeight] = useState(250);
+  const hoverFeature = hover?.feature;
+  useLayoutEffect(() => {
+    if (!hoverFeature || !previewNode.current) return;
+    const element = previewNode.current;
+    setPreviewHeight(element.offsetHeight);
+    const observer = new ResizeObserver(() => setPreviewHeight(element.offsetHeight));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [hoverFeature]);
+  const hoverKey = useRef<ParcelHoverTarget | null>(null);
+  const hoveredTown = useRef<number | null>(null);
+  const hoverTimer = useRef<number>(undefined);
+  const publishTimer = useRef<number>(undefined);
+  const [mapUnavailable, setMapUnavailable] = useState(false);
+  const [streetsReady, setStreetsReady] = useState(false);
+  const onStreetReady = props.onStreetReady;
+  const updateStreetReady = useCallback(
+    (ready: boolean) => {
+      setStreetsReady(ready);
+      onStreetReady?.(ready);
+    },
+    [onStreetReady],
+  );
+  const { townId } = props;
+  const pilotCenter =
+    props.townMinZoom && townId !== null
+      ? PARCEL_PILOT_CENTERS[townId as keyof typeof PARCEL_PILOT_CENTERS]
+      : undefined;
+  const [moving, setMoving] = useState(false);
+
+  const { onViewport, onHoverParcel, onTownIntent } = props;
+  const viewportCallback = useRef(onViewport);
+  const browseCallback = useRef(props.onBrowse);
+  useLayoutEffect(() => {
+    viewportCallback.current = onViewport;
+    browseCallback.current = props.onBrowse;
+  }, [onViewport, props.onBrowse]);
+  const canDraw = typeof Path2D !== "undefined";
+  const towns = useMemo(
+    () =>
+      canDraw
+        ? props.municipalities
+            .map(mapShape)
+            .sort((a, b) => a.feature.properties.name.localeCompare(b.feature.properties.name))
+        : [],
+    [canDraw, props.municipalities],
+  );
+  const parcels = useMemo(
+    () => (canDraw ? props.collection.features.map(cachedParcelShape) : []),
+    [canDraw, props.collection],
+  );
+  const stateMask = useMemo(() => {
+    if (!props.streetBasemap || towns.length !== 351) return null;
+    const mask = new Path2D();
+    mask.rect(-2, -2, 4, 4);
+    for (const town of towns) mask.addPath(town.path);
+    return mask;
+  }, [props.streetBasemap, towns]);
+  const visibleOnMap = useMemo(() => {
+    if (!view || !size) return () => false;
+    const [left, top] = mapPoint(view, size, [0, 0]);
+    const [right, bottom] = mapPoint(view, size, [size.width, size.height]);
+    return (item: MapShape) =>
+      item.right >= left && item.left <= right && item.bottom >= top && item.top <= bottom;
+  }, [view, size]);
+  const visibleParcels = useMemo(() => parcels.filter(visibleOnMap), [parcels, visibleOnMap]);
+  const selectTownAtParcelZoom = useCallback(
+    (cameraView: MapView) => {
+      if (
+        !props.streetBasemap ||
+        townId !== null ||
+        cameraView.zoom < PARCEL_MIN_ZOOM ||
+        !context.current
+      )
+        return;
+      const town = findShape(context.current, towns, cameraView.center) as
+        MunicipalityFeature | undefined;
+      if (town) browseCallback.current(town.properties.id, unproject(...cameraView.center));
+    },
+    [props.streetBasemap, townId, towns],
+  );
+  const roads = useMemo(
+    () => (canDraw ? (props.roads ?? []).map(mapRoad) : []),
+    [canDraw, props.roads],
+  );
+  const roadStrokes = useMemo(() => {
+    if (!canDraw) return [];
+    const paths = [new Path2D(), new Path2D()];
+    for (const road of roads) paths[road.roadClass <= 3 ? 1 : 0]!.addPath(road.path);
+    return paths;
+  }, [roads, canDraw]);
+  const selected = useMemo(
+    () => canDraw && props.selected && shape(props.selected.geometry),
+    [canDraw, props.selected],
+  );
+  const searchOutline = useMemo(
+    () => canDraw && props.searchOutline && shape(props.searchOutline.geometry),
+    [canDraw, props.searchOutline],
+  );
+  const scope = useMemo(
+    () =>
+      canDraw &&
+      props.scope && {
+        outline: shape(props.scope.geometry.geometry),
+        mask: shape(props.scope.mask.geometry),
+      },
+    [canDraw, props.scope],
+  );
+
+  const { townBoundary, initialFocus } = props;
+  const townBounds = useMemo(
+    () => (townBoundary ? mapGeometryBounds(townBoundary.geometry) : null),
+    [townBoundary],
+  );
+  const fitWholeTown = props.fitWholeTown;
+  const focusTownParcels = props.focusTownParcels;
+  const neighborhoodCenter = useMemo(() => {
+    if (!townBoundary || !townBounds) return null;
+    const pilot =
+      PARCEL_PILOT_CENTERS[townBoundary.properties.id as keyof typeof PARCEL_PILOT_CENTERS];
+    if (pilot) return project(pilot[0], pilot[1]);
+    const [lng, lat] = mapBoundsCenter(townBounds);
+    const [west, south, east, north] = townBounds;
+    const offsets = [0, 0.15, -0.15, 0.3, -0.3, 0.45, -0.45];
+    for (const dx of offsets) {
+      for (const dy of offsets) {
+        const point: Point = [lng + (east - west) * dx, lat + (north - south) * dy];
+        if (booleanPointInPolygon(point, townBoundary)) return project(...point);
+      }
+    }
+    return null;
+  }, [townBoundary, townBounds]);
+  const update = useCallback(
+    (next: MapView, publish = true, filterFit = false, fittingTown = false) => {
+      if (!size) return;
+      if (townBoundary && townBounds) {
+        next = { ...next, zoom: Math.max(next.zoom, mapFit(townBounds, size, 24, 15).zoom) };
+        if (!fittingTown && !booleanPointInPolygon(unproject(...next.center), townBoundary)) {
+          const previous = camera.current?.center;
+          const vertex = mapGeometry(townBoundary.geometry)[0]?.[0]?.[0];
+          const fallback = vertex ? project(vertex[0]!, vertex[1]!) : next.center;
+          const from =
+            previous && booleanPointInPolygon(unproject(...previous), townBoundary)
+              ? previous
+              : fallback;
+          let inside = 0;
+          let outside = 1;
+          const between = (amount: number): Point => [
+            from[0] + (next.center[0] - from[0]) * amount,
+            from[1] + (next.center[1] - from[1]) * amount,
+          ];
+          for (let i = 0; i < 12; i++) {
+            const midpoint = (inside + outside) / 2;
+            if (booleanPointInPolygon(unproject(...between(midpoint)), townBoundary))
+              inside = midpoint;
+            else outside = midpoint;
+          }
+          next = { ...next, center: between(inside) };
         }
-      })
-      .catch(() => {
-        if (!cancelled) setError(true);
-      });
-    return () => {
-      cancelled = true;
-      cleanup();
-    };
-  }, []);
-  useEffect(() => {
-    if (!ready) return;
-    (map.current?.getSource("parcels") as GeoJSONSource | undefined)?.setData({
-      ...props.collection,
-      features: props.collection.features.map((f) => ({
-        ...f,
-        properties: {
-          ...f.properties,
-          displayColor:
-            props.parcelColors?.[f.properties.footprint] ?? PARCEL_COLORS[f.properties.category],
-          ...(props.estimateStatus[f.properties.footprint]
-            ? { estimateState: props.estimateStatus[f.properties.footprint] }
-            : {}),
-        },
-      })),
+      }
+      camera.current = next;
+      setView(next);
+      if (publish) viewportCallback.current(mapViewport(next, size), next.zoom, filterFit);
+    },
+    [size, townBoundary, townBounds],
+  );
+  const hideHover = useCallback(() => {
+    window.clearTimeout(hoverTimer.current);
+    if (hoverKey.current) onHoverParcel?.(null);
+    hoverKey.current = null;
+    if (hoveredTown.current !== null) onTownIntent?.(null);
+    hoveredTown.current = null;
+    setHover(null);
+  }, [onHoverParcel, onTownIntent]);
+
+  useLayoutEffect(() => {
+    const element = container.current;
+    const surface = canvas.current;
+    if (!element || !surface) return;
+    context.current = surface.getContext("2d");
+    setMapUnavailable(!context.current || !canDraw);
+    const resize = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) setSize({ width, height });
     });
-  }, [ready, props.collection, props.estimateStatus, props.parcelColors]);
-  useEffect(() => {
-    if (!ready) return;
-    (map.current?.getSource("selected") as GeoJSONSource | undefined)?.setData(
-      props.selected ? { type: "FeatureCollection", features: [props.selected] } : empty,
+    resize.observe(element);
+    return () => resize.disconnect();
+  }, [canDraw]);
+
+  useLayoutEffect(() => {
+    if (!size) return;
+    update(
+      overview.current || !camera.current
+        ? mapFit(MASSACHUSETTS_BOUNDS, size, 24, 10)
+        : camera.current,
     );
-  }, [ready, props.selected]);
-  useEffect(() => {
-    if (ready)
-      map.current?.setLayoutProperty(
-        "boundaries",
-        "visibility",
-        props.showAllBoundaries ? "visible" : "none",
-      );
-  }, [ready, props.showAllBoundaries]);
-  useEffect(() => {
-    const instance = map.current;
-    if (!ready || !instance || !props.focus) return;
-    const [w, s, e, n] = parcelBounds(props.focus);
-    instance.fitBounds(
-      [
-        [w, s],
-        [e, n],
-      ],
-      {
-        padding: callbacks.current.assignmentOverview
-          ? parcelFitPadding(instance, callbacks.current.panelOpen)
-          : 80,
-        maxZoom: 18,
-        duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 650,
-      },
+  }, [size, update]);
+
+  const fittedTown = useRef<number | null>(null);
+  const fittedTownMinZoom = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!size || (fittedTown.current === townId && fittedTownMinZoom.current === props.townMinZoom))
+      return;
+    const town = towns.find(({ feature }) => feature.properties.id === townId);
+    if (townId !== null && !town) return;
+    fittedTown.current = townId;
+    fittedTownMinZoom.current = props.townMinZoom;
+    window.clearTimeout(publishTimer.current);
+    hideHover();
+    overview.current = townId === null;
+    const fit = mapFit(town?.bounds ?? MASSACHUSETTS_BOUNDS, size, 24, town ? 15 : 10);
+    update(
+      pilotCenter
+        ? {
+            center: project(pilotCenter[0], pilotCenter[1]),
+            zoom: Math.max(fit.zoom, props.townMinZoom ?? 0),
+          }
+        : fit,
     );
-  }, [ready, props.focus]);
+  }, [townId, towns, size, update, hideHover, props.townMinZoom, pilotCenter]);
+
   useEffect(() => {
-    if (!ready || !map.current) return;
-    const instance = map.current;
-    (instance.getSource("scope") as GeoJSONSource).setData(
-      props.scope ? { type: "FeatureCollection", features: [props.scope.geometry] } : empty,
-    );
-    (instance.getSource("mask") as GeoJSONSource).setData(
-      props.scope ? { type: "FeatureCollection", features: [props.scope.mask] } : empty,
-    );
-    const color = getComputedStyle(
-      instance.getContainer().closest(".workspace-light") ?? instance.getContainer(),
+    if (!size || !props.scope) return;
+    overview.current = false;
+    hideHover();
+    update(mapFit(props.scope.bounds, size, 24, 20));
+  }, [props.scope, props.focusRequest, size, update, hideHover]);
+
+  const lastSearchFocus = useRef<{
+    bounds: MapBounds;
+    request: number;
+    wholeTown: boolean;
+    townParcels: boolean;
+  }>(null);
+  useLayoutEffect(() => {
+    const bounds = (fitWholeTown ? townBounds : initialFocus) ?? townBounds;
+    if (!size || !bounds) return;
+    const previous = lastSearchFocus.current;
+    const wholeTown = Boolean(fitWholeTown);
+    const townParcels = Boolean(focusTownParcels);
+    if (
+      previous?.request === props.focusRequest &&
+      previous.bounds === bounds &&
+      previous.wholeTown === wholeTown &&
+      previous.townParcels === townParcels
     )
-      .getPropertyValue("--background")
-      .trim();
-    if (color.startsWith("#")) instance.setPaintProperty("outside-scope", "fill-color", color);
-    applySearchView(instance, props.scope, props.assignmentOverview);
-  }, [ready, props.scope, props.focusRequest, props.assignmentOverview]);
-  useEffect(() => {
-    const instance = map.current;
-    if (!ready || !instance || !props.filterBounds) return;
-    const [west, south, east, north] = props.filterBounds;
-    instance.fitBounds(
-      [
-        [west, south],
-        [east, north],
-      ],
-      {
-        padding: parcelFitPadding(instance, callbacks.current.panelOpen),
-        maxZoom: 18,
-        duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 450,
-      },
-      { filterFit: true },
+      return;
+    lastSearchFocus.current = { bounds, request: props.focusRequest, wholeTown, townParcels };
+    overview.current = false;
+    hideHover();
+    const fit = mapFit(bounds, size, fitWholeTown ? 24 : 30, 17);
+    update(
+      fitWholeTown
+        ? fit
+        : {
+            center: (townParcels && neighborhoodCenter) || fit.center,
+            zoom: Math.max(townParcels ? PARCEL_MIN_ZOOM + 0.75 : PARCEL_MIN_ZOOM, fit.zoom),
+          },
+      true,
+      false,
+      fitWholeTown,
     );
-  }, [ready, props.filterBounds]);
+  }, [
+    initialFocus,
+    townBounds,
+    fitWholeTown,
+    props.focusRequest,
+    size,
+    update,
+    hideHover,
+    focusTownParcels,
+    neighborhoodCenter,
+  ]);
+
+  const panelOpen = useRef(props.panelOpen);
+  useLayoutEffect(() => {
+    panelOpen.current = props.panelOpen;
+  }, [props.panelOpen]);
+  const fitDetails = useCallback(
+    (bounds: MapBounds) => {
+      if (!size) return null;
+      const inset =
+        window.matchMedia("(max-width: 1023px)").matches && panelOpen.current
+          ? Math.round(size.height * 0.52)
+          : 0;
+      return mapFit(
+        bounds,
+        size,
+        Math.min(48, size.width / 8, (size.height - inset) / 8),
+        18,
+        inset,
+      );
+    },
+    [size],
+  );
+
+  useEffect(() => {
+    if (!props.focus) return;
+    const next = fitDetails(parcelBounds(props.focus));
+    if (!next) return;
+    overview.current = false;
+    hideHover();
+    update(next);
+  }, [props.focus, fitDetails, update, hideHover]);
+
+  useEffect(() => {
+    if (!props.filterBounds) return;
+    const next = fitDetails(props.filterBounds);
+    if (!next) return;
+    overview.current = false;
+    hideHover();
+    update(next, true, true);
+  }, [props.filterBounds, fitDetails, update, hideHover]);
+
+  useEffect(() => {
+    hideHover();
+  }, [parcels, hideHover]);
+
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") hideHover();
+    };
+    window.addEventListener("keydown", escape);
+    return () => {
+      window.removeEventListener("keydown", escape);
+      window.clearTimeout(publishTimer.current);
+      window.clearTimeout(hoverTimer.current);
+    };
+  }, [hideHover]);
+
+  useLayoutEffect(() => {
+    const surface = canvas.current;
+    const ctx = context.current;
+    if (!view || !size || !surface || !ctx) return;
+    const { width, height } = size;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pixelWidth = Math.ceil(width * dpr);
+    const pixelHeight = Math.ceil(height * dpr);
+    if (surface.width !== pixelWidth) surface.width = pixelWidth;
+    if (surface.height !== pixelHeight) surface.height = pixelHeight;
+    const scale = mapScale(view.zoom);
+    const dx = width / 2 - view.center[0] * scale;
+    const dy = height / 2 - view.center[1] * scale;
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, pixelWidth, pixelHeight);
+    ctx.setTransform(scale * dpr, 0, 0, scale * dpr, dx * dpr, dy * dpr);
+    ctx.lineJoin = "round";
+    if (stateMask) {
+      ctx.fillStyle = "#eaf0ef";
+      ctx.fill(stateMask, "evenodd");
+    }
+    for (const town of towns) {
+      if (!visibleOnMap(town)) continue;
+      const active = town.feature.properties.id === townId || hover?.feature === town.feature;
+      if (streetsReady && townId && view.zoom >= PARCEL_MIN_ZOOM && !active) continue;
+      ctx.fillStyle = streetsReady
+        ? active
+          ? "rgba(156, 198, 113, 0.10)"
+          : "rgba(156, 198, 113, 0.05)"
+        : active
+          ? "#d4e9bd"
+          : "#edf1e6";
+      ctx.strokeStyle = active ? "#526c58" : "#a1ad9d";
+      ctx.lineWidth = (active ? 1.4 : 0.8) / scale;
+      ctx.fill(town.path, "evenodd");
+      ctx.stroke(town.path);
+    }
+    const boundary = townBoundary && towns.find(({ feature }) => feature === townBoundary);
+    ctx.save();
+    if (boundary) ctx.clip(boundary.path, "evenodd");
+    for (const parcel of visibleParcels) {
+      const { feature, path } = parcel;
+      const { category, footprint } = feature.properties;
+      const color = props.parcelColors?.[footprint] ?? PARCEL_COLORS[category];
+      const estimate = props.estimateStatus[footprint];
+      ctx.fillStyle = color;
+      ctx.globalAlpha =
+        hover?.feature === feature ? 0.85 : streetsReady ? (props.parcelColors ? 0.55 : 0.3) : 0.8;
+      ctx.fill(path, "evenodd");
+      ctx.globalAlpha = 1;
+      if (view.zoom >= 15) {
+        ctx.strokeStyle = "rgba(26, 53, 36, 0.48)";
+        ctx.lineWidth = 0.9 / scale;
+        ctx.stroke(path);
+      }
+      if (estimate) {
+        ctx.strokeStyle = PARCEL_ESTIMATE_STYLES[estimate].color;
+        ctx.lineWidth = 2.5 / scale;
+        ctx.setLineDash([5 / scale, 3 / scale]);
+        ctx.stroke(path);
+        ctx.setLineDash([]);
+      }
+    }
+    if (view.zoom >= 10 || townId) {
+      ctx.lineCap = "round";
+      roadStrokes.forEach((path, index) => {
+        const width = index === 1 ? (view.zoom >= 15 ? 3.6 : 2.3) : view.zoom >= 15 ? 2.5 : 1.25;
+        ctx.strokeStyle = index === 1 ? "#6e765d" : "#7d8e7e";
+        ctx.lineWidth = (width + 1.6) / scale;
+        ctx.stroke(path);
+        ctx.strokeStyle = index === 1 ? "#fff0bf" : "#fcfbf5";
+        ctx.lineWidth = width / scale;
+        ctx.stroke(path);
+      });
+    }
+    if (scope) {
+      ctx.fillStyle = "rgba(245, 245, 237, 0.52)";
+      ctx.fill(scope.mask, "evenodd");
+      ctx.strokeStyle = "#315b3e";
+      ctx.lineWidth = 2 / scale;
+      ctx.stroke(scope.outline);
+    }
+    if (searchOutline) {
+      ctx.strokeStyle = "#315b3e";
+      ctx.lineWidth = 2 / scale;
+      ctx.stroke(searchOutline);
+    }
+    if (selected) {
+      ctx.fillStyle = "rgba(198, 242, 121, 0.6)";
+      ctx.fill(selected, "evenodd");
+      ctx.strokeStyle = "#173c29";
+      ctx.lineWidth = 3 / scale;
+      ctx.stroke(selected);
+    }
+    ctx.restore();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const occupied: [number, number, number, number][] = [];
+    const label = (
+      text: string,
+      [x, y]: Point,
+      font: string,
+      color: string,
+      gap = 3,
+      angle = 0,
+    ) => {
+      const screenX = x * scale + dx;
+      const screenY = y * scale + dy;
+      ctx.font = font;
+      const half = ctx.measureText(text).width / 2;
+      const horizontal = half * Math.abs(Math.cos(angle)) + 8 * Math.abs(Math.sin(angle)) + gap;
+      const vertical = half * Math.abs(Math.sin(angle)) + 8 * Math.abs(Math.cos(angle)) + gap;
+      const left = screenX - horizontal;
+      const right = screenX + horizontal;
+      const top = screenY - vertical;
+      const bottom = screenY + vertical;
+      if (left < 5 || right > width - 5 || top < 5 || bottom > height - 5) return false;
+      if (occupied.some(([l, t, r, b]) => left < r && l < right && top < b && t < bottom))
+        return false;
+      occupied.push([left, top, right, bottom]);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#f8f9f3";
+      ctx.fillStyle = color;
+      ctx.save();
+      ctx.translate(screenX, screenY);
+      ctx.rotate(angle);
+      ctx.strokeText(text, 0, 0);
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
+      return true;
+    };
+    if (props.selected?.properties.address) {
+      label(
+        props.selected.properties.address,
+        project(...mapBoundsCenter(parcelBounds(props.selected))),
+        "700 12px system-ui",
+        "#173c29",
+      );
+    }
+    if (!townBoundary && view.zoom < 10 && towns.length) {
+      label("Massachusetts", project(-72.13, 42.23), "700 16px system-ui", "#173c29", 7);
+    }
+    if (view.zoom < 15) {
+      const visibleTowns = towns.filter(visibleOnMap);
+      const activeTown = visibleTowns.find(({ feature }) => feature.properties.id === townId);
+      for (const town of activeTown
+        ? [activeTown, ...visibleTowns.filter((item) => item !== activeTown)]
+        : visibleTowns) {
+        const name = mapLabel(town.feature.properties.name);
+        if (view.zoom < 10 && !overviewTowns.has(name)) continue;
+        label(
+          name,
+          [(town.left + town.right) / 2, (town.top + town.bottom) / 2],
+          town === activeTown ? "700 14px system-ui" : "600 11px system-ui",
+          "#365042",
+        );
+      }
+    }
+    if (view.zoom >= 11 || townId) {
+      const streetNames = new Set<string>();
+      for (const road of roads) {
+        if (!road.name || !road.anchor || streetNames.has(road.name)) continue;
+        if (townBoundary && !booleanPointInPolygon(unproject(...road.anchor), townBoundary))
+          continue;
+        if (
+          label(mapLabel(road.name), road.anchor, "600 10px system-ui", "#35463b", 4, road.angle)
+        ) {
+          streetNames.add(road.name);
+        }
+      }
+    }
+    if (view.zoom >= 17) {
+      for (const parcel of visibleParcels) {
+        const houseNumber = /^\d+[A-Za-z]?(?:-\d+)?(?=\s)/.exec(
+          parcel.feature.properties.address,
+        )?.[0];
+        if (houseNumber)
+          label(
+            houseNumber,
+            [(parcel.left + parcel.right) / 2, (parcel.top + parcel.bottom) / 2],
+            "500 10px system-ui",
+            "#365042",
+          );
+      }
+    }
+  }, [
+    view,
+    size,
+    towns,
+    stateMask,
+    streetsReady,
+    visibleParcels,
+    visibleOnMap,
+    roads,
+    roadStrokes,
+    selected,
+    scope,
+    searchOutline,
+    townId,
+    townBoundary,
+    hover?.feature,
+    props.estimateStatus,
+    props.parcelColors,
+    props.selected,
+  ]);
+
+  const resetMap = () => {
+    if (!size) return;
+    props.onBrowse(null);
+    if (townId !== null) return;
+    window.clearTimeout(publishTimer.current);
+    hideHover();
+    overview.current = true;
+    update(mapFit(MASSACHUSETTS_BOUNDS, size, 24, 10));
+  };
+
+  const localPoint = (clientX: number, clientY: number): Point => {
+    const bounds = canvas.current!.getBoundingClientRect();
+    return [clientX - bounds.left, clientY - bounds.top];
+  };
+
+  const hitAt = (point: Point) => {
+    if (!camera.current || !size) return null;
+    const worldPoint = mapPoint(camera.current, size, point);
+    const location = unproject(...worldPoint);
+    if (townBoundary && !booleanPointInPolygon(location, townBoundary)) return null;
+    if (props.scope && !scopeContains(props.scope, ...location)) return null;
+    const ctx = context.current;
+    const parcel = ctx && (findShape(ctx, parcels, worldPoint) as ParcelFeature | undefined);
+    const town =
+      townId === null && !parcel && !props.scope && ctx
+        ? (findShape(ctx, towns, worldPoint) as MunicipalityFeature | undefined)
+        : undefined;
+    return { location, parcel, town };
+  };
+
+  const moveHover = (point: Point) => {
+    const hit = hitAt(point);
+    const feature = hit?.parcel ?? hit?.town;
+    if (!feature) {
+      hideHover();
+      return;
+    }
+    const target = hit?.parcel?.properties;
+    const nextTown = hit?.town?.properties.id ?? null;
+    if (hoveredTown.current !== nextTown) {
+      hoveredTown.current = nextTown;
+      onTownIntent?.(nextTown);
+    }
+    if (
+      target?.key !== hoverKey.current?.key ||
+      target?.footprint !== hoverKey.current?.footprint
+    ) {
+      window.clearTimeout(hoverTimer.current);
+      if (hoverKey.current) onHoverParcel?.(null);
+      const next = target?.key
+        ? { key: target.key, footprint: target.footprint, objectId: target.objectId }
+        : null;
+      hoverKey.current = next;
+      if (next) hoverTimer.current = window.setTimeout(() => onHoverParcel?.(next), 240);
+    }
+    setHover({ feature, point });
+  };
+
+  const panOrZoom = (from: Point, to: Point, zoom: number, publish = true) => {
+    if (!size || !camera.current) return;
+    overview.current = false;
+    update(mapGesture(camera.current, size, from, to, zoom), publish);
+    if (publish && camera.current) selectTownAtParcelZoom(camera.current);
+  };
+
+  useEffect(() => {
+    const surface = canvas.current;
+    if (!surface || !size) return;
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault();
+      if (!camera.current) return;
+      const bounds = surface.getBoundingClientRect();
+      const point: Point = [event.clientX - bounds.left, event.clientY - bounds.top];
+      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 120 : 1);
+      const next = mapGesture(
+        camera.current,
+        size,
+        point,
+        point,
+        camera.current.zoom - Math.max(-1, Math.min(1, delta / 240)),
+      );
+      overview.current = false;
+      hideHover();
+      update(next, false);
+      window.clearTimeout(publishTimer.current);
+      publishTimer.current = window.setTimeout(() => {
+        if (!camera.current) return;
+        update(camera.current);
+        selectTownAtParcelZoom(camera.current);
+      }, 180);
+    };
+    surface.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      surface.removeEventListener("wheel", wheel);
+      window.clearTimeout(publishTimer.current);
+    };
+  }, [size, update, hideHover, selectTownAtParcelZoom]);
+
+  const beginPointer = (event: PointerEvent<HTMLCanvasElement>) => {
+    if (event.button !== 0 || pointers.current.size >= 2) return;
+    window.clearTimeout(publishTimer.current);
+    const point = localPoint(event.clientX, event.clientY);
+    pointers.current.set(event.pointerId, point);
+    if (!gesture.current) gesture.current = { start: point, moved: false };
+    else gesture.current.moved = true;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    hideHover();
+  };
+  const movePointer = (event: PointerEvent<HTMLCanvasElement>) => {
+    const point = localPoint(event.clientX, event.clientY);
+    const old = pointers.current.get(event.pointerId);
+    if (!old) {
+      if (!pointers.current.size && event.pointerType === "mouse") moveHover(point);
+      return;
+    }
+    if (!gesture.current || !camera.current) return;
+    const other = [...pointers.current.entries()].find(([id]) => id !== event.pointerId)?.[1];
+    if (other) {
+      const ratio = Math.max(1, distance(other, point)) / Math.max(1, distance(other, old));
+      panOrZoom(
+        midpoint(other, old),
+        midpoint(other, point),
+        camera.current.zoom + Math.log2(ratio),
+        false,
+      );
+    } else {
+      if (!gesture.current.moved && distance(gesture.current.start, point) < 5) return;
+      panOrZoom(old, point, camera.current.zoom, false);
+    }
+    gesture.current.moved = true;
+    pointers.current.set(event.pointerId, point);
+    setMoving(true);
+  };
+  const finishPointer = (event: PointerEvent<HTMLCanvasElement>, cancelled = false) => {
+    if (!pointers.current.delete(event.pointerId) || pointers.current.size) return;
+    const completed = gesture.current;
+    gesture.current = null;
+    setMoving(false);
+    if (camera.current) update(camera.current);
+    if (cancelled || !completed) return;
+    if (completed.moved) {
+      if (camera.current) selectTownAtParcelZoom(camera.current);
+      return;
+    }
+    const hit = hitAt(localPoint(event.clientX, event.clientY));
+    if (!hit) return;
+    if (hit.town && hit.town.properties.id !== townId) {
+      props.onBrowse(hit.town.properties.id);
+    } else if (props.onVisibleParcel) {
+      if (hit.parcel?.properties.key) props.onVisibleParcel(hit.parcel.properties.key);
+    } else if (
+      (!props.restrictToVisible || hit.parcel) &&
+      (hit.parcel || props.scope || (camera.current?.zoom ?? 0) >= PARCEL_MIN_ZOOM)
+    ) {
+      props.onPoint(...hit.location);
+    }
+  };
+
+  const changeZoom = (delta: number) => {
+    if (!size || !camera.current) return;
+    hideHover();
+    const center: Point = [size.width / 2, size.height / 2];
+    panOrZoom(center, center, camera.current.zoom + delta);
+  };
+
+  const hovered = hover?.feature.properties;
+  const parcel = hovered && "footprint" in hovered ? hovered : null;
+  const estimate = parcel ? props.estimateStatus[parcel.footprint] : undefined;
+  const crm = props.crmPreview;
+  const preview =
+    parcel && crm && crm.key === parcel.key && crm.footprint === parcel.footprint ? crm : undefined;
+  const facts = preview?.property ?? parcel;
+  const fuel = facts && (preview?.fuel ?? props.parcelFuels?.[facts.footprint]);
+  const area = facts?.residentialArea || facts?.buildingArea;
+  const details = facts
+    ? [
+        ["Built", facts.yearBuilt && facts.yearBuilt > 0 ? String(facts.yearBuilt) : ""],
+        ["Units", facts.units && facts.units > 0 ? facts.units.toLocaleString() : ""],
+        ["Property type", facts.useDescription || mapLabel(facts.category.toUpperCase())],
+        [
+          facts.residentialArea ? "Living area" : "Building area",
+          area && area > 0 ? `${area.toLocaleString()} sq ft` : "",
+        ],
+        ["Heating type", preview?.heatingType || ""],
+      ].filter(([, value]) => value)
+    : [];
+  const previewWidth = size ? Math.min(facts ? 288 : 160, size.width - 16) : 0;
+
   return (
-    <div className="relative h-full min-h-0 bg-muted">
-      <div
-        ref={container}
-        className="h-full w-full"
-        aria-label="Massachusetts property parcel map. Use the results list to select properties without the map."
+    <div ref={container} className="relative h-full min-h-0 overflow-hidden bg-[#eaf0ef]">
+      {props.streetBasemap && view && size && (
+        <Suspense fallback={null}>
+          <PropertyStreetMap view={view} size={size} onReady={updateStreetReady} />
+        </Suspense>
+      )}
+      <canvas
+        ref={canvas}
+        className={`absolute inset-0 block size-full touch-none select-none ${moving ? "cursor-grabbing" : hover ? "cursor-pointer" : "cursor-grab"}`}
+        aria-label="Massachusetts parcel map. Use arrow keys to pan, plus and minus to zoom, or select a property from the results list."
+        tabIndex={mapUnavailable ? -1 : 0}
+        onKeyDown={(event) => {
+          if (!size || !camera.current) return;
+          if (event.key === "+" || event.key === "=" || event.key === "-") {
+            event.preventDefault();
+            changeZoom(event.key === "-" ? -1 : 1);
+            return;
+          }
+          const offsets: Partial<Record<string, Point>> = {
+            ArrowLeft: [80, 0],
+            ArrowRight: [-80, 0],
+            ArrowUp: [0, 80],
+            ArrowDown: [0, -80],
+          };
+          const offset = offsets[event.key];
+          if (!offset) return;
+          event.preventDefault();
+          hideHover();
+          panOrZoom([0, 0], offset, camera.current.zoom);
+        }}
+        onPointerDown={beginPointer}
+        onPointerMove={movePointer}
+        onPointerUp={(event) => finishPointer(event)}
+        onPointerCancel={(event) => finishPointer(event, true)}
+        onLostPointerCapture={(event) => finishPointer(event, true)}
+        onPointerLeave={hideHover}
       />
-      {!ready && !error && (
-        <div
-          className="absolute inset-0 grid place-items-center bg-muted/80 text-sm text-muted-foreground"
+      {props.townLoading && (
+        <p
           role="status"
+          className="pointer-events-none absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 whitespace-nowrap rounded-md border bg-card px-2 py-1 text-xs text-muted-foreground"
         >
-          <span className="flex items-center gap-2">
-            <LoadingSpinner /> Loading property map…
-          </span>
+          <LoadingSpinner className="size-3 motion-reduce:animate-none" />
+          Loading properties…
+        </p>
+      )}
+      <div className="absolute right-3 top-3 flex flex-col gap-1.5">
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="size-11 bg-card"
+          aria-label="Zoom in"
+          onClick={() => changeZoom(1)}
+          disabled={mapUnavailable || !size || view?.zoom === 20}
+        >
+          <Plus aria-hidden="true" />
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="size-11 bg-card"
+          aria-label="Zoom out"
+          onClick={() => changeZoom(-1)}
+          disabled={mapUnavailable || !size || view?.zoom === 5}
+        >
+          <Minus aria-hidden="true" />
+        </Button>
+        {!townBoundary && (
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="size-11 bg-card"
+            aria-label="Show all of Massachusetts"
+            title="Show all of Massachusetts"
+            onClick={resetMap}
+            disabled={!size}
+          >
+            <MapIcon aria-hidden="true" />
+          </Button>
+        )}
+      </div>
+      {props.showParcelZoom && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className={`absolute left-3 bg-card ${streetsReady ? "top-3" : "top-20"}`}
+          onClick={() => {
+            const current = camera.current;
+            if (!current) return;
+            overview.current = false;
+            hideHover();
+            update({
+              center: neighborhoodCenter ?? current.center,
+              zoom: Math.max(current.zoom, PARCEL_MIN_ZOOM + 1),
+            });
+          }}
+        >
+          Zoom to properties
+        </Button>
+      )}
+      {hover && hovered && size && (
+        <div
+          ref={previewNode}
+          className="pointer-events-none absolute z-20 overflow-hidden rounded-xl border border-border bg-card text-xs text-card-foreground shadow-lg"
+          style={{
+            width: previewWidth,
+            maxHeight: size.height - 16,
+            left: Math.max(
+              8,
+              hover.point[0] + 12 + previewWidth <= size.width - 8
+                ? hover.point[0] + 12
+                : Math.min(hover.point[0] - previewWidth - 12, size.width - previewWidth - 8),
+            ),
+            top: Math.max(8, Math.min(hover.point[1] + 12, size.height - previewHeight - 8)),
+          }}
+          aria-hidden="true"
+        >
+          {facts ? (
+            <>
+              <div className="space-y-2.5 px-3 py-2.5">
+                <div className="space-y-0.5">
+                  <p className="break-words text-sm font-semibold leading-snug">
+                    {facts.address ? mapLabel(facts.address) : "Property address unavailable"}
+                  </p>
+                  {facts.town && (
+                    <p className="text-muted-foreground">
+                      {mapLabel(facts.town)}, MA {facts.zip}
+                    </p>
+                  )}
+                </div>
+                {fuel && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 font-medium">
+                    <span
+                      className="size-2 rounded-full"
+                      style={{ backgroundColor: FUEL_STYLES[fuel].color }}
+                    />
+                    {fuel === "unknown" ? "Fuel unknown" : FUEL_STYLES[fuel].label}
+                  </span>
+                )}
+                {details.length > 0 && (
+                  <dl className="space-y-1">
+                    {details.map(([label, value]) => (
+                      <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-2" key={label}>
+                        <dt className="text-muted-foreground">{label}</dt>
+                        <dd className="break-words font-medium">{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+                {facts.owner ? (
+                  <div className="space-y-0.5 border-t pt-2">
+                    <p className="text-muted-foreground">Owner of record</p>
+                    <p className="break-words font-medium">{mapLabel(facts.owner)}</p>
+                  </div>
+                ) : preview?.detailsPending ? (
+                  <p className="text-muted-foreground">Loading property details…</p>
+                ) : null}
+              </div>
+              <div className="space-y-1.5 border-t px-3 py-2">
+                <p className="font-semibold">CRM status</p>
+                {preview?.crmError ? (
+                  <p className="text-muted-foreground">CRM status is unavailable.</p>
+                ) : !parcel?.key ? (
+                  <p className="text-muted-foreground">CRM match unavailable.</p>
+                ) : !preview?.records ? (
+                  <p className="text-muted-foreground">Checking linked records…</p>
+                ) : !preview.records.length ? (
+                  <p className="text-muted-foreground">No linked records you can view.</p>
+                ) : (
+                  preview.records.map((record) => (
+                    <div className="space-y-0.5" key={record.id}>
+                      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        <span className="font-medium">
+                          {record.placement}
+                          {record.unit ? ` · Unit ${record.unit}` : ""}
+                        </span>
+                        {record.status && (
+                          <span className="rounded-full border bg-muted px-1.5 py-px capitalize">
+                            {record.status}
+                          </span>
+                        )}
+                      </p>
+                      <p className="truncate text-muted-foreground">
+                        {record.assignee === "Unassigned"
+                          ? "Unassigned"
+                          : `Assigned to ${record.assignee}`}
+                      </p>
+                    </div>
+                  ))
+                )}
+                {Boolean(preview?.extraRecords) && (
+                  <p className="text-muted-foreground">
+                    +{preview?.extraRecords} more linked records
+                  </p>
+                )}
+                {estimate && (
+                  <p className="font-medium">{PARCEL_ESTIMATE_STYLES[estimate].label}</p>
+                )}
+              </div>
+              <p className="border-t px-3 py-1.5 text-muted-foreground">
+                Click to open property details
+              </p>
+            </>
+          ) : "name" in hovered ? (
+            <p className="px-3 py-2 font-semibold">{mapLabel(hovered.name)}</p>
+          ) : null}
         </div>
       )}
-      {error && (
-        <div
+      {mapUnavailable && (
+        <p
           role="status"
-          className="absolute left-4 right-16 top-4 rounded-xl border border-border bg-card p-3 text-xs shadow-sm"
+          className="absolute left-3 right-16 top-16 rounded-md border bg-card p-3 text-sm"
         >
-          Some map tiles could not load. You can still search and select properties from the results
-          list. Reload the page to retry the map.
-        </div>
+          The map is unavailable on this device. Search and select properties from the results list.
+        </p>
       )}
     </div>
   );

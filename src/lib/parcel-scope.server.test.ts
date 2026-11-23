@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
   readCompleteParcels,
+  readMapRoads,
   resolvePropertyScope,
   resolveStreetScope,
 } from "./parcel-scope.server";
@@ -39,6 +40,34 @@ const collection = (features: unknown[], truncated = false) => ({
 });
 const response = (value: unknown) => new Response(JSON.stringify(value));
 const signal = () => AbortSignal.timeout(5000);
+it("loads road context within the viewport and pages through named streets", async () => {
+  const road = (roadClass: number, name: string) => ({
+    type: "Feature",
+    geometry: {
+      type: "LineString",
+      coordinates: [
+        [-71.355, 42.6],
+        [-71.354, 42.601],
+      ],
+    },
+    properties: { ROAD_CLASS: roadClass, ST_NAME_STD: name },
+  });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(response(collection([road(3, "MAIN ST")], true)))
+    .mockResolvedValueOnce(response(collection([road(5, "OAK ST"), road(7, "DRIVEWAY")])));
+  vi.stubGlobal("fetch", fetch);
+  const bounds: [number, number, number, number] = [-71.36, 42.59, -71.34, 42.61];
+  expect((await readMapRoads(bounds, true)).map(({ properties }) => properties)).toEqual([
+    { roadClass: 3, name: "MAIN ST" },
+    { roadClass: 5, name: "OAK ST" },
+  ]);
+  const body = fetch.mock.calls[1]![1]!.body as URLSearchParams;
+  expect(body.get("geometry")).toBe(bounds.join(","));
+  expect(body.get("geometryType")).toBe("esriGeometryEnvelope");
+  expect(body.get("resultOffset")).toBe("1000");
+});
+
 it("loads every page before establishing a complete result", async () => {
   const fetch = vi
     .fn()

@@ -17,9 +17,11 @@ export function ParcelAssessor({ orgId, parcel }: { orgId: string; parcel: Parce
   const query = useParcelAssessor(orgId, parcel);
   const client = useQueryClient();
   useEffect(() => {
-    if (query.data && query.data.status !== "unavailable")
+    if (query.data && query.data.status !== "unavailable") {
       void client.invalidateQueries({ queryKey: ["explorer-fuel", orgId] });
-  }, [query.data, client, orgId]);
+      void client.invalidateQueries({ queryKey: ["town-map-fuel", orgId, parcel.townId] });
+    }
+  }, [query.data, client, orgId, parcel.townId]);
   if (!town) return null;
 
   const result = query.data;

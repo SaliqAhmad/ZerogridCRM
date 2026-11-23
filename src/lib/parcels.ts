@@ -1,10 +1,16 @@
 import { z } from "zod";
-import type { Feature, FeatureCollection, MultiPolygon, Polygon } from "geojson";
+import type {
+  Feature,
+  FeatureCollection,
+  LineString,
+  MultiLineString,
+  MultiPolygon,
+  Polygon,
+} from "geojson";
 import type { ParcelScope } from "./parcel-scope";
 
 export const PARCEL_SERVICE =
   "https://services1.arcgis.com/hGdibHYSPO59RG1h/arcgis/rest/services/Massachusetts_Property_Tax_Parcels/FeatureServer/0";
-export const MASSGIS_TILES = "https://tiles.arcgis.com/tiles/hGdibHYSPO59RG1h/arcgis/rest/services";
 export const MUNICIPALITY_SERVICE =
   "https://arcgisserver.digital.mass.gov/arcgisserver/rest/services/AGOL/L3_FTP_Download/FeatureServer/0";
 export const ADDRESS_LOCATOR =
@@ -43,6 +49,11 @@ export const boundsSchema = z
   );
 export const parcelQuerySchema = z.discriminatedUnion("mode", [
   z.object({
+    mode: z.literal("town"),
+    town: z.string().trim().min(2).max(40),
+    withinTown: z.string().trim().min(2).max(40).optional(),
+  }),
+  z.object({
     mode: z.literal("viewport"),
     bounds: boundsSchema,
     category: z.enum(PARCEL_CATEGORIES).default("all"),
@@ -71,8 +82,9 @@ export type ParcelQuery = z.infer<typeof parcelQuerySchema>;
 export const addressSuggestSchema = z.object({
   town: z.string().trim().max(40).default(""),
   text: z.string().trim().min(3).max(160),
+  includeTowns: z.boolean().optional(),
 });
-export type AddressSuggestion = { text: string; magicKey: string };
+export type AddressSuggestion = { text: string; magicKey: string; kind?: "town" };
 // Full locator labels include a town; manual searches must include it explicitly.
 export function searchLocation(text: string): { town: string; query: string } | null {
   const parts = text
@@ -158,9 +170,12 @@ export type ParcelProperties = {
   salePrice: number | null;
 };
 export type ParcelFeature = Feature<Polygon | MultiPolygon, ParcelProperties>;
+export type MunicipalityFeature = Feature<Polygon | MultiPolygon, { id: number; name: string }>;
+export type MapRoad = Feature<LineString | MultiLineString, { name: string; roadClass: number }>;
 export type ParcelCollection = FeatureCollection<Polygon | MultiPolygon, ParcelProperties>;
 export type ParcelResult = {
   collection: ParcelCollection;
+  townId?: number;
   truncated: boolean;
   retrievedAt: string;
   notice?: string;
@@ -224,7 +239,7 @@ export function buildParcelParams(
     p.set("resultRecordCount", "50");
   } else if (input.mode === "detail" || input.mode === "property") {
     p.set("objectIds", String(input.objectId));
-  } else {
+  } else if (input.mode === "search") {
     const term = quote(input.term.toUpperCase());
     const addressPrefix = quote(input.term.toUpperCase().replaceAll("%", "").replaceAll("_", ""));
     where =
