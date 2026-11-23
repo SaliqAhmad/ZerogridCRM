@@ -10,11 +10,12 @@ import { leadPlacementFilter, withLeadPlacement } from "./lead-placement";
 import { loadActivityProfiles, activityActorProfile } from "@/lib/activity-actors.server";
 import { missingTaskAssignees, taskAssignees } from "@/lib/tasks.functions";
 import { dashboardActivityLead } from "@/lib/dashboard-activity";
+import { dashboardDay } from "@/lib/dashboard-date";
 import { activityDetails } from "@/lib/lead-activity";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { getUserRoleAndPermissions } from "./roles.server";
 import { resolveOrgTheme } from "@/lib/theme";
-import { type PermissionKey } from "@/lib/permissions";
+import { WORKSPACE_DEVELOPER_ROLE_NAME, type PermissionKey } from "@/lib/permissions";
 import {
   calculateStageDeadline,
   DEFAULT_INSTALLATION_STAGES,
@@ -107,7 +108,9 @@ export const getSessionSummary = createServerFn({ method: "GET" })
             org_id: row["org_id"] as string,
             role: row["role"] as OrgRole,
             custom_role: roleDef.id,
-            role_name: roleDef.name,
+            role_name: effectivePermissions.includes("api_keys.manage")
+              ? WORKSPACE_DEVELOPER_ROLE_NAME
+              : roleDef.name,
             permissions: effectivePermissions,
             name: org.name,
             slug: org.slug,
@@ -134,7 +137,7 @@ export type ActionItemType = "workflow" | "task" | "followup";
 export type DashboardActionItem = {
   id: string;
   type: ActionItemType;
-  leadId: string;
+  leadId: string | null;
   leadName: string;
   title: string;
   stageId?: string;
@@ -352,9 +355,7 @@ export const getDashboard = createServerFn({ method: "GET" })
     // Operations & Action-Oriented Logic
     // ==========================================
     const now = new Date();
-    const todayStr =
-      data.today ??
-      `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const todayStr = data.today ?? dashboardDay(now);
     const todayTime = new Date(`${todayStr}T00:00:00Z`).getTime();
 
     const overdueItems: DashboardActionItem[] = [];
@@ -396,9 +397,10 @@ export const getDashboard = createServerFn({ method: "GET" })
           stageStartedAt,
           customDueDate,
           workflowConfig: { ...workflowConfig, stages: stagesList },
+          calendarDay: todayStr,
         });
 
-        const isDueToday = deadlineInfo.dueDate === todayStr || deadlineInfo.daysRemaining === 0;
+        const isDueToday = deadlineInfo.daysRemaining === 0;
 
         const actionItem: DashboardActionItem = {
           id: `wf-${leadId}`,
@@ -496,8 +498,8 @@ export const getDashboard = createServerFn({ method: "GET" })
         email: string | null;
       } | null;
 
-      const leadId = task["lead_id"] as string;
-      const leadName = leadInfo?.name ?? "Lead";
+      const leadId = task["lead_id"] as string | null;
+      const leadName = leadInfo?.name ?? (leadId ? "Lead" : "Standalone task");
       const assignees = taskAssignees(task).map((id) => ({
         id,
         ...activityActorProfile(profiles, id, "Team member"),
@@ -546,7 +548,7 @@ export const getDashboard = createServerFn({ method: "GET" })
           : diffDays < 0
             ? `${Math.abs(diffDays)}d overdue: ${task["title"]}`
             : `Due in ${diffDays}d: ${task["title"]}`,
-        detailUrl: `/leads/${leadId}`,
+        detailUrl: leadInfo && leadId ? `/leads/${leadId}` : `/tasks#task-${task["id"]}`,
       };
 
       if (isDueToday) {

@@ -207,6 +207,64 @@ it("keeps the selected workflow while advancing an existing lead's stage", async
   expect(updated.stage_history.at(-1)?.stageId).toBe("proposal");
 });
 
+it.each([
+  ["general_rebates", "coral_rebates", "contract", "heat_loan"],
+  ["turnkey", "disclosure", "sign_proposal", "send_to_hpc"],
+] as const)(
+  "marks %s leads Won only after the signing stage",
+  async (type, before, signing, after) => {
+    const prior: LeadWorkflowRecord = {
+      workflow_type: type,
+      installation_stage: before,
+      stage_updated_at: "2026-11-01T00:00:00Z",
+      stage_due_date: null,
+      stage_history: [],
+    };
+    const atSigning = client(prior);
+    const signingRecord = await updateLeadWorkflow({
+      admin: atSigning.admin,
+      orgId: "org",
+      leadId: "lead",
+      stageId: signing,
+      evidence: { [before]: "Prior step completed" },
+      canManageRestricted: false,
+    });
+    expect(atSigning.rpc).toHaveBeenCalledWith("patch_workspace_workflow", expect.anything());
+
+    const pastSigning = client(signingRecord);
+    const result = await updateLeadWorkflow({
+      admin: pastSigning.admin,
+      orgId: "org",
+      leadId: "lead",
+      leadStatus: "quoted",
+      stageId: after,
+      evidence: { [signing]: "Signed on November 5" },
+      canManageRestricted: false,
+    });
+    expect(pastSigning.rpc).toHaveBeenCalledWith(
+      "complete_workspace_installation",
+      expect.objectContaining({ p_expected: signingRecord, p_next: result }),
+    );
+    expect(result.installation_stage).toBe(after);
+    expect(result.completed_at).toBeUndefined();
+  },
+);
+
+it.each([
+  ["new", "complete_workspace_installation"],
+  ["lost", "patch_workspace_workflow"],
+] as const)("handles a %s lead imported past signing", async (leadStatus, rpcName) => {
+  const { admin, rpc } = client();
+  await updateLeadWorkflow({
+    admin,
+    orgId: "org",
+    leadId: "lead",
+    leadStatus,
+    stageId: "weatherization",
+  });
+  expect(rpc).toHaveBeenCalledWith(rpcName, expect.anything());
+});
+
 it("saves a reassigned proposal role and rejects ambiguous or disabled roles", async () => {
   const { admin, rpc } = client();
   const stages = stagesForWorkflow(DEFAULT_WORKFLOW_CONFIG, "general_rebates");

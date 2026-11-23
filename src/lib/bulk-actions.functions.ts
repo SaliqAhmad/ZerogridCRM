@@ -51,6 +51,11 @@ export const bulkCrmAction = createServerFn({ method: "POST" })
       );
       return { count: removed.length };
     }
+    if (
+      data.targets.some((t) => t.kind === "key") &&
+      !access.permissions.includes("api_keys.manage")
+    )
+      throw new Error("Workspace Developer access required.");
     const destructive = data.targets.some((t) => t.kind === "key") || data.action === "delete";
     if (destructive && access.role !== "admin")
       throw new Error("Administrator access required for permanent deletion.");

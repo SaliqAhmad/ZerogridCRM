@@ -19,7 +19,7 @@ export const listApiKeys = createServerFn({ method: "GET" })
   .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
   .handler(async ({ data, context }): Promise<ApiKey[]> => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "admin");
+    await requireOrgMembership(supabase, userId, data.orgId, "api_keys.manage");
 
     const { data: rows, error } = await supabase
       .from("organization_api_keys")
@@ -35,7 +35,7 @@ export const createApiKey = createServerFn({ method: "POST" })
   .validator((input: unknown) => z.object({ orgId: crmUuid(), key: apiKeySchema }).parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "admin");
+    await requireOrgMembership(supabase, userId, data.orgId, "api_keys.manage");
 
     const { randomBytes, createHash } = await import("node:crypto");
     const secret = randomBytes(24).toString("hex");
@@ -59,7 +59,7 @@ export const revokeApiKey = createServerFn({ method: "POST" })
   .validator((input: unknown) => z.object({ orgId: crmUuid(), keyId: crmUuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "admin");
+    await requireOrgMembership(supabase, userId, data.orgId, "api_keys.manage");
 
     const { error } = await supabase
       .from("organization_api_keys")

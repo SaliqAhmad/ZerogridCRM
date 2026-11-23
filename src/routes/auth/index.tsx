@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import type { z } from "zod";
 
 import { supabase } from "@/integrations/supabase/client";
+import { APP_VERSION } from "@/lib/app-version";
 import { signInSchema } from "@/lib/schemas";
 import { ServnLogo } from "@/components/app/logo";
 import { Button } from "@/components/ui/button";
@@ -86,7 +87,7 @@ function AuthPage() {
         </div>
 
         <p className="relative font-mono text-[11px] font-medium uppercase tracking-[0.25em] text-[#f4f3ec]/60">
-          © 2026 ZeroGrid · Powered by servn
+          © 2026 ZeroGrid · Version {APP_VERSION}
         </p>
       </div>
 

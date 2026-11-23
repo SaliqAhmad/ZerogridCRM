@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { LeadStatus } from "./schemas";
 import { workflowCompletionStages } from "./workflow";
 import {
   partnerStageLabels,
@@ -9,6 +10,7 @@ import {
 } from "./lead-installation";
 import {
   DEFAULT_WORKFLOW_CONFIG,
+  isPastContractSigning,
   resolveWorkflowConfig,
   stagesForWorkflow,
   workflowTransitionError,
@@ -221,6 +223,7 @@ export async function updateLeadWorkflow(params: {
   stageDueDate?: string | null;
   notes?: string;
   canManageRestricted?: boolean;
+  leadStatus?: LeadStatus;
   evidence?: Record<string, string>;
   complete?: boolean;
 }): Promise<LeadWorkflowRecord> {
@@ -329,7 +332,16 @@ export async function updateLeadWorkflow(params: {
     ...(params.complete && !current.completed_at ? { completed_at: now } : {}),
   };
 
-  if (params.complete) {
+  const markWon =
+    params.leadStatus !== "won" &&
+    params.leadStatus !== "lost" &&
+    stageId !== undefined &&
+    stageId !== current.installation_stage &&
+    isPastContractSigning(stages, stageId);
+
+  if (params.complete || markWon) {
+    // The existing RPC saves the workflow and Won status together. Completion is
+    // recorded in the workflow only when the final stage is explicitly completed.
     const { error } = await admin.rpc("complete_workspace_installation", {
       p_org: orgId,
       p_lead: leadId,
@@ -338,11 +350,11 @@ export async function updateLeadWorkflow(params: {
       p_config: theme["workflow_config"] ?? null,
     });
     if (error?.code === "PGRST202")
-      throw new Error("Apply migration 0032 to complete installations.");
+      throw new Error("Apply migration 0032 to save the Won status with the installation stage.");
     if (error?.code === "40001") throw new Error("The workflow changed. Refresh and try again.");
     if (error)
       throw new Error(
-        "The installation could not be completed. Check that the lead is still active.",
+        "Could not save the installation stage. Check that the lead is still active.",
       );
     return updatedRecord;
   }

@@ -73,6 +73,7 @@ export function WorkspaceSearch({ orgId }: { orgId: string }) {
         params: { leadId: result.leadId },
         hash: `task-${result.id}`,
       });
+    else if (result.kind === "task") void navigate({ to: "/tasks", hash: `task-${result.id}` });
     else if (result.kind === "inquiry")
       void navigate({ to: "/inbox", search: { view: "inquiries", record: result.id } });
     else if (result.kind === "proposal")

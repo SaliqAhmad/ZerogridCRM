@@ -7,7 +7,7 @@ import {
   type RoleDefinition,
 } from "@/lib/permissions";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
-import { workspaceSuperAdmins } from "./super-admin.server";
+import { isWorkspaceDev, workspaceSuperAdmins } from "./super-admin.server";
 
 export type OrgAccessConfig = {
   custom_roles: RoleDefinition[];
@@ -16,9 +16,17 @@ export type OrgAccessConfig = {
   admin_proposal_access?: Record<string, boolean>;
 };
 
-export function memberPermissions(config: OrgAccessConfig, role: RoleDefinition, userId: string) {
+export function memberPermissions(
+  config: OrgAccessConfig,
+  role: RoleDefinition,
+  userId: string,
+  isDev = false,
+) {
   const permissions = rolePermissions(role);
-  if (role.id === "super_admin") return permissions;
+  if (role.id === "super_admin") {
+    if (isDev) permissions.push("api_keys.manage");
+    return permissions;
+  }
   const override =
     role.baseRole === "admin"
       ? config.admin_proposal_access?.[userId]
@@ -197,7 +205,12 @@ export async function getUserRoleAndPermissions(
     DEFAULT_ROLES.find((r) => r.id === member["role"]) ||
     DEFAULT_ROLES.find((r) => r.id === "viewer")!;
 
-  const effectivePermissions = memberPermissions(config, roleDef, userId);
+  const effectivePermissions = memberPermissions(
+    config,
+    roleDef,
+    userId,
+    Boolean(member.joined_at) && isWorkspaceDev(orgId, userId, roleDef.id),
+  );
 
   return {
     roleId: roleDef.id,

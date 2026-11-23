@@ -1,3 +1,5 @@
+export const WORKSPACE_DEVELOPER_ROLE_NAME = "Developer";
+
 export const PERMISSION_MODULES = [
   {
     name: "Organization finances",
@@ -134,11 +136,12 @@ export type PermissionKey =
 export const ALL_PERMISSIONS: PermissionKey[] = PERMISSION_MODULES.flatMap((m) =>
   m.permissions.map((p) => p.key as PermissionKey),
 );
-export const ADMIN_PERMISSIONS = ALL_PERMISSIONS.filter(
+const ROLE_PERMISSIONS = ALL_PERMISSIONS.filter((p) => p !== "api_keys.manage");
+export const ADMIN_PERMISSIONS: PermissionKey[] = ROLE_PERMISSIONS.filter(
   (p) => p !== "finances.view" && p !== "proposals.manage_catalog",
 );
 export function rolePermissions(role: RoleDefinition): PermissionKey[] {
-  if (role.id === "super_admin") return [...ALL_PERMISSIONS];
+  if (role.id === "super_admin") return [...ROLE_PERMISSIONS];
   if (role.id === "sales")
     return role.permissions.filter(
       (permission) =>
@@ -147,7 +150,7 @@ export function rolePermissions(role: RoleDefinition): PermissionKey[] {
         permission !== "proposals.manage_catalog",
     );
   if (role.id === "admin" || role.baseRole === "admin") return [...ADMIN_PERMISSIONS];
-  return role.permissions.filter((p) => p !== "finances.view" && p !== "proposals.manage_catalog");
+  return role.permissions.filter((p) => ADMIN_PERMISSIONS.includes(p));
 }
 
 export type RoleDefinition = {
@@ -185,7 +188,7 @@ export const DEFAULT_ROLES: [RoleDefinition, ...RoleDefinition[]] = [
       "Full workspace access, including organization finances, catalog costs and margins.",
     isSystem: true,
     baseRole: "admin",
-    permissions: [...ALL_PERMISSIONS],
+    permissions: [...ROLE_PERMISSIONS],
     color: "bg-purple-500/15 text-purple-700 border-purple-500/30",
   },
   {
@@ -280,6 +283,7 @@ export function hasPermission(
   requiredPermission: PermissionKey,
   userOverride?: boolean,
 ): boolean {
+  if (requiredPermission === "api_keys.manage") return false;
   if (roleDef?.id === "sales" && SALES_RESTRICTED_PERMISSIONS.includes(requiredPermission))
     return false;
   if (requiredPermission === "finances.view" || requiredPermission === "proposals.manage_catalog")

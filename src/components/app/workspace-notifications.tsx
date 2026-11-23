@@ -99,7 +99,7 @@ export function WorkspaceNotifications({
         to: "/chat",
         search: { ...(item.room_id ? { room: item.room_id } : {}), mentions: true },
       });
-    else if (item.kind === "task" && !canViewLeads)
+    else if (item.kind === "task" && (!canViewLeads || !item.lead_id))
       void navigate({ to: "/tasks", hash: `task-${item.target_id}` });
     else if (item.lead_id)
       void navigate({

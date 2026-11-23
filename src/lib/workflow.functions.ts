@@ -174,7 +174,7 @@ export const updateLeadInstallationStage = createServerFn({ method: "POST" })
     const access = await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
     const { data: lead } = await supabase
       .from("leads")
-      .select("id")
+      .select("status")
       .eq("org_id", data.orgId)
       .eq("id", data.leadId)
       .is("deleted_at", null)
@@ -188,6 +188,7 @@ export const updateLeadInstallationStage = createServerFn({ method: "POST" })
       admin,
       orgId: data.orgId,
       leadId: data.leadId,
+      leadStatus: lead.status,
       canManageRestricted: access.role === "admin",
       stageId: data.stageId,
       ...(data.stageName !== undefined ? { stageName: data.stageName } : {}),
@@ -204,7 +205,7 @@ export const updateLeadInstallationStage = createServerFn({ method: "POST" })
       actor_id: userId,
       event_type: "installation_stage_changed",
       description: data.complete
-        ? "Installation completed and lead marked Won"
+        ? "Installation completed"
         : `Installation stage updated to "${result.stage_history.at(-1)?.stageName ?? data.stageId}"`,
       metadata: {
         stageId: data.stageId,

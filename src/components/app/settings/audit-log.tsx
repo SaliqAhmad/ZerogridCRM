@@ -31,7 +31,7 @@ function describe(e: AuditEntry): string {
 export function AuditLog({ orgId }: { orgId: string }) {
   const [page, setPage] = useState(1);
   const fetchLog = useServerFn(listAuditLog);
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["audit", orgId, page],
     queryFn: () => fetchLog({ data: { orgId, page } }),
   });
@@ -43,7 +43,14 @@ export function AuditLog({ orgId }: { orgId: string }) {
         <CardDescription>Security, team, API key and lead status changes.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {isLoading || !data ? (
+        {isError && !data ? (
+          <p role="alert">
+            Could not load the audit log.{" "}
+            <Button variant="outline" onClick={() => void refetch()}>
+              Retry
+            </Button>
+          </p>
+        ) : isLoading || !data ? (
           <ListSkeleton rows={4} />
         ) : data.entries.length === 0 ? (
           <p className="text-sm text-muted-foreground">No changes recorded yet.</p>

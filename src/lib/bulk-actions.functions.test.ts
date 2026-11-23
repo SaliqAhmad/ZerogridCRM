@@ -61,6 +61,12 @@ beforeEach(() => {
   });
 });
 it("rejects permanent deletion of an active key and preserves role restrictions", async () => {
+  await expect(run("key", "delete")).rejects.toThrow("Dev");
+  vi.mocked(requireOrgMembership).mockResolvedValueOnce({
+    role: "admin",
+    customRoleId: "super_admin",
+    permissions: ["api_keys.manage"],
+  } as unknown as Awaited<ReturnType<typeof requireOrgMembership>>);
   await expect(run("key", "delete")).rejects.toThrow("revoke");
   expect(rpc).not.toHaveBeenCalled();
   vi.mocked(requireOrgMembership).mockResolvedValueOnce({
@@ -68,7 +74,7 @@ it("rejects permanent deletion of an active key and preserves role restrictions"
     customRoleId: "manager",
     permissions: [],
   } as unknown as Awaited<ReturnType<typeof requireOrgMembership>>);
-  await expect(run("key", "delete")).rejects.toThrow("Administrator");
+  await expect(run("key", "delete")).rejects.toThrow("Dev");
   expect(rpc).not.toHaveBeenCalled();
 });
 it("checks record ownership before allowing archive and handles a missing migration explicitly", async () => {

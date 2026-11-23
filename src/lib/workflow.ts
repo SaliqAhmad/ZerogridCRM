@@ -442,6 +442,14 @@ export function stagesForWorkflow(config: OrgWorkflowConfig, type?: WorkflowType
   }));
 }
 
+export function isPastContractSigning(stages: InstallationStageDefinition[], stageId: string) {
+  const currentIndex = stages.findIndex((stage) => stage.id === stageId);
+  const signingIndex = stages.findIndex((stage) =>
+    ["contract", "sign_proposal", "disclosure_signed"].includes(stage.id),
+  );
+  return signingIndex >= 0 && currentIndex > signingIndex;
+}
+
 export function workflowOptions(config: OrgWorkflowConfig) {
   return [
     ...WORKFLOW_TYPES,
@@ -633,12 +641,14 @@ export function calculateStageDeadline(params: {
   stageStartedAt: string | null | undefined;
   customDueDate: string | null | undefined;
   workflowConfig?: OrgWorkflowConfig | null;
+  calendarDay?: string;
 }): StageDeadlineInfo {
   const {
     installationStage = "not_started",
     stageStartedAt,
     customDueDate,
     workflowConfig,
+    calendarDay,
   } = params;
 
   const config = workflowConfig ?? DEFAULT_WORKFLOW_CONFIG;
@@ -682,13 +692,17 @@ export function calculateStageDeadline(params: {
   }
 
   // Calculate days remaining (positive = upcoming, negative = overdue)
-  const diffMs = targetDue.getTime() - now.getTime();
+  const dueDate = targetDue.toISOString().slice(0, 10);
+  const diffMs = calendarDay
+    ? Date.parse(dueDate) - Date.parse(calendarDay)
+    : targetDue.getTime() - now.getTime();
   const daysRemaining = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
 
   const dueDateFormatted = targetDue.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
+    ...(calendarDay ? { timeZone: "UTC" } : {}),
   });
 
   const warningDays = rules.warningThresholdDays;
@@ -699,7 +713,7 @@ export function calculateStageDeadline(params: {
       severity: "critical",
       daysRemaining,
       daysInStage,
-      dueDate: targetDue.toISOString().slice(0, 10),
+      dueDate,
       dueDateFormatted,
       label: `Severely Overdue: ${Math.abs(daysRemaining)} days past deadline for ${stage.name}`,
       isOverdue: true,
@@ -714,7 +728,7 @@ export function calculateStageDeadline(params: {
       severity: "overdue",
       daysRemaining,
       daysInStage,
-      dueDate: targetDue.toISOString().slice(0, 10),
+      dueDate,
       dueDateFormatted,
       label: `Overdue by ${Math.abs(daysRemaining)} ${Math.abs(daysRemaining) === 1 ? "day" : "days"} (${stage.name})`,
       isOverdue: true,
@@ -729,7 +743,7 @@ export function calculateStageDeadline(params: {
       severity: "warning",
       daysRemaining,
       daysInStage,
-      dueDate: targetDue.toISOString().slice(0, 10),
+      dueDate,
       dueDateFormatted,
       label: `Due in ${daysRemaining} ${daysRemaining === 1 ? "day" : "days"} (${stage.name})`,
       isOverdue: false,
@@ -743,7 +757,7 @@ export function calculateStageDeadline(params: {
     severity: "normal",
     daysRemaining,
     daysInStage,
-    dueDate: targetDue.toISOString().slice(0, 10),
+    dueDate,
     dueDateFormatted,
     label: `On Schedule (${stage.name})`,
     isOverdue: false,

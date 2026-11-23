@@ -1308,6 +1308,7 @@ export const importLeads = createServerFn({ method: "POST" })
           admin,
           orgId: data.orgId,
           leadId,
+          leadStatus: lead.status,
           stageId: rawStage,
           stageName: rec["installation_stage"],
           notes: "Imported with stage from CSV",

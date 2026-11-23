@@ -76,7 +76,7 @@ export const getDashboardCalendar = createServerFn({ method: "GET" })
 
         const rows = result.data as unknown as {
           id: string;
-          lead_id: string;
+          lead_id: string | null;
           title: string;
           due_date: string;
           assigned_to: string | null;

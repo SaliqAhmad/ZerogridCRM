@@ -1,11 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { LogOut, UserRound } from "lucide-react";
+import { ChevronsUpDown, LogOut, UserRound } from "lucide-react";
+import { APP_VERSION } from "@/lib/app-version";
 import type { SessionSummary, Membership } from "@/lib/orgs.functions";
 import type { PermissionKey } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { OrgLogo } from "./org-logo";
 import { ProfileAvatar } from "./profile-avatar";
-import { NAV } from "./workspace-navigation-items";
+import { NAV_GROUPS } from "./workspace-navigation-items";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -47,16 +48,16 @@ export function WorkspaceNavigation({
     <aside
       aria-label="Workspace navigation"
       className={cn(
-        "flex h-full shrink-0 flex-col overflow-y-auto border-r border-sidebar-border bg-sidebar transition-[width] duration-200 motion-reduce:transition-none",
+        "flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground transition-[width] duration-200 motion-reduce:transition-none",
+        !mobile && "border-r border-sidebar-border",
         collapsed ? "w-16" : mobile ? "w-full" : "w-60",
       )}
     >
-      {/* Static organization header */}
       <div
         className={cn(
-          "flex h-20 items-center px-4",
+          "flex h-16 shrink-0 items-center border-b border-sidebar-border/70 px-4",
           mobile && "pr-12",
-          collapsed ? "justify-center px-2" : "justify-start",
+          collapsed && "justify-center px-2",
         )}
       >
         <div className={cn("flex min-w-0 items-center gap-3", collapsed && "justify-center")}>
@@ -64,89 +65,111 @@ export function WorkspaceNavigation({
             key={activeOrg.logo_url ?? activeOrg.org_id}
             url={activeOrg.logo_url}
             name={activeOrg.name}
-            className="h-8 w-8"
+            className="size-9 shrink-0"
           />
           <div className={cn("min-w-0 flex-1", collapsed ? "hidden" : "block")}>
-            <span className="block truncate font-medium text-sidebar-foreground">
-              {activeOrg.name}
-            </span>
-            <span className="block text-xs font-normal text-muted-foreground capitalize">
-              {activeOrg.role_name ?? (activeOrg.role === "admin" ? "Admin" : "Sales")}
-            </span>
+            <span className="block truncate text-sm font-semibold">{activeOrg.name}</span>
           </div>
         </div>
       </div>
 
-      <nav className={cn("flex-1 space-y-1 px-2", !collapsed && "px-3")}>
-        <p
-          className={cn(
-            "px-3 pb-2 text-[11px] font-medium uppercase text-muted-foreground",
-            collapsed ? "hidden" : "block",
-          )}
-        >
-          Workspace
-        </p>
-        {NAV.filter((item) => {
-          if (item.adminOnly && !isAdmin) return false;
-          if (item.permission && !hasPermission(item.permission)) return false;
-          return true;
-        }).map((item) => {
-          const Icon = item.icon;
-          const active = pathname === item.to || pathname.startsWith(`${item.to}/`);
-          const badgeCount = item.to === "/tasks" ? taskCount : item.showBadge ? inboxCount : 0;
-          const unreadTasks = item.to === "/tasks" ? unreadTaskCount : 0;
-          const label = unreadTasks
-            ? item.label + ", " + unreadTasks + " unread assignments"
-            : item.label;
+      <nav
+        className={cn("min-h-0 flex-1 space-y-3 overflow-y-auto px-2 py-3", !collapsed && "px-3")}
+      >
+        {NAV_GROUPS.map(({ label: groupLabel, items }) => {
+          const visibleItems = items.filter(
+            (item) =>
+              (!item.adminOnly || isAdmin) && (!item.permission || hasPermission(item.permission)),
+          );
+          if (!visibleItems.length) return null;
           return (
-            <Link
-              to={item.to}
-              key={item.to}
-              onClick={() => onNavigate()}
-              aria-current={active ? "page" : undefined}
-              aria-label={label}
-              title={label}
-              className={cn(
-                "flex min-h-11 w-full items-center justify-center gap-3 rounded-md px-3 text-sm font-medium transition-colors cursor-pointer",
-                !collapsed && "justify-start",
-                active
-                  ? "bg-sidebar-primary text-sidebar-primary-foreground font-semibold shadow-xs"
-                  : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground",
-              )}
+            <div
+              key={groupLabel}
+              role="group"
+              aria-label={groupLabel}
+              className="space-y-0.5 [&+&]:border-t [&+&]:border-sidebar-border/70 [&+&]:pt-3"
             >
-              <span className="relative shrink-0">
-                <Icon className="h-4 w-4" />
-                {unreadTasks > 0 && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute -top-1 -right-1 size-2 rounded-full bg-amber-400"
-                  />
-                )}
-              </span>
-              <span className={collapsed ? "hidden" : "inline"}>{item.label}</span>
-              {badgeCount > 0 && !collapsed && (
-                <span className="ml-auto inline-flex items-center justify-center rounded-full bg-[#c6f279] px-2 py-0.5 text-[10px] font-bold text-[#0c2417] shadow-xs">
-                  {badgeCount}
-                </span>
+              {!collapsed && (
+                <p
+                  aria-hidden="true"
+                  className="px-3 pb-1 text-[11px] font-medium tracking-wide text-sidebar-foreground/65"
+                >
+                  {groupLabel}
+                </p>
               )}
-            </Link>
+              {visibleItems.map((item) => {
+                const Icon = item.icon;
+                const active = pathname === item.to || pathname.startsWith(`${item.to}/`);
+                const badgeCount =
+                  item.to === "/tasks" ? taskCount : item.showBadge ? inboxCount : 0;
+                const unreadTasks = item.to === "/tasks" ? unreadTaskCount : 0;
+                const countDescription =
+                  badgeCount > 0
+                    ? item.to === "/tasks"
+                      ? `${badgeCount} open`
+                      : `${badgeCount} pending`
+                    : "";
+                const label = [
+                  item.label,
+                  countDescription,
+                  unreadTasks > 0 && `${unreadTasks} unread`,
+                ]
+                  .filter(Boolean)
+                  .join(", ");
+                return (
+                  <Link
+                    to={item.to}
+                    key={item.to}
+                    onClick={() => onNavigate()}
+                    aria-current={active ? "page" : undefined}
+                    aria-label={label}
+                    title={label}
+                    className={cn(
+                      "flex min-h-11 w-full cursor-pointer items-center justify-center gap-3 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sidebar-primary md:min-h-9",
+                      !collapsed && "justify-start",
+                      active
+                        ? "bg-sidebar-primary font-semibold text-sidebar-primary-foreground"
+                        : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                    )}
+                  >
+                    <span className="relative shrink-0">
+                      <Icon className="h-4 w-4" />
+                      {unreadTasks > 0 && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -top-1 -right-1 size-2 rounded-full bg-amber-400"
+                        />
+                      )}
+                    </span>
+                    <span className={collapsed ? "hidden" : "inline"}>{item.label}</span>
+                    {badgeCount > 0 && !collapsed && (
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "ml-auto rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums",
+                          active
+                            ? "bg-sidebar-primary-foreground/10"
+                            : "bg-sidebar-accent text-sidebar-foreground",
+                        )}
+                      >
+                        {badgeCount > 99 ? "99+" : badgeCount}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
           );
         })}
       </nav>
 
-      {activeOrg.theme?.powered_by_servn ? (
-        <div
-          className={cn(
-            "flex items-center justify-center gap-1.5 border-t border-sidebar-border/60 px-4 py-2.5 text-[11px] text-muted-foreground md:justify-start",
-            collapsed && "hidden",
-          )}
-        >
-          <span>Powered by</span>
-          <span className="font-semibold text-sidebar-foreground">servn</span>
+      {!collapsed && (
+        <div className="shrink-0 border-t border-sidebar-border/70 px-4 py-2 text-[11px] text-sidebar-foreground/65">
+          Version {APP_VERSION}
         </div>
-      ) : null}
+      )}
 
-      <div className="border-t border-sidebar-border p-2">
+      <div className="shrink-0 border-t border-sidebar-border p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
@@ -161,10 +184,16 @@ export function WorkspaceNavigation({
               <ProfileAvatar name={session.fullName} path={session.avatarPath} />
               <span className={cn("min-w-0 flex-1", collapsed ? "hidden" : "block")}>
                 <span className="block truncate font-medium">{session.fullName}</span>
-                <span className="block truncate text-xs font-normal capitalize text-muted-foreground">
+                <span className="block truncate text-xs font-normal capitalize text-sidebar-foreground/65">
                   {activeOrg.role_name ?? activeOrg.role}
                 </span>
               </span>
+              {!collapsed && (
+                <ChevronsUpDown
+                  className="size-3.5 shrink-0 text-sidebar-foreground/65"
+                  aria-hidden="true"
+                />
+              )}
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-56">

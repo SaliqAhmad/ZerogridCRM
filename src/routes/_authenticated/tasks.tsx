@@ -8,7 +8,15 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { countLabel } from "@/lib/count-label";
 import { useWorkspace, PageHeader, EmptyState, ListSkeleton } from "@/components/app/workspace";
-import { TaskRow, TASKS_UNAVAILABLE, todayLocal } from "@/components/app/tasks-ui";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { seesAllHouseholds } from "@/lib/household-sales";
+import { CreateTaskForm, TaskRow, TASKS_UNAVAILABLE, todayLocal } from "@/components/app/tasks-ui";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { crmUuid } from "@/lib/validation";
@@ -29,7 +37,29 @@ export const Route = createFileRoute("/_authenticated/tasks")({
 });
 
 function TasksPage() {
-  const { activeOrg } = useWorkspace();
+  const { activeOrg, session, hasPermission } = useWorkspace();
+  return (
+    <WorkspaceTasks
+      key={activeOrg.org_id + session.userId + (activeOrg.custom_role ?? activeOrg.role)}
+      orgId={activeOrg.org_id}
+      canCreate={hasPermission("leads.edit")}
+      teamAccess={seesAllHouseholds({
+        role: activeOrg.role,
+        customRoleId: activeOrg.custom_role ?? activeOrg.role,
+      })}
+    />
+  );
+}
+function WorkspaceTasks({
+  orgId,
+  canCreate,
+  teamAccess,
+}: {
+  orgId: string;
+  canCreate: boolean;
+  teamAccess: boolean;
+}) {
+  const [creating, setCreating] = useState(false);
   const [scope, setScope] = useState<"mine" | "team">("mine");
   const fetchTasks = useServerFn(listMyTasks);
   const markRead = useServerFn(markTaskAssignmentsRead);
@@ -38,8 +68,8 @@ function TasksPage() {
   const hash = useLocation({ select: (location) => location.hash });
   const taskId = hash.startsWith("task-") ? crmUuid().safeParse(hash.slice(5)).data : undefined;
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["tasks", activeOrg.org_id, scope, today, taskId],
-    queryFn: () => fetchTasks({ data: { orgId: activeOrg.org_id, scope, today, taskId } }),
+    queryKey: ["tasks", orgId, scope, today, taskId],
+    queryFn: () => fetchTasks({ data: { orgId, scope, today, taskId } }),
     staleTime: 60_000,
     refetchInterval: 30_000,
   });
@@ -51,7 +81,7 @@ function TasksPage() {
     mutationFn: () =>
       markRead({
         data: {
-          orgId: activeOrg.org_id,
+          orgId,
           taskIds: unread.map((task) => task.id),
           seenThrough: unread
             .map((task) => task.unread_assigned_at!)
@@ -60,10 +90,10 @@ function TasksPage() {
         },
       }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["tasks", activeOrg.org_id] });
-      void queryClient.invalidateQueries({ queryKey: ["task-count", activeOrg.org_id] });
+      void queryClient.invalidateQueries({ queryKey: ["tasks", orgId] });
+      void queryClient.invalidateQueries({ queryKey: ["task-count", orgId] });
       void queryClient.invalidateQueries({
-        queryKey: ["workspace-notifications", activeOrg.org_id],
+        queryKey: ["workspace-notifications", orgId],
       });
     },
     onError: (error) => toast.error(error.message),
@@ -73,14 +103,31 @@ function TasksPage() {
     <>
       <PageHeader
         title="Tasks"
-        description="Open follow-ups on your leads."
+        description="Manage standalone tasks and follow-ups on leads and installation projects."
         action={
-          <Tabs value={scope} onValueChange={(v) => setScope(v as "mine" | "team")}>
-            <TabsList>
-              <TabsTrigger value="mine">My tasks</TabsTrigger>
-              <TabsTrigger value="team">Whole team</TabsTrigger>
-            </TabsList>
-          </Tabs>
+          <div className="flex flex-wrap items-center gap-2">
+            <Tabs value={scope} onValueChange={(v) => setScope(v as "mine" | "team")}>
+              <TabsList>
+                <TabsTrigger value="mine">My tasks</TabsTrigger>
+                <TabsTrigger value="team">
+                  {teamAccess ? "Whole team" : "Accessible tasks"}
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+            {canCreate && (
+              <Dialog open={creating} onOpenChange={setCreating}>
+                <DialogTrigger asChild>
+                  <Button>New task</Button>
+                </DialogTrigger>
+                <DialogContent className="max-h-[90dvh] overflow-y-auto">
+                  <DialogHeader>
+                    <DialogTitle>New task</DialogTitle>
+                  </DialogHeader>
+                  <CreateTaskForm orgId={orgId} onCreated={() => setCreating(false)} />
+                </DialogContent>
+              </Dialog>
+            )}
+          </div>
         }
       />
       <div className="space-y-4 p-4 pb-20 md:space-y-6 md:p-8">
@@ -116,13 +163,17 @@ function TasksPage() {
         ) : data && data.overdue.length + data.today.length + data.upcoming.length === 0 ? (
           <EmptyState
             title="Nothing to do"
-            description="Add tasks from a lead's page to see them here."
+            description={
+              canCreate
+                ? "Create a standalone task or link one to a lead or installation project."
+                : "Your open assignments will appear here."
+            }
           />
         ) : data ? (
           <div className="grid gap-3 md:gap-6 lg:grid-cols-3">
-            <TaskGroup title="Overdue" tasks={data.overdue} orgId={activeOrg.org_id} overdue />
-            <TaskGroup title="Today" tasks={data.today} orgId={activeOrg.org_id} />
-            <TaskGroup title="Upcoming" tasks={data.upcoming} orgId={activeOrg.org_id} />
+            <TaskGroup title="Overdue" tasks={data.overdue} orgId={orgId} overdue />
+            <TaskGroup title="Today" tasks={data.today} orgId={orgId} />
+            <TaskGroup title="Upcoming" tasks={data.upcoming} orgId={orgId} />
           </div>
         ) : null}
       </div>
