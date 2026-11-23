@@ -16,6 +16,12 @@ export type RoleWithCount = RoleDefinition & {
 };
 
 const permissionSchema = z.enum(ALL_PERMISSIONS as [PermissionKey, ...PermissionKey[]]);
+const roleNameSchema = z
+  .string()
+  .trim()
+  .min(2, "Name must be at least 2 characters")
+  .max(50)
+  .refine((name) => name.toLowerCase() !== "dev", "Dev is a reserved role name");
 
 export const listRoles = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -54,7 +60,7 @@ export const createRole = createServerFn({ method: "POST" })
       .object({
         orgId: crmUuid(),
         role: z.object({
-          name: z.string().trim().min(2, "Name must be at least 2 characters").max(50),
+          name: roleNameSchema,
           description: z.string().trim().max(250).default(""),
           baseRole: z.enum(["admin", "sales"]).default("sales"),
           permissions: z.array(permissionSchema).min(1, "Select at least one permission"),
@@ -110,7 +116,7 @@ export const updateRole = createServerFn({ method: "POST" })
         orgId: crmUuid(),
         roleId: z.string(),
         updates: z.object({
-          name: z.string().trim().min(2).max(50).optional(),
+          name: roleNameSchema.optional(),
           description: z.string().trim().max(250).optional(),
           permissions: z.array(permissionSchema).min(1).optional(),
         }),

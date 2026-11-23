@@ -128,6 +128,7 @@ function TeamPage() {
   const canManageMember = (member: Member) =>
     canManageRoles &&
     !member.is_owner &&
+    !member.is_dev &&
     member.user_id !== session.userId &&
     member.status === "active" &&
     (isSuperAdmin ||

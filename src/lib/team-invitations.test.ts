@@ -19,6 +19,7 @@ import { getOrgAccessConfig, getUserRoleAndPermissions } from "./roles.server";
 import { createOrganizationInvitation, rotateManualInvitation } from "./invitations.server";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { DEFAULT_ROLES } from "./permissions";
+import { createRole, updateRole } from "./roles.functions";
 import {
   inspectManualInvitation,
   registerFromInvitation,
@@ -140,6 +141,45 @@ it("protects a Super Admin from another Super Admin changing their role", async 
       context: { supabase: {}, userId: "caller" },
     }),
   ).rejects.toThrow("This Super Admin’s role is protected.");
+});
+
+it("blocks changing a fixed Dev grant and reserving its name through role controls", async () => {
+  const devOrgId = "33fd5846-363f-4c53-8eb5-dd492c732aaf";
+  const devUserId = "ae9f1ffe-19bf-447d-a0a9-e8e98adb279e";
+  const roleDef = DEFAULT_ROLES.find((role) => role.id === "super_admin")!;
+  vi.mocked(requireOrgMembership).mockResolvedValue({
+    orgId: devOrgId,
+    role: "admin",
+    customRoleId: "super_admin",
+    roleDef,
+    permissions: roleDef.permissions,
+    userId: "caller",
+  });
+  vi.mocked(getUserRoleAndPermissions).mockResolvedValue({
+    roleId: "super_admin",
+    baseRole: "admin",
+    roleDef,
+    permissions: roleDef.permissions,
+  });
+  const context = { supabase: {}, userId: "caller" };
+  await expect(
+    (updateMemberRole as unknown as TestHandler)({
+      data: { orgId: devOrgId, memberUserId: devUserId, role: "admin" },
+      context,
+    }),
+  ).rejects.toThrow("This Dev role is protected.");
+  expect(() =>
+    (createRole as unknown as TestHandler)({
+      data: { orgId: devOrgId, role: { name: " DeV ", permissions: ["team.view"] } },
+      context,
+    }),
+  ).toThrow("Dev is a reserved role name");
+  expect(() =>
+    (updateRole as unknown as TestHandler)({
+      data: { orgId: devOrgId, roleId: "custom_role", updates: { name: "Dev" } },
+      context,
+    }),
+  ).toThrow("Dev is a reserved role name");
 });
 
 it("requires Team visibility before reading management details", async () => {

@@ -24,6 +24,7 @@ import {
 } from "@/lib/roles.server";
 import { DEFAULT_ROLES, type PermissionKey, type RoleDefinition } from "@/lib/permissions";
 import { workspaceCoowners } from "@/lib/coownership.server";
+import { isWorkspaceDev } from "@/lib/super-admin.server";
 
 export type Member = {
   invitation_id?: string;
@@ -40,6 +41,7 @@ export type Member = {
   joined_at: string | null;
   invited_at: string;
   is_owner: boolean;
+  is_dev?: boolean;
   status: "active" | "pending";
   can_generate_proposals?: boolean | undefined;
 };
@@ -160,14 +162,18 @@ export const listMembers = createServerFn({ method: "GET" })
 
       const joinedAt = (row["joined_at"] as string | null) ?? null;
       const permissions = memberPermissions(config, roleDef, memberUserId);
+      const isDev = Boolean(joinedAt) && isWorkspaceDev(data.orgId, memberUserId, roleDef.id);
 
       return {
         id: row["id"] as string,
         user_id: memberUserId,
         role: roleDef.id,
         base_role: roleDef.baseRole,
-        role_name: roleDef.name,
-        role_color: roleDef.color,
+        role_name: isDev ? "Dev" : roleDef.name,
+        role_color: isDev
+          ? "bg-sky-500/15 text-sky-800 dark:text-sky-300 border-sky-500/30"
+          : roleDef.color,
+        is_dev: isDev,
         permissions,
         email: p?.email ?? (row["invited_email"] as string | null) ?? "",
         full_name: p?.full_name ?? null,
@@ -346,6 +352,8 @@ export const updateMemberRole = createServerFn({ method: "POST" })
       getOrgAccessConfig(supabase, data.orgId, true),
       getUserRoleAndPermissions(supabase, data.orgId, data.memberUserId, true),
     ]);
+    if (isWorkspaceDev(data.orgId, data.memberUserId, target.roleId))
+      throw new Error("This Dev role is protected.");
     if (target.baseRole === "admin" && actor.customRoleId !== "super_admin")
       throw new Error("Only a Super Admin can change an Admin’s role.");
     const ownership = await workspaceCoowners(
