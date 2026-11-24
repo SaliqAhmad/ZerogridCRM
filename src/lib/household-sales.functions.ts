@@ -8,7 +8,7 @@ import { crmReadClient, requireLeadRecord } from "./record-access.server";
 import { OUTREACH_STATUSES, seesAllHouseholds } from "./household-sales";
 import { salesAssignmentPlan } from "./sales-assignment";
 import { loadStreetAssignment } from "./street-assignment.server";
-import { fetchParcels, fetchParcelsByKeys } from "./parcels.server";
+import { fetchParcelsByKeys, fetchParcelsByObjectIds } from "./parcels.server";
 import { geometrySchema, type ParcelFeature } from "./parcels";
 import { unitKey, isMultifamily } from "./household-estimates";
 import { getUserRoleAndPermissions } from "./roles.server";
@@ -181,19 +181,9 @@ export const assignSalesHouseholds = createServerFn({ method: "POST" })
         throw new Error("Choose an active joined salesperson.");
     }
     const properties = [];
-    const sources = new Map<number, Awaited<ReturnType<typeof fetchParcels>>>();
-    const ids = [...new Set(data.properties.map((item) => item.objectId))];
-    for (let start = 0; start < ids.length; start += 4) {
-      await Promise.all(
-        ids
-          .slice(start, start + 4)
-          .map(async (objectId) =>
-            sources.set(objectId, await fetchParcels({ mode: "detail", objectId })),
-          ),
-      );
-    }
+    const sources = await fetchParcelsByObjectIds(data.properties.map(({ objectId }) => objectId));
     for (const item of data.properties) {
-      const parcel = sources.get(item.objectId)?.collection.features[0];
+      const parcel = sources.get(item.objectId);
       if (
         !parcel ||
         parcel.properties.key !== item.key ||
@@ -201,7 +191,7 @@ export const assignSalesHouseholds = createServerFn({ method: "POST" })
       )
         throw new Error("Property changed. Select it again.");
       if (isMultifamily(parcel.properties) && !item.unit)
-        throw new Error("Enter a unit identifier for this multifamily household.");
+        throw new Error(`Enter a unit identifier for ${parcel.properties.address}.`);
       properties.push({
         key: item.key,
         unit: unitKey(item.unit ? "unit" : "single", item.unit ?? ""),

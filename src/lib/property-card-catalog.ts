@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isUnbuiltParcel } from "./parcel-fuel";
 
 export const propertyCatalogRow = z.tuple([
   z.number().int().positive(), // Object ID
@@ -11,6 +12,14 @@ export const propertyCatalogRow = z.tuple([
 ]);
 export type PropertyCatalogRow = z.infer<typeof propertyCatalogRow>;
 export const propertyCatalogRows = z.array(propertyCatalogRow);
+
+export function isResidentialPropertyCard([, , , , useDescription, category]: PropertyCatalogRow) {
+  return (
+    category === "residential" &&
+    !isUnbuiltParcel(useDescription) &&
+    !/\b(?:vacant|mixed[ -]+use|accessory land|residential land)\b/i.test(useDescription)
+  );
+}
 
 export function propertyCatalogPath(townId: number, version: string) {
   return `catalog/v1/${townId}/${version}.json.gz`;

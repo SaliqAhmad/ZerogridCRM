@@ -863,6 +863,7 @@ export default function PropertyExplorer() {
     setShowWholeTown(false);
     setTerm(feature.properties.address);
     void loadMapCanvas().catch(() => {});
+    void import("./property-street-map").catch(() => {});
   };
   useEffect(() => {
     if (townId !== null && entryParcel) mapBack.current?.focus({ preventScroll: true });
@@ -1211,12 +1212,20 @@ export default function PropertyExplorer() {
               <Label htmlFor="parcel-search" className="sr-only">
                 Town, address, or street
               </Label>
-              <div className="flex items-center gap-1.5">
+              <div
+                className={`relative flex items-center rounded-xl border bg-card p-1 shadow-sm transition-[border-color,box-shadow] focus-within:ring-2 focus-within:ring-ring/25 ${searchError ? "border-destructive" : "border-border focus-within:border-ring"}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-2.5 top-1/2 z-10 grid size-7 -translate-y-1/2 place-items-center rounded-lg bg-muted text-muted-foreground sm:left-3 sm:size-8"
+                >
+                  <Search className="size-4" />
+                </span>
                 <div className="min-w-0 flex-1">
                   <ParcelAddressSearch
                     orgId={orgId}
                     includeTowns
-                    inputClassName="bg-card"
+                    inputClassName={`border-0 bg-transparent pl-10 shadow-none focus-visible:ring-0 sm:pl-12 ${catalogLanding ? "sm:h-12 sm:text-base" : ""}`}
                     town={term.includes(",") ? "" : townName || catalogTownName}
                     value={term}
                     onClear={
@@ -1242,15 +1251,12 @@ export default function PropertyExplorer() {
                     }}
                   />
                 </div>
-                <Button type="submit" className={`min-w-11 shrink-0 gap-2 px-3 h-11`}>
-                  {searchBusy ? (
-                    <LoadingSpinner className="size-4" />
-                  ) : (
-                    <Search aria-hidden="true" />
-                  )}
-                  <span className={mapReady ? "sr-only sm:not-sr-only" : undefined}>
-                    {searchBusy ? "Searching…" : "Search"}
-                  </span>
+                <Button
+                  type="submit"
+                  className="relative h-11 shrink-0 rounded-lg px-3 sm:px-4"
+                >
+                  {searchBusy && <LoadingSpinner className="absolute" />}
+                  <span className={searchBusy ? "opacity-0" : undefined}>Search</span>
                 </Button>
               </div>
             </form>
@@ -1512,12 +1518,13 @@ export default function PropertyExplorer() {
         </div>
         {catalogTownId !== null && (
           <PropertyCardGrid
-            key={JSON.stringify([catalogTownId, catalogText])}
+            key={JSON.stringify([orgId, catalogTownId, catalogText])}
             orgId={orgId}
             townId={catalogTownId}
             townName={catalogTownName}
             text={catalogText}
             hidden={townId !== null}
+            canAssign={isAdmin}
             onOpen={openCatalogParcel}
           />
         )}

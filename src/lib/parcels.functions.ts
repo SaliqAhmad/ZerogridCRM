@@ -70,7 +70,7 @@ export const getPropertyCards = createServerFn({ method: "GET" })
   .handler(async ({ data, context }): Promise<PropertyCardPage> => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
     return withPropertyCardDetails(
-      readStoredPropertyCardPage(data.townId, data.text, data.offset),
+      readStoredPropertyCardPage(data.townId, data.text, data.offset, true),
       data.townId,
     );
   });
@@ -223,6 +223,7 @@ export const suggestParcelAddresses = createServerFn({ method: "GET" })
             town.id,
             location?.query ?? data.search.text,
             0,
+            true,
           );
           if (catalog)
             return [...new Set(catalog.cards.map(({ properties }) => properties.address))]

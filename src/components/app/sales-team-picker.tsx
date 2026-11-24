@@ -12,14 +12,16 @@ export function SalesTeamPicker({
   onChange,
   count,
   disabled = false,
+  singleOwner = false,
 }: {
   owners: string[];
   onChange: (value: string[]) => void;
   count: number;
   disabled?: boolean;
+  singleOwner?: boolean;
 }) {
   const fieldName = useId();
-  const single = count === 1;
+  const single = singleOwner || count === 1;
   const maxOwners = Math.min(count, 20);
   const { activeOrg } = useWorkspace();
   const members = useOrgMembers(activeOrg.org_id);
@@ -36,7 +38,9 @@ export function SalesTeamPicker({
       <legend className="text-sm font-medium">{single ? "Salesperson" : "Sales team"}</legend>
       <p className="text-xs text-muted-foreground">
         {single
-          ? "Choose the salesperson who will own this household."
+          ? count === 1
+            ? "Choose the salesperson who will own this household."
+            : "Choose one salesperson for all selected households."
           : "Choose one or more salespeople. Households are divided evenly, with one owner each."}
       </p>
       <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border p-2">

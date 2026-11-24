@@ -4,6 +4,7 @@ import { gunzip } from "node:zlib";
 import { exactPropertyAddress } from "./exact-property-address";
 import { normalizeParcelResponse, PROPERTY_CARD_PAGE_SIZE, type PropertyCardPage } from "./parcels";
 import {
+  isResidentialPropertyCard,
   propertyCatalogPath,
   propertyCatalogRows,
   searchPropertyCatalog,
@@ -110,11 +111,13 @@ export async function readStoredPropertyCardPage(
   townId: number,
   text: string,
   offset: number,
+  residentialOnly = false,
 ): Promise<PropertyCardPage | null> {
   const catalog = await readStoredPropertyCatalog(townId);
   if (!catalog) return null;
   const { version, rows } = catalog;
-  const matches = searchPropertyCatalog(rows, text);
+  const matchingAddresses = searchPropertyCatalog(rows, text);
+  const matches = residentialOnly ? matchingAddresses.filter(isResidentialPropertyCard) : matchingAddresses;
   const cards = matches
     .slice(offset, offset + PROPERTY_CARD_PAGE_SIZE)
     .map(([objectId, key, address, , useDescription, category, chunk]) => ({

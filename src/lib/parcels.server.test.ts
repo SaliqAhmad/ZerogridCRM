@@ -9,6 +9,7 @@ import {
   fetchTownParcelPage,
   fetchPropertyCardPage,
   fetchParcels,
+  fetchParcelsByObjectIds,
   fetchStreetForParcel,
   fetchStreetForAssignment,
   isProspectSchemaMissing,
@@ -34,6 +35,76 @@ beforeEach(() => {
   });
 });
 afterEach(() => vi.unstubAllGlobals());
+
+const assignmentParcel = (id: number) => ({
+  type: "Feature",
+  geometry: {
+    type: "Polygon",
+    coordinates: [
+      [
+        [-71.4, 42.5],
+        [-71.3, 42.5],
+        [-71.3, 42.6],
+        [-71.4, 42.5],
+      ],
+    ],
+  },
+  properties: {
+    OBJECTID: id,
+    TOWN_ID: 347,
+    LOC_ID: "lot",
+    PROP_ID: String(id),
+    UNITS: 2,
+    USE_CODE: "104",
+  },
+});
+
+it("loads 100 distinct assignment parcels in four MassGIS requests and indexes them by object ID", async () => {
+  const fetch = vi.fn(async (url: string) => {
+    const params = new URL(url).searchParams;
+    const ids = params.get("objectIds")!.split(",").map(Number);
+    expect(params.get("returnGeometry")).toBe("true");
+    expect(params.get("outFields")).toContain("UNITS");
+    expect(ids).toHaveLength(25);
+    return Response.json({
+      type: "FeatureCollection",
+      features: ids.reverse().map(assignmentParcel),
+    });
+  });
+  vi.stubGlobal("fetch", fetch);
+  const ids = Array.from({ length: 100 }, (_, index) => index + 1);
+  const parcels = await fetchParcelsByObjectIds([...ids, 1, 2]);
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(parcels.size).toBe(100);
+  expect(parcels.get(26)?.properties).toMatchObject({ key: '[347,"lot","26"]', units: 2 });
+  await expect(fetchParcelsByObjectIds([])).resolves.toEqual(new Map());
+  expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+it("recovers truncated batches and leaves missing parcels absent for assignment validation", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        type: "FeatureCollection",
+        exceededTransferLimit: true,
+        features: [assignmentParcel(1)],
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ type: "FeatureCollection", features: [assignmentParcel(1)] }),
+    )
+    .mockResolvedValueOnce(Response.json({ type: "FeatureCollection", features: [] }));
+  vi.stubGlobal("fetch", fetch);
+  const parcels = await fetchParcelsByObjectIds([1, 2]);
+  expect(parcels.size).toBe(1);
+  expect(parcels.has(2)).toBe(false);
+  expect(fetch.mock.calls.map(([url]) => new URL(url).searchParams.get("objectIds"))).toEqual([
+    "1,2",
+    "1",
+    "2",
+  ]);
+});
 
 it("pages property cards by town and street with one lookahead record", async () => {
   const geometry = {

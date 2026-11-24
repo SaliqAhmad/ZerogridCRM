@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   Blend,
   Building2,
+  Check,
   ChevronLeft,
   ChevronRight,
   CircleHelp,
@@ -15,6 +16,7 @@ import {
   House,
   HousePlus,
   Leaf,
+  ListChecks,
   MapPin,
   Store,
   Trees,
@@ -28,6 +30,8 @@ import { getPropertyCardParcel, getPropertyCards } from "@/lib/parcels.functions
 import { FUEL_STYLES, isUnbuiltParcel, parcelFuelLabel, type ParcelFuel } from "@/lib/parcel-fuel";
 import { countLabel } from "@/lib/count-label";
 import { mapLabel } from "@/lib/parcel-map-view";
+import { estimateHouseholdDefaults } from "@/lib/household-estimates";
+import { AssignHouseholds, type AssignmentSelection } from "./household-sales";
 import type { ParcelFeature, PropertyCard, PropertyCardPage } from "@/lib/parcels";
 import {
   applyPropertyCardFuel,
@@ -35,6 +39,26 @@ import {
   syncPropertyCardFuel,
   syncTownMapFuel,
 } from "@/lib/property-card-fuel-cache";
+
+const assignmentLimit = 100;
+
+function cardSelection(card: PropertyCard): AssignmentSelection | null {
+  const { objectId, key, address, category, useDescription } = card.properties;
+  if (!key || category !== "residential" || isUnbuiltParcel(useDescription)) return null;
+  const { unit, householdType } = estimateHouseholdDefaults({
+    address,
+    useDescription,
+    units: card.feature?.properties.units ?? null,
+    useCode: card.feature?.properties.useCode ?? "",
+  });
+  return {
+    objectId,
+    key,
+    address: mapLabel(address),
+    unit,
+    requiresUnit: householdType === "unit",
+  };
+}
 
 function propertyType({ useDescription, category }: PropertyCard["properties"]) {
   if (isUnbuiltParcel(useDescription)) return { Icon: Trees, label: "Land parcel" };
@@ -73,6 +97,7 @@ export function PropertyCardGrid({
   townName,
   text,
   hidden,
+  canAssign,
   onOpen,
 }: {
   orgId: string;
@@ -80,6 +105,7 @@ export function PropertyCardGrid({
   townName: string;
   text: string;
   hidden: boolean;
+  canAssign: boolean;
   onOpen: (feature: ParcelFeature) => void;
 }) {
   const fetchCards = useServerFn(getPropertyCards);
@@ -93,6 +119,8 @@ export function PropertyCardGrid({
   const [pagination, setPagination] = useState({ index: 0, offsets: [0] });
   const [opening, setOpening] = useState<number | null>(null);
   const [openError, setOpenError] = useState("");
+  const [selecting, setSelecting] = useState(false);
+  const [selection, setSelection] = useState<AssignmentSelection[]>([]);
   const offset = pagination.offsets[pagination.index]!;
   const pageKey = ["property-card-page", orgId, townId, text, offset] as const;
   const cards = useQuery({
@@ -112,6 +140,32 @@ export function PropertyCardGrid({
     retryDelay: 600,
   });
   const features = cards.data?.cards ?? [];
+  const selectedKeys = new Set(selection.map((item) => item.key));
+  const pageSelections = selecting ? features.flatMap((card) => cardSelection(card) ?? []) : [];
+  const pageSelectionById = new Map(pageSelections.map((item) => [item.objectId, item]));
+  const pageKeys = new Set(pageSelections.map((item) => item.key));
+  const pageSelected = pageKeys.size > 0 && [...pageKeys].every((key) => selectedKeys.has(key));
+  const limitReached = selection.length >= assignmentLimit;
+  const selectOnPage = () => {
+    if (pageSelected) {
+      setSelection((items) => items.filter((item) => !pageKeys.has(item.key)));
+      return;
+    }
+    setSelection((items) => {
+      const selected = new Set(items.map((item) => item.key));
+      const additions = new Map(
+        pageSelections.filter((item) => !selected.has(item.key)).map((item) => [item.key, item]),
+      );
+      return [...items, ...[...additions.values()].slice(0, assignmentLimit - items.length)];
+    });
+  };
+  const toggleSelection = (item: AssignmentSelection) => {
+    setSelection((items) => {
+      if (items.some(({ key }) => key === item.key))
+        return items.filter(({ key }) => key !== item.key);
+      return items.length < assignmentLimit ? [...items, item] : items;
+    });
+  };
   useEffect(() => {
     const observations = propertyCardFuelObservations(cards.data);
     syncPropertyCardFuel(client, orgId, observations);
@@ -149,19 +203,23 @@ export function PropertyCardGrid({
       });
       if (button.isConnected && feature.properties.key === card.properties.key) {
         const prepared = feature.properties.savedAssessment;
-        onOpen(prepared ? {
-          ...feature,
-          properties: {
-            ...feature.properties,
-            owner: card.properties.owner ?? "",
-            savedAssessment: {
-              ...(prepared.massGis ? { massGis: prepared.massGis } : {}),
-              ...(prepared.municipal ? { municipal: prepared.municipal } : {}),
-              ...(card.fuel ? { fuel: card.fuel } : {}),
-              ...(card.heatingType !== undefined ? { heatingType: card.heatingType } : {}),
-            },
-          },
-        } : feature);
+        onOpen(
+          prepared
+            ? {
+                ...feature,
+                properties: {
+                  ...feature.properties,
+                  owner: card.properties.owner ?? "",
+                  savedAssessment: {
+                    ...(prepared.massGis ? { massGis: prepared.massGis } : {}),
+                    ...(prepared.municipal ? { municipal: prepared.municipal } : {}),
+                    ...(card.fuel ? { fuel: card.fuel } : {}),
+                    ...(card.heatingType !== undefined ? { heatingType: card.heatingType } : {}),
+                  },
+                },
+              }
+            : feature,
+        );
       } else if (button.isConnected) {
         setOpenError("This assessment changed. Refresh the property list and try again.");
       }
@@ -185,7 +243,7 @@ export function PropertyCardGrid({
         <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted py-3">
           <div>
             <h2 className="text-lg font-semibold tracking-tight sm:text-xl">
-              {townName ? `Properties in ${townName}` : "Properties"}
+              {townName ? `Residential properties in ${townName}` : "Residential properties"}
             </h2>
             <p role="status" className="text-xs tabular-nums text-muted-foreground">
               {cards.isPending
@@ -195,40 +253,103 @@ export function PropertyCardGrid({
                   : ""}
             </p>
           </div>
-          <nav aria-label="Property pages" className="flex items-center gap-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="size-11"
-              aria-label="Previous page"
-              disabled={pagination.index === 0 || opening !== null}
-              onClick={() => changePage(-1)}
-            >
-              <ChevronLeft aria-hidden="true" />
-            </Button>
-            <span
-              ref={pageIndicator}
-              tabIndex={-1}
-              aria-current="page"
-              className="min-w-16 px-1 text-center text-sm font-medium tabular-nums"
-            >
-              Page {pagination.index + 1}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="size-11"
-              aria-label="Next page"
-              disabled={
-                nextOffset == null || nextOffset <= offset || cards.isFetching || opening !== null
-              }
-              onClick={() => changePage(1)}
-            >
-              <ChevronRight aria-hidden="true" />
-            </Button>
-          </nav>
+          <div className="flex flex-wrap items-center gap-2">
+            {canAssign && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-11"
+                aria-pressed={selecting}
+                disabled={opening !== null}
+                onClick={() => setSelecting(!selecting)}
+              >
+                <ListChecks aria-hidden="true" />
+                {selecting ? "Done selecting" : "Select households"}
+              </Button>
+            )}
+            <nav aria-label="Property pages" className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-11"
+                aria-label="Previous page"
+                disabled={pagination.index === 0 || opening !== null}
+                onClick={() => changePage(-1)}
+              >
+                <ChevronLeft aria-hidden="true" />
+              </Button>
+              <span
+                ref={pageIndicator}
+                tabIndex={-1}
+                aria-current="page"
+                className="min-w-16 px-1 text-center text-sm font-medium tabular-nums"
+              >
+                Page {pagination.index + 1}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-11"
+                aria-label="Next page"
+                disabled={
+                  nextOffset == null || nextOffset <= offset || cards.isFetching || opening !== null
+                }
+                onClick={() => changePage(1)}
+              >
+                <ChevronRight aria-hidden="true" />
+              </Button>
+            </nav>
+          </div>
+          {canAssign && (selecting || selection.length > 0) && (
+            <div className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border border-border bg-card px-3 py-2">
+              <div role="status">
+                <p className="text-sm font-semibold tabular-nums">{selection.length} selected</p>
+                <p className="text-xs text-muted-foreground">
+                  {limitReached
+                    ? "100-household limit reached."
+                    : selecting && !selection.length
+                      ? "Tap a card to select it."
+                      : "Selections carry across pages."}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                {selecting && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="min-h-11"
+                    disabled={!pageSelections.length || (limitReached && !pageSelected)}
+                    onClick={selectOnPage}
+                  >
+                    {pageSelected ? "Deselect this page" : "Select this page"}
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="min-h-11"
+                  disabled={!selection.length}
+                  onClick={() => setSelection([])}
+                >
+                  Clear selection
+                </Button>
+                <AssignHouseholds
+                  reviewSelection={selection}
+                  primary
+                  label="Assign to Sales"
+                  onDone={() => {
+                    setSelection([]);
+                    setSelecting(false);
+                  }}
+                />
+              </div>
+            </div>
+          )}
         </div>
         {cards.isPending ? (
           <div aria-hidden="true" className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -264,7 +385,7 @@ export function PropertyCardGrid({
               <p role="status" className="text-sm text-muted-foreground">
                 {nextOffset != null
                   ? "No mappable properties on this page. Continue to the next page."
-                  : "No properties match this search."}
+                  : "No residential properties match this search."}
               </p>
             )}
             <ul aria-label="Properties" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -278,31 +399,32 @@ export function PropertyCardGrid({
                 });
                 const { Icon: TypeIcon, label: type } = propertyType(feature.properties);
                 const FuelIcon = fuelIcons[fuel];
-                return (
-                  <li key={objectId} className="min-w-0">
-                    <button
-                      type="button"
-                      aria-label={`Show ${mapLabel(address)} on map`}
-                      aria-describedby={`${cardId}-${objectId}-type ${cardId}-${objectId}`}
-                      className="group flex h-full w-full min-w-0 flex-col gap-3 rounded-2xl border border-border bg-card p-3.5 text-left transition-[border-color,box-shadow] hover:border-primary/65 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-ring sm:p-4"
-                      aria-busy={opening === objectId}
-                      onClick={(event) => void openCard(feature, event.currentTarget)}
-                    >
-                      <span className="flex w-full min-w-0 items-start gap-3">
-                        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/15 text-foreground">
-                          <TypeIcon className="size-5" aria-hidden="true" />
+                const selectionMode = canAssign && selecting;
+                const selectable = selectionMode ? pageSelectionById.get(objectId) : undefined;
+                const checked = Boolean(
+                  feature.properties.key && selectedKeys.has(feature.properties.key),
+                );
+                const disabled = !selectable || (limitReached && !checked);
+                const description = `${cardId}-${objectId}-type ${cardId}-${objectId}`;
+                const cardClass = `group relative flex h-full w-full min-w-0 flex-col gap-3 rounded-2xl border p-3.5 text-left transition-[background-color,border-color,box-shadow] sm:p-4 ${checked ? "border-primary bg-primary/5 ring-1 ring-inset ring-primary/45" : "border-border bg-card"}`;
+                const content = (
+                  <>
+                    <span className="flex w-full min-w-0 items-start gap-3">
+                      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/15 text-foreground">
+                        <TypeIcon className="size-5" aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0 flex-1 space-y-0.5">
+                        <span className="block break-words text-base font-semibold leading-snug">
+                          {mapLabel(address)}
                         </span>
-                        <span className="min-w-0 flex-1 space-y-0.5">
-                          <span className="block break-words text-base font-semibold leading-snug">
-                            {mapLabel(address)}
-                          </span>
-                          <span
-                            id={`${cardId}-${objectId}-type`}
-                            className="block break-words text-xs font-medium leading-snug text-muted-foreground"
-                          >
-                            {type}
-                          </span>
+                        <span
+                          id={`${cardId}-${objectId}-type`}
+                          className="block break-words text-xs font-medium leading-snug text-muted-foreground"
+                        >
+                          {type}
                         </span>
+                      </span>
+                      {!selectionMode && (
                         <span className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground group-hover:bg-muted group-hover:text-foreground">
                           {opening === objectId ? (
                             <LoadingSpinner />
@@ -310,54 +432,100 @@ export function PropertyCardGrid({
                             <ArrowUpRight className="size-4" aria-hidden="true" />
                           )}
                         </span>
-                      </span>
-                      <span
-                        id={`${cardId}-${objectId}`}
-                        className="grid w-full grid-cols-2 gap-3 border-t border-border pt-3 text-xs"
-                      >
-                        <span className="min-w-0 space-y-1">
-                          <span className="flex items-center gap-1.5 text-muted-foreground">
-                            <UserRound className="size-3.5 shrink-0" aria-hidden="true" />
-                            Owner of record
+                      )}
+                      {selectionMode && selectable && (
+                        <span
+                          aria-hidden="true"
+                          className="grid size-8 shrink-0 place-items-center"
+                        >
+                          <span
+                            className={`grid size-5 place-items-center rounded border ${checked ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/60 bg-card"}`}
+                          >
+                            {checked && <Check className="size-3.5" />}
                           </span>
-                          <span className="block break-words font-medium leading-snug">
-                            {owner?.trim() ||
-                              (feature.ownerUnavailable
+                        </span>
+                      )}
+                    </span>
+                    <span
+                      id={`${cardId}-${objectId}`}
+                      className="grid w-full grid-cols-2 gap-3 border-t border-border pt-3 text-xs"
+                    >
+                      <span className="min-w-0 space-y-1">
+                        <span className="flex items-center gap-1.5 text-muted-foreground">
+                          <UserRound className="size-3.5 shrink-0" aria-hidden="true" />
+                          Owner of record
+                        </span>
+                        <span className="block break-words font-medium leading-snug">
+                          {owner?.trim() ||
+                            (feature.ownerUnavailable
+                              ? "Unavailable"
+                              : feature.ownerVerified
+                                ? "Not recorded"
+                                : "Not verified")}
+                        </span>
+                      </span>
+                      <span className="min-w-0 space-y-1 border-l border-border pl-3">
+                        <span className="block text-muted-foreground">Heating system</span>
+                        <span className="block break-words font-medium leading-snug">
+                          {feature.heatingType ||
+                            (isLand
+                              ? "Not applicable"
+                              : feature.heatingUnavailable
                                 ? "Unavailable"
-                                : feature.ownerVerified
+                                : feature.heatingCheckedAt
                                   ? "Not recorded"
                                   : "Not verified")}
-                          </span>
                         </span>
-                        <span className="min-w-0 space-y-1 border-l border-border pl-3">
-                          <span className="block text-muted-foreground">Heating system</span>
-                          <span className="block break-words font-medium leading-snug">
-                            {feature.heatingType ||
-                              (isLand
-                                ? "Not applicable"
-                                : feature.heatingUnavailable
-                                  ? "Unavailable"
-                                  : feature.heatingCheckedAt
-                                    ? "Not recorded"
-                                    : "Not verified")}
+                        {(!isLand || fuel !== "unknown") && (
+                          <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 font-medium">
+                            <FuelIcon
+                              className="size-3.5 shrink-0"
+                              aria-hidden="true"
+                              style={
+                                fuel !== "unknown" ? { color: FUEL_STYLES[fuel].color } : undefined
+                              }
+                            />
+                            <span className="min-w-0 break-words">{fuelLabel}</span>
                           </span>
-                          {(!isLand || fuel !== "unknown") && (
-                            <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 font-medium">
-                              <FuelIcon
-                                className="size-3.5 shrink-0"
-                                aria-hidden="true"
-                                style={
-                                  fuel !== "unknown"
-                                    ? { color: FUEL_STYLES[fuel].color }
-                                    : undefined
-                                }
-                              />
-                              <span className="min-w-0 break-words">{fuelLabel}</span>
-                            </span>
-                          )}
-                        </span>
+                        )}
                       </span>
-                    </button>
+                    </span>
+                  </>
+                );
+                return (
+                  <li key={objectId} className="min-w-0">
+                    {selectionMode ? (
+                      <label
+                        className={`${cardClass} has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring ${disabled ? "cursor-not-allowed" : "cursor-pointer hover:border-primary/65 hover:shadow-sm"}`}
+                      >
+                        <input
+                          type="checkbox"
+                          className="sr-only"
+                          aria-label={`Select ${mapLabel(address)}`}
+                          aria-describedby={description}
+                          checked={checked}
+                          disabled={disabled}
+                          onChange={() => selectable && toggleSelection(selectable)}
+                        />
+                        {content}
+                        {!selectable && (
+                          <span className="text-xs text-muted-foreground">
+                            Unavailable for selection
+                          </span>
+                        )}
+                      </label>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={`Show ${mapLabel(address)} on map`}
+                        aria-describedby={description}
+                        aria-busy={opening === objectId}
+                        className={`${cardClass} hover:border-primary/65 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-ring`}
+                        onClick={(event) => void openCard(feature, event.currentTarget)}
+                      >
+                        {content}
+                      </button>
+                    )}
                   </li>
                 );
               })}

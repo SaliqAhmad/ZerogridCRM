@@ -5,7 +5,7 @@ import { AssignStreet } from "./assign-street";
 import { isMultifamily, unitKey } from "@/lib/household-estimates";
 import { ArchivedLeads } from "./archived-leads";
 import { BulkActions } from "./bulk-actions";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { ArrowRight, Calculator, UserRoundPlus } from "lucide-react";
 import { countLabel } from "@/lib/count-label";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -14,6 +14,7 @@ import type { AssignmentNavigation } from "@/lib/assignment-navigation";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -46,6 +47,7 @@ export function AssignHouseholds({
   label,
   address,
   primary = false,
+  reviewSelection,
 }: {
   leadIds?: string[];
   properties?: { objectId: number; key: string; unit?: string }[];
@@ -53,16 +55,30 @@ export function AssignHouseholds({
   label?: string;
   address?: string;
   primary?: boolean;
+  reviewSelection?: AssignmentSelection[];
 }) {
   const { activeOrg, isAdmin } = useWorkspace();
   const orgId = activeOrg.org_id;
-  const count = leadIds.length + properties.length;
+  const count = leadIds.length + (reviewSelection?.length ?? properties.length);
   const [open, setOpen] = useState(false),
     [owners, setOwners] = useState<string[]>([]);
+  const [review, setReview] = useState<AssignmentSelection[]>([]);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const missingUnit = review.some((item) => item.requiresUnit && !item.unit?.trim());
   const assign = useServerFn(assignSalesHouseholds);
   const refresh = useRefreshSales();
   const mutation = useMutation({
-    mutationFn: () => assign({ data: { orgId, owners, leadIds, properties } }),
+    mutationFn: () =>
+      assign({
+        data: {
+          orgId,
+          owners,
+          leadIds,
+          properties: reviewSelection
+            ? review.map(({ objectId, key, unit }) => ({ objectId, key, unit: unit?.trim() }))
+            : properties,
+        },
+      }),
     onSuccess: () => {
       refresh();
       setOpen(false);
@@ -81,6 +97,7 @@ export function AssignHouseholds({
         if (mutation.isPending) return;
         if (value) {
           setOwners([]);
+          setReview(reviewSelection ?? []);
           mutation.reset();
         }
         setOpen(value);
@@ -97,9 +114,15 @@ export function AssignHouseholds({
           {label ?? (count > 1 ? `Assign ${count} households` : "Assign to Sales")}
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent
+        onOpenAutoFocus={(event) => {
+          if (!reviewSelection) return;
+          event.preventDefault();
+          reviewHeading.current?.focus();
+        }}
+      >
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle ref={reviewHeading} tabIndex={-1}>
             {count === 1 ? "Assign household to Sales" : "Assign households to Sales"}
           </DialogTitle>
           <DialogDescription>
@@ -108,14 +131,44 @@ export function AssignHouseholds({
             )}
             {count === 1
               ? "The salesperson will find this record in My households."
-              : `${count} households will appear in the selected salespeople’s My households views.`}
+              : reviewSelection
+                ? `Review the ${count} selected households and choose their salesperson.`
+                : `${count} households will appear in the selected salespeople’s My households views.`}
           </DialogDescription>
         </DialogHeader>
+        {reviewSelection && (
+          <ul
+            aria-label="Selected households"
+            className="max-h-52 divide-y overflow-y-auto rounded-lg border"
+          >
+            {review.map((item, index) => (
+              <li key={item.key} className="flex flex-wrap items-center justify-between gap-2 p-2.5">
+                <span className="min-w-0 flex-1 break-words text-sm font-medium">{item.address}</span>
+                <Input
+                  aria-label={`Unit for ${item.address}`}
+                  placeholder={item.requiresUnit ? "Unit required" : "Unit (if applicable)"}
+                  required={item.requiresUnit}
+                  value={item.unit ?? ""}
+                  maxLength={80}
+                  disabled={mutation.isPending}
+                  className="w-36"
+                  onChange={(event) => {
+                    const unit = event.target.value;
+                    setReview((items) =>
+                      items.map((row, i) => (i === index ? { ...row, unit } : row)),
+                    );
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
         <SalesTeamPicker
           owners={owners}
           onChange={setOwners}
           count={count}
           disabled={mutation.isPending}
+          singleOwner={Boolean(reviewSelection)}
         />
         {mutation.isError && (
           <p role="alert" className="text-sm text-destructive">
@@ -131,7 +184,10 @@ export function AssignHouseholds({
           <Button variant="outline" disabled={mutation.isPending} onClick={() => setOpen(false)}>
             Cancel
           </Button>
-          <Button disabled={!owners.length || mutation.isPending} onClick={() => mutation.mutate()}>
+          <Button
+            disabled={!owners.length || missingUnit || mutation.isPending}
+            onClick={() => mutation.mutate()}
+          >
             <PendingLabel pending={mutation.isPending} label="Assigning…">
               Confirm assignment
             </PendingLabel>
@@ -141,7 +197,13 @@ export function AssignHouseholds({
     </Dialog>
   );
 }
-export type AssignmentSelection = { objectId: number; key: string; unit?: string; address: string };
+export type AssignmentSelection = {
+  objectId: number;
+  key: string;
+  unit?: string;
+  address: string;
+  requiresUnit?: boolean;
+};
 export function AssignExplorerHousehold({
   property,
   basket,

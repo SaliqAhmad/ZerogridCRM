@@ -33,10 +33,56 @@ import {
 } from "./parcel-scope.server";
 
 type Municipality = { townId: number; bounds: [number, number, number, number] };
+const parcelSearchUnavailable =
+  "MassGIS could not respond to this search. Check the town and full street address, try a smaller area, or retry shortly.";
 const municipalities = new Map<string, { value: Municipality; expires: number }>();
 export const clearMunicipalityCache = () => municipalities.clear();
 
 const parcelIdentity = z.tuple([z.number().int().positive(), z.string().min(1), z.string().min(1)]);
+
+async function readParcelQuery(params: URLSearchParams, signal: AbortSignal) {
+  const response = await fetch(`${PARCEL_SERVICE}/query?${params}`, {
+    signal,
+    headers: { Accept: "application/geo+json,application/json" },
+  });
+  if (!response.ok) throw new Error("Upstream unavailable");
+  // ArcGIS can return an error object with HTTP 200.
+  return normalizeParcelResponse(await response.json());
+}
+
+export async function fetchParcelsByObjectIds(objectIds: readonly number[]) {
+  const requested = new Set(objectIds);
+  const ids = [...requested];
+  const batchSize = 25;
+  const readBatch = async (batch: number[]): Promise<ParcelFeature[]> => {
+    const params = buildParcelParams({ mode: "detail", objectId: batch[0]! });
+    params.set("objectIds", batch.join(","));
+    const result = await readParcelQuery(params, AbortSignal.timeout(15_000));
+    if (!result.truncated) return result.collection.features;
+    if (batch.length === 1) throw new Error("Incomplete parcel response");
+    // Split smaller if the service could not return the entire batch.
+    const middle = Math.floor(batch.length / 2);
+    return [...(await readBatch(batch.slice(0, middle))), ...(await readBatch(batch.slice(middle)))];
+  };
+  const sources = new Map<number, ParcelFeature>();
+  try {
+    // Keep at most four requests in flight, including when a response needs to be split.
+    for (let start = 0; start < ids.length; start += batchSize * 4) {
+      const batches = Array.from(
+        { length: Math.ceil(Math.min(ids.length - start, batchSize * 4) / batchSize) },
+        (_, index) => ids.slice(start + index * batchSize, start + (index + 1) * batchSize),
+      );
+      const pages = await Promise.all(batches.map(readBatch));
+      for (const parcel of pages.flat()) {
+        const id = parcel.properties.objectId;
+        if (requested.has(id) && !sources.has(id)) sources.set(id, parcel);
+      }
+    }
+    return sources;
+  } catch (cause) {
+    throw new Error(parcelSearchUnavailable, { cause });
+  }
+}
 
 const municipalityOverviews = new Map<
   number,
@@ -353,19 +399,10 @@ export async function fetchParcels(input: ParcelQuery, townId?: number): Promise
     if (townId && (input.mode === "viewport" || input.mode === "point")) {
       params.set("where", `TOWN_ID=${townId} AND (${params.get("where")})`);
     }
-    const readPage = async () => {
-      const response = await fetch(`${PARCEL_SERVICE}/query?${params}`, {
-        signal,
-        headers: { Accept: "application/geo+json,application/json" },
-      });
-      if (!response.ok) throw new Error("Upstream unavailable");
-      // ArcGIS can return an error object with HTTP 200.
-      return normalizeParcelResponse(await response.json());
-    };
-    const result = await readPage();
+    const result = await readParcelQuery(params, signal);
     if (input.mode === "viewport" && result.truncated) {
       params.set("resultOffset", String(PARCEL_LIMIT));
-      const next = await readPage();
+      const next = await readParcelQuery(params, signal);
       const byId = new Map(
         [...result.collection.features, ...next.collection.features].map((feature) => [
           feature.properties.objectId,
@@ -396,9 +433,7 @@ export async function fetchParcels(input: ParcelQuery, townId?: number): Promise
     return result;
   } catch (error) {
     if (error instanceof SearchScopeError) throw error;
-    throw new Error(
-      "MassGIS could not respond to this search. Check the town and full street address, try a smaller area, or retry shortly.",
-    );
+    throw new Error(parcelSearchUnavailable);
   }
 }
 

@@ -40,6 +40,14 @@ it("pages a saved catalog in numeric street order without reading geometry until
       return [id, null, address, catalogStreet("", address), "Single Family", "residential", 0];
     }),
   );
+  catalog.splice(
+    2,
+    0,
+    [100, null, "2A CENTRAL ST", "CENTRAL ST", "General Office Buildings", "commercial", 0],
+    [101, null, "2B CENTRAL ST", "CENTRAL ST", "Industrial Warehouse", "industrial", 0],
+    [102, null, "2C CENTRAL ST", "CENTRAL ST", "Undevelopable Residential Land", "residential", 0],
+    [103, null, "2D CENTRAL ST", "CENTRAL ST", "Mixed Use Primarily Residential", "other", 0],
+  );
   const parcel = {
     type: "FeatureCollection",
     features: [
@@ -72,14 +80,16 @@ it("pages a saved catalog in numeric street order without reading geometry until
     storage: { from: () => ({ download }) },
   } as unknown as ReturnType<typeof getSupabaseAdmin>);
 
-  const first = await readStoredPropertyCardPage(townId, "Central Street", 0);
+  const first = await readStoredPropertyCardPage(townId, "", 0, true);
   expect(first?.cards.map(({ properties }) => properties.objectId)).toEqual(
     Array.from({ length: 24 }, (_, index) => index + 1),
   );
   expect(first?.next).toBe(24);
-  const second = await readStoredPropertyCardPage(townId, "Central St", 24);
+  const second = await readStoredPropertyCardPage(townId, "Central Street", 24, true);
   expect(second?.cards.map(({ properties }) => properties.objectId)).toEqual([25, 26]);
   expect(second?.next).toBeNull();
+  const unfiltered = await readStoredPropertyCardPage(townId, "2A Central St", 0);
+  expect(unfiltered?.cards[0]?.properties.category).toBe("commercial");
   expect(download).toHaveBeenCalledTimes(1);
   expect(maybeSingle).toHaveBeenCalledTimes(1);
   expect((await readStoredCardParcel(townId, version, 0, 25))?.properties.objectId).toBe(25);
