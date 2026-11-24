@@ -8,6 +8,8 @@ import type {
   Polygon,
 } from "geojson";
 import type { ParcelScope } from "./parcel-scope";
+import type { ParcelFuel } from "./parcel-fuel";
+import type { AssessorRecord } from "./assessor";
 
 export const PARCEL_SERVICE =
   "https://services1.arcgis.com/hGdibHYSPO59RG1h/arcgis/rest/services/Massachusetts_Property_Tax_Parcels/FeatureServer/0";
@@ -79,13 +81,36 @@ export const parcelQuerySchema = z.discriminatedUnion("mode", [
   }),
 ]);
 export type ParcelQuery = z.infer<typeof parcelQuerySchema>;
+export const PROPERTY_CARD_PAGE_SIZE = 24;
 export const addressSuggestSchema = z.object({
   town: z.string().trim().max(40).default(""),
   text: z.string().trim().min(3).max(160),
   includeTowns: z.boolean().optional(),
 });
 export type AddressSuggestion = { text: string; magicKey: string; kind?: "town" };
-// Full locator labels include a town; manual searches must include it explicitly.
+const bostonPostalLocalities = new Set([
+  "ALLSTON",
+  "BRIGHTON",
+  "CHARLESTOWN",
+  "DORCHESTER",
+  "EAST BOSTON",
+  "HYDE PARK",
+  "JAMAICA PLAIN",
+  "MATTAPAN",
+  "READVILLE",
+  "ROSLINDALE",
+  "ROXBURY",
+  "ROXBURY CROSSING",
+  "SOUTH BOSTON",
+  "WEST ROXBURY",
+]);
+
+export function parcelMunicipality(locality: string) {
+  const name = locality.trim().replace(/\s+/g, " ");
+  return bostonPostalLocalities.has(name.toUpperCase()) ? "Boston" : name;
+}
+
+// Full locator labels include a municipality or a recognized postal locality.
 export function searchLocation(text: string): { town: string; query: string } | null {
   const parts = text
     .split(",")
@@ -98,7 +123,7 @@ export function searchLocation(text: string): { town: string; query: string } | 
   if (state === 1 || (state < 0 && parts.length !== 2)) return null;
   const town = parts[state > 1 ? state - 1 : 1];
   if (!town || town.length < 2 || town.length > 40 || !/^[a-z .'-]+$/i.test(town)) return null;
-  return { town, query: parts[0]! };
+  return { town: parcelMunicipality(town), query: parts[0]! };
 }
 export function addressSearchText(text: string, town: string) {
   const trimmed = text.trim();
@@ -127,13 +152,10 @@ export function normalizeAddressSuggestions(raw: unknown, town = ""): AddressSug
   return response.suggestions
     .filter((s) => {
       const label = normalize(s.text);
-      const inTown = s.text
-        .split(",")
-        .slice(1)
-        .some((part) => normalize(part) === normalize(town));
+      const location = searchLocation(s.text);
+      const inTown = location && normalize(location.town) === normalize(parcelMunicipality(town));
       const inMassachusetts =
-        /,\s*(MA|Massachusetts)(\s*,?\s*\d{5}(-\d{4})?)?$/i.test(s.text) &&
-        Boolean(searchLocation(s.text));
+        /,\s*(MA|Massachusetts)(\s*,?\s*\d{5}(-\d{4})?)?$/i.test(s.text) && Boolean(location);
       if (s.isCollection || (town ? !inTown : !inMassachusetts) || seen.has(label)) return false;
       seen.add(label);
       return true;
@@ -168,8 +190,36 @@ export type ParcelProperties = {
   units: number | null;
   saleDate: string;
   salePrice: number | null;
+  savedAssessment?: {
+    fuel?: ParcelFuel;
+    heatingType?: string | null;
+    massGis?: { sourceUrl: string; checkedAt: string; fields: Record<string, string> };
+    municipal?: AssessorRecord;
+  };
 };
 export type ParcelFeature = Feature<Polygon | MultiPolygon, ParcelProperties>;
+export type PropertyCard = {
+  properties: Pick<
+    ParcelProperties,
+    "objectId" | "key" | "address" | "useDescription" | "category"
+  > &
+    Partial<Pick<ParcelProperties, "owner">>;
+  snapshot?: { version: string; chunk: number };
+  feature?: ParcelFeature;
+  fuel?: ParcelFuel;
+  fuelCheckedAt?: string;
+  fuelSourceUrl?: string | null;
+  heatingType?: string | null;
+  heatingCheckedAt?: string;
+  ownerUnavailable?: true;
+  ownerVerified?: true;
+  heatingUnavailable?: true;
+};
+export type PropertyCardPage = {
+  cards: PropertyCard[];
+  next: number | null;
+  fuelUnavailable?: true;
+};
 export type MunicipalityFeature = Feature<Polygon | MultiPolygon, { id: number; name: string }>;
 export type MapRoad = Feature<LineString | MultiLineString, { name: string; roadClass: number }>;
 export type ParcelCollection = FeatureCollection<Polygon | MultiPolygon, ParcelProperties>;

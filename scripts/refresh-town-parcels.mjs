@@ -235,6 +235,7 @@ export async function refreshTown(
   fetchSource = fetch,
   sourceRevision,
   stagedSnapshot,
+  beforePublish,
 ) {
   sourceRevision ??= await readSourceRevision(fetchSource);
   const table = () => admin.from("town_parcel_snapshots");
@@ -299,6 +300,7 @@ export async function refreshTown(
     fiscal_year_max: fiscalYearMax,
     published_at: new Date().toISOString(),
   };
+  if (beforePublish) await beforePublish(bucket, { town_id: townId, ...manifest }, chunks);
   const publication = previous.data
     ? table().update(manifest).eq("town_id", townId).eq("checked_at", previous.data.checked_at)
     : table().insert({ town_id: townId, ...manifest });

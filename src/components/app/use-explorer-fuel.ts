@@ -2,18 +2,50 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { assessorTown } from "@/lib/assessor";
-import { checkParcelFuels, listParcelFuels } from "@/lib/parcel-fuel.functions";
+import {
+  checkParcelFuels,
+  listParcelFuels,
+  listTownParcelFuels,
+} from "@/lib/parcel-fuel.functions";
 import type { ParcelFeature } from "@/lib/parcels";
 import { combineParcelFuels, type FuelObservation, type ParcelFuel } from "@/lib/parcel-fuel";
+import { syncPropertyCardFuel } from "@/lib/property-card-fuel-cache";
 
-export function useExplorerFuel(orgId: string, features: ParcelFeature[], enabled: boolean) {
+const noFuelByFootprint: Record<string, ParcelFuel> = {};
+
+export function useExplorerFuel(
+  orgId: string,
+  townId: number | null,
+  features: ParcelFeature[],
+  neighborhood: ParcelFeature[],
+  enabled: boolean,
+) {
   const list = useServerFn(listParcelFuels);
+  const listTown = useServerFn(listTownParcelFuels);
   const check = useServerFn(checkParcelFuels);
   const client = useQueryClient();
-  const keys = [
-    ...new Set(features.flatMap(({ properties }) => (properties.key ? [properties.key] : []))),
-  ].sort();
-  const queryKey = ["explorer-fuel", orgId, keys] as const;
+  const keys = useMemo(
+    () =>
+      [
+        ...new Set(
+          features.flatMap(({ properties }) =>
+            properties.townId !== townId && properties.key ? [properties.key] : [],
+          ),
+        ),
+      ].sort(),
+    [features, townId],
+  );
+  const queryKey = ["explorer-fuel", orgId, townId, keys] as const;
+  const townQueryKey = ["town-map-fuel", orgId, townId] as const;
+  const townFuel = useQuery({
+    queryKey: townQueryKey,
+    enabled: townId !== null,
+    queryFn: ({ signal }) => listTown({ data: { orgId, townId: townId! }, signal }),
+    staleTime: 5 * 60_000,
+    gcTime: 10 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
   const query = useQuery({
     enabled: enabled && keys.length > 0,
     queryKey,
@@ -32,10 +64,21 @@ export function useExplorerFuel(orgId: string, features: ParcelFeature[], enable
     retry: false,
   });
   const rows = useMemo(
-    () => new Map(query.data?.rows.map((row) => [row.parcel_key, row])),
-    [query.data],
+    () =>
+      new Map(
+        [...(townFuel.data?.rows ?? []), ...(query.data?.rows ?? [])].map((row) => [
+          row.parcel_key,
+          row,
+        ]),
+      ),
+    [townFuel.data, query.data],
   );
+  useEffect(() => {
+    if (townFuel.data && !townFuel.data.unavailable)
+      syncPropertyCardFuel(client, orgId, townFuel.data.rows);
+  }, [client, orgId, townFuel.data]);
   const byFootprint = useMemo(() => {
+    if (!enabled || !townFuel.data || townFuel.data.unavailable) return noFuelByFootprint;
     const values = new Map<string, ParcelFuel[]>();
     for (const { properties } of features) {
       const key = properties.footprint;
@@ -43,19 +86,25 @@ export function useExplorerFuel(orgId: string, features: ParcelFeature[], enable
       values.get(key)!.push((properties.key && rows.get(properties.key)?.fuel) || "unknown");
     }
     return Object.fromEntries([...values].map(([key, fuels]) => [key, combineParcelFuels(fuels)]));
-  }, [features, rows]);
-  const candidates = [
-    ...new Map(
-      features.flatMap(({ properties: p }) => {
-        if (!p.key || p.category !== "residential" || !assessorTown(p.townId)) return [];
-        const row = rows.get(p.key);
-        const ttl = row?.fuel === "unknown" ? 1 : 30;
-        return !row || Date.now() - Date.parse(row.checked_at) >= ttl * 86_400_000
-          ? [[p.key, { key: p.key, objectId: p.objectId }] as const]
-          : [];
-      }),
-    ).values(),
-  ];
+  }, [enabled, features, rows, townFuel.data]);
+  const candidates = useMemo(
+    () =>
+      enabled
+        ? [
+            ...new Map(
+              neighborhood.flatMap(({ properties: p }) => {
+                if (!p.key || p.category !== "residential" || !assessorTown(p.townId)) return [];
+                const row = rows.get(p.key);
+                const ttl = row?.fuel === "unknown" ? 1 : 30;
+                return !row || Date.now() - Date.parse(row.checked_at) >= ttl * 86_400_000
+                  ? [[p.key, { key: p.key, objectId: p.objectId }] as const]
+                  : [];
+              }),
+            ).values(),
+          ]
+        : [],
+    [enabled, neighborhood, rows],
+  );
   const abort = useRef<AbortController | null>(null);
   const [progress, setProgress] = useState({ checked: 0, total: 0, unavailable: 0 });
   const [attempted, setAttempted] = useState(new Set<string>());
@@ -79,8 +128,9 @@ export function useExplorerFuel(orgId: string, features: ParcelFeature[], enable
             signal: controller.signal,
           });
           unavailable += result.unavailableCount;
+          syncPropertyCardFuel(client, orgId, result.rows);
           client.setQueryData<{ rows: FuelObservation[]; unavailable: boolean }>(
-            queryKey,
+            townQueryKey,
             (prior) => ({
               unavailable: false,
               rows: [
@@ -101,8 +151,16 @@ export function useExplorerFuel(orgId: string, features: ParcelFeature[], enable
     },
   });
   return {
-    query,
     rows,
+    townFuel,
+    query: {
+      isFetching: townFuel.isFetching || query.isFetching,
+      isError: townFuel.isError || query.isError,
+      data: townFuel.data && {
+        unavailable: townFuel.data.unavailable || Boolean(query.data?.unavailable),
+      },
+      refetch: () => Promise.all([townFuel.refetch(), ...(keys.length ? [query.refetch()] : [])]),
+    },
     byFootprint,
     available: available.length,
     progress,

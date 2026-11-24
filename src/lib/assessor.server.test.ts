@@ -108,3 +108,52 @@ it("stops on multiple exact IDs and handles an unavailable source", async () => 
     status: "unavailable",
   });
 });
+
+it("falls back to the street address but still requires the exact unit and ID", async () => {
+  const unit = { ...parcel, address: "1 TEST ST  #B" };
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ d: [] }))
+    .mockResolvedValueOnce(
+      Response.json({
+        d: [
+          { id: "18", value: "1 TEST ST #A", mblu: "010/055/12" },
+          { id: "19", value: "1 TEST ST #B", mblu: "010/055/13" },
+          { id: "17", value: "1 TEST ST #B", mblu: "010/055/12" },
+        ],
+      }),
+    )
+    .mockResolvedValueOnce(new Response(card.replace(">1 TEST ST<", ">1 TEST ST #B<")));
+  vi.stubGlobal("fetch", fetch);
+  await expect(fetchAssessorRecord(unit)).resolves.toMatchObject({
+    status: "found",
+    record: { url },
+  });
+  expect(fetch.mock.calls.slice(0, 2).map(([, init]) => JSON.parse(init.body).inVal)).toEqual([
+    "1 TEST ST #B",
+    "1 TEST ST",
+  ]);
+  expect(String(fetch.mock.calls[2]?.[0])).toBe(url);
+});
+
+it("reuses a saved assessor card after confirming its assessment identity", async () => {
+  const updatedParcel = { ...parcel, address: "17 TEST ST" };
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(card.replace(">1 TEST ST<", ">17 TEST ST<")));
+  vi.stubGlobal("fetch", fetch);
+  await expect(fetchAssessorRecord(updatedParcel, url)).resolves.toMatchObject({
+    status: "found",
+    record: { url },
+  });
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(String(fetch.mock.calls[0]?.[0])).toBe(url);
+});
+
+it("matches a Chelsea map and lot across the assessor's blank block segment", () => {
+  const chelsea = { townId: 57, address: "1 TEST ST", propertyId: "80-89" };
+  const source = card.replace("010/ 055/ 12/ /", "80/  /  89/  / ");
+  expect(parseAssessorCard(source, url, chelsea, "17")).toBeDefined();
+  expect(parseAssessorCard(source, url, { ...chelsea, propertyId: "80-90" }, "17")).toBeUndefined();
+  expect(parseAssessorCard(source, url, { ...chelsea, townId: 160 }, "17")).toBeUndefined();
+});

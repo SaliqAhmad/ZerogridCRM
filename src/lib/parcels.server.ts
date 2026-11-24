@@ -6,9 +6,11 @@ import { resolveOrgRoles, type RoleDefinition, type PermissionKey } from "./perm
 import {
   buildParcelParams,
   parcelQueryParams,
+  parcelMunicipality,
   normalizeParcelResponse,
   geometrySchema,
   PARCEL_LIMIT,
+  PROPERTY_CARD_PAGE_SIZE,
   PARCEL_SERVICE,
   MUNICIPALITY_SERVICE,
   ADDRESS_LOCATOR,
@@ -58,11 +60,15 @@ let townDirectory:
   | undefined;
 
 export async function suggestParcelTowns(text: string): Promise<AddressSuggestion[]> {
-  const term = text
-    .trim()
-    .replace(/,\s*(?:MA|Massachusetts)$/i, "")
-    .toUpperCase();
+  const term = parcelMunicipality(text.replace(/,\s*(?:MA|Massachusetts)\s*$/i, "")).toUpperCase();
   if (!/^[A-Z .'-]{3,40}$/.test(term)) return [];
+  return (await fetchParcelTownDirectory())
+    .filter(({ name }) => name.toUpperCase().startsWith(term))
+    .slice(0, 6)
+    .map(({ id, name }) => ({ kind: "town", text: mapLabel(name), magicKey: `town:${id}` }));
+}
+
+export async function fetchParcelTownDirectory() {
   if (!townDirectory || townDirectory.expires <= Date.now()) {
     const names = (async () => {
       const params = new URLSearchParams({
@@ -77,7 +83,7 @@ export async function suggestParcelTowns(text: string): Promise<AddressSuggestio
       });
       if (!response.ok) throw new Error("Town suggestions are unavailable.");
       const source = municipalityNamesSchema.parse(await response.json());
-      return [
+      const entries = [
         ...new Map(
           source.features.map(({ attributes }) => [
             attributes.TOWN_ID,
@@ -85,17 +91,14 @@ export async function suggestParcelTowns(text: string): Promise<AddressSuggestio
           ]),
         ).values(),
       ];
+      return entries.sort((a, b) => a.name.localeCompare(b.name));
     })();
     townDirectory = { expires: Date.now() + 24 * 60 * 60_000, names };
     void names.catch(() => {
       if (townDirectory?.names === names) townDirectory = undefined;
     });
   }
-  return (await townDirectory.names)
-    .filter(({ name }) => name.toUpperCase().startsWith(term))
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .slice(0, 6)
-    .map(({ id, name }) => ({ kind: "town", text: mapLabel(name), magicKey: `town:${id}` }));
+  return townDirectory.names;
 }
 
 export async function fetchMunicipalityOverview(townId?: number): Promise<MunicipalityFeature[]> {
@@ -171,6 +174,53 @@ export async function fetchTownParcelPage(townId: number, after: number) {
     features,
     next: truncated || features.length === PARCEL_LIMIT ? lastId : null,
   };
+}
+
+export async function fetchPropertyCardPage(townId: number, text: string, offset: number) {
+  const params = parcelQueryParams();
+  const term = text.trim().toUpperCase().replaceAll("%", "").replaceAll("_", "");
+  params.set(
+    "where",
+    [
+      `TOWN_ID=${townId}`,
+      "SITE_ADDR IS NOT NULL AND SITE_ADDR <> ''",
+      term
+        ? `(UPPER(SITE_ADDR) LIKE '${term.replaceAll("'", "''")}%' OR UPPER(FULL_STR) LIKE '${term.replaceAll("'", "''")}%')`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" AND "),
+  );
+  params.set("outFields", TOWN_PARCEL_FIELDS + ",FULL_STR,ADDR_NUM,ZIP,OWNER1");
+  params.set("orderByFields", "FULL_STR ASC,ADDR_NUM ASC,SITE_ADDR ASC,OBJECTID ASC");
+  params.set("maxAllowableOffset", "0.000008");
+  params.set("geometryPrecision", "6");
+  params.set("resultOffset", String(offset));
+  params.set("resultRecordCount", String(PROPERTY_CARD_PAGE_SIZE + 1));
+  try {
+    const response = await fetch(`${PARCEL_SERVICE}/query?${params}`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error(`Parcel service returned ${response.status}`);
+    const raw = (await response.json()) as { features?: unknown[] };
+    const page = normalizeParcelResponse({
+      ...raw,
+      features: Array.isArray(raw.features)
+        ? raw.features.slice(0, PROPERTY_CARD_PAGE_SIZE)
+        : raw.features,
+    });
+    // Count upstream rows before normalization can drop records with missing geometry.
+    const count = raw.features?.length ?? 0;
+    return {
+      features: page.collection.features,
+      next:
+        count > PROPERTY_CARD_PAGE_SIZE || (count > 0 && page.truncated)
+          ? offset + Math.min(count, PROPERTY_CARD_PAGE_SIZE)
+          : null,
+    };
+  } catch (error) {
+    throw new Error("MassGIS could not return this page. Try again.", { cause: error });
+  }
 }
 
 /** Resolve exact assessments without using a map extent or guessing from an address. */

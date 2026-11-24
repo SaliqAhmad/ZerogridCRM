@@ -6,11 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       coverage:
-        description: Towns to include in this run
+        description: Snapshot refresh or catalog backfill
         type: choice
         options:
           - statewide
           - configured
+          - catalogs-only
         default: statewide
 
 permissions:
@@ -34,10 +35,15 @@ jobs:
           node-version: "24"
       - run: npm exec --yes --package=bun@1.4.4 -- bun install --frozen-lockfile --ignore-scripts
       - run: node scripts/refresh-town-parcels.mjs
+        if: github.event_name != 'workflow_dispatch' || inputs.coverage != 'catalogs-only'
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           PARCEL_SNAPSHOT_TOWNS: ${{ github.event_name == 'workflow_dispatch' && inputs.coverage == 'configured' && vars.PARCEL_SNAPSHOT_TOWNS || 'all' }}
+      - run: node scripts/refresh-property-catalogs.mjs
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       - run: node scripts/refresh-parcel-pilot.mjs
         if: github.event_name != 'workflow_dispatch' || inputs.coverage == 'statewide'
         env:

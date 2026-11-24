@@ -5,6 +5,7 @@ import type { ParcelProperties } from "@/lib/parcels";
 import { useParcelAssessor } from "./use-parcel-assessor";
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { syncPropertyCardFuel, syncTownMapFuel } from "@/lib/property-card-fuel-cache";
 
 const messages = {
   unmatched: "No assessor card could be confirmed for this assessment.",
@@ -13,14 +14,27 @@ const messages = {
 };
 
 export function ParcelAssessor({ orgId, parcel }: { orgId: string; parcel: ParcelProperties }) {
-  const town = assessorTown(parcel.townId);
   const query = useParcelAssessor(orgId, parcel);
+  return <ParcelAssessorDetails orgId={orgId} parcel={parcel} query={query} />;
+}
+
+export function ParcelAssessorDetails({
+  orgId,
+  parcel,
+  query,
+}: {
+  orgId: string;
+  parcel: ParcelProperties;
+  query: ReturnType<typeof useParcelAssessor>;
+}) {
+  const town = assessorTown(parcel.townId);
   const client = useQueryClient();
   useEffect(() => {
-    if (query.data && query.data.status !== "unavailable") {
-      void client.invalidateQueries({ queryKey: ["explorer-fuel", orgId] });
-      void client.invalidateQueries({ queryKey: ["town-map-fuel", orgId, parcel.townId] });
-    }
+    const saved = query.data?.status === "found" ? query.data.savedFuel : undefined;
+    if (!saved || saved.fuel === "unknown") return;
+    syncPropertyCardFuel(client, orgId, [saved]);
+    syncTownMapFuel(client, orgId, parcel.townId, [saved]);
+    void client.invalidateQueries({ queryKey: ["explorer-fuel", orgId] });
   }, [query.data, client, orgId, parcel.townId]);
   if (!town) return null;
 
@@ -34,7 +48,9 @@ export function ParcelAssessor({ orgId, parcel }: { orgId: string; parcel: Parce
     : query.isError
       ? "Assessor details could not be loaded."
       : !result
-        ? "Loading assessor details…"
+        ? parcel.savedAssessment || query.fetchStatus === "idle"
+          ? "No verified municipal assessment is saved."
+          : "Loading assessor details…"
         : result.status !== "found"
           ? messages[result.status]
           : undefined;
@@ -50,9 +66,7 @@ export function ParcelAssessor({ orgId, parcel }: { orgId: string; parcel: Parce
       </div>
       {message && (
         <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
-          {Boolean(parcel.key) && query.isPending && query.fetchStatus !== "paused" && (
-            <LoadingSpinner className="size-3" />
-          )}
+          {Boolean(parcel.key) && query.isFetching && <LoadingSpinner className="size-3" />}
           {query.fetchStatus === "paused" && query.isPending
             ? "Waiting for a connection…"
             : message}

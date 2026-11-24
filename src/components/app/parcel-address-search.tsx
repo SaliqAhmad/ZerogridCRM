@@ -6,27 +6,32 @@ import { MapPin, X } from "lucide-react";
 import { suggestParcelAddresses } from "@/lib/parcels.functions";
 import type { AddressSuggestion } from "@/lib/parcels";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 
 export function ParcelAddressSearch({
   orgId,
   town = "",
   value,
   onChange,
+  onClear,
   onPick,
   invalid = false,
   descriptionId,
   inline = false,
   includeTowns = false,
+  inputClassName,
 }: {
   orgId: string;
   town?: string;
   value: string;
   onChange: (value: string) => void;
+  onClear?: (() => void) | undefined;
   onPick: (suggestion: AddressSuggestion) => void;
   invalid?: boolean;
   descriptionId?: string | undefined;
   inline?: boolean;
   includeTowns?: boolean;
+  inputClassName?: string | undefined;
 }) {
   const fetchSuggestions = useServerFn(suggestParcelAddresses);
   const listId = useId();
@@ -34,6 +39,7 @@ export function ParcelAddressSearch({
   const activeOption = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
+  const hasClear = Boolean(value || onClear);
   const [debounced, setDebounced] = useState({ text: "", town: "" });
   useEffect(() => {
     const timer = setTimeout(() => setDebounced({ text: value.trim(), town: town.trim() }), 300);
@@ -83,7 +89,7 @@ export function ParcelAddressSearch({
         aria-invalid={invalid}
         aria-describedby={[`${listId}-hint`, descriptionId].filter(Boolean).join(" ")}
         autoComplete="off"
-        className={value ? "h-11 pr-11" : "h-11"}
+        className={cn("h-11", hasClear && "pr-11", inputClassName)}
         value={value}
         required
         minLength={2}
@@ -128,16 +134,19 @@ export function ParcelAddressSearch({
           }
         }}
       />
-      {value && (
+      {hasClear && (
         <button
           type="button"
-          aria-label="Clear address search"
-          className="absolute right-0 top-0 flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          aria-label={
+            onClear ? "Clear search and return to property search" : "Clear address search"
+          }
+          className="absolute inset-y-0 right-0 my-auto flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           onClick={() => {
-            onChange("");
+            if (onClear) onClear();
+            else onChange("");
+            input.current?.focus();
             setOpen(false);
             setActive(-1);
-            input.current?.focus();
           }}
         >
           <X className="size-3.5" />
@@ -226,23 +235,21 @@ export function ParcelAddressSearch({
           {(!current || suggestions.isFetching) && (
             <p
               role="status"
-              className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground"
+              className="flex items-center gap-2 bg-muted/50 px-3 py-2.5 text-sm font-medium"
             >
               <LoadingSpinner className="size-3" />
-              {includeTowns
-                ? "Finding towns, addresses, and streets…"
-                : "Finding addresses and streets…"}
+              {includeTowns ? "Looking for matches…" : "Finding addresses and streets…"}
             </p>
           )}
           {eligible && suggestions.isError && (
-            <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+            <p role="status" className="bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">
               {inline
                 ? "Address suggestions are unavailable. You can enter the address manually."
                 : "Suggestions unavailable. Enter the full address and choose Search."}
             </p>
           )}
           {eligible && suggestions.isSuccess && !suggestions.isFetching && items.length === 0 && (
-            <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+            <p role="status" className="bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">
               {town
                 ? "No suggestions in this town. Press Enter to search the map."
                 : "No suggestions. Try adding a Massachusetts city or town."}

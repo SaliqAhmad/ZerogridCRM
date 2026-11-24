@@ -29,6 +29,7 @@ const suffixes: Record<string, string> = {
   CIR: "CIRCLE",
   CR: "CIRCLE",
   PL: "PLACE",
+  TE: "TERRACE",
   TER: "TERRACE",
   TRL: "TRAIL",
   PKWY: "PARKWAY",

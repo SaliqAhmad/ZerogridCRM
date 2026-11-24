@@ -239,3 +239,15 @@ it("supports statewide autocomplete while excluding other states and collection 
     }).map((s) => s.magicKey),
   ).toEqual(["w", "b"]);
 });
+
+it("searches Boston for Jamaica Plain address labels without changing the address", () => {
+  const text = "2 BROWNSON TER, JAMAICA PLAIN, MA, 02130";
+  expect(searchLocation(text)).toEqual({ town: "Boston", query: "2 BROWNSON TER" });
+  expect(searchLocation("10 Main St, Dorchester, MA")).toEqual({
+    town: "Boston", query: "10 Main St",
+  });
+  expect(searchLocation("10 Main St, Chestnut Hill, MA")?.town).toBe("Chestnut Hill");
+  expect(searchLocation("10 Main St, Jamaica Plain, NY")).toBeNull();
+  expect(normalizeAddressSuggestions({ suggestions: [{ text, magicKey: "jp" }] }, "Boston"))
+    .toEqual([{ text, magicKey: "jp" }]);
+});

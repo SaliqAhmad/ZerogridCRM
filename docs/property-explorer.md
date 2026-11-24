@@ -1,6 +1,6 @@
 # Massachusetts property explorer
 
-Pre-Leads opens Property Explorer with a statewide Massachusetts map and search above it. **Incoming inquiries** keeps the existing CSV import/export, review, qualification and archive flow. Parcel records do not become leads automatically and do not affect the inbox badge or pipeline totals.
+Property Explorer starts with a single centered search field for towns, streets, and addresses. **Incoming inquiries** keeps the existing CSV import/export, review, qualification and archive flow. Parcel records do not become leads automatically and do not affect the inbox badge or pipeline totals.
 
 ## Enable saved prospects
 
@@ -16,19 +16,19 @@ A confirmed address with one assessment opens directly in the property sidebar. 
 
 ### Address and street autocomplete
 
-Search above the map by town name, a full address, or street plus town, for example `Lowell` or `Heritage Dr, Woburn`. Town, address, and street suggestions appear after three characters and a 300 ms pause. Town suggestions use a cached directory with no parcel geometry. Within a town, unqualified addresses and streets can reuse that town. The field supports keyboard and touch selection.
+Start by searching for a town, address, or street, for example `Lowell` or `Heritage Dr, Woburn`. The explorer waits for a search before requesting property cards. Suggestions appear after three characters and a 300 ms pause. Town suggestions use a cached directory with no parcel geometry. The field supports keyboard and touch selection.
 
 Public municipality metadata is cached for one hour in a bounded per-instance cache to avoid resolving the same town for every keystroke. The client caches suggestion responses for five minutes, cancels obsolete requests and hides results for old input immediately. Neither cache is required for correctness and neither stores CRM contacts. No new service key, database migration or deployment variable is needed for autocomplete.
 
-Selecting a town opens its first neighborhood and starts fetching visible properties. Zooming into a town from the statewide map also selects it and loads properties around that location. Street and address matches open at their location. **Whole town** fits the municipality's boundary. If a composite-locator suggestion token returns no candidates, the server retries the same full label once without the token, within the existing timeout. Users still choose and verify the correct property or condo assessment before saving.
+The grid displays up to 24 cards on each numbered page in source street and address order. Each page can be retried independently. Open a card to zoom directly to its parcel. **Back to properties** restores the search, current page, scroll position, and keyboard focus. In the map, **Whole town** fits the municipality's boundary. Users still choose and verify the correct property or condo assessment before saving.
 
 The explorer fits the workspace height on desktop, with an independently scrolling results/details panel. Smaller screens split the available map/results area vertically; very short screens retain a minimum usable workspace height. The Incoming inquiries workflow remains available.
 
 ### Town boundaries and visible parcels
 
-- The CRM renders Massachusetts with a simplified OpenStreetMap basemap from [OpenFreeMap](https://openfreemap.org/) and MassGIS municipal and parcel boundaries. The statewide map shows municipal outlines and a few place labels. Street names, buildings, and parcels appear as the map zooms in. Results open beside the map or in a bottom panel on smaller screens.
-- Streets and parcels load independently. The basemap requests tiles for the current view directly from `tiles.openfreemap.org`, over HTTPS, without a key. The statewide view doesn't request individual parcels. At neighborhood zoom, the CRM clips parcel requests to the selected town's extent. If the OpenStreetMap layer does not render, the selected town can use MassGIS roads while the basemap retries.
-- The Heating fuel filter is available above the map and applies to the map and results. Other property and CRM filters operate on the current results or visible area.
+- The map opens with the selected parcel and requests a buffered neighborhood. Panning within that area reuses loaded parcels and moving farther requests the new area. The map draws shared footprints once and fetches richer details on hover or click.
+- The simplified OpenStreetMap basemap from [OpenFreeMap](https://openfreemap.org/) is clipped to the selected town. If the street layer does not render, the selected town can use MassGIS roads while the basemap retries.
+- Heating fuel and property type filters apply to the loaded neighborhood and current results. The explorer filters each assessment separately, including units that share an outline. CRM filters use live, permission-checked records for the current results and visible neighborhood.
 - Nearby properties lists the parcels in view. The assessment picker remains available for shared footprints such as condominiums. A failed search leaves the current town open.
 
 - Public source: https://www.mass.gov/info-details/massgis-data-property-tax-parcels
@@ -41,11 +41,13 @@ The selected property's Map view and Street View links open Google Maps. Street 
 
 ### Monthly stored town maps
 
-The statewide refresh keeps gzip-compressed town parcels in a private Supabase Storage bucket. The stored snapshots feed the Boston and Woburn pilot's map, search and property detail indexes. Property Explorer requests pilot cells at neighborhood zoom and uses town-scoped MassGIS queries elsewhere.
+The statewide refresh keeps gzip-compressed town parcels in a private Supabase Storage bucket. Each snapshot version has a compact address catalog used for suggestions, search, and 24-card pages. Searches load the catalog, saved owner and heating-system files, and stored fuel from Supabase. Opening a card loads the exact parcel geometry, the official MassGIS assessment fields, and any verified municipal record from the same private bucket. CRM status continues to load from permission-checked CRM endpoints.
+
+The weekly priority refresh processes Lowell, Boston (including Dorchester), Chelsea, and Everett in that order. Monthly town refreshes use the same MassGIS assessor archive importer. The importer matches the town, location, and assessment IDs, and publishes a completion marker after writing the matching records. A daily municipal catch-up runs bounded Lowell and Chelsea batches on alternating UTC dates. Boston's bulk assessment import records published heating equipment and only assigns Electric fuel when the official source confirms it. The city of Everett uses Patriot Properties, which needs a separately verified import for additional owner and heating coverage.
 
 Apply [0046_town_parcel_snapshots.sql](../db/migrations/0046_town_parcel_snapshots.sql) in the target Supabase SQL Editor. The migration adds the snapshot index and private bucket. Set up the GitHub Actions environment `parcel-snapshots` with the `SUPABASE_URL` variable and `SUPABASE_SERVICE_ROLE_KEY` secret for that same project. One **Refresh MassGIS town parcels** run with the default **statewide** option seeds all 351 municipalities. The job reads MassGIS in record-ID ranges, checks the geometry against the source index, and stages compressed files by town. It then publishes up to two towns at a time. A retry skips towns already current.
 
-The statewide schedule runs at 08:17 UTC on the first of each month once the workflow is on the default branch. Manual runs with **configured** coverage use `PARCEL_SNAPSHOT_TOWNS`, which defaults to `all` and accepts a comma-separated list of MassGIS town IDs for staging. Woburn is `347`.
+The statewide schedule runs at 08:17 UTC on the first of each month once the workflow is on the default branch. After checking MassGIS, it indexes the current saved snapshots, including unchanged versions missing a catalog. Run **catalogs-only** to backfill the current saved snapshots without contacting MassGIS. Manual runs with **configured** coverage use `PARCEL_SNAPSHOT_TOWNS`, which defaults to `all` and accepts a comma-separated list of MassGIS town IDs for staging. Woburn is `347` and Lowell is `160`.
 
 To validate the MassGIS download without writing to Supabase, install dependencies and run `node scripts/refresh-town-parcels.mjs --dry-run`. Set `PARCEL_SNAPSHOT_TOWNS=347` for a Woburn-only check. To seed a configured project from the command line, provide the same server-only environment variables and omit `--dry-run`. Keep the service-role key out of browser configuration.
 
@@ -55,7 +57,7 @@ The importer skips unchanged source revisions. For newer revisions it verifies e
 
 ### Boston and Woburn pilot
 
-After the regular refresh, `scripts/refresh-parcel-pilot.mjs` builds a property search index and geographic cells in the existing private bucket. It verifies the current MassGIS source revision and parcel identity before publishing each town. In Woburn and Boston, the browser caches parcel blocks by snapshot version, loads visible blocks first and warms one nearby ring in the background. Existing blocks remain visible while missing blocks load. Results and CRM or fuel lookups use the current view. Search, hover and map clicks reuse the stored assessments. Assignment and lead status continue through live permission-checked CRM endpoints. The existing viewport request uses MassGIS when a pilot has not been published for a town.
+After the regular refresh, `scripts/refresh-parcel-pilot.mjs` builds a property search index and geographic cells in the existing private bucket. It verifies the current MassGIS source revision and parcel identity before publishing each town. Search, hover and map clicks in Woburn and Boston can reuse the pilot's stored assessments. The hover preview shows the snapshot's basic facts immediately and displays a loading state for additional details. Assignment and lead status continue through live permission-checked CRM endpoints.
 
 General viewport and point queries have a 15-second upstream timeout, and complete property or street scope searches have a 30-second deadline. The server reads up to two pages of 500 assessments per viewport and up to 50 assessments per point. Scope construction paginates road and assessment records in batches of 500, up to a limit of 5,000. A truncated, failed, or incomplete scope leaves the previous scope in place. The deployment must allow server requests to the MassGIS parcel, road, town and locator endpoints.
 

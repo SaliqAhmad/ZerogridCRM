@@ -1,9 +1,143 @@
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
+import { promisify } from "node:util";
+import { gunzip } from "node:zlib";
+import { exactPropertyAddress } from "./exact-property-address";
+import { normalizeParcelResponse, PROPERTY_CARD_PAGE_SIZE, type PropertyCardPage } from "./parcels";
+import {
+  propertyCatalogPath,
+  propertyCatalogRows,
+  searchPropertyCatalog,
+} from "./property-card-catalog";
 import {
   TOWN_PARCEL_BUCKET,
   townParcelChunkPath,
   type TownParcelSnapshot,
 } from "./parcel-town-snapshot";
+
+const unzip = promisify(gunzip);
+type TownVersion = { version: string; chunk_count: number };
+const townVersions = new Map<number, { expires: number; value: Promise<TownVersion | null> }>();
+const catalogs = new Map<string, Promise<ReturnType<typeof propertyCatalogRows.parse> | null>>();
+
+function storedTownVersion(townId: number) {
+  const cached = townVersions.get(townId);
+  if (cached && cached.expires > Date.now()) return cached.value;
+  const value = (async () => {
+    const { data, error } = await getSupabaseAdmin()
+      .from("town_parcel_snapshots")
+      .select("version,chunk_count")
+      .eq("town_id", townId)
+      .maybeSingle();
+    if (error?.code === "42P01" || error?.code === "PGRST205") return null;
+    if (error) throw new Error("Could not read the saved parcel catalog.");
+    return data as TownVersion | null;
+  })();
+  townVersions.set(townId, { expires: Date.now() + 60_000, value });
+  void value.catch(() => {
+    if (townVersions.get(townId)?.value === value) townVersions.delete(townId);
+  });
+  return value;
+}
+
+async function storedJson(path: string) {
+  const { data, error } = await getSupabaseAdmin().storage.from(TOWN_PARCEL_BUCKET).download(path);
+  if (error) {
+    const status =
+      ("statusCode" in error ? error.statusCode : null) ??
+      ("status" in error ? error.status : null);
+    if (String(status) === "404" || /object not found|not_found/i.test(error.message)) return null;
+    throw new Error("Could not read the saved parcel files.");
+  }
+  if (!data) return null;
+  const raw = await unzip(Buffer.from(await data.arrayBuffer()));
+  return JSON.parse(raw.toString("utf8")) as unknown;
+}
+
+export async function readStoredPropertyCatalog(townId: number) {
+  const town = await storedTownVersion(townId);
+  if (!town) return null;
+  const path = propertyCatalogPath(townId, town.version);
+  let pending = catalogs.get(path);
+  if (!pending) {
+    if (catalogs.size >= 5) catalogs.delete(catalogs.keys().next().value!);
+    pending = storedJson(path).then((raw) =>
+      raw === null ? null : propertyCatalogRows.parse(raw),
+    );
+    catalogs.set(path, pending);
+    const lookup = pending;
+    const forget = () => {
+      if (catalogs.get(path) === lookup) catalogs.delete(path);
+    };
+    void pending.then((rows) => {
+      if (!rows) forget();
+    }, forget);
+  }
+  const rows = await pending;
+  if (!rows) return null;
+  return { version: town.version, rows };
+}
+
+export async function readStoredExactProperty(townId: number, text: string) {
+  return (await readStoredExactPropertyMatch(townId, text))?.feature ?? null;
+}
+
+export async function readStoredExactPropertyMatch(townId: number, text: string) {
+  const catalog = await readStoredPropertyCatalog(townId);
+  if (!catalog) return null;
+  const match = exactPropertyAddress(catalog.rows, text);
+  if (!match) return null;
+  return readCatalogAssessmentMatch(townId, catalog.version, match);
+}
+
+export async function readStoredAssessmentByKey(townId: number, key: string, objectId: number) {
+  const catalog = await readStoredPropertyCatalog(townId);
+  if (!catalog) return null;
+  const matches = catalog.rows.filter((row) => row[1] === key);
+  const match = matches.find((row) => row[0] === objectId) ?? (matches.length === 1 ? matches[0] : undefined);
+  return match ? readCatalogAssessmentMatch(townId, catalog.version, match) : null;
+}
+
+async function readCatalogAssessmentMatch(
+  townId: number,
+  version: string,
+  [objectId, expectedKey, , , , , chunk]: ReturnType<typeof propertyCatalogRows.parse>[number],
+) {
+  const feature = await readStoredCardParcel(townId, version, chunk, objectId);
+  return feature && feature.properties.key === expectedKey ? { feature, version, chunk } : null;
+}
+
+export async function readStoredPropertyCardPage(
+  townId: number,
+  text: string,
+  offset: number,
+): Promise<PropertyCardPage | null> {
+  const catalog = await readStoredPropertyCatalog(townId);
+  if (!catalog) return null;
+  const { version, rows } = catalog;
+  const matches = searchPropertyCatalog(rows, text);
+  const cards = matches
+    .slice(offset, offset + PROPERTY_CARD_PAGE_SIZE)
+    .map(([objectId, key, address, , useDescription, category, chunk]) => ({
+      properties: { objectId, key, address, useDescription, category },
+      snapshot: { version, chunk },
+    }));
+  return { cards, next: offset + cards.length < matches.length ? offset + cards.length : null };
+}
+
+export async function readStoredCardParcel(
+  townId: number,
+  version: string,
+  chunk: number,
+  objectId: number,
+) {
+  const raw = await storedJson(townParcelChunkPath(townId, version, chunk));
+  if (raw === null) return null;
+  return (
+    normalizeParcelResponse(raw).collection.features.find(
+      ({ properties }) => properties.townId === townId && properties.objectId === objectId,
+    ) ?? null
+  );
+}
 
 export async function readTownParcelSnapshot(townId: number): Promise<TownParcelSnapshot | null> {
   const admin = getSupabaseAdmin();

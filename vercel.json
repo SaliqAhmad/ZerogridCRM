@@ -1,4 +1,21 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "npm exec --yes --package=bun@1.4.4 -- bun install --frozen-lockfile"
+  "installCommand": "npm exec --yes --package=bun@1.4.4 -- bun install --frozen-lockfile",
+  "crons": [
+    { "path": "/api/internal/household-refresh", "schedule": "20 2 * * 1" },
+    { "path": "/api/internal/parcel-fuel-refresh", "schedule": "20 3 * * *" },
+    { "path": "/api/internal/monthly-household-refresh/0", "schedule": "37 4 1-27 * *" },
+    { "path": "/api/internal/monthly-household-refresh/1", "schedule": "37 5 1-27 * *" },
+    { "path": "/api/internal/monthly-household-refresh/2", "schedule": "37 6 1-27 * *" },
+    { "path": "/api/internal/monthly-household-refresh/3", "schedule": "37 7 1-27 * *" },
+    { "path": "/api/internal/monthly-household-refresh/4", "schedule": "37 8 1-27 * *" },
+    { "path": "/api/internal/monthly-household-refresh/5", "schedule": "37 9 1-27 * *" },
+    { "path": "/api/internal/monthly-household-refresh/6", "schedule": "37 10 1-27 * *" },
+    { "path": "/api/internal/monthly-household-refresh/7", "schedule": "37 11 1-27 * *" },
+    { "path": "/api/internal/monthly-household-refresh/8", "schedule": "37 12 1-27 * *" },
+    { "path": "/api/internal/monthly-household-refresh/9", "schedule": "37 13 1-27 * *" },
+    { "path": "/api/internal/monthly-household-refresh/10", "schedule": "37 14 1-27 * *" },
+    { "path": "/api/internal/monthly-household-refresh/11", "schedule": "37 15 1-27 * *" },
+    { "path": "/api/internal/monthly-household-refresh/12", "schedule": "37 16 1-27 * *" }
+  ]
 }

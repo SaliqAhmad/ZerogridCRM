@@ -36,6 +36,18 @@ export async function readParcelPilot(townId: number) {
     const { data, error } = await downloadPilotObject(parcelPilotPath(townId));
     if (error || !data) return null;
     const manifest = JSON.parse(await data.text()) as ParcelPilotManifest;
+    if (townId === 35) {
+      const snapshot = await getSupabaseAdmin()
+        .from("town_parcel_snapshots")
+        .select("published_at")
+        .eq("town_id", townId)
+        .maybeSingle();
+      if (
+        snapshot.error ||
+        (snapshot.data && Date.parse(snapshot.data.published_at) > Date.parse(manifest.publishedAt))
+      )
+        return null;
+    }
     return /^[a-f0-9]{64}$/.test(manifest.version) && manifest.cells ? manifest : null;
   })().catch(() => null);
   manifests.set(townId, { expires: Date.now() + 60_000, result });

@@ -9,12 +9,21 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
-import { addressSuggestSchema, parcelQuerySchema, type PropertyProspect } from "./parcels";
+import {
+  addressSuggestSchema,
+  parcelQuerySchema,
+  searchLocation,
+  type AddressSuggestion,
+  type PropertyCardPage,
+  type PropertyProspect,
+} from "./parcels";
+import { mapLabel } from "./parcel-map-view";
 import {
   fetchAddressSuggestions,
   suggestParcelTowns,
   fetchMunicipalityOverview,
   fetchTownParcelPage,
+  fetchParcelTownDirectory,
   fetchParcels,
   isProspectSchemaMissing,
   requireParcelAccess,
@@ -22,14 +31,101 @@ import {
 import { requireOrgMembership } from "./org.server";
 import { assessorTown, type AssessorResult } from "./assessor";
 import { fetchAssessorRecord } from "./assessor.server";
-import { parcelFuelObservation, storeParcelFuels } from "./parcel-fuel.server";
+import {
+  parcelFuelObservation,
+  storeParcelFuels,
+  withPropertyCardDetails,
+  withSavedParcelAssessment,
+} from "./parcel-fuel.server";
 import { readMapRoads } from "./parcel-scope.server";
-import { readTownParcelSnapshot } from "./parcel-town-snapshot.server";
+import {
+  readStoredCardParcel,
+  readStoredPropertyCardPage,
+  readStoredExactProperty,
+  readStoredExactPropertyMatch,
+  readStoredAssessmentByKey,
+  readTownParcelSnapshot,
+} from "./parcel-town-snapshot.server";
 import { queryParcelPilot, readParcelPilot, suggestParcelPilot } from "./parcel-pilot.server";
 import { parcelPilotTownId, type TownParcelSnapshot } from "./parcel-town-snapshot";
 
 const orgInput = z.object({ orgId: crmUuid() });
+const propertyCardPageInput = orgInput.extend({
+  townId: z.number().int().min(1).max(351),
+  text: z.string().trim().max(160),
+  offset: z.number().int().nonnegative(),
+});
 const columns = "id,parcel_key,snapshot,retrieved_at,created_at,lead_id";
+export const getPropertyCardTowns = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) => orgInput.parse(input))
+  .handler(async ({ data, context }) => {
+    await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    return fetchParcelTownDirectory();
+  });
+
+export const getPropertyCards = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) => propertyCardPageInput.parse(input))
+  .handler(async ({ data, context }): Promise<PropertyCardPage> => {
+    await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    return withPropertyCardDetails(
+      readStoredPropertyCardPage(data.townId, data.text, data.offset),
+      data.townId,
+    );
+  });
+
+export const getExactPropertyParcel = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    orgInput
+      .extend({ townId: z.number().int().min(1).max(351), text: z.string().trim().min(3).max(160) })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    const match = await readStoredExactPropertyMatch(data.townId, data.text);
+    return match ? withSavedParcelAssessment(match.feature, match.version, match.chunk) : null;
+  });
+
+export const getPropertyCardParcel = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    orgInput
+      .extend({
+        townId: z.number().int().min(1).max(351),
+        objectId: z.number().int().positive(),
+        version: z.string().regex(/^[a-f0-9]{64}$/),
+        chunk: z.number().int().nonnegative(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    const feature = await readStoredCardParcel(
+      data.townId,
+      data.version,
+      data.chunk,
+      data.objectId,
+    );
+    if (!feature)
+      throw new Error("This saved parcel is unavailable. Try the property search again.");
+    return withSavedParcelAssessment(feature, data.version, data.chunk);
+  });
+
+export const getSavedAssessmentParcel = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) => orgInput.extend({
+    townId: z.number().int().min(1).max(351),
+    key: z.string().min(1).max(250),
+    objectId: z.number().int().positive(),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    const match = await readStoredAssessmentByKey(data.townId, data.key, data.objectId);
+    return match ? withSavedParcelAssessment(match.feature, match.version, match.chunk) : null;
+  });
+
 export const getParcelMunicipalities = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) =>
@@ -110,12 +206,33 @@ export const getParcelMapRoads = createServerFn({ method: "GET" })
 export const suggestParcelAddresses = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) => orgInput.extend({ search: addressSuggestSchema }).parse(input))
-  .handler(async ({ data, context }) => {
+  .handler(async ({ data, context }): Promise<AddressSuggestion[]> => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
     await crmReadClient(context.supabase, context.userId, data.orgId);
     if (data.search.includeTowns) {
       const towns = await suggestParcelTowns(data.search.text).catch(() => []);
       if (towns.length) return towns;
+      const location = searchLocation(data.search.text);
+      const townName = location?.town ?? data.search.town;
+      if (townName) {
+        const town = (await fetchParcelTownDirectory().catch(() => [])).find(
+          ({ name }) => name.toLowerCase() === townName.toLowerCase(),
+        );
+        if (town) {
+          const catalog = await readStoredPropertyCardPage(
+            town.id,
+            location?.query ?? data.search.text,
+            0,
+          );
+          if (catalog)
+            return [...new Set(catalog.cards.map(({ properties }) => properties.address))]
+              .slice(0, 8)
+              .map((address) => ({
+                text: `${mapLabel(address)}, ${mapLabel(town.name)}, MA`,
+                magicKey: `monthly-parcels:${address}`,
+              }));
+        }
+      }
     }
     return (
       (await suggestParcelPilot(data.search.town, data.search.text)) ??
@@ -175,20 +292,34 @@ export const getParcelAssessorRecord = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) =>
     orgInput
-      .extend({ objectId: z.number().int().positive(), expectedKey: z.string().min(1).max(250) })
+      .extend({
+        objectId: z.number().int().positive(),
+        expectedKey: z.string().min(1).max(250),
+        location: z.object({
+          townId: z.number().int().min(1).max(351),
+          address: z.string().trim().min(1).max(160),
+        }).optional(),
+      })
       .parse(input),
   )
   .handler(async ({ data, context }): Promise<AssessorResult> => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
-    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
-    const result = await fetchParcels({ mode: "detail", objectId: data.objectId });
-    const parcel = result.collection.features[0]?.properties;
+    const snapshot = data.location
+      ? await readStoredExactProperty(data.location.townId, data.location.address).catch(() => null)
+      : null;
+    const parcel =
+      snapshot?.properties.key === data.expectedKey && snapshot.properties.objectId === data.objectId
+        ? snapshot.properties
+        : (await fetchParcels({ mode: "detail", objectId: data.objectId })).collection.features[0]
+            ?.properties;
     if (!parcel || parcel.key !== data.expectedKey || !assessorTown(parcel.townId))
       return { status: "unmatched" };
     const assessor = await fetchAssessorRecord(parcel);
-    const observation = parcelFuelObservation(parcel.key, assessor);
-    if (observation && parcel.category === "residential")
-      await storeParcelFuels([observation]).catch(() => undefined);
+    if (assessor.status === "found" && parcel.category === "residential") {
+      const observation = parcelFuelObservation(parcel.key, assessor);
+      if (observation && (await storeParcelFuels([observation]).catch(() => false)))
+        return { ...assessor, savedFuel: observation };
+    }
     return assessor;
   });
 

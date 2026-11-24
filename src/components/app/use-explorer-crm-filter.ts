@@ -12,19 +12,30 @@ export function useExplorerCrmFilter(
   stage: ParcelCrmStage,
 ) {
   const active = owner !== "all" || stage !== "all";
-  const keys = active
-    ? [
-        ...new Set(
-          sources.flatMap((features) =>
-            features.flatMap(({ properties }) => (properties.key ? [properties.key] : [])),
-          ),
-        ),
-      ].sort()
-    : [];
+  const keys = useMemo(
+    () =>
+      active
+        ? [
+            ...new Set(
+              sources.flatMap((features) =>
+                features.flatMap(({ properties }) => (properties.key ? [properties.key] : [])),
+              ),
+            ),
+          ].sort()
+        : [],
+    [active, sources],
+  );
   const read = useServerFn(filterMapPropertyAssignments);
-  const query = useQuery({
+  const query = useQuery<string[]>({
     queryKey: ["property-assignments", orgId, "map-filter", owner, stage, keys],
     enabled: active && keys.length > 0,
+    placeholderData: (previous, prior) =>
+      keys.length &&
+      prior?.queryKey[1] === orgId &&
+      prior.queryKey[3] === owner &&
+      prior.queryKey[4] === stage
+        ? previous
+        : undefined,
     staleTime: 30_000,
     retry: false,
     queryFn: async ({ signal }) => {
@@ -49,8 +60,9 @@ export function useExplorerCrmFilter(
   const matches = useMemo(() => new Set(query.data), [query.data]);
   return {
     matches,
-    pending: keys.length > 0 && query.isPending,
+    pending: keys.length > 0 && (query.isPending || query.isPlaceholderData),
     fetching: query.isFetching,
     error: query.isError,
+    refetch: query.refetch,
   };
 }

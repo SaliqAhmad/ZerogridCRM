@@ -3,8 +3,17 @@ import { describe, expect, it, vi } from "vitest";
 import { parcelPilotCells, parcelPilotPath } from "./parcel-town-snapshot";
 
 const download = vi.hoisted(() => vi.fn());
+const latestSnapshot = vi.hoisted(() =>
+  vi.fn(async () => ({
+    data: { published_at: "2026-11-20" },
+    error: null,
+  })),
+);
 vi.mock("@/integrations/supabase/client.server", () => ({
-  getSupabaseAdmin: () => ({ storage: { from: () => ({ download }) } }),
+  getSupabaseAdmin: () => ({
+    storage: { from: () => ({ download }) },
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: latestSnapshot }) }) }),
+  }),
 }));
 
 import { queryParcelPilot, suggestParcelPilot } from "./parcel-pilot.server";

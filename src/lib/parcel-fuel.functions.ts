@@ -92,6 +92,8 @@ export const checkParcelFuels = createServerFn({ method: "POST" })
     );
     const rows = observations.flatMap((row) => (row ? [row] : []));
     await storeParcelFuels(rows);
-    for (const row of rows) checked.set(row.parcel_key, row);
+    for (const row of rows) {
+      if (row.fuel !== "unknown" || !checked.has(row.parcel_key)) checked.set(row.parcel_key, row);
+    }
     return { rows: [...checked.values()], unavailableCount: observations.length - rows.length };
   });

@@ -31,6 +31,9 @@ import { Route as AuthenticatedProposalsIndexRouteImport } from './routes/_authe
 import { Route as AuthenticatedProposalsBuilderRouteImport } from './routes/_authenticated/proposals/builder'
 import { Route as AuthenticatedProposalsCatalogRouteImport } from './routes/_authenticated/proposals/catalog'
 import { Route as AuthenticatedProposalsContractRouteImport } from './routes/_authenticated/proposals/contract'
+import { Route as ApiInternalHouseholdRefreshRouteImport } from './routes/api/internal/household-refresh'
+import { Route as ApiInternalParcelFuelRefreshRouteImport } from './routes/api/internal/parcel-fuel-refresh'
+import { Route as ApiInternalMonthlyHouseholdRefreshSlotRouteImport } from './routes/api/internal/monthly-household-refresh.$slot'
 import { Route as ApiPublicV1LeadsRouteImport } from './routes/api/public/v1/leads'
 
 const IndexRoute = IndexRouteImport.update({
@@ -148,6 +151,24 @@ const AuthenticatedProposalsContractRoute =
     path: '/proposals/contract',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const ApiInternalHouseholdRefreshRoute =
+  ApiInternalHouseholdRefreshRouteImport.update({
+    id: '/api/internal/household-refresh',
+    path: '/api/internal/household-refresh',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiInternalParcelFuelRefreshRoute =
+  ApiInternalParcelFuelRefreshRouteImport.update({
+    id: '/api/internal/parcel-fuel-refresh',
+    path: '/api/internal/parcel-fuel-refresh',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiInternalMonthlyHouseholdRefreshSlotRoute =
+  ApiInternalMonthlyHouseholdRefreshSlotRouteImport.update({
+    id: '/api/internal/monthly-household-refresh/$slot',
+    path: '/api/internal/monthly-household-refresh/$slot',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicV1LeadsRoute = ApiPublicV1LeadsRouteImport.update({
   id: '/api/public/v1/leads',
   path: '/api/public/v1/leads',
@@ -174,8 +195,11 @@ export interface FileRoutesByFullPath {
   '/proposals/builder': typeof AuthenticatedProposalsBuilderRoute
   '/proposals/catalog': typeof AuthenticatedProposalsCatalogRoute
   '/proposals/contract': typeof AuthenticatedProposalsContractRoute
+  '/api/internal/household-refresh': typeof ApiInternalHouseholdRefreshRoute
+  '/api/internal/parcel-fuel-refresh': typeof ApiInternalParcelFuelRefreshRoute
   '/leads/': typeof AuthenticatedLeadsIndexRoute
   '/proposals/': typeof AuthenticatedProposalsIndexRoute
+  '/api/internal/monthly-household-refresh/$slot': typeof ApiInternalMonthlyHouseholdRefreshSlotRoute
   '/api/public/v1/leads': typeof ApiPublicV1LeadsRoute
 }
 export interface FileRoutesByTo {
@@ -198,8 +222,11 @@ export interface FileRoutesByTo {
   '/proposals/builder': typeof AuthenticatedProposalsBuilderRoute
   '/proposals/catalog': typeof AuthenticatedProposalsCatalogRoute
   '/proposals/contract': typeof AuthenticatedProposalsContractRoute
+  '/api/internal/household-refresh': typeof ApiInternalHouseholdRefreshRoute
+  '/api/internal/parcel-fuel-refresh': typeof ApiInternalParcelFuelRefreshRoute
   '/leads': typeof AuthenticatedLeadsIndexRoute
   '/proposals': typeof AuthenticatedProposalsIndexRoute
+  '/api/internal/monthly-household-refresh/$slot': typeof ApiInternalMonthlyHouseholdRefreshSlotRoute
   '/api/public/v1/leads': typeof ApiPublicV1LeadsRoute
 }
 export interface FileRoutesById {
@@ -224,8 +251,11 @@ export interface FileRoutesById {
   '/_authenticated/proposals/builder': typeof AuthenticatedProposalsBuilderRoute
   '/_authenticated/proposals/catalog': typeof AuthenticatedProposalsCatalogRoute
   '/_authenticated/proposals/contract': typeof AuthenticatedProposalsContractRoute
+  '/api/internal/household-refresh': typeof ApiInternalHouseholdRefreshRoute
+  '/api/internal/parcel-fuel-refresh': typeof ApiInternalParcelFuelRefreshRoute
   '/_authenticated/leads/': typeof AuthenticatedLeadsIndexRoute
   '/_authenticated/proposals/': typeof AuthenticatedProposalsIndexRoute
+  '/api/internal/monthly-household-refresh/$slot': typeof ApiInternalMonthlyHouseholdRefreshSlotRoute
   '/api/public/v1/leads': typeof ApiPublicV1LeadsRoute
 }
 export interface FileRouteTypes {
@@ -250,8 +280,11 @@ export interface FileRouteTypes {
     | '/proposals/builder'
     | '/proposals/catalog'
     | '/proposals/contract'
+    | '/api/internal/household-refresh'
+    | '/api/internal/parcel-fuel-refresh'
     | '/leads/'
     | '/proposals/'
+    | '/api/internal/monthly-household-refresh/$slot'
     | '/api/public/v1/leads'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -274,8 +307,11 @@ export interface FileRouteTypes {
     | '/proposals/builder'
     | '/proposals/catalog'
     | '/proposals/contract'
+    | '/api/internal/household-refresh'
+    | '/api/internal/parcel-fuel-refresh'
     | '/leads'
     | '/proposals'
+    | '/api/internal/monthly-household-refresh/$slot'
     | '/api/public/v1/leads'
   id:
     | '__root__'
@@ -299,8 +335,11 @@ export interface FileRouteTypes {
     | '/_authenticated/proposals/builder'
     | '/_authenticated/proposals/catalog'
     | '/_authenticated/proposals/contract'
+    | '/api/internal/household-refresh'
+    | '/api/internal/parcel-fuel-refresh'
     | '/_authenticated/leads/'
     | '/_authenticated/proposals/'
+    | '/api/internal/monthly-household-refresh/$slot'
     | '/api/public/v1/leads'
   fileRoutesById: FileRoutesById
 }
@@ -311,6 +350,9 @@ export interface RootRouteChildren {
   AuthForgotPasswordRoute: typeof AuthForgotPasswordRoute
   AuthResetPasswordRoute: typeof AuthResetPasswordRoute
   AuthIndexRoute: typeof AuthIndexRoute
+  ApiInternalHouseholdRefreshRoute: typeof ApiInternalHouseholdRefreshRoute
+  ApiInternalParcelFuelRefreshRoute: typeof ApiInternalParcelFuelRefreshRoute
+  ApiInternalMonthlyHouseholdRefreshSlotRoute: typeof ApiInternalMonthlyHouseholdRefreshSlotRoute
   ApiPublicV1LeadsRoute: typeof ApiPublicV1LeadsRoute
 }
 
@@ -470,6 +512,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedProposalsContractRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/internal/household-refresh': {
+      id: '/api/internal/household-refresh'
+      path: '/api/internal/household-refresh'
+      fullPath: '/api/internal/household-refresh'
+      preLoaderRoute: typeof ApiInternalHouseholdRefreshRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/internal/parcel-fuel-refresh': {
+      id: '/api/internal/parcel-fuel-refresh'
+      path: '/api/internal/parcel-fuel-refresh'
+      fullPath: '/api/internal/parcel-fuel-refresh'
+      preLoaderRoute: typeof ApiInternalParcelFuelRefreshRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/internal/monthly-household-refresh/$slot': {
+      id: '/api/internal/monthly-household-refresh/$slot'
+      path: '/api/internal/monthly-household-refresh/$slot'
+      fullPath: '/api/internal/monthly-household-refresh/$slot'
+      preLoaderRoute: typeof ApiInternalMonthlyHouseholdRefreshSlotRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/v1/leads': {
       id: '/api/public/v1/leads'
       path: '/api/public/v1/leads'
@@ -528,6 +591,10 @@ const rootRouteChildren: RootRouteChildren = {
   AuthForgotPasswordRoute: AuthForgotPasswordRoute,
   AuthResetPasswordRoute: AuthResetPasswordRoute,
   AuthIndexRoute: AuthIndexRoute,
+  ApiInternalHouseholdRefreshRoute: ApiInternalHouseholdRefreshRoute,
+  ApiInternalParcelFuelRefreshRoute: ApiInternalParcelFuelRefreshRoute,
+  ApiInternalMonthlyHouseholdRefreshSlotRoute:
+    ApiInternalMonthlyHouseholdRefreshSlotRoute,
   ApiPublicV1LeadsRoute: ApiPublicV1LeadsRoute,
 }
 export const routeTree = rootRouteImport

@@ -1,4 +1,5 @@
 import { visionTownPaths } from "./vision-towns";
+import type { FuelObservation } from "./parcel-fuel";
 
 export function assessorTown(townId: number | null) {
   const entry = townId === null ? undefined : visionTownPaths[townId];
@@ -20,5 +21,5 @@ export type AssessorRecord = {
 };
 
 export type AssessorResult =
-  | { status: "found"; record: AssessorRecord }
+  | { status: "found"; record: AssessorRecord; savedFuel?: FuelObservation }
   | { status: "unmatched" | "ambiguous" | "unavailable" };

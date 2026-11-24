@@ -3,7 +3,13 @@ import { Map as StreetMap, setWorkerUrl } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Button } from "@/components/ui/button";
-import { MASSACHUSETTS_BOUNDS, unproject, type MapSize, type MapView } from "@/lib/parcel-map-view";
+import {
+  MASSACHUSETTS_BOUNDS,
+  unproject,
+  type MapBounds,
+  type MapSize,
+  type MapView,
+} from "@/lib/parcel-map-view";
 
 const streetStyle = "https://tiles.openfreemap.org/styles/liberty";
 const propertyLayers = new Set([
@@ -22,10 +28,12 @@ export default function PropertyStreetMap({
   view,
   size,
   onReady,
+  bounds,
 }: {
   view: MapView;
   size: MapSize;
   onReady: (ready: boolean) => void;
+  bounds: MapBounds | null;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<StreetMap | null>(null);
@@ -88,7 +96,9 @@ export default function PropertyStreetMap({
         sources: Object.fromEntries(
           Object.entries(style.sources).map(([name, source]) => [
             name,
-            source.type === "vector" ? { ...source, bounds: MASSACHUSETTS_BOUNDS } : source,
+            source.type === "vector"
+              ? { ...source, bounds: bounds ?? MASSACHUSETTS_BOUNDS }
+              : source,
           ]),
         ),
         layers: style.layers.filter(
@@ -103,7 +113,7 @@ export default function PropertyStreetMap({
       map.current = null;
       basemap.remove();
     };
-  }, [onReady, retry]);
+  }, [onReady, retry, bounds]);
 
   useLayoutEffect(() => {
     map.current?.resize();

@@ -45,8 +45,14 @@ function parcelIdKey(id: string) {
     .replace(/-+$/, "");
 }
 
-const sameAssessment = (mblu: string, parcel: ParcelIdentity) =>
-  Boolean(parcel.propertyId && parcelIdKey(mblu) === parcelIdKey(parcel.propertyId));
+function sameAssessment(mblu: string, parcel: ParcelIdentity) {
+  if (!parcel.propertyId) return false;
+  const expected = parcelIdKey(parcel.propertyId);
+  if (parcelIdKey(mblu) === expected) return true;
+  // Chelsea exports map-lot in MassGIS and leaves the intervening Vision block blank.
+  const chelsea = parcel.townId === 57 && mblu.match(/^([^/]+)\/\s*\/([^/]+)\/\s*\/\s*$/);
+  return Boolean(chelsea && `${chelsea[1]!.trim()}-${chelsea[2]!.trim()}`.toUpperCase() === expected);
+}
 const sameAddress = (address: string, parcel: ParcelIdentity) =>
   Boolean(parcel.address && addressKey(address) === addressKey(parcel.address));
 
@@ -191,19 +197,52 @@ async function readResponse(url: URL, signal: AbortSignal, limit: number, option
   }
 }
 
-async function lookupAssessorRecord(base: string, parcel: ParcelIdentity): Promise<AssessorResult> {
+async function lookupAssessorRecord(
+  base: string,
+  parcel: ParcelIdentity,
+  savedSource?: string | null,
+): Promise<AssessorResult> {
   const signal = AbortSignal.timeout(8_000);
-  const lookup = await readResponse(new URL("async.asmx/GetDataAddress", base), signal, 128_000, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ inVal: parcel.address.trim(), src: "i_address" }),
-  });
-  const { d: results } = addressResponse.parse(JSON.parse(lookup));
-  const matches = new Set(
-    results
-      .filter((row) => sameAssessment(row.mblu, parcel) && sameAddress(row.value, parcel))
-      .map((row) => row.id),
-  );
+  const cardUrl = new URL("Parcel.aspx", base);
+  if (savedSource) {
+    try {
+      const source = new URL(savedSource);
+      const pid = source.searchParams.get("pid");
+      if (
+        source.origin === cardUrl.origin &&
+        source.pathname.toLowerCase() === cardUrl.pathname.toLowerCase() &&
+        pid &&
+        /^\d{1,12}$/.test(pid)
+      ) {
+        const verifiedUrl = new URL(cardUrl);
+        verifiedUrl.searchParams.set("pid", pid);
+        const html = await readResponse(verifiedUrl, signal, 2_000_000, {
+          headers: { Accept: "text/html" },
+        });
+        const record = parseAssessorCard(html, verifiedUrl.href, parcel, pid);
+        if (record) return { status: "found", record };
+      }
+    } catch {
+      // A stale assessor link can be recovered through the exact address lookup.
+    }
+  }
+  const lookupAddress = async (address: string) => {
+    const lookup = await readResponse(new URL("async.asmx/GetDataAddress", base), signal, 128_000, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ inVal: address, src: "i_address" }),
+    });
+    const { d: results } = addressResponse.parse(JSON.parse(lookup));
+    return new Set(
+      results
+        .filter((row) => sameAssessment(row.mblu, parcel) && sameAddress(row.value, parcel))
+        .map((row) => row.id),
+    );
+  };
+  const address = parcel.address.trim().replace(/\s+/g, " ");
+  const streetAddress = address.replace(/\s*(?:#\s*|\s+(?:APT|UNIT)\s+)[A-Z0-9-]+$/i, "");
+  let matches = await lookupAddress(address);
+  if (matches.size === 0 && streetAddress !== address) matches = await lookupAddress(streetAddress);
   if (matches.size !== 1) return { status: matches.size ? "ambiguous" : "unmatched" };
   const [pid] = matches;
   const url = new URL("Parcel.aspx", base);
@@ -216,7 +255,10 @@ async function lookupAssessorRecord(base: string, parcel: ParcelIdentity): Promi
 const cache = new Map<string, { value: AssessorResult; expires: number }>();
 const pending = new Map<string, Promise<AssessorResult>>();
 
-export async function fetchAssessorRecord(parcel: ParcelIdentity): Promise<AssessorResult> {
+export async function fetchAssessorRecord(
+  parcel: ParcelIdentity,
+  savedSource?: string | null,
+): Promise<AssessorResult> {
   const town = assessorTown(parcel.townId);
   if (!town || !/^\d/.test(parcel.address.trim()) || !parcel.propertyId)
     return { status: "unmatched" };
@@ -231,7 +273,7 @@ export async function fetchAssessorRecord(parcel: ParcelIdentity): Promise<Asses
   if (existing) return existing;
   if (pending.size >= 5) return { status: "unavailable" };
 
-  const request = lookupAssessorRecord(town.url, parcel)
+  const request = lookupAssessorRecord(town.url, parcel, savedSource)
     .catch((): AssessorResult => ({ status: "unavailable" }))
     .then((value) => {
       cache.delete(key);

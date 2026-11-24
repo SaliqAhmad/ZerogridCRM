@@ -7,6 +7,7 @@ import {
   suggestParcelTowns,
   fetchMunicipalityOverview,
   fetchTownParcelPage,
+  fetchPropertyCardPage,
   fetchParcels,
   fetchStreetForParcel,
   fetchStreetForAssignment,
@@ -33,6 +34,54 @@ beforeEach(() => {
   });
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it("pages property cards by town and street with one lookahead record", async () => {
+  const geometry = {
+    type: "Polygon",
+    coordinates: [
+      [
+        [-71.4, 42.5],
+        [-71.3, 42.5],
+        [-71.3, 42.6],
+        [-71.4, 42.5],
+      ],
+    ],
+  };
+  const features = Array.from({ length: 25 }, (_, index) => ({
+    type: "Feature",
+    geometry,
+    properties: { OBJECTID: index + 25, TOWN_ID: 347, SITE_ADDR: `${index + 1} O'Brien St` },
+  }));
+  const fetch = vi.fn().mockResolvedValue(Response.json({ type: "FeatureCollection", features }));
+  vi.stubGlobal("fetch", fetch);
+  const page = await fetchPropertyCardPage(347, "O'Brien%_ St", 24);
+  expect(page.features).toHaveLength(24);
+  expect(page.next).toBe(48);
+  const params = new URL(fetch.mock.calls[0]![0]).searchParams;
+  expect(params.get("resultRecordCount")).toBe("25");
+  expect(params.get("resultOffset")).toBe("24");
+  expect(params.get("where")).toContain("TOWN_ID=347");
+  expect(params.get("where")).toContain("LIKE 'O''BRIEN ST%'");
+  expect(params.get("orderByFields")).toMatch(/^FULL_STR ASC.*OBJECTID ASC$/);
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      type: "FeatureCollection",
+      features: features.map((row, index) => (index === 2 ? { ...row, geometry: null } : row)),
+    }),
+  );
+  const withMissingGeometry = await fetchPropertyCardPage(347, "", 24);
+  expect(withMissingGeometry.features).toHaveLength(23);
+  expect(withMissingGeometry.features.at(-1)?.properties.objectId).toBe(48);
+  expect(withMissingGeometry.next).toBe(48);
+  fetch.mockResolvedValueOnce(
+    Response.json({ type: "FeatureCollection", features: [], exceededTransferLimit: true }),
+  );
+  await expect(fetchPropertyCardPage(347, "", 48)).resolves.toEqual({ features: [], next: null });
+  fetch.mockResolvedValueOnce(Response.json({ error: { code: 500, message: "Query failed" } }));
+  await expect(fetchPropertyCardPage(347, "", 48)).rejects.toThrow(
+    "MassGIS could not return this page",
+  );
+});
 
 it("loads complete municipality geometry and caches only a complete statewide response", async () => {
   const geometry = {

@@ -13,7 +13,7 @@ import {
   type PointerEvent,
 } from "react";
 import type { MultiPolygon, Polygon } from "geojson";
-import { FUEL_STYLES, type ParcelFuel } from "@/lib/parcel-fuel";
+import { FUEL_STYLES, parcelFuelLabel, type ParcelFuel } from "@/lib/parcel-fuel";
 import {
   PARCEL_COLORS,
   PARCEL_ESTIMATE_STYLES,
@@ -54,6 +54,9 @@ export type ParcelHoverTarget = { key: string; footprint: string; objectId: numb
 type ParcelPreview = ParcelHoverTarget & {
   property?: ParcelProperties | undefined;
   detailsPending?: boolean;
+  detailsUnavailable?: boolean;
+  fuelPending?: boolean;
+  fuelUnavailable?: boolean;
   fuel?: ParcelFuel | undefined;
   heatingType?: string | undefined;
   crmError?: boolean;
@@ -67,6 +70,7 @@ type Props = {
   municipalities: MunicipalityFeature[];
   roads?: MapRoad[];
   streetBasemap?: boolean;
+  townOnly?: boolean;
   onStreetReady?: (ready: boolean) => void;
   showParcelZoom?: boolean;
   estimateStatus: Record<string, ParcelEstimateState>;
@@ -76,6 +80,7 @@ type Props = {
   searchOutline?: ScopePolygon;
   focusRequest: number;
   filterBounds?: MapBounds | null;
+  activeMatch?: string | undefined;
   panelOpen?: boolean;
   townLoading?: boolean;
   townMinZoom?: number;
@@ -267,12 +272,12 @@ export default function ParcelMapCanvas(props: Props) {
     [canDraw, props.collection],
   );
   const stateMask = useMemo(() => {
-    if (!props.streetBasemap || towns.length !== 351) return null;
+    if (!props.streetBasemap || towns.length !== (props.townOnly ? 1 : 351)) return null;
     const mask = new Path2D();
     mask.rect(-2, -2, 4, 4);
     for (const town of towns) mask.addPath(town.path);
     return mask;
-  }, [props.streetBasemap, towns]);
+  }, [props.streetBasemap, props.townOnly, towns]);
   const visibleOnMap = useMemo(() => {
     if (!view || !size) return () => false;
     const [left, top] = mapPoint(view, size, [0, 0]);
@@ -281,6 +286,18 @@ export default function ParcelMapCanvas(props: Props) {
       item.right >= left && item.left <= right && item.bottom >= top && item.top <= bottom;
   }, [view, size]);
   const visibleParcels = useMemo(() => parcels.filter(visibleOnMap), [parcels, visibleOnMap]);
+  const showingTownOverview = Boolean(view && view.zoom < PARCEL_MIN_ZOOM);
+  const overviewPaths = useMemo(() => {
+    if (!props.townOnly || !canDraw || !showingTownOverview || props.parcelColors) return null;
+    const paths = new Map<string, Path2D>();
+    for (const parcel of parcels) {
+      const color = PARCEL_COLORS[parcel.feature.properties.category];
+      const path = paths.get(color) ?? new Path2D();
+      path.addPath(parcel.path);
+      paths.set(color, path);
+    }
+    return paths;
+  }, [props.townOnly, props.parcelColors, parcels, canDraw, showingTownOverview]);
   const selectTownAtParcelZoom = useCallback(
     (cameraView: MapView) => {
       if (
@@ -587,7 +604,15 @@ export default function ParcelMapCanvas(props: Props) {
     const boundary = townBoundary && towns.find(({ feature }) => feature === townBoundary);
     ctx.save();
     if (boundary) ctx.clip(boundary.path, "evenodd");
-    for (const parcel of visibleParcels) {
+    if (overviewPaths) {
+      ctx.globalAlpha = streetsReady ? 0.45 : 0.8;
+      for (const [color, path] of overviewPaths) {
+        ctx.fillStyle = color;
+        ctx.fill(path);
+      }
+      ctx.globalAlpha = 1;
+    }
+    for (const parcel of overviewPaths ? [] : visibleParcels) {
       const { feature, path } = parcel;
       const { category, footprint } = feature.properties;
       const color = props.parcelColors?.[footprint] ?? PARCEL_COLORS[category];
@@ -640,6 +665,17 @@ export default function ParcelMapCanvas(props: Props) {
       ctx.strokeStyle = "#173c29";
       ctx.lineWidth = 3 / scale;
       ctx.stroke(selected);
+    }
+    const activeMatch = props.activeMatch
+      ? visibleParcels.find(({ feature }) => feature.properties.footprint === props.activeMatch)
+      : undefined;
+    if (activeMatch) {
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 5 / scale;
+      ctx.stroke(activeMatch.path);
+      ctx.strokeStyle = "#173c29";
+      ctx.lineWidth = 2.5 / scale;
+      ctx.stroke(activeMatch.path);
     }
     ctx.restore();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -740,6 +776,7 @@ export default function ParcelMapCanvas(props: Props) {
     stateMask,
     streetsReady,
     visibleParcels,
+    overviewPaths,
     visibleOnMap,
     roads,
     roadStrokes,
@@ -751,6 +788,7 @@ export default function ParcelMapCanvas(props: Props) {
     hover?.feature,
     props.estimateStatus,
     props.parcelColors,
+    props.activeMatch,
     props.selected,
   ]);
 
@@ -769,14 +807,14 @@ export default function ParcelMapCanvas(props: Props) {
     return [clientX - bounds.left, clientY - bounds.top];
   };
 
-  const hitAt = (point: Point) => {
+  const hitAt = (point: Point, candidates = parcels) => {
     if (!camera.current || !size) return null;
     const worldPoint = mapPoint(camera.current, size, point);
     const location = unproject(...worldPoint);
     if (townBoundary && !booleanPointInPolygon(location, townBoundary)) return null;
     if (props.scope && !scopeContains(props.scope, ...location)) return null;
     const ctx = context.current;
-    const parcel = ctx && (findShape(ctx, parcels, worldPoint) as ParcelFeature | undefined);
+    const parcel = ctx && (findShape(ctx, candidates, worldPoint) as ParcelFeature | undefined);
     const town =
       townId === null && !parcel && !props.scope && ctx
         ? (findShape(ctx, towns, worldPoint) as MunicipalityFeature | undefined)
@@ -785,7 +823,7 @@ export default function ParcelMapCanvas(props: Props) {
   };
 
   const moveHover = (point: Point) => {
-    const hit = hitAt(point);
+    const hit = hitAt(point, visibleParcels);
     const feature = hit?.parcel ?? hit?.town;
     if (!feature) {
       hideHover();
@@ -926,7 +964,9 @@ export default function ParcelMapCanvas(props: Props) {
   const preview =
     parcel && crm && crm.key === parcel.key && crm.footprint === parcel.footprint ? crm : undefined;
   const facts = preview?.property ?? parcel;
-  const fuel = facts && (preview?.fuel ?? props.parcelFuels?.[facts.footprint]);
+  const fuel = facts && (preview ? preview.fuel : props.parcelFuels?.[facts.footprint]);
+  const loadingFacts = Boolean(parcel?.key && (!preview || preview.detailsPending));
+  const loadingFuel = Boolean(parcel?.key && preview?.fuelPending && !fuel);
   const area = facts?.residentialArea || facts?.buildingArea;
   const details = facts
     ? [
@@ -946,7 +986,12 @@ export default function ParcelMapCanvas(props: Props) {
     <div ref={container} className="relative h-full min-h-0 overflow-hidden bg-[#eaf0ef]">
       {props.streetBasemap && view && size && (
         <Suspense fallback={null}>
-          <PropertyStreetMap view={view} size={size} onReady={updateStreetReady} />
+          <PropertyStreetMap
+            view={view}
+            size={size}
+            onReady={updateStreetReady}
+            bounds={props.townOnly ? townBounds : null}
+          />
         </Suspense>
       )}
       <canvas
@@ -986,7 +1031,7 @@ export default function ParcelMapCanvas(props: Props) {
           className="pointer-events-none absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 whitespace-nowrap rounded-md border bg-card px-2 py-1 text-xs text-muted-foreground"
         >
           <LoadingSpinner className="size-3 motion-reduce:animate-none" />
-          Loading properties…
+          Loading nearby properties…
         </p>
       )}
       <div className="absolute right-3 top-3 flex flex-col gap-1.5">
@@ -1069,7 +1114,11 @@ export default function ParcelMapCanvas(props: Props) {
               <div className="space-y-2.5 px-3 py-2.5">
                 <div className="space-y-0.5">
                   <p className="break-words text-sm font-semibold leading-snug">
-                    {facts.address ? mapLabel(facts.address) : "Property address unavailable"}
+                    {facts.address
+                      ? mapLabel(facts.address)
+                      : loadingFacts
+                        ? "Loading property address…"
+                        : "Property address unavailable"}
                   </p>
                   {facts.town && (
                     <p className="text-muted-foreground">
@@ -1077,13 +1126,13 @@ export default function ParcelMapCanvas(props: Props) {
                     </p>
                   )}
                 </div>
-                {fuel && (
+                {(fuel || (preview && !loadingFuel)) && (
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 font-medium">
                     <span
                       className="size-2 rounded-full"
-                      style={{ backgroundColor: FUEL_STYLES[fuel].color }}
+                      style={{ backgroundColor: FUEL_STYLES[fuel ?? "unknown"].color }}
                     />
-                    {fuel === "unknown" ? "Fuel unknown" : FUEL_STYLES[fuel].label}
+                    {parcelFuelLabel(fuel, { unavailable: preview?.fuelUnavailable })}
                   </span>
                 )}
                 {details.length > 0 && (
@@ -1096,14 +1145,23 @@ export default function ParcelMapCanvas(props: Props) {
                     ))}
                   </dl>
                 )}
-                {facts.owner ? (
+                {facts.owner && (
                   <div className="space-y-0.5 border-t pt-2">
                     <p className="text-muted-foreground">Owner of record</p>
                     <p className="break-words font-medium">{mapLabel(facts.owner)}</p>
                   </div>
-                ) : preview?.detailsPending ? (
-                  <p className="text-muted-foreground">Loading property details…</p>
-                ) : null}
+                )}
+                {(loadingFacts || loadingFuel) && (
+                  <p className="flex items-center gap-2 rounded-md bg-muted px-2 py-1.5 text-muted-foreground">
+                    <LoadingSpinner className="size-3 shrink-0 motion-reduce:animate-none" />
+                    {loadingFacts ? "Loading property details…" : "Checking heating fuel…"}
+                  </p>
+                )}
+                {preview?.detailsUnavailable && (
+                  <p className="text-muted-foreground">
+                    Additional property details are unavailable.
+                  </p>
+                )}
               </div>
               <div className="space-y-1.5 border-t px-3 py-2">
                 <p className="font-semibold">CRM status</p>
