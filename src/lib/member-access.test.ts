@@ -50,3 +50,18 @@ it("keeps Super Admin Proposal Tool access and honors only dedicated overrides f
   expect(memberPermissions(config, admin, "restricted")).not.toContain("proposals.create");
   expect(memberPermissions(config, superAdmin, "restricted")).toContain("proposals.create");
 });
+
+it("reserves key management for the protected Dev grant, including with legacy role settings", () => {
+  const config = { custom_roles: DEFAULT_ROLES, member_roles: {} };
+  for (const role of DEFAULT_ROLES) {
+    expect(
+      memberPermissions(
+        config,
+        { ...role, permissions: [...role.permissions, "api_keys.manage"] },
+        "user",
+      ),
+    ).not.toContain("api_keys.manage");
+  }
+  const superAdmin = DEFAULT_ROLES.find((role) => role.id === "super_admin")!;
+  expect(memberPermissions(config, superAdmin, "user", true)).toContain("api_keys.manage");
+});

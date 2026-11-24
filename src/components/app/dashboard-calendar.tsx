@@ -97,12 +97,12 @@ function WorkDayButton(props: ComponentProps<typeof CalendarDayButton>) {
   );
 }
 
-export function DashboardCalendar({ attention }: { attention: ReactNode }) {
+export function DashboardCalendar({ attention, today }: { attention: ReactNode; today: string }) {
   const { activeOrg, session } = useWorkspace();
   const isMobile = useIsMobile();
   const filterId = useId();
-  const today = todayLocal();
-  const [selected, setSelected] = useState(today);
+  const [selectedDay, setSelected] = useState<string | null>(null);
+  const selected = selectedDay ?? today;
   const [agendaOpen, setAgendaOpen] = useState(false);
   const dateTriggerId = useRef("");
   const restoreFocus = useRef(true);
@@ -288,28 +288,35 @@ export function DashboardCalendar({ attention }: { attention: ReactNode }) {
   );
 
   return (
-    <Card className="@container min-w-0" aria-labelledby="dashboard-calendar-title">
-      <CardHeader className="gap-2 space-y-0 px-3 py-2.5 sm:px-4 @min-[45rem]:flex-row @min-[45rem]:items-center @min-[45rem]:justify-between">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h2
-            id="dashboard-calendar-title"
-            tabIndex={-1}
-            className="flex scroll-mt-4 items-center gap-2 text-base font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
-          >
-            <CalendarDays className="size-5 text-primary" aria-hidden="true" />
-            Calendar
-          </h2>
-          <span className="text-xs text-muted-foreground">
-            {canViewTeam ? "Team schedule" : "My schedule"}
+    <Card
+      className="dashboard-panel @container min-w-0 overflow-hidden rounded-xl"
+      aria-labelledby="dashboard-calendar-title"
+    >
+      <CardHeader className="gap-3 space-y-0 border-b px-3 py-2.5 sm:px-4 @min-[45rem]:flex-row @min-[45rem]:items-center @min-[45rem]:justify-between">
+        <div className="flex items-center gap-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-primary">
+            <CalendarDays className="size-4" aria-hidden="true" />
           </span>
+          <div>
+            <h2
+              id="dashboard-calendar-title"
+              tabIndex={-1}
+              className="scroll-mt-4 text-base font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+            >
+              Calendar
+            </h2>
+            <span className="text-xs text-muted-foreground">
+              {canViewTeam ? "Team schedule" : "My schedule"}
+            </span>
+          </div>
         </div>
-        <div className="flex flex-wrap items-end gap-2 @min-[45rem]:min-w-80">
+        <div className="flex flex-wrap items-end gap-2 @min-[45rem]:w-104">
           {canViewTeam && (
             <div className="min-w-0 flex-1 text-xs font-medium">
               <label htmlFor={`${filterId}-member`}>Team member</label>
               <select
                 id={`${filterId}-member`}
-                className="field mt-1 min-h-11"
+                className="field mt-1 min-h-11 @min-[45rem]:min-h-9 @min-[45rem]:py-1"
                 value={selectedMember}
                 onChange={(event) =>
                   setMember({
@@ -334,7 +341,7 @@ export function DashboardCalendar({ attention }: { attention: ReactNode }) {
             <label htmlFor={`${filterId}-type`}>Work type</label>
             <select
               id={`${filterId}-type`}
-              className="field mt-1 min-h-11"
+              className="field mt-1 min-h-11 @min-[45rem]:min-h-9 @min-[45rem]:py-1"
               value={kind}
               onChange={(event) => setKind(event.target.value as typeof kind)}
             >
@@ -345,8 +352,8 @@ export function DashboardCalendar({ attention }: { attention: ReactNode }) {
           </div>
         </div>
       </CardHeader>
-      <CardContent className="grid items-start gap-3 px-3 pb-3 sm:px-4 sm:pb-4 @min-[54rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
-        <div className="min-w-0 rounded-lg border bg-muted/25 p-1.5 sm:p-2">
+      <CardContent className="grid items-start gap-3 p-3 sm:gap-4 sm:p-4 @min-[54rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
+        <div className="min-w-0 rounded-lg border bg-card p-1.5 sm:p-2">
           <div
             className="mb-1 flex justify-end gap-1 md:hidden"
             role="group"
@@ -458,6 +465,7 @@ export function DashboardCalendar({ attention }: { attention: ReactNode }) {
                 mode="single"
                 required
                 month={new Date(`${month}-01T00:00:00`)}
+                today={new Date(`${today}T00:00:00`)}
                 selected={selectedDate}
                 onSelect={(date) => setSelected(todayLocal(date))}
                 onDayClick={(date, _modifiers, event) =>
@@ -465,7 +473,7 @@ export function DashboardCalendar({ attention }: { attention: ReactNode }) {
                 }
                 onMonthChange={(date) => {
                   const next = todayLocal(date).slice(0, 7);
-                  setSelected(next === today.slice(0, 7) ? today : `${next}-01`);
+                  setSelected(next === today.slice(0, 7) ? null : `${next}-01`);
                 }}
                 showOutsideDays={false}
                 className="w-full bg-transparent px-0 py-0.5"
@@ -497,7 +505,7 @@ export function DashboardCalendar({ attention }: { attention: ReactNode }) {
               variant="outline"
               size="sm"
               className="min-h-10"
-              onClick={() => setSelected(today)}
+              onClick={() => setSelected(null)}
             >
               Today
             </Button>

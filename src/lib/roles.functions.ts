@@ -6,6 +6,7 @@ import { requireOrgMembership } from "@/lib/org.server";
 import {
   ALL_PERMISSIONS,
   DEFAULT_ROLES,
+  WORKSPACE_DEVELOPER_ROLE_NAME,
   type PermissionKey,
   type RoleDefinition,
 } from "@/lib/permissions";
@@ -15,13 +16,21 @@ export type RoleWithCount = RoleDefinition & {
   memberCount: number;
 };
 
-const permissionSchema = z.enum(ALL_PERMISSIONS as [PermissionKey, ...PermissionKey[]]);
+const permissionSchema = z
+  .enum(ALL_PERMISSIONS as [PermissionKey, ...PermissionKey[]])
+  .refine(
+    (key) => key !== "api_keys.manage",
+    `API key management requires a protected ${WORKSPACE_DEVELOPER_ROLE_NAME} grant.`,
+  );
 const roleNameSchema = z
   .string()
   .trim()
   .min(2, "Name must be at least 2 characters")
   .max(50)
-  .refine((name) => name.toLowerCase() !== "dev", "Dev is a reserved role name");
+  .refine(
+    (name) => !["dev", WORKSPACE_DEVELOPER_ROLE_NAME.toLowerCase()].includes(name.toLowerCase()),
+    `${WORKSPACE_DEVELOPER_ROLE_NAME} is a reserved role name`,
+  );
 
 export const listRoles = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])

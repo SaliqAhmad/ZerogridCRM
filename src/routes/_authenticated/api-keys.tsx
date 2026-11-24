@@ -48,7 +48,18 @@ export const Route = createFileRoute("/_authenticated/api-keys")({
 });
 
 function ApiKeysPage() {
-  const { activeOrg, isAdmin } = useWorkspace();
+  const { activeOrg, hasPermission, session } = useWorkspace();
+  if (!hasPermission("api_keys.manage"))
+    return (
+      <EmptyState
+        title="Developer access required"
+        description="Workspace developers manage lead capture API keys."
+      />
+    );
+  return <ApiKeyManager key={activeOrg.org_id + session.userId} orgId={activeOrg.org_id} />;
+}
+
+function ApiKeyManager({ orgId }: { orgId: string }) {
   const queryClient = useQueryClient();
 
   const fetchKeys = useServerFn(listApiKeys);
@@ -67,45 +78,30 @@ function ApiKeysPage() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ["api-keys", activeOrg.org_id],
-    queryFn: () => fetchKeys({ data: { orgId: activeOrg.org_id } }),
-    enabled: isAdmin,
+    queryKey: ["api-keys", orgId],
+    queryFn: () => fetchKeys({ data: { orgId } }),
     staleTime: 60_000,
   });
 
   const createMutation = useMutation({
-    mutationFn: () => create({ data: { orgId: activeOrg.org_id, key: { name: name.trim() } } }),
+    mutationFn: () => create({ data: { orgId, key: { name: name.trim() } } }),
     onSuccess: (result) => {
       setIssuedKey(result.key);
       setName("");
       setOpen(false);
-      queryClient.invalidateQueries({ queryKey: ["api-keys", activeOrg.org_id] });
+      queryClient.invalidateQueries({ queryKey: ["api-keys", orgId] });
     },
     onError: () => toast.error("Could not create the API key"),
   });
 
   const revokeMutation = useMutation({
-    mutationFn: (keyId: string) => revoke({ data: { orgId: activeOrg.org_id, keyId } }),
+    mutationFn: (keyId: string) => revoke({ data: { orgId, keyId } }),
     onSuccess: () => {
       toast.success("Key revoked");
-      queryClient.invalidateQueries({ queryKey: ["api-keys", activeOrg.org_id] });
+      queryClient.invalidateQueries({ queryKey: ["api-keys", orgId] });
     },
     onError: () => toast.error("Could not revoke the key"),
   });
-
-  if (!isAdmin) {
-    return (
-      <>
-        <PageHeader title="API keys" />
-        <div className="p-8">
-          <EmptyState
-            title="Admins only"
-            description="Ask an organization admin to manage lead capture API keys."
-          />
-        </div>
-      </>
-    );
-  }
 
   return (
     <>
@@ -233,7 +229,7 @@ Content-Type: application/json
         </Card>
 
         <BulkActions
-          orgId={activeOrg.org_id}
+          orgId={orgId}
           targets={selected
             .filter((id) => data.some((k) => k.id === id && k.revoked_at))
             .map((id) => ({ kind: "key", id }))}
@@ -332,7 +328,7 @@ Content-Type: application/json
                       {key.revoked_at ? (
                         <BulkActions
                           compact
-                          orgId={activeOrg.org_id}
+                          orgId={orgId}
                           targets={[{ kind: "key", id: key.id }]}
                           actions={["delete"]}
                           onDone={() => setSelected([])}

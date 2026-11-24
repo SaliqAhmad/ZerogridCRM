@@ -1,12 +1,25 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { Shield, History, Sliders } from "lucide-react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { Shield, History, Layers, Clock, Tag } from "lucide-react";
 import { useWorkspace, PageHeader, EmptyState } from "@/components/app/workspace";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
 import { RolesManager } from "@/components/app/settings/roles-manager";
 import { AuditLog } from "@/components/app/settings/audit-log";
 import { WorkflowSettingsManager } from "@/components/app/settings/workflow-settings-manager";
 
+const sections = [
+  { id: "stages", label: "Installation workflows", icon: Layers, group: "Pipeline" },
+  { id: "statuses", label: "Lead statuses", icon: Tag, group: "Pipeline" },
+  { id: "deadlines", label: "Deadlines & alerts", icon: Clock, group: "Pipeline" },
+  { id: "roles", label: "Roles & permissions", icon: Shield, group: "Administration" },
+  { id: "audit", label: "Audit log", icon: History, group: "Administration" },
+] as const;
+
+type Section = (typeof sections)[number]["id"];
 export const Route = createFileRoute("/_authenticated/settings")({
+  validateSearch: (search: Record<string, unknown>): { section?: Section } => {
+    const section = sections.find((s) => s.id === search["section"]);
+    return section ? { section: section.id } : {};
+  },
   head: () => ({
     meta: [
       { title: "Settings — ZeroGrid CRM" },
@@ -27,6 +40,7 @@ export const Route = createFileRoute("/_authenticated/settings")({
 function SettingsPage() {
   const { activeOrg, isAdmin, hasPermission } = useWorkspace();
 
+  const search = Route.useSearch();
   const canViewSettings = isAdmin || hasPermission("settings.view");
   const canManageRoles = isAdmin || hasPermission("settings.manage_roles");
   const canViewAudit = isAdmin || hasPermission("settings.manage_audit");
@@ -45,59 +59,77 @@ function SettingsPage() {
     );
   }
 
-  const defaultTab = isAdmin ? "workflow" : canManageRoles ? "roles" : "workflow";
-
+  const visible = sections.filter((s) =>
+    s.id === "roles" ? canManageRoles : s.id === "audit" ? canViewAudit : isAdmin,
+  );
+  const selected = visible.find((s) => s.id === search.section) ?? visible[0];
   return (
     <>
-      <PageHeader
-        title="Settings"
-        description={`Manage workflow stage timings, access control, and security for ${activeOrg.name}`}
-      />
-      <div className="max-w-6xl p-4 md:p-8 space-y-6">
-        <Tabs defaultValue={defaultTab} className="space-y-6">
-          <TabsList className="bg-muted p-1">
-            <TabsTrigger value="workflow" className="gap-2">
-              <Sliders className="h-4 w-4" />
-              Workflow & Stage Deadlines
-            </TabsTrigger>
-            {canManageRoles ? (
-              <TabsTrigger value="roles" className="gap-2">
-                <Shield className="h-4 w-4" />
-                Roles & Permissions
-              </TabsTrigger>
-            ) : null}
-            {canViewAudit ? (
-              <TabsTrigger value="audit" className="gap-2">
-                <History className="h-4 w-4" />
-                Audit Log
-              </TabsTrigger>
-            ) : null}
-          </TabsList>
-
-          <TabsContent value="workflow" className="space-y-6">
-            {isAdmin ? (
-              <WorkflowSettingsManager key={activeOrg.org_id} orgId={activeOrg.org_id} />
-            ) : (
-              <EmptyState
-                title="Workflow settings"
-                description="An admin can manage installation workflow stages."
-              />
+      <PageHeader title="Settings" description={activeOrg.name} />
+      {selected ? (
+        <div className="mx-auto grid w-full max-w-[1440px] items-start gap-5 px-4 py-5 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8 lg:px-8">
+          <nav
+            aria-label="Settings sections"
+            className="grid gap-3 rounded-xl border bg-card p-3 lg:sticky lg:top-4"
+          >
+            {(["Pipeline", "Administration"] as const).map((group) => {
+              const links = visible.filter((s) => s.group === group);
+              return (
+                links.length > 0 && (
+                  <div key={group}>
+                    <p className="px-2 pb-1 text-xs font-semibold text-muted-foreground">{group}</p>
+                    <div className="flex flex-wrap gap-1 lg:flex-col">
+                      {links.map(({ id, label, icon: Icon }) => (
+                        <Link
+                          key={id}
+                          to="/settings"
+                          search={{ section: id }}
+                          aria-current={selected.id === id ? "page" : undefined}
+                          className={cn(
+                            "flex min-h-10 items-center gap-2 rounded-md px-2.5 text-sm hover:bg-muted",
+                            selected.id === id && "bg-brand-soft font-semibold",
+                          )}
+                        >
+                          <Icon className="size-4" aria-hidden="true" />
+                          {label}
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                )
+              );
+            })}
+          </nav>
+          <div className="min-w-0">
+            {isAdmin && (
+              <div hidden={selected.group !== "Pipeline"}>
+                <WorkflowSettingsManager
+                  key={activeOrg.org_id}
+                  orgId={activeOrg.org_id}
+                  section={
+                    selected.id === "statuses" || selected.id === "deadlines"
+                      ? selected.id
+                      : "stages"
+                  }
+                />
+              </div>
             )}
-          </TabsContent>
-
-          {canManageRoles ? (
-            <TabsContent value="roles" className="space-y-6">
-              <RolesManager orgId={activeOrg.org_id} />
-            </TabsContent>
-          ) : null}
-
-          {canViewAudit ? (
-            <TabsContent value="audit" className="space-y-6">
-              <AuditLog orgId={activeOrg.org_id} />
-            </TabsContent>
-          ) : null}
-        </Tabs>
-      </div>
+            {selected.id === "roles" && (
+              <RolesManager key={activeOrg.org_id} orgId={activeOrg.org_id} />
+            )}
+            {selected.id === "audit" && (
+              <AuditLog key={activeOrg.org_id} orgId={activeOrg.org_id} />
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="p-6">
+          <EmptyState
+            title="Workspace settings"
+            description="Ask a workspace admin to change workflows or grant settings permissions."
+          />
+        </div>
+      )}
     </>
   );
 }

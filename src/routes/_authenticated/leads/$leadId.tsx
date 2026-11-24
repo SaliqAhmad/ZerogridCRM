@@ -873,7 +873,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                     checked={completeStage}
                     onChange={(event) => setCompleteStage(event.target.checked)}
                   />
-                  Complete installation and mark Won
+                  Complete installation
                 </label>
               )}
             {completionStages.map((stage) => (

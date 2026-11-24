@@ -29,10 +29,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
+const permissionLabels = new Map<PermissionKey, string>(
+  PERMISSION_MODULES.flatMap((m) => m.permissions.map((p) => [p.key, p.label] as const)),
+);
 const ROLE_EDITOR_MODULES = PERMISSION_MODULES.map((module) => ({
   ...module,
   permissions: module.permissions.filter(
-    (p) => p.key !== "finances.view" && p.key !== "proposals.manage_catalog",
+    (p) =>
+      p.key !== "api_keys.manage" &&
+      p.key !== "finances.view" &&
+      p.key !== "proposals.manage_catalog",
   ),
 })).filter((module) => module.permissions.length);
 
@@ -44,7 +50,12 @@ export function RolesManager({ orgId }: { orgId: string }) {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<RoleWithCount | null>(null);
 
-  const { data: roles, isLoading } = useQuery({
+  const {
+    data: roles,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["roles", orgId],
     queryFn: () => fetchRoles({ data: { orgId } }),
   });
@@ -74,7 +85,14 @@ export function RolesManager({ orgId }: { orgId: string }) {
         </Button>
       </div>
 
-      {isLoading || !roles ? (
+      {isError && !roles ? (
+        <div role="alert">
+          Could not load workspace roles.{" "}
+          <Button variant="outline" onClick={() => void refetch()}>
+            Retry
+          </Button>
+        </div>
+      ) : isLoading || !roles ? (
         <ListSkeleton rows={4} />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -121,7 +139,7 @@ export function RolesManager({ orgId }: { orgId: string }) {
                         key={p}
                         className="inline-flex items-center rounded bg-background px-1.5 py-0.5 text-[11px] text-muted-foreground border border-border"
                       >
-                        {p}
+                        {permissionLabels.get(p) ?? p}
                       </span>
                     ))}
                     {role.permissions.length > 4 && (

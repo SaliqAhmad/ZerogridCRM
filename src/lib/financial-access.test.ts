@@ -59,7 +59,7 @@ it("removes Team and API Key permissions from Sales, including previously saved 
       DEFAULT_ROLES.find((role) => role.id === "admin"),
       "api_keys.manage",
     ),
-  ).toBe(true);
+  ).toBe(false);
 });
 
 it("preserves customer proposal prices while excluding wholesale costs and actual margins", () => {

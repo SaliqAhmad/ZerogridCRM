@@ -91,12 +91,23 @@ function ColorPresetSelector({
   );
 }
 
-export function WorkflowSettingsManager({ orgId }: { orgId: string }) {
+export function WorkflowSettingsManager({
+  orgId,
+  section,
+}: {
+  orgId: string;
+  section: "stages" | "statuses" | "deadlines";
+}) {
   const queryClient = useQueryClient();
   const fetchSettings = useServerFn(getWorkflowSettings);
   const saveSettings = useServerFn(updateWorkflowSettings);
 
-  const { data: config, isLoading } = useQuery({
+  const {
+    data: config,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["workflow-settings", orgId],
     queryFn: () => fetchSettings({ data: { orgId } }),
   });
@@ -289,20 +300,31 @@ export function WorkflowSettingsManager({ orgId }: { orgId: string }) {
     return <ListSkeleton rows={6} />;
   }
 
+  if (isError && !config)
+    return (
+      <div role="alert" className="rounded-xl border bg-card p-4">
+        Could not load workflow settings.{" "}
+        <Button variant="outline" onClick={() => void refetch()}>
+          Retry
+        </Button>
+      </div>
+    );
   return (
-    <div className="space-y-6">
-      {/* Top action header */}
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border/80 bg-card p-5 shadow-xs">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <Sliders className="h-5 w-5 text-primary" />
             <h3 className="font-semibold text-base text-foreground">
-              Lead Statuses, Stage Deadlines & Color Rules
+              {section === "stages"
+                ? "Installation workflows"
+                : section === "statuses"
+                  ? "Lead statuses"
+                  : "Deadlines & alerts"}
             </h3>
           </div>
           <p className="text-xs text-muted-foreground">
-            Customize lead status labels and color codes, configure whole-home installation stage
-            targets, and customize deadline highlight themes.
+            Changes to stages, statuses and deadline rules are saved together.
           </p>
         </div>
 
@@ -313,7 +335,7 @@ export function WorkflowSettingsManager({ orgId }: { orgId: string }) {
             onClick={handleResetToDefaults}
             disabled={saveMutation.isPending}
           >
-            <RefreshCw className="mr-2 h-3.5 w-3.5" /> Reset Defaults
+            <RefreshCw className="mr-2 h-3.5 w-3.5" /> Reset pipeline defaults
           </Button>
           <Button
             size="sm"
@@ -328,7 +350,7 @@ export function WorkflowSettingsManager({ orgId }: { orgId: string }) {
       </div>
 
       {/* 1. Stage Deadline & Highlighting Rules */}
-      <Card>
+      <Card hidden={section !== "deadlines"}>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3 gap-2">
             <CardTitle className="text-base flex items-center gap-2">
@@ -485,7 +507,7 @@ export function WorkflowSettingsManager({ orgId }: { orgId: string }) {
       </Card>
 
       {/* 2. Commercial Lead Statuses & Color Codes */}
-      <Card>
+      <Card hidden={section !== "statuses"}>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-1">
@@ -583,7 +605,7 @@ export function WorkflowSettingsManager({ orgId }: { orgId: string }) {
       </Card>
 
       {/* 3. Whole-Home Installation Stage Durations & Colors */}
-      <Card>
+      <Card hidden={section !== "stages"}>
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
             <Layers className="h-4 w-4 text-primary" />
@@ -848,7 +870,7 @@ export function WorkflowSettingsManager({ orgId }: { orgId: string }) {
       </Card>
 
       {/* 4. Live Visual Highlighting Preview */}
-      <Card>
+      <Card hidden={section === "stages"}>
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
             <Eye className="h-4 w-4 text-primary" />

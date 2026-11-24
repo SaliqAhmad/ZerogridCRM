@@ -6,11 +6,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
+import { seesAllHouseholds } from "@/lib/household-sales";
 import { Pencil, Trash2 } from "lucide-react";
 import {
   createTask,
   deleteTask,
   listLeadTasks,
+  listTaskTargets,
+  listTaskCoowners,
+  setTaskCoowner,
   setTaskDone,
   updateTask,
   type Task,
@@ -21,6 +25,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { useOrgMembers, memberName } from "@/components/app/leads-ui";
@@ -238,7 +243,7 @@ export function TaskRow({
           )}
         </p>
         <p className="text-xs text-muted-foreground">
-          {showLead ? (
+          {showLead && task.lead_id && task.can_open_lead ? (
             <>
               <Link
                 to="/leads/$leadId"
@@ -249,6 +254,7 @@ export function TaskRow({
               </Link>{" "}
             </>
           ) : null}
+          {showLead && !task.can_open_lead && task.lead_name}
           {!task.assignee_ids.length && "Unassigned"}
         </p>
         {task.assignee_ids.length > 0 && (
@@ -307,6 +313,11 @@ function EditTaskDialog({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const { activeOrg, session } = useWorkspace();
+  const canAssign = seesAllHouseholds({
+    role: activeOrg.role,
+    customRoleId: activeOrg.custom_role ?? activeOrg.role,
+  });
   const save = useServerFn(updateTask);
   const remove = useServerFn(deleteTask);
   const [title, setTitle] = useState(task.title);
@@ -320,7 +331,11 @@ function EditTaskDialog({
         data: {
           orgId,
           taskId: task.id,
-          task: { title: title.trim(), due_date: due, assignee_ids: assignee },
+          task: {
+            title: title.trim(),
+            due_date: due,
+            assignee_ids: canAssign ? assignee : [session.userId],
+          },
         },
       }),
     onSuccess: () => {
@@ -363,7 +378,7 @@ function EditTaskDialog({
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (title.trim() && due && assignee.length) saveMutation.mutate();
+            if (title.trim() && due && (assignee.length || !canAssign)) saveMutation.mutate();
           }}
         >
           <div className="space-y-1.5">
@@ -385,10 +400,12 @@ function EditTaskDialog({
                 onChange={(e) => setDue(e.target.value)}
               />
             </div>
-            <div className="space-y-1.5">
-              <Label>Assignees</Label>
-              <TaskAssigneePicker orgId={orgId} ids={assignee} onChange={setAssignee} />
-            </div>
+            {canAssign && (
+              <div className="space-y-1.5">
+                <Label>Assignees</Label>
+                <TaskAssigneePicker orgId={orgId} ids={assignee} onChange={setAssignee} />
+              </div>
+            )}
           </div>
           <DialogFooter className="gap-2 sm:justify-between">
             {confirmDelete ? (
@@ -423,7 +440,10 @@ function EditTaskDialog({
                 <Trash2 className="mr-1.5 h-4 w-4" /> Delete
               </Button>
             )}
-            <Button type="submit" disabled={busy || !title.trim() || !due || !assignee.length}>
+            <Button
+              type="submit"
+              disabled={busy || !title.trim() || !due || (canAssign && !assignee.length)}
+            >
               Save
             </Button>
           </DialogFooter>
@@ -433,33 +453,49 @@ function EditTaskDialog({
   );
 }
 
-export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string }) {
-  const { hasPermission } = useWorkspace();
-  const canEdit = hasPermission("leads.edit");
-  const fetchTasks = useServerFn(listLeadTasks);
+export function CreateTaskForm({
+  orgId,
+  fixedLeadId,
+  onCreated,
+}: {
+  orgId: string;
+  fixedLeadId?: string;
+  onCreated?: () => void;
+}) {
+  const { activeOrg, session } = useWorkspace();
+  const canAssign = seesAllHouseholds({
+    role: activeOrg.role,
+    customRoleId: activeOrg.custom_role ?? activeOrg.role,
+  });
+  const [linked, setLinked] = useState(false);
+  const [search, setSearch] = useState("");
+  const [target, setTarget] = useState<{ id: string; name: string } | null>(null);
+  const fetchTargets = useServerFn(listTaskTargets);
+  const targets = useQuery({
+    queryKey: ["task-targets", orgId, session.userId, activeOrg.custom_role, search.trim()],
+    queryFn: () => fetchTargets({ data: { orgId, search: search.trim() } }),
+    enabled: !fixedLeadId && linked && !target,
+  });
   const add = useServerFn(createTask);
   const queryClient = useQueryClient();
   const [title, setTitle] = useState("");
   const [due, setDue] = useState(todayLocal());
-  const [assignee, setAssignee] = useState<string[]>([]);
-
-  const { data, isPending, isError, refetch } = useQuery({
-    queryKey: ["lead-tasks", orgId, leadId],
-    queryFn: () => fetchTasks({ data: { orgId, leadId } }),
-  });
+  const [assignee, setAssignee] = useState<string[]>([session.userId]);
 
   const mutation = useMutation({
     mutationFn: () =>
       add({
         data: {
           orgId,
-          leadId,
+          leadId: fixedLeadId ?? (linked ? (target?.id ?? null) : null),
           task: { title: title.trim(), due_date: due, assignee_ids: assignee },
         },
       }),
     onSuccess: () => {
       setTitle("");
-      setAssignee([]);
+      setAssignee([session.userId]);
+      toast.success("Task created");
+      onCreated?.();
       queryClient.invalidateQueries({ queryKey: ["tasks", orgId] });
       queryClient.invalidateQueries({ queryKey: ["lead-tasks", orgId] });
       queryClient.invalidateQueries({ queryKey: ["property-assignments", orgId] });
@@ -470,12 +506,203 @@ export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string
     onError: (e: Error) => toast.error(e.message || "Could not add the task"),
   });
 
+  const ready =
+    title.trim() &&
+    due &&
+    assignee.length &&
+    (fixedLeadId || !linked || target) &&
+    !mutation.isPending;
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ready) mutation.mutate();
+      }}
+    >
+      {!fixedLeadId && (
+        <div className="space-y-2">
+          <Label htmlFor="task-attachment">Link to a record</Label>
+          <select
+            id="task-attachment"
+            className="field"
+            value={linked ? "linked" : "standalone"}
+            onChange={(e) => setLinked(e.target.value === "linked")}
+          >
+            <option value="standalone">Standalone task</option>
+            <option value="linked">Lead or installation project</option>
+          </select>
+          {linked &&
+            (target ? (
+              <div className="flex items-center justify-between rounded-md border p-2">
+                <span>{target.name}</span>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setTarget(null)}>
+                  Change record
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <Input
+                  aria-label="Find a lead or project"
+                  placeholder="Find a lead or project by name"
+                  maxLength={100}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                {targets.isError ? (
+                  <Button type="button" variant="outline" onClick={() => void targets.refetch()}>
+                    Retry loading records
+                  </Button>
+                ) : targets.isPending ? (
+                  <p role="status">Loading records…</p>
+                ) : !targets.data.length ? (
+                  <p className="text-sm text-muted-foreground">No matching records.</p>
+                ) : (
+                  <ul
+                    aria-label="Matching records"
+                    className="max-h-36 overflow-y-auto divide-y rounded-md border"
+                  >
+                    {targets.data.map((t) => (
+                      <li key={t.id}>
+                        <button
+                          type="button"
+                          className="block w-full px-3 py-2 text-left text-sm hover:bg-muted"
+                          onClick={() => setTarget(t)}
+                        >
+                          {t.name}
+                          {t.address && (
+                            <small className="block text-muted-foreground">{t.address}</small>
+                          )}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))}
+        </div>
+      )}
+      <label className="grid gap-1 text-sm font-medium">
+        Task title
+        <Input
+          required
+          maxLength={200}
+          placeholder="e.g. Confirm installation date"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+      </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="grid gap-1 text-sm font-medium">
+          Due date
+          <Input required type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+        </label>
+        <div className="grid gap-1">
+          <Label>Assigned to</Label>
+          {canAssign ? (
+            <TaskAssigneePicker orgId={orgId} ids={assignee} onChange={setAssignee} />
+          ) : (
+            <span className="self-center text-sm">Me</span>
+          )}
+        </div>
+      </div>
+      <Button type="submit" disabled={!ready}>
+        {mutation.isPending ? "Creating…" : "Create task"}
+      </Button>
+    </form>
+  );
+}
+
+function TaskCoowners({ orgId, leadId }: { orgId: string; leadId: string }) {
+  const [open, setOpen] = useState(false);
+  const fetch = useServerFn(listTaskCoowners);
+  const update = useServerFn(setTaskCoowner);
+  const client = useQueryClient();
+  const key = ["task-coowners", orgId, leadId];
+  const coowners = useQuery({
+    queryKey: key,
+    queryFn: () => fetch({ data: { orgId, leadId } }),
+    enabled: open,
+  });
+  const members = useOrgMembers(orgId, open);
+  const mutation = useMutation({
+    mutationFn: ({ memberId, enabled }: { memberId: string; enabled: boolean }) =>
+      update({ data: { orgId, leadId, memberId, enabled } }),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: key }),
+        client.invalidateQueries({ queryKey: ["task-targets", orgId] }),
+      ]);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm">
+          Task co-owners
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Task co-owners</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          Selected members can link their own tasks to this record. Changes save immediately.
+        </p>
+        {coowners.isError || members.isError ? (
+          <Button
+            variant="outline"
+            onClick={() => {
+              void coowners.refetch();
+              void members.refetch();
+            }}
+          >
+            Retry loading members
+          </Button>
+        ) : coowners.data?.unavailable ? (
+          <p>Apply migration 0048 to manage task co-owners.</p>
+        ) : !coowners.data || !members.data ? (
+          <p role="status">Loading members…</p>
+        ) : (
+          <div className="max-h-72 overflow-y-auto divide-y">
+            {members.data
+              .filter((m) => m.status === "active")
+              .map((m) => (
+                <label key={m.user_id} className="flex min-h-11 items-center gap-2">
+                  <Checkbox
+                    checked={coowners.data.ids.includes(m.user_id)}
+                    disabled={mutation.isPending}
+                    onCheckedChange={(value) =>
+                      mutation.mutate({ memberId: m.user_id, enabled: value === true })
+                    }
+                  />
+                  {m.full_name || m.email}
+                </label>
+              ))}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string }) {
+  const { hasPermission, isAdmin } = useWorkspace();
+  const canEdit = hasPermission("leads.edit");
+  const fetchTasks = useServerFn(listLeadTasks);
+  const { data, isPending, isError, refetch } = useQuery({
+    queryKey: ["lead-tasks", orgId, leadId],
+    queryFn: () => fetchTasks({ data: { orgId, leadId } }),
+  });
+
   const today = todayLocal();
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
         <CardTitle className="text-base">Tasks</CardTitle>
+        {isAdmin && <TaskCoowners orgId={orgId} leadId={leadId} />}
       </CardHeader>
       <CardContent className="space-y-4">
         {isPending ? (
@@ -493,42 +720,7 @@ export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string
           <p className="text-sm text-muted-foreground">{TASKS_UNAVAILABLE}</p>
         ) : (
           <>
-            {canEdit && (
-              <form
-                className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_12rem_auto]"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (title.trim() && due && assignee.length && !mutation.isPending)
-                    mutation.mutate();
-                }}
-              >
-                <Input
-                  aria-label="Task title"
-                  placeholder="e.g. Call back with quote"
-                  value={title}
-                  maxLength={200}
-                  onChange={(e) => setTitle(e.target.value)}
-                />
-                <Input
-                  type="date"
-                  value={due}
-                  onChange={(e) => setDue(e.target.value)}
-                  aria-label="Due date"
-                />
-                <TaskAssigneePicker orgId={orgId} ids={assignee} onChange={setAssignee} />
-                <Button
-                  type="submit"
-                  disabled={!title.trim() || !due || !assignee.length || mutation.isPending}
-                >
-                  {mutation.isPending ? "Adding…" : "Add task"}
-                </Button>
-              </form>
-            )}
-            {canEdit && (
-              <p className="text-xs text-muted-foreground">
-                Choose at least one assignee to add a task.
-              </p>
-            )}
+            {canEdit && <CreateTaskForm key={leadId} orgId={orgId} fixedLeadId={leadId} />}
             {data && data.tasks.length ? (
               <ul className="divide-y divide-border">
                 {data.tasks.map((t) => (

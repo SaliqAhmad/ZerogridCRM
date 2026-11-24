@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { dashboardDay } from "./dashboard-date";
 import {
   calculateStageDeadline,
   DEFAULT_WORKFLOW_CONFIG,
@@ -13,6 +14,29 @@ import {
 } from "./workflow";
 
 afterEach(() => vi.useRealTimers());
+
+it.each([
+  ["2026-11-23T04:59:59Z", "2026-11-22"],
+  ["2026-11-23T05:00:00Z", "2026-11-23"],
+  ["2026-07-15T03:59:59Z", "2026-07-14"],
+  ["2026-07-15T04:00:00Z", "2026-07-15"],
+])("maps %s to the Boston calendar date", (instant, date) => {
+  expect(dashboardDay(new Date(instant))).toBe(date);
+});
+
+it("classifies dashboard workflow deadlines by calendar day around Boston midnight", () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-23T04:59:59Z"));
+  const input = {
+    installationStage: "assessment_booked",
+    stageStartedAt: "2026-11-20",
+    customDueDate: "2026-11-23",
+  };
+  expect(calculateStageDeadline({ ...input, calendarDay: dashboardDay() }).daysRemaining).toBe(1);
+
+  vi.setSystemTime(new Date("2026-11-23T05:00:00Z"));
+  expect(calculateStageDeadline({ ...input, calendarDay: dashboardDay() }).daysRemaining).toBe(0);
+});
 
 it("requires evidence for crossed checkpoints and separately for final completion", () => {
   const general = stagesForWorkflow(DEFAULT_WORKFLOW_CONFIG, "general_rebates");

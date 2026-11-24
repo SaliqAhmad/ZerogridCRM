@@ -54,22 +54,27 @@ export const searchWorkspace = createServerFn({ method: "GET" })
     const lookupTasks = async (): Promise<WorkspaceSearchResult[]> => {
       const result = await supabase
         .from("lead_tasks")
-        .select("id,title,lead_id,leads!inner(name,deleted_at)")
+        .select("id,title,lead_id,leads(name,deleted_at)")
         .eq("org_id", orgId)
-        .is("leads.deleted_at", null)
         .eq("status", "open")
         .ilike("title", pattern)
         .order("due_date")
         .limit(7);
       if (estimateSchemaUnavailable(result.error)) return [];
       if (result.error) throw new Error("Could not search tasks.");
-      return (result.data ?? []).map((row) => ({
-        kind: "task",
-        id: row.id,
-        title: row.title,
-        leadId: row.lead_id,
-        detail: (row.leads as unknown as { name: string }).name,
-      }));
+      return (result.data ?? [])
+        .filter(
+          (row) => !(row.leads as unknown as { deleted_at: string | null } | null)?.deleted_at,
+        )
+        .map((row) => ({
+          kind: "task",
+          id: row.id,
+          title: row.title,
+          ...(row.lead_id && row.leads ? { leadId: row.lead_id } : {}),
+          detail:
+            (row.leads as unknown as { name: string } | null)?.name ??
+            (row.lead_id ? "Assigned task" : "Standalone task"),
+        }));
     };
     const lookupProposals = async (): Promise<WorkspaceSearchResult[]> => {
       const proposals = await permittedQuotes(

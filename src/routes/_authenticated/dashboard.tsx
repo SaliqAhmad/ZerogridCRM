@@ -6,7 +6,7 @@ import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   getDeadlineBadgeClasses,
   getDeadlineRowClasses,
@@ -35,11 +35,12 @@ import {
   type InstallationStageSummary,
 } from "@/lib/orgs.functions";
 import { countLabel } from "@/lib/count-label";
+import { dashboardDay } from "@/lib/dashboard-date";
 import { formatActivityTime } from "@/lib/lead-activity";
 import { listMyTasks } from "@/lib/tasks.functions";
 import { useWorkspace, ListSkeleton, CircularLoader } from "@/components/app/workspace";
 import { NewLeadDialog, StatusBadge } from "@/components/app/leads-ui";
-import { TaskRow, todayLocal } from "@/components/app/tasks-ui";
+import { TaskRow } from "@/components/app/tasks-ui";
 import { formatCurrency, formatDate } from "@/lib/active-org";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -56,6 +57,21 @@ import {
 
 const validTabs = ["attention", "today", "upcoming", "workflows", "overview"] as const;
 type DashboardTab = (typeof validTabs)[number];
+
+const dashboardTabs = [
+  { value: "attention", label: "Schedule", icon: Calendar },
+  { value: "today", label: "Due today", icon: CheckCircle2 },
+  { value: "upcoming", label: "Upcoming", icon: ArrowUpRight },
+  { value: "workflows", label: "Workflows", icon: Wrench },
+  { value: "overview", label: "Overview", icon: Layers },
+] as const;
+
+const dashboardDate = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  weekday: "long",
+  month: "long",
+  day: "numeric",
+});
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   validateSearch: (search: Record<string, unknown>): { tab?: DashboardTab } => {
@@ -107,7 +123,16 @@ function DashboardPage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const fetchDashboard = useServerFn(getDashboard);
-  const today = todayLocal();
+  const [today, setToday] = useState(dashboardDay);
+  useEffect(() => {
+    const refreshDay = () => setToday(dashboardDay());
+    const timer = window.setInterval(refreshDay, 30_000);
+    window.addEventListener("focus", refreshDay);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshDay);
+    };
+  }, []);
 
   const activeTab: DashboardTab = search["tab"] || "attention";
   const setActiveTab = (tab: DashboardTab) => {
@@ -134,52 +159,55 @@ function DashboardPage() {
     </div>
   ) : isLoading || !data || !operations ? (
     <div className="rounded-xl border border-border/70 bg-card/50 p-8 shadow-xs">
-      <CircularLoader size="lg" message="Loading operations & actionable work queue..." />
+      <CircularLoader size="lg" message="Loading dashboard…" />
     </div>
   ) : null;
 
   return (
-    <div className="mx-auto max-w-[1600px] px-3 pt-3 pb-20 sm:px-5 md:pt-4">
+    <div className="mx-auto max-w-[1600px] px-3 pt-3 pb-20 sm:px-6 sm:pt-5 lg:px-8">
       <Tabs
         value={activeTab}
         onValueChange={(val) => setActiveTab(val as DashboardTab)}
-        className="w-full"
+        className="min-w-0"
       >
-        <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Dashboard</h1>
-          <TabsList
-            aria-label="Dashboard sections"
-            className="grid h-auto w-full grid-cols-3 sm:w-fit sm:grid-cols-5 md:h-auto"
-          >
-            <TabsTrigger className="min-h-10" value="attention">
-              Schedule
-            </TabsTrigger>
-            <TabsTrigger className="min-h-10" value="today">
-              Due today
-            </TabsTrigger>
-            <TabsTrigger className="min-h-10" value="upcoming">
-              Upcoming
-            </TabsTrigger>
-            <TabsTrigger className="min-h-10" value="workflows">
-              Workflows
-            </TabsTrigger>
-            <TabsTrigger className="min-h-10" value="overview">
-              Overview
-            </TabsTrigger>
-          </TabsList>
-          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-            <Button variant="outline" size="sm" asChild>
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+          <div className="space-y-0.5">
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Dashboard</h1>
+            <p className="text-sm text-muted-foreground">
+              <time dateTime={today}>{dashboardDate.format(new Date(today))}</time>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" className="h-9 bg-card" asChild>
               <Link to="/tasks">
-                <ListChecks className="mr-1.5 h-3.5 w-3.5" />
-                Manage Tasks
+                <ListChecks className="size-4" aria-hidden="true" />
+                Manage tasks
               </Link>
             </Button>
             <NewLeadDialog orgId={activeOrg.org_id} />
           </div>
         </header>
-        <TabsContent value="attention" className="mt-3 focus-visible:outline-none">
+        <div className="mb-4 rounded-xl border bg-card p-1 shadow-xs">
+          <TabsList
+            aria-label="Dashboard sections"
+            className="grid h-auto w-full max-w-none grid-cols-6 justify-stretch gap-1 bg-transparent p-0 sm:grid-cols-5 md:h-auto"
+          >
+            {dashboardTabs.map(({ value, label, icon: Icon }) => (
+              <TabsTrigger
+                key={value}
+                value={value}
+                className="col-span-2 min-h-11 min-w-0 gap-2 px-1.5 text-xs hover:bg-muted/60 sm:col-span-1 sm:px-3 sm:text-sm data-[state=active]:bg-brand-soft data-[state=active]:shadow-none max-sm:nth-last-[-n+2]:col-span-3"
+              >
+                <Icon className="hidden size-4 shrink-0 lg:block" aria-hidden="true" />
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
+        <TabsContent value="attention" className="mt-0">
           <DashboardCalendar
             key={`${activeOrg.org_id}:${session.userId}:${activeOrg.custom_role}`}
+            today={today}
             attention={
               <DashboardAttention items={operations?.overdueItems ?? []} status={dashboardStatus} />
             }
@@ -583,7 +611,7 @@ function DashboardPage() {
                       </Card>
 
                       {/* My Tasks Card */}
-                      <MyTasksCard orgId={activeOrg.org_id} />
+                      <MyTasksCard orgId={activeOrg.org_id} today={today} />
                     </div>
                   </div>
                 </TabsContent>
@@ -616,15 +644,17 @@ function DashboardAttention({
 
   return (
     <section
-      className="flex min-h-0 flex-col overflow-hidden border-t"
+      className="flex min-h-0 flex-col overflow-hidden"
       aria-labelledby="dashboard-attention-title"
     >
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-0 px-3 py-1">
+      <div className="flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-2 border-b bg-muted/25 px-4 py-2">
         <div>
           <h2 id="dashboard-attention-title" className="text-sm font-semibold">
             Needs attention
           </h2>
-          {!status && <p className="text-xs text-muted-foreground">{items.length} overdue</p>}
+          {!status && items.length > 0 && (
+            <p className="text-xs font-medium text-destructive">{overdueCount}</p>
+          )}
         </div>
         {!status && items.length > 0 && (
           <Dialog
@@ -710,7 +740,10 @@ function DashboardAttention({
             ))}
           </ul>
         ) : (
-          <p className="px-3 py-4 text-sm text-muted-foreground">Nothing overdue.</p>
+          <p className="flex items-center gap-2 px-4 py-4 text-sm text-muted-foreground">
+            <CheckCircle2 className="size-4 shrink-0 text-positive" aria-hidden="true" />
+            Nothing overdue.
+          </p>
         ))}
     </section>
   );
@@ -827,7 +860,7 @@ function ActionItemRow({
           className={cn("min-h-11", compact && "min-w-11")}
           asChild
         >
-          {item.type === "task" && item.canOpenLead === false ? (
+          {!item.leadId || (item.type === "task" && item.canOpenLead === false) ? (
             <Link
               to="/tasks"
               hash={item.id}
@@ -987,9 +1020,8 @@ function EmptyState({
   );
 }
 
-function MyTasksCard({ orgId }: { orgId: string }) {
+function MyTasksCard({ orgId, today }: { orgId: string; today: string }) {
   const fetchTasks = useServerFn(listMyTasks);
-  const today = todayLocal();
   const { data } = useQuery({
     queryKey: ["tasks", orgId, "mine", today],
     queryFn: () => fetchTasks({ data: { orgId, scope: "mine", today } }),

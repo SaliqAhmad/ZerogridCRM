@@ -22,7 +22,12 @@ import {
   memberPermissions,
   saveOrgAccessConfig,
 } from "@/lib/roles.server";
-import { DEFAULT_ROLES, type PermissionKey, type RoleDefinition } from "@/lib/permissions";
+import {
+  DEFAULT_ROLES,
+  WORKSPACE_DEVELOPER_ROLE_NAME,
+  type PermissionKey,
+  type RoleDefinition,
+} from "@/lib/permissions";
 import { workspaceCoowners } from "@/lib/coownership.server";
 import { isWorkspaceDev } from "@/lib/super-admin.server";
 
@@ -96,7 +101,12 @@ export const listAssignableMembers = createServerFn({ method: "GET" })
         email: profile?.email ?? "",
         avatar_path: profile?.avatar_url ?? null,
         role: role.id,
-        permissions: memberPermissions(config, role, row.user_id),
+        permissions: memberPermissions(
+          config,
+          role,
+          row.user_id,
+          isWorkspaceDev(data.orgId, row.user_id, role.id),
+        ),
         status: "active" as const,
         joined_at: row.joined_at,
       };
@@ -161,15 +171,15 @@ export const listMembers = createServerFn({ method: "GET" })
         DEFAULT_ROLES[0]!;
 
       const joinedAt = (row["joined_at"] as string | null) ?? null;
-      const permissions = memberPermissions(config, roleDef, memberUserId);
       const isDev = Boolean(joinedAt) && isWorkspaceDev(data.orgId, memberUserId, roleDef.id);
+      const permissions = memberPermissions(config, roleDef, memberUserId, isDev);
 
       return {
         id: row["id"] as string,
         user_id: memberUserId,
         role: roleDef.id,
         base_role: roleDef.baseRole,
-        role_name: isDev ? "Dev" : roleDef.name,
+        role_name: isDev ? WORKSPACE_DEVELOPER_ROLE_NAME : roleDef.name,
         role_color: isDev
           ? "bg-sky-500/15 text-sky-800 dark:text-sky-300 border-sky-500/30"
           : roleDef.color,
@@ -353,7 +363,7 @@ export const updateMemberRole = createServerFn({ method: "POST" })
       getUserRoleAndPermissions(supabase, data.orgId, data.memberUserId, true),
     ]);
     if (isWorkspaceDev(data.orgId, data.memberUserId, target.roleId))
-      throw new Error("This Dev role is protected.");
+      throw new Error(`This ${WORKSPACE_DEVELOPER_ROLE_NAME} role is protected.`);
     if (target.baseRole === "admin" && actor.customRoleId !== "super_admin")
       throw new Error("Only a Super Admin can change an Admin’s role.");
     const ownership = await workspaceCoowners(
