@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { ContextualHelp } from "@/components/app/contextual-help";
 import { BulkActions } from "@/components/app/bulk-actions";
 import { createFileRoute } from "@tanstack/react-router";
@@ -261,7 +262,7 @@ Content-Type: application/json
         {isError ? (
           <EmptyState
             title="Could not load API keys"
-            description={error.message}
+            description={userErrorMessage(error, "We couldn’t load the API keys. Try again.")}
             action={
               <Button variant="outline" onClick={() => void refetch()}>
                 Retry

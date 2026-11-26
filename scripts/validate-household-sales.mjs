@@ -244,6 +244,26 @@ assert.equal(
   (await asUser(other, "select id from leads where id=$1", [manualLeadId])).rows.length,
   0,
 );
+const importSql = `insert into leads(id,org_id,created_by,assigned_to,name,email,service_type,status,source)
+  values($1,$2,$3,$4,'CSV Pre-Lead',$5,'hvac','new','pre-lead')`;
+for (const [actor, owner] of [[admin, null], [sales, sales]]) {
+  const importId = crypto.randomUUID();
+  const row = [importId, org, actor, owner, `${actor}@import.example.test`];
+  await assert.rejects(asUser(actor, `${importSql} returning id`, row), { code: "42501" });
+  await asUser(actor, importSql, row);
+  const saved = await asUser(actor, "select is_prelead, status, assigned_to from leads where id=$1", [
+    importId,
+  ]);
+  assert.deepEqual(saved.rows, [{ is_prelead: true, status: "new", assigned_to: owner }]);
+}
+const directImportId = crypto.randomUUID();
+await asUser(admin, importSql.replace("'pre-lead'", "'crm-import'"), [
+  directImportId, org, admin, null, "pipeline-import@example.test",
+]);
+assert.deepEqual(
+  (await asUser(admin, "select is_prelead from leads where id=$1", [directImportId])).rows,
+  [{ is_prelead: false }],
+);
 await db.exec(`reset role;select set_config('request.role','service_role',false)`);
 await db.query(`update organizations set status='suspended' where id=$1`, [org]);
 assert.equal((await asUser(other, "select count(*)::int n from leads")).rows[0].n, 0);

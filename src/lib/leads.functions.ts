@@ -25,7 +25,6 @@ import { loadActivityProfiles, activityActorProfile } from "@/lib/activity-actor
 import {
   LEADS_PAGE_SIZE,
   SERVICE_TYPES,
-  leadInputSchema,
   manualLeadInputSchema,
   leadNoteSchema,
   leadUpdateSchema,
@@ -1015,41 +1014,60 @@ export type CsvPreviewResult = {
   previewRows: CsvPreviewRow[];
 };
 
+const csvImportInput = z.object({
+  orgId: crmUuid(),
+  csv: z
+    .string()
+    .min(1, "Choose a CSV file with at least one lead.")
+    .max(2_000_000, "Choose a CSV file under 2 MB."),
+  defaultSource: z.string().optional(),
+});
+
+async function csvImportOwners(
+  supabase: Parameters<typeof requireOrgMembership>[0],
+  orgId: string,
+  records: { data: Record<string, string> }[],
+) {
+  const owners = new Map<string, string>();
+  if (!records.some(({ data }) => data["owner_email"])) return owners;
+  const { data: members, error: membershipError } = await supabase
+    .from("organization_members")
+    .select("user_id")
+    .eq("org_id", orgId)
+    .not("joined_at", "is", null);
+  if (membershipError) throw new Error("We couldn’t check the lead owners. Try again.");
+  const ids = [...new Set((members ?? []).map((member) => member.user_id))];
+  if (!ids.length) return owners;
+  const { data: profiles, error: profileError } = await supabase
+    .from("profiles")
+    .select("id, email")
+    .in("id", ids);
+  if (profileError) throw new Error("We couldn’t check the lead owners. Try again.");
+  for (const profile of profiles ?? []) {
+    if (profile.email) owners.set(profile.email.toLowerCase(), profile.id);
+  }
+  return owners;
+}
+
 /** Previews and validates CSV rows with duplicate detection before committing. */
 export const previewCsvImport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: unknown) =>
-    z.object({ orgId: crmUuid(), csv: z.string().min(1).max(2_000_000) }).parse(input),
-  )
+  .validator((input: unknown) => csvImportInput.parse(input))
   .handler(async ({ data, context }): Promise<CsvPreviewResult> => {
     const { supabase, userId } = context;
     const importAccess = await requireOrgMembership(supabase, userId, data.orgId, "leads.create");
-    const { parseCsv, csvToRecords, normalizeEmail, normalizePhone, CSV_MAX_ROWS } =
-      await import("@/lib/lead-import");
+    const {
+      readLeadImportCsv,
+      parseLeadImportRow,
+      leadImportIssue,
+      normalizeEmail,
+      normalizePhone,
+    } = await import("@/lib/lead-import");
     const { findDuplicateLead } = await import("@/lib/lead-dedupe");
 
-    const records = csvToRecords(parseCsv(data.csv));
-    if (records.length === 0) throw new Error("The file has no lead rows. Check the header row.");
-    if (records.length > CSV_MAX_ROWS) {
-      throw new Error(
-        `Preview supports up to ${CSV_MAX_ROWS} rows at a time (this file has ${records.length}).`,
-      );
-    }
+    const records = readLeadImportCsv(data.csv);
 
-    const { data: members } = await supabase
-      .from("organization_members")
-      .select("user_id")
-      .eq("org_id", data.orgId);
-    const memberIds = [...new Set((members ?? []).map((m) => m["user_id"] as string))];
-    const { data: memberProfiles } =
-      memberIds.length > 0
-        ? await supabase.from("profiles").select("id, email").in("id", memberIds)
-        : { data: [] };
-
-    const ownerByEmail = new Map<string, string>();
-    for (const p of memberProfiles ?? []) {
-      if (p.email) ownerByEmail.set(p.email.toLowerCase(), p.id);
-    }
+    const ownerByEmail = await csvImportOwners(supabase, data.orgId, records);
 
     const seen = new Set<string>();
     const previewRows: CsvPreviewRow[] = [];
@@ -1057,31 +1075,16 @@ export const previewCsvImport = createServerFn({ method: "POST" })
     let invalidCount = 0;
     let duplicateCount = 0;
 
-    for (const [i, rec] of records.entries()) {
-      const rowNum = i + 2;
-      const parsed = leadInputSchema.safeParse({
-        name: rec["name"] ?? "",
-        email: rec["email"] ?? "",
-        phone: rec["phone"] || undefined,
-        address: rec["address"] || undefined,
-        service_type: (rec["service_type"] || "solar").toLowerCase(),
-        status: (rec["status"] || "new").toLowerCase(),
-        source: rec["source"] || undefined,
-        estimated_value: rec["estimated_value"]
-          ? rec["estimated_value"].replace(/[$,\s]/g, "")
-          : undefined,
-        notes: rec["notes"] || undefined,
-      });
+    for (const { data: rec, rowNumber: rowNum } of records) {
+      const parsed = parseLeadImportRow(rec, data.defaultSource === "pre-lead");
 
       if (!parsed.success) {
-        const issue = parsed.error.issues[0];
-        const error = `${issue?.path.join(".") || "row"}: ${issue?.message ?? "invalid"}`;
         previewRows.push({
           rowNumber: rowNum,
           data: rec,
           isValid: false,
           isDuplicate: false,
-          error,
+          error: leadImportIssue(parsed),
         });
         invalidCount++;
         continue;
@@ -1096,7 +1099,8 @@ export const previewCsvImport = createServerFn({ method: "POST" })
           data: rec,
           isValid: false,
           isDuplicate: false,
-          error: "Only Admins can assign households to another user.",
+          error:
+            "Only admins can import leads for another team member. Use your own email or leave the owner blank.",
         });
         invalidCount++;
         continue;
@@ -1107,7 +1111,7 @@ export const previewCsvImport = createServerFn({ method: "POST" })
           data: rec,
           isValid: false,
           isDuplicate: false,
-          error: `owner_email: ${ownerEmail} is not on this team`,
+          error: "Use the email of an active team member or leave the owner blank.",
         });
         invalidCount++;
         continue;
@@ -1168,94 +1172,59 @@ export const previewCsvImport = createServerFn({ method: "POST" })
 export type ImportResult = {
   imported: number;
   skipped: { row: number; reason: string }[];
+  warnings: { row: number; reason: string }[];
 };
 
 /** Imports up to CSV_MAX_ROWS leads. Invalid and duplicate rows are skipped and reported. */
 export const importLeads = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: unknown) =>
-    z
-      .object({
-        orgId: crmUuid(),
-        csv: z.string().min(1).max(2_000_000),
-        defaultSource: z.string().optional(),
-      })
-      .parse(input),
-  )
+  .validator((input: unknown) => csvImportInput.parse(input))
   .handler(async ({ data, context }): Promise<ImportResult> => {
     const { supabase, userId } = context;
     const importAccess = await requireOrgMembership(supabase, userId, data.orgId, "leads.create");
     const {
-      parseCsv,
-      csvToRecords,
+      readLeadImportCsv,
+      parseLeadImportRow,
+      leadImportIssue,
+      csvImportSource,
       normalizeEmail,
       normalizePhone,
-      normalizeSource,
-      CSV_MAX_ROWS,
     } = await import("@/lib/lead-import");
     const { findDuplicateLead } = await import("@/lib/lead-dedupe");
-    const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
     const admin = getSupabaseAdmin();
 
-    const records = csvToRecords(parseCsv(data.csv));
-    if (records.length === 0) throw new Error("The file has no lead rows. Check the header row.");
-    if (records.length > CSV_MAX_ROWS) {
-      throw new Error(
-        `Import up to ${CSV_MAX_ROWS} rows at a time (this file has ${records.length}).`,
-      );
-    }
+    const records = readLeadImportCsv(data.csv);
 
-    const { data: members } = await supabase
-      .from("organization_members")
-      .select("user_id")
-      .eq("org_id", data.orgId);
-    const memberIds = [...new Set((members ?? []).map((m) => m["user_id"] as string))];
-    const { data: memberProfiles } =
-      memberIds.length > 0
-        ? await supabase.from("profiles").select("id, email").in("id", memberIds)
-        : { data: [] };
-
-    const ownerByEmail = new Map<string, string>();
-    for (const p of memberProfiles ?? []) {
-      if (p.email) ownerByEmail.set(p.email.toLowerCase(), p.id);
-    }
+    const ownerByEmail = await csvImportOwners(supabase, data.orgId, records);
 
     const seen = new Set<string>();
     const skipped: ImportResult["skipped"] = [];
+    const warnings: ImportResult["warnings"] = [];
     let imported = 0;
+    const intakeImport = data.defaultSource === "pre-lead";
 
-    for (const [i, rec] of records.entries()) {
-      const rowNum = i + 2; // header is row 1
-      const parsed = leadInputSchema.safeParse({
-        name: rec["name"] ?? "",
-        email: rec["email"] ?? "",
-        phone: rec["phone"] || undefined,
-        address: rec["address"] || undefined,
-        service_type: (rec["service_type"] || "solar").toLowerCase(),
-        status: (rec["status"] || "new").toLowerCase(),
-        source: rec["source"] || undefined,
-        estimated_value: rec["estimated_value"]
-          ? rec["estimated_value"].replace(/[$,\s]/g, "")
-          : undefined,
-        notes: rec["notes"] || undefined,
-      });
+    for (const { data: rec, rowNumber: rowNum } of records) {
+      const parsed = parseLeadImportRow(rec, intakeImport);
       if (!parsed.success) {
-        const issue = parsed.error.issues[0];
-        skipped.push({
-          row: rowNum,
-          reason: `${issue?.path.join(".") || "row"}: ${issue?.message ?? "invalid"}`,
-        });
+        skipped.push({ row: rowNum, reason: leadImportIssue(parsed) });
         continue;
       }
       const lead = parsed.data;
       const ownerEmail = (rec["owner_email"] ?? "").toLowerCase();
       const ownerId = ownerEmail ? ownerByEmail.get(ownerEmail) : undefined;
       if (importAccess.role !== "admin" && ownerId && ownerId !== userId) {
-        skipped.push({ row: rowNum, reason: "Only Admins can assign households to another user." });
+        skipped.push({
+          row: rowNum,
+          reason:
+            "Only admins can import leads for another team member. Use your own email or leave the owner blank.",
+        });
         continue;
       }
       if (ownerEmail && !ownerId) {
-        skipped.push({ row: rowNum, reason: `owner_email: ${ownerEmail} is not on this team` });
+        skipped.push({
+          row: rowNum,
+          reason: "Use the email of an active team member or leave the owner blank.",
+        });
         continue;
       }
 
@@ -1266,53 +1235,65 @@ export const importLeads = createServerFn({ method: "POST" })
         skipped.push({ row: rowNum, reason: "Duplicate of an earlier row in this file" });
         continue;
       }
-      if (await findDuplicateLead(getSupabaseAdmin(), data.orgId, lead.email, lead.phone)) {
+      if (await findDuplicateLead(admin, data.orgId, lead.email, lead.phone)) {
         skipped.push({ row: rowNum, reason: "A lead with this email or phone already exists" });
+        continue;
+      }
+      const source = csvImportSource(lead.source, data.defaultSource);
+      // Keep the authenticated INSERT policy. A RETURNING clause would also
+      // invoke the read policy before the newly inserted lead is visible to it.
+      const leadId = crypto.randomUUID();
+      const { error } = await supabase.from("leads").insert({
+        id: leadId,
+        org_id: data.orgId,
+        created_by: userId,
+        name: lead.name,
+        email: lead.email ? lead.email : null,
+        phone: lead.phone ?? null,
+        address: lead.address ?? null,
+        service_type: lead.service_type,
+        status: intakeImport ? "new" : lead.status,
+        source,
+        estimated_value: lead.estimated_value ?? null,
+        notes: lead.notes ?? null,
+        assigned_to: ownerId ?? (importAccess.role === "admin" ? null : userId),
+      });
+      if (error) {
+        const reason =
+          error.code === "42501"
+            ? "Your workspace permissions did not allow this row to be saved."
+            : error.message.includes("New records must be assigned to yourself")
+              ? "Choose yourself as the lead owner."
+              : error.code === "23503"
+                ? "The workspace or lead owner is no longer available."
+                : error.code === "23514" && /leads_(check|contact_or_property)/.test(error.message)
+                  ? "Provide at least an email or a phone number."
+                  : "The database could not save this row. Retry the import.";
+        console.warn("CSV lead insert failed", { row: rowNum, code: error.code });
+        skipped.push({ row: rowNum, reason });
         continue;
       }
       keys.forEach((k) => seen.add(k));
 
-      const intakeImport = data.defaultSource === "pre-lead";
-      const source = intakeImport
-        ? "pre-lead"
-        : normalizeSource(lead.source, data.defaultSource ?? "crm-import");
-      const { data: inserted, error } = await supabase
-        .from("leads")
-        .insert({
-          org_id: data.orgId,
-          created_by: userId,
-          name: lead.name,
-          email: lead.email ? lead.email : null,
-          phone: lead.phone ?? null,
-          address: lead.address ?? null,
-          service_type: lead.service_type,
-          status: intakeImport ? "new" : lead.status,
-          source,
-          estimated_value: lead.estimated_value ?? null,
-          notes: lead.notes ?? null,
-          assigned_to: ownerId ?? (importAccess.role === "admin" ? null : userId),
-        })
-        .select("id")
-        .single();
-      if (error || !inserted) {
-        skipped.push({ row: rowNum, reason: "Could not save this row" });
-        continue;
-      }
-
-      const leadId = inserted["id"] as string;
-
       // Handle installation stage if specified
       if (!intakeImport && rec["installation_stage"]) {
         const rawStage = rec["installation_stage"].toLowerCase().replace(/[\s-]+/g, "_");
-        await updateLeadWorkflow({
-          admin,
-          orgId: data.orgId,
-          leadId,
-          leadStatus: lead.status,
-          stageId: rawStage,
-          stageName: rec["installation_stage"],
-          notes: "Imported with stage from CSV",
-        });
+        try {
+          await updateLeadWorkflow({
+            admin,
+            orgId: data.orgId,
+            leadId,
+            leadStatus: lead.status,
+            stageId: rawStage,
+            stageName: rec["installation_stage"],
+            notes: "Imported with stage from CSV",
+          });
+        } catch {
+          warnings.push({
+            row: rowNum,
+            reason: "The lead was saved. Open it to set the installation stage.",
+          });
+        }
       }
 
       await supabase.from("lead_activities").insert({
@@ -1321,10 +1302,13 @@ export const importLeads = createServerFn({ method: "POST" })
         actor_id: userId,
         event_type: "lead_created",
         description: "Lead imported from CSV",
-        metadata: { source: "csv_import" },
+        metadata: {
+          source: "csv_import",
+          ...(lead.source ? { submitted_source: lead.source } : {}),
+        },
       });
       imported++;
     }
 
-    return { imported, skipped };
+    return { imported, skipped, warnings };
   });

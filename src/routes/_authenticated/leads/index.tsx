@@ -23,7 +23,8 @@ import {
 import { cn } from "@/lib/utils";
 import { useWorkspace, PageHeader, EmptyState, ListSkeleton } from "@/components/app/workspace";
 import { NewLeadDialog, StatusBadge, useOrgMembers, memberName } from "@/components/app/leads-ui";
-import { ExportLeadsButton } from "@/components/app/lead-csv";
+import { ExportLeadsButton, ImportLeadsDialog } from "@/components/app/lead-csv";
+import { userErrorMessage } from "@/lib/user-error";
 import { formatCurrency, formatDate } from "@/lib/active-org";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -74,7 +75,7 @@ function LeadsPage() {
   const [owner, setOwner] = useState<string>("all");
   const [sort, setSort] = useState<"priority" | "newest">("priority");
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["leads", activeOrg.org_id, page, search, status, installationStage, owner, sort],
     queryFn: () =>
       fetchLeads({
@@ -133,6 +134,9 @@ function LeadsPage() {
                 ...(owner !== "all" ? { owner } : {}),
               }}
             />
+            {hasPermission("leads.create") && (
+              <ImportLeadsDialog orgId={activeOrg.org_id} buttonLabel="Import Leads" />
+            )}
             <NewLeadDialog orgId={activeOrg.org_id} />
           </div>
         }
@@ -304,10 +308,11 @@ function LeadsPage() {
             ) : error ? (
               <EmptyState
                 title="Could not load leads"
-                description={
-                  error instanceof Error
-                    ? error.message
-                    : "Something went wrong while loading your leads."
+                description={userErrorMessage(error, "We couldn’t load the Leads list. Try again.")}
+                action={
+                  <Button variant="outline" onClick={() => void refetch()}>
+                    Try again
+                  </Button>
                 }
               />
             ) : total === 0 &&

@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -82,7 +83,7 @@ export function BulkActions({
             : families.includes(String(q.queryKey[0])) || String(q.queryKey[0]).startsWith("task"),
       });
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => toast.error(userErrorMessage(e, "We couldn’t complete the bulk action. Try again.")),
   });
   if (!targets.length) return null;
   return (

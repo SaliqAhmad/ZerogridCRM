@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { ContextualHelp } from "@/components/app/contextual-help";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
@@ -184,7 +185,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
       setLostReason("");
       queryClient.invalidateQueries();
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(userErrorMessage(error, "We couldn’t save the lead change. Try again.")),
   });
 
   const noteMutation = useMutation({
@@ -240,7 +241,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
       setStageNotes("");
       queryClient.invalidateQueries();
     },
-    onError: (e: Error) => toast.error(e.message || "Could not update installation stage"),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t update the installation stage. Try again.")),
   });
 
   const onOpenStageDialog = (stageId?: string) => {
@@ -509,7 +510,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                 </div>
                 {repair.error && (
                   <p role="alert" className="text-sm text-destructive">
-                    {repair.error.message}
+                    {userErrorMessage(repair.error, "We couldn’t repair this lead’s workflow. Try again.")}
                   </p>
                 )}
               </CardContent>
@@ -900,7 +901,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
             ))}
             {stageMutation.isError && (
               <p role="alert" className="text-sm text-destructive">
-                {stageMutation.error.message}
+                {userErrorMessage(stageMutation.error, "We couldn’t save the workflow stage. Try again.")}
               </p>
             )}
           </div>

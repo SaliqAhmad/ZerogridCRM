@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { ExplorerFuelFilters, ExplorerPropertyFilters } from "./explorer-fuel-filters";
 import { useExplorerFuel } from "./use-explorer-fuel";
 import { useExplorerCrmFilter } from "./use-explorer-crm-filter";
@@ -381,7 +382,7 @@ export default function PropertyExplorer() {
       setSavedPage(1);
       void client.invalidateQueries({ queryKey: ["property-prospects", orgId] });
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => toast.error(userErrorMessage(e, "We couldn’t update the property. Try again.")),
   });
   const removeMutation = useMutation({
     mutationFn: (id: string) => remove({ data: { orgId, id } }),
@@ -392,7 +393,7 @@ export default function PropertyExplorer() {
       setConfirmRemove(false);
       void client.invalidateQueries({ queryKey: ["property-prospects", orgId] });
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => toast.error(userErrorMessage(e, "We couldn’t update the property. Try again.")),
   });
   const showAreaMatches = localFiltersActive && !crmActive;
   const parcelListPending =
@@ -1047,7 +1048,7 @@ export default function PropertyExplorer() {
   const searchNotice =
     view === "search" && !searching
       ? results.isError
-        ? results.error.message
+        ? userErrorMessage(results.error, "We couldn’t complete the property search. Try again.")
         : results.isSuccess && !results.data.townId && !results.data.collection.features.length
           ? (results.data.notice ?? "No matching properties found.")
           : ""
@@ -1148,7 +1149,7 @@ export default function PropertyExplorer() {
         )}
       {fuel.mutation.isError && (
         <p role="alert" className="text-destructive">
-          {fuel.mutation.error.message}
+          {userErrorMessage(fuel.mutation.error, "We couldn’t check heating fuel. Try again.")}
         </p>
       )}
       {activeFuels.length > 0 && (
@@ -2362,7 +2363,7 @@ function LeadLinker({
       setOpen(false);
       onLinked();
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => toast.error(userErrorMessage(e, "We couldn’t update the property. Try again.")),
   });
   if (!open)
     return (

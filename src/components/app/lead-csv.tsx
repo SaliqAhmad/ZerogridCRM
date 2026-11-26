@@ -22,6 +22,7 @@ import {
 } from "@/lib/leads.functions";
 import { CSV_HEADERS, CSV_MAX_ROWS, toCsv } from "@/lib/lead-import";
 import { countLabel } from "@/lib/count-label";
+import { userErrorMessage } from "@/lib/user-error";
 import type { LeadStatus, ServiceType } from "@/lib/schemas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -99,7 +100,7 @@ export function ImportLeadsDialog({
   orgId: string;
   buttonLabel?: string;
   title?: string;
-  defaultSource?: string;
+  defaultSource?: "crm-import" | "pre-lead";
 }) {
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
@@ -108,23 +109,28 @@ export function ImportLeadsDialog({
   const [preview, setPreview] = useState<CsvPreviewResult | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
   const queryClient = useQueryClient();
+  const intake = defaultSource === "pre-lead";
 
   const previewFn = useServerFn(previewCsvImport);
   const importFn = useServerFn(importLeads);
 
   const previewMutation = useMutation({
     mutationFn: async () => {
-      if (!file) throw new Error("Please choose a CSV file");
-      if (file.size > 2_000_000) throw new Error("File is larger than 2 MB");
+      if (!file) throw new Error("Choose a CSV file to continue.");
+      if (!file.name.toLowerCase().endsWith(".csv"))
+        throw new Error("Choose a .csv file. Export the spreadsheet as CSV first if needed.");
+      if (file.size > 2_000_000)
+        throw new Error("This file is over 2 MB. Split it into smaller CSV files.");
       const text = await file.text();
+      if (!text.trim()) throw new Error("This CSV is empty. Choose a file with at least one lead.");
       setFileText(text);
-      return previewFn({ data: { orgId, csv: text } });
+      return previewFn({ data: { orgId, csv: text, defaultSource } });
     },
     onSuccess: (data) => {
+      importMutation.reset();
       setPreview(data);
       setStep("preview");
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to parse CSV"),
   });
 
   const importMutation = useMutation({
@@ -135,13 +141,23 @@ export function ImportLeadsDialog({
     onSuccess: (r) => {
       setResult(r);
       setStep("complete");
-      queryClient.invalidateQueries();
-      toast.success(`Imported ${r.imported} ${countLabel(r.imported, "lead")}`);
+      if (r.imported > 0) {
+        void queryClient.invalidateQueries();
+        toast.success(`Imported ${r.imported} ${countLabel(r.imported, "lead")}`);
+      }
     },
-    onError: (e: Error) => toast.error(e.message || "Import failed"),
   });
 
+  const busy = previewMutation.isPending || importMutation.isPending;
+  const inlineError = step === "upload" ? previewMutation.error : importMutation.error;
+  const resultIssues = [
+    ...(result?.skipped ?? []).map((issue) => ({ ...issue, outcome: "Skipped" })),
+    ...(result?.warnings ?? []).map((issue) => ({ ...issue, outcome: "Imported with a warning" })),
+  ].sort((a, b) => a.row - b.row);
+
   const resetState = () => {
+    previewMutation.reset();
+    importMutation.reset();
     setFile(null);
     setFileText("");
     setStep("upload");
@@ -153,6 +169,7 @@ export function ImportLeadsDialog({
     <Dialog
       open={open}
       onOpenChange={(o) => {
+        if (busy) return;
         setOpen(o);
         if (!o) resetState();
       }}
@@ -167,15 +184,15 @@ export function ImportLeadsDialog({
           <DialogTitle className="flex items-center gap-2">
             <FileSpreadsheet className="h-5 w-5 text-primary" />
             {step === "upload" && title}
-            {step === "preview" && "Pre-Import Preview & Validation"}
-            {step === "complete" && "Import Finished"}
+            {step === "preview" && "Review CSV import"}
+            {step === "complete" && "Import results"}
           </DialogTitle>
           <DialogDescription>
             {step === "upload" &&
-              `Upload up to ${CSV_MAX_ROWS} rows. Verify columns and check duplicate detection before finalizing.`}
+              `Upload a CSV with up to ${CSV_MAX_ROWS} rows to ${intake ? "Pre-Leads" : "Leads"}.`}
             {step === "preview" &&
-              "Review valid rows, duplicate matches, and any syntax errors before writing to the database."}
-            {step === "complete" && "Leads have been processed into your organization's pipeline."}
+              "Only rows marked Ready will be imported. Review the other rows before continuing."}
+            {step === "complete" && "Review which rows were imported or skipped."}
           </DialogDescription>
         </DialogHeader>
 
@@ -187,11 +204,15 @@ export function ImportLeadsDialog({
                 id="csv-file"
                 type="file"
                 accept=".csv,text/csv"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                disabled={busy}
+                onChange={(e) => {
+                  previewMutation.reset();
+                  setFile(e.target.files?.[0] ?? null);
+                }}
               />
             </div>
             <div className="flex items-center justify-between text-xs text-muted-foreground pt-1">
-              <span>Required: Name and Email or Phone</span>
+              <span>Include a name and an email or phone for each lead.</span>
               <button
                 type="button"
                 className="font-medium text-primary hover:underline inline-flex items-center gap-1"
@@ -206,7 +227,7 @@ export function ImportLeadsDialog({
                         "124 Elmwood Terrace, Austin TX",
                         "solar",
                         "new",
-                        "website",
+                        "referral",
                         "32000",
                         "Requested 12kW solar + battery backup inquiry",
                         "",
@@ -217,7 +238,7 @@ export function ImportLeadsDialog({
                         "elena.r@example.com",
                         "(555) 987-6543",
                         "88 Highland Park, Denver CO",
-                        "heat-pump",
+                        "hvac",
                         "qualified",
                         "referral",
                         "18500",
@@ -232,6 +253,12 @@ export function ImportLeadsDialog({
                 <Download className="h-3.5 w-3.5" /> Download Sample CSV Template
               </button>
             </div>
+            <p className="text-xs text-muted-foreground">
+              {intake
+                ? "Imported rows appear in Incoming inquiries with status New."
+                : "Imported rows appear in Leads. Inquiry sources such as Website are saved as CRM Import to keep them in Leads."}{" "}
+              Columns outside the template and recognized contact fields are ignored.
+            </p>
           </div>
         )}
 
@@ -272,8 +299,8 @@ export function ImportLeadsDialog({
                     <TableHead>Name</TableHead>
                     <TableHead>Contact</TableHead>
                     <TableHead>Service</TableHead>
-                    <TableHead>Stage</TableHead>
-                    <TableHead>Status</TableHead>
+                    {!intake && <TableHead>Stage</TableHead>}
+                    <TableHead>Import check</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -296,15 +323,17 @@ export function ImportLeadsDialog({
                       <TableCell className="capitalize text-xs">
                         {r.data["service_type"] || "solar"}
                       </TableCell>
-                      <TableCell className="capitalize text-xs">
-                        {r.data["installation_stage"] ? (
-                          <Badge variant="outline" className="text-[10px] py-0">
-                            {r.data["installation_stage"].replace(/_/g, " ")}
-                          </Badge>
-                        ) : (
-                          <span className="text-muted-foreground">Not Started</span>
-                        )}
-                      </TableCell>
+                      {!intake && (
+                        <TableCell className="capitalize text-xs">
+                          {r.data["installation_stage"] ? (
+                            <Badge variant="outline" className="text-[10px] py-0">
+                              {r.data["installation_stage"].replace(/_/g, " ")}
+                            </Badge>
+                          ) : (
+                            <span className="text-muted-foreground">Not Started</span>
+                          )}
+                        </TableCell>
+                      )}
                       <TableCell className="text-xs">
                         {r.isValid ? (
                           <Badge
@@ -314,11 +343,11 @@ export function ImportLeadsDialog({
                             Ready
                           </Badge>
                         ) : r.isDuplicate ? (
-                          <span className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                          <span className="block min-w-40 whitespace-normal text-sm text-foreground">
                             {r.error}
                           </span>
                         ) : (
-                          <span className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                          <span className="block min-w-40 whitespace-normal text-sm text-foreground">
                             {r.error}
                           </span>
                         )}
@@ -333,25 +362,63 @@ export function ImportLeadsDialog({
 
         {step === "complete" && result && (
           <div className="space-y-4 py-2">
-            <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-4 text-center">
-              <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-600 dark:text-emerald-400 mb-2" />
-              <h4 className="font-semibold text-lg text-emerald-950 dark:text-emerald-200">
-                Successfully Imported {result.imported} Leads
+            <div
+              className={`rounded-xl border p-4 text-center ${result.imported === 0 ? "border-destructive/30 bg-destructive/5" : resultIssues.length ? "border-border bg-muted" : "border-emerald-500/25 bg-emerald-500/10"}`}
+            >
+              {result.imported === 0 ? (
+                <AlertCircle aria-hidden="true" className="mx-auto mb-2 size-8 text-destructive" />
+              ) : resultIssues.length ? (
+                <AlertTriangle
+                  aria-hidden="true"
+                  className="mx-auto mb-2 size-8 text-muted-foreground"
+                />
+              ) : (
+                <CheckCircle2
+                  aria-hidden="true"
+                  className="mx-auto mb-2 size-8 text-emerald-600 dark:text-emerald-400"
+                />
+              )}
+              <h4 className="text-lg font-semibold">
+                {result.imported === 0
+                  ? "No leads imported"
+                  : `Imported ${result.imported} ${countLabel(result.imported, "lead")}`}
               </h4>
-              <p className="text-xs text-emerald-800 dark:text-emerald-300 mt-1">
+              <p className="mt-1 text-sm text-muted-foreground">
                 {result.skipped.length > 0
-                  ? `${result.skipped.length} rows were skipped due to duplicate detection or validation errors.`
-                  : "All parsed leads were cleanly added to your pipeline."}
+                  ? `${result.skipped.length} ${countLabel(result.skipped.length, "row")} skipped. See the reason for each row below.`
+                  : resultIssues.length
+                    ? "Some imported rows need a follow-up. See the details below."
+                    : "All rows were imported."}
               </p>
             </div>
 
-            {result.skipped.length > 0 && (
+            {resultIssues.length > 0 && (
               <div className="space-y-1.5">
-                <Label className="text-xs text-muted-foreground">Skipped Row Details:</Label>
-                <ul className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-border p-3 text-xs">
-                  {result.skipped.map((s) => (
-                    <li key={s.row} className="flex items-center gap-2">
-                      <span className="font-medium text-foreground">Row {s.row}:</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-sm font-medium">Rows to review</h4>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      download(
+                        "zerogrid-import-report.csv",
+                        toCsv(
+                          ["Row", "Result", "What to check"],
+                          resultIssues.map(({ row, outcome, reason }) => [row, outcome, reason]),
+                        ),
+                      )
+                    }
+                  >
+                    <Download aria-hidden="true" /> Download report
+                  </Button>
+                </div>
+                <ul className="max-h-44 divide-y overflow-y-auto rounded-md border border-border px-3 text-sm">
+                  {resultIssues.map((s) => (
+                    <li key={s.row} className="grid gap-0.5 py-2">
+                      <span className="font-medium text-foreground">
+                        Row {s.row} · {s.outcome}
+                      </span>
                       <span className="text-muted-foreground">{s.reason}</span>
                     </li>
                   ))}
@@ -361,10 +428,25 @@ export function ImportLeadsDialog({
           </div>
         )}
 
+        {step !== "complete" && inlineError && (
+          <p
+            role="alert"
+            className="flex gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm"
+          >
+            <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-destructive" />
+            {userErrorMessage(
+              inlineError,
+              step === "upload"
+                ? "We couldn’t review this CSV. Check the file and try again."
+                : "We couldn’t finish the import. Try again. Any leads already saved will be skipped.",
+            )}
+          </p>
+        )}
+
         <DialogFooter className="flex items-center justify-between sm:justify-between w-full">
           {step === "upload" && (
             <>
-              <Button variant="ghost" onClick={() => setOpen(false)}>
+              <Button variant="ghost" disabled={busy} onClick={() => setOpen(false)}>
                 Cancel
               </Button>
               <Button
@@ -379,11 +461,11 @@ export function ImportLeadsDialog({
 
           {step === "preview" && (
             <>
-              <Button variant="outline" onClick={() => setStep("upload")}>
+              <Button variant="outline" disabled={busy} onClick={() => setStep("upload")}>
                 <ArrowLeft className="mr-2 h-4 w-4" /> Back
               </Button>
               <div className="flex gap-2">
-                <Button variant="ghost" onClick={() => setOpen(false)}>
+                <Button variant="ghost" disabled={busy} onClick={() => setOpen(false)}>
                   Cancel
                 </Button>
                 <Button
@@ -393,7 +475,7 @@ export function ImportLeadsDialog({
                 >
                   {importMutation.isPending
                     ? "Importing Leads…"
-                    : `Confirm Import (${preview?.validCount ?? 0} leads)`}
+                    : `Import ${preview?.validCount ?? 0} ${countLabel(preview?.validCount ?? 0, "lead")}`}
                 </Button>
               </div>
             </>

@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -28,7 +29,7 @@ export function ArchivedLeads({ orgId, preleads = false }: { orgId: string; prel
           <LoadingSpinner /> {preleads ? "Loading deleted inquiries…" : "Loading archived leads…"}
         </p>
       ) : query.isError ? (
-        <p role="alert">{query.error.message}</p>
+        <p role="alert">{userErrorMessage(query.error, "We couldn’t load archived leads. Try again.")}</p>
       ) : (
         <>
           {!query.data.rows.length ? (

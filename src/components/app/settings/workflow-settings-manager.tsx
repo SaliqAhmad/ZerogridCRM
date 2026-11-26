@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ContextualHelp } from "@/components/app/contextual-help";
 import { useServerFn } from "@tanstack/react-start";
@@ -214,7 +215,7 @@ export function WorkflowSettingsManager({
       toast.success("Workflow settings saved");
       queryClient.invalidateQueries();
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to save workflow settings"),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t save the workflow settings. Try again.")),
   });
 
   const handleStageDurationChange = (stageId: string, days: number) => {

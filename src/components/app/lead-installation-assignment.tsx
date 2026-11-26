@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -47,7 +48,7 @@ export function LeadInstallationAssignment({
       toast.success("Installation assignment saved");
     },
     onError: (error) =>
-      toast.error(error instanceof Error ? error.message : "Could not save assignment"),
+      toast.error(userErrorMessage(error, "We couldn’t save the installation assignment. Try again.")),
   });
   if (!workflow.workflow_type) return null;
   return (

@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -66,7 +67,7 @@ export function OwnershipApprovals({
       ]);
     },
     onError: (error) => {
-      toast.error(error.message);
+      toast.error(userErrorMessage(error, "We couldn’t save the ownership change. Try again."));
       void query.refetch();
     },
   });
@@ -87,7 +88,7 @@ export function OwnershipApprovals({
       ) : query.isError ? (
         <div className="space-y-2">
           <p role="alert" className="text-sm text-destructive">
-            {query.error.message}
+            {userErrorMessage(query.error, "We couldn’t load ownership requests. Try again.")}
           </p>
           <Button
             variant="outline"
@@ -188,7 +189,7 @@ export function OwnershipApprovals({
           </AlertDialogHeader>
           {mutation.error && (
             <p role="alert" className="text-sm text-destructive">
-              {mutation.error.message}
+              {userErrorMessage(mutation.error, "We couldn’t resolve the ownership request. Try again.")}
             </p>
           )}
           <AlertDialogFooter>

@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { groupChatMessage } from "@/lib/chat-layout";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import {
@@ -115,7 +116,7 @@ export function ChatWorkspace({
       <div className="p-4 md:p-8">
         <EmptyState
           title="Could not open workspace chat"
-          description={workspace.error.message}
+          description={userErrorMessage(workspace.error, "We couldn’t load workspace chat. Try again.")}
           action={
             <Button variant="outline" onClick={() => void workspace.refetch()}>
               Retry
@@ -199,7 +200,7 @@ export function ChatWorkspace({
             )}
             {creation.error && (
               <p className="text-sm text-destructive" role="alert">
-                {creation.error.message}
+                {userErrorMessage(creation.error, "We couldn’t create the chat. Try again.")}
               </p>
             )}
           </form>
@@ -277,7 +278,7 @@ export function ChatWorkspace({
             )}
             {roomMutation.isError && (
               <p role="alert" className="text-sm text-destructive">
-                {roomMutation.error.message}
+                {userErrorMessage(roomMutation.error, "We couldn’t update the chat. Try again.")}
               </p>
             )}
             <AlertDialogFooter>
@@ -602,7 +603,7 @@ function Conversation({
           </AlertDialogHeader>
           {deletion.error && (
             <p className="text-sm text-destructive" role="alert">
-              {deletion.error.message}
+              {userErrorMessage(deletion.error, "We couldn’t delete the message. Try again.")}
             </p>
           )}
           <AlertDialogFooter>
@@ -992,7 +993,7 @@ function Composer({
       </div>
       {mutation.error && (
         <p className="text-sm text-destructive" role="alert">
-          {mutation.error.message}
+          {userErrorMessage(mutation.error, "We couldn’t save the message. Try again.")}
         </p>
       )}
     </form>

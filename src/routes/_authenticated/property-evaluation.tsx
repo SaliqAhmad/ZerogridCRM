@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { crmUuid } from "@/lib/validation";
 import { useEffect, useRef, useState } from "react";
@@ -172,7 +173,7 @@ function PropertyEvaluationPage() {
         />
       ) : query.isError ? (
         <div role="alert" className="space-y-3 rounded-xl border bg-card p-5">
-          <p>{query.error.message}</p>
+          <p>{userErrorMessage(query.error, "We couldn’t load the property evaluation. Try again.")}</p>
           <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
             Try again
           </Button>
@@ -348,7 +349,7 @@ function ParcelMatch({
       )}
       {matches.isError && (
         <p role="alert" className="text-sm text-destructive">
-          {matches.error.message}
+          {userErrorMessage(matches.error, "We couldn’t find matching leads. Try again.")}
         </p>
       )}
       {matches.isSuccess && candidates.length === 0 && (
@@ -383,7 +384,7 @@ function ParcelMatch({
       )}
       {attach.isError && (
         <p role="alert" className="text-sm text-destructive">
-          {attach.error.message}
+          {userErrorMessage(attach.error, "We couldn’t link this lead. Check your selection and try again.")}
         </p>
       )}
     </div>

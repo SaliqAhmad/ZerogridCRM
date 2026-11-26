@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { ProposalSummary } from "@/components/app/proposal-summary";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -356,7 +357,7 @@ function ProposalsPage() {
           </AlertDialogHeader>
           {deleteMutation.isError && (
             <p role="alert" className="text-sm text-destructive">
-              {deleteMutation.error.message}
+              {userErrorMessage(deleteMutation.error, "We couldn’t remove the proposal. Try again.")}
             </p>
           )}
           <AlertDialogFooter>

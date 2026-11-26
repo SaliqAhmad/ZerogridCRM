@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { ContextualHelp } from "@/components/app/contextual-help";
 import { changeSupportAgent, readSupport } from "@/lib/support.functions";
@@ -122,7 +123,7 @@ function TeamPage() {
       toast.success("Support access updated");
       void queryClient.invalidateQueries({ queryKey: ["support", activeOrg.org_id] });
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(userErrorMessage(error, "We couldn’t update the team settings. Try again.")),
   });
   const canManageRoles = isAdmin || hasPermission("team.manage_roles");
   const canManageMember = (member: Member) =>
@@ -199,7 +200,7 @@ function TeamPage() {
       toast.success("Proposal generation permission updated");
       await queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] });
     },
-    onError: (e: Error) => toast.error(e.message || "Could not update proposal access"),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t update proposal access. Try again.")),
   });
 
   const roleMutation = useMutation({
@@ -210,7 +211,7 @@ function TeamPage() {
       queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] });
       queryClient.invalidateQueries({ queryKey: ["roles", activeOrg.org_id] });
     },
-    onError: (e: Error) => toast.error(e.message || "Could not update role"),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t update role. Try again.")),
   });
 
   const resendMutation = useMutation({
@@ -238,7 +239,7 @@ function TeamPage() {
         emailMessage: result.emailMessage,
       });
     },
-    onError: (e: Error) => toast.error(e.message || "Could not resend invite"),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t resend invite. Try again.")),
   });
 
   const revokeMutation = useMutation({
@@ -259,7 +260,7 @@ function TeamPage() {
       queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] });
       queryClient.invalidateQueries({ queryKey: ["roles", activeOrg.org_id] });
     },
-    onError: (e: Error) => toast.error(e.message || "Could not revoke invite"),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t revoke invite. Try again.")),
   });
 
   const removeMutation = useMutation({
@@ -298,7 +299,7 @@ function TeamPage() {
       }
     },
     onError: (e: Error) => {
-      toast.error(e.message || "Could not remove member");
+      toast.error(userErrorMessage(e, "We couldn’t remove member. Try again."));
       void removalPreview.refetch();
     },
   });
@@ -617,7 +618,7 @@ function TeamPage() {
               ) : removalPreview.isError ? (
                 <div className="space-y-2">
                   <p role="alert" className="text-sm text-destructive">
-                    {removalPreview.error.message}
+                    {userErrorMessage(removalPreview.error, "We couldn’t load the member’s removal details. Try again.")}
                   </p>
                   <Button
                     variant="outline"
@@ -729,7 +730,7 @@ function TeamPage() {
                     )}
                     {removeMutation.error && (
                       <p role="alert" className="text-sm text-destructive">
-                        {removeMutation.error.message}
+                        {userErrorMessage(removeMutation.error, "We couldn’t remove the team member. Try again.")}
                       </p>
                     )}
                   </>
@@ -830,7 +831,7 @@ function InviteDialog({
       queryClient.invalidateQueries({ queryKey: ["roles", orgId] });
       onInviteSuccess(email, result.inviteLink ?? undefined, result.emailSent, result.emailMessage);
     },
-    onError: (e: Error) => toast.error(e.message || "Could not send the invite"),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t send the invite. Try again.")),
   });
 
   return (

@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { useWorkspace } from "./workspace";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { useRef, useState } from "react";
@@ -426,7 +427,7 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
                   role="alert"
                   className="rounded-md border border-destructive/30 p-3 text-sm text-destructive"
                 >
-                  {mutation.error.message || "The lead could not be saved. Try again."}
+                  {userErrorMessage(mutation.error, "We couldn’t save the lead. Check the details and try again.")}
                 </p>
               )}
             </form>

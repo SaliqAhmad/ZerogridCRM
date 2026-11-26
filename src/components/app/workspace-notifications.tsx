@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
@@ -190,7 +191,7 @@ export function WorkspaceNotifications({
         {query.isError && (
           <div className="space-y-2 p-4">
             <p role="alert" className="text-sm">
-              {query.error.message}
+              {userErrorMessage(query.error, "We couldn’t load notifications. Try again.")}
             </p>
             <Button size="sm" variant="outline" onClick={() => void query.refetch()}>
               Retry
@@ -199,7 +200,7 @@ export function WorkspaceNotifications({
         )}
         {read.isError && (
           <p role="alert" className="px-4 pt-2 text-sm text-destructive">
-            {read.error.message}
+            {userErrorMessage(read.error, "We couldn’t mark the notification as read. Try again.")}
           </p>
         )}
         {data?.unavailable && (

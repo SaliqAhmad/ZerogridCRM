@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { PreLeadLoading } from "./prelead-feedback";
 import { BulkActions } from "./bulk-actions";
 import { useWorkspace } from "./workspace";
@@ -80,7 +81,7 @@ export function PropertyEvaluationList({ orgId }: { orgId: string }) {
       )}
       {query.isError && !query.isFetching && (
         <div className="space-y-2" role="alert">
-          <p>{query.error.message}</p>
+          <p>{userErrorMessage(query.error, "We couldn’t load the evaluations. Try again.")}</p>
           <Button size="sm" variant="outline" onClick={() => void query.refetch()}>
             Try again
           </Button>

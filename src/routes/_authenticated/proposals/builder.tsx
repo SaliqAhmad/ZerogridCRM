@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -498,7 +499,7 @@ function ProposalBuilderPage() {
               role="alert"
               className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
             >
-              {saveMutation.error.message}
+              {userErrorMessage(saveMutation.error, "We couldn’t save the proposal. Your edits are still here. Try again.")}
             </p>
           )}
           {printError && (

@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { useRef, useState } from "react";
@@ -140,7 +141,7 @@ export default function HouseholdEstimates({
       onSaved?.(result.householdId);
       toast.success(`Estimate v${result.version} saved`);
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => toast.error(userErrorMessage(e, "We couldn’t save the estimate change. Try again.")),
   });
   const start = (inputs?: EstimateInputs, candidate = "") => {
     const savedInputs = inputs ?? (linkedInquiry ? history.data?.latest.payload.inputs : undefined);
@@ -381,7 +382,7 @@ export default function HouseholdEstimates({
           </div>
           {history.isError && (
             <p role="alert" className="my-3">
-              {history.error.message}
+              {userErrorMessage(history.error, "We couldn’t load the estimate history. Try again.")}
             </p>
           )}
           {history.isFetching && householdId && (
@@ -784,14 +785,14 @@ export default function HouseholdEstimates({
                     </p>
                   )}
                 </details>
-                {target.isError && <p role="alert">{target.error.message}</p>}
+                {target.isError && <p role="alert">{userErrorMessage(target.error, "We couldn’t find the household. Try again.")}</p>}
                 {target.data?.household && (
                   <p>
                     This household already has v{target.data.household.latest_version}. Saving will
                     append a version.
                   </p>
                 )}
-                {generate.isError && <p role="alert">{generate.error.message}</p>}
+                {generate.isError && <p role="alert">{userErrorMessage(generate.error, "We couldn’t generate the estimate. Try again.")}</p>}
                 <label className="flex items-start gap-2">
                   <input type="checkbox" required className="mt-0.5" />I reviewed this
                   household/unit, work scope, costs, labor and incentive evidence. Values are

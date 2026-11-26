@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useWorkspace } from "@/components/app/workspace";
 import { useEffect, useRef, useState } from "react";
@@ -348,7 +349,7 @@ function EditTaskDialog({
       queryClient.invalidateQueries({ queryKey: ["lead", orgId] });
       onClose();
     },
-    onError: (e: Error) => toast.error(e.message || "Could not save the task"),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t save the task. Try again.")),
   });
 
   const deleteMutation = useMutation({
@@ -363,7 +364,7 @@ function EditTaskDialog({
       queryClient.invalidateQueries({ queryKey: ["lead", orgId] });
       onClose();
     },
-    onError: (e: Error) => toast.error(e.message || "Could not delete the task"),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t delete the task. Try again.")),
   });
 
   const busy = saveMutation.isPending || deleteMutation.isPending;
@@ -503,7 +504,7 @@ export function CreateTaskForm({
       queryClient.invalidateQueries({ queryKey: ["dashboard", orgId] });
       queryClient.invalidateQueries({ queryKey: ["lead", orgId] });
     },
-    onError: (e: Error) => toast.error(e.message || "Could not add the task"),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t add the task. Try again.")),
   });
 
   const ready =
@@ -634,7 +635,7 @@ function TaskCoowners({ orgId, leadId }: { orgId: string; leadId: string }) {
         client.invalidateQueries({ queryKey: ["task-targets", orgId] }),
       ]);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t update the task. Try again.")),
   });
   return (
     <Dialog open={open} onOpenChange={setOpen}>

@@ -406,13 +406,13 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             <div className="flex shrink-0 items-center gap-2">
               <WorkspaceSearch key={activeOrg.org_id} orgId={activeOrg.org_id} />
               <WorkspaceNotifications
-                key={`${activeOrg.org_id}:${session.userId}`}
+                key={`notifications:${activeOrg.org_id}:${session.userId}`}
                 orgId={activeOrg.org_id}
                 userId={session.userId}
                 canViewLeads={checkPermission("leads.view")}
               />
               <SupportChat
-                key={`${activeOrg.org_id}:${session.userId}`}
+                key={`support:${activeOrg.org_id}:${session.userId}`}
                 orgId={activeOrg.org_id}
                 userId={session.userId}
                 panelHost={supportPanelHost}

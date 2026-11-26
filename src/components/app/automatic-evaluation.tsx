@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PropertyEstimateSummary } from "./property-estimate-summary";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -264,7 +265,7 @@ export function AutomaticEvaluation({
         </div>
         {generate.isError && (
           <div role="alert" className="space-y-2 rounded-lg border border-destructive p-3">
-            <p>{generate.error.message}</p>
+            <p>{userErrorMessage(generate.error, "We couldn’t generate the evaluation. Try again.")}</p>
             <Button
               size="sm"
               variant="outline"
@@ -291,7 +292,7 @@ export function AutomaticEvaluation({
                 Estimate v{savedVersion} was saved successfully. Its details could not be opened.
               </p>
             )}
-            <p>{history.error.message}</p>
+            <p>{userErrorMessage(history.error, "We couldn’t load the evaluation history. Try again.")}</p>
             <Button size="sm" variant="outline" onClick={() => void history.refetch()}>
               Retry opening saved estimate
             </Button>
@@ -443,7 +444,7 @@ export function AutomaticEvaluation({
             />
             {saveChoice.isError && (
               <p role="alert" className="text-sm text-destructive">
-                {saveChoice.error.message}
+                {userErrorMessage(saveChoice.error, "We couldn’t save the evaluation choice. Try again.")}
               </p>
             )}
             <details className="rounded-lg border p-3">

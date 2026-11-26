@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { PendingLabel, PreLeadLoading } from "./prelead-feedback";
 import { useRefreshSales } from "./use-sales-refresh";
 import { SalesTeamPicker } from "./sales-team-picker";
@@ -87,7 +88,7 @@ export function AssignHouseholds({
         count === 1 ? "Household assigned to Sales." : `${count} households assigned to Sales.`,
       );
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => toast.error(userErrorMessage(e, "We couldn’t save the household change. Try again.")),
   });
   if (!isAdmin) return null;
   return (
@@ -172,7 +173,7 @@ export function AssignHouseholds({
         />
         {mutation.isError && (
           <p role="alert" className="text-sm text-destructive">
-            {mutation.error.message}
+            {userErrorMessage(mutation.error, "We couldn’t assign the households. Check the selections and try again.")}
           </p>
         )}
         {mutation.isPending && (
@@ -431,7 +432,7 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
   if (report.isError)
     return (
       <div className="space-y-3 rounded-xl border bg-card p-4 text-sm">
-        <p role="alert">{report.error.message}</p>
+        <p role="alert">{userErrorMessage(report.error, "We couldn’t load sales performance. Try again.")}</p>
         <Button size="sm" variant="outline" onClick={() => void report.refetch()}>
           Try again
         </Button>
@@ -616,7 +617,7 @@ export function AssignedHouseholds({
         search: { assignment },
       });
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(userErrorMessage(error, "We couldn’t save the household change. Try again.")),
   });
   const { data: members } = useOrgMembers(orgId);
   const query = useQuery({
@@ -645,7 +646,7 @@ export function AssignedHouseholds({
       refresh();
       toast.success("Outreach updated.");
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => toast.error(userErrorMessage(e, "We couldn’t save the household change. Try again.")),
   });
   const contact = useMutation({
     mutationFn: () =>
@@ -654,7 +655,7 @@ export function AssignedHouseholds({
       refresh();
       toast.success("Activity recorded.");
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => toast.error(userErrorMessage(e, "We couldn’t save the household change. Try again.")),
   });
   if (archived)
     return (
@@ -775,7 +776,7 @@ export function AssignedHouseholds({
         <PreLeadLoading title="Loading households…" paused={query.fetchStatus === "paused"} />
       ) : query.isError ? (
         <div className="space-y-3 rounded-xl border bg-card p-4 text-sm">
-          <p role="alert">{query.error.message}</p>
+          <p role="alert">{userErrorMessage(query.error, "We couldn’t load the household list. Try again.")}</p>
           <Button size="sm" variant="outline" onClick={() => void query.refetch()}>
             Try again
           </Button>

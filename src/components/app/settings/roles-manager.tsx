@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { ContextualHelp } from "@/components/app/contextual-help";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -67,7 +68,7 @@ export function RolesManager({ orgId }: { orgId: string }) {
       queryClient.invalidateQueries({ queryKey: ["roles", orgId] });
       queryClient.invalidateQueries({ queryKey: ["members", orgId] });
     },
-    onError: (e: Error) => toast.error(e.message || "Could not delete role"),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t delete the role. Try again.")),
   });
 
   return (
@@ -249,7 +250,7 @@ function CreateRoleDialog({
       setDescription("");
       queryClient.invalidateQueries({ queryKey: ["roles", orgId] });
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to create role"),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t create the role. Try again.")),
   });
 
   function togglePermission(key: PermissionKey) {

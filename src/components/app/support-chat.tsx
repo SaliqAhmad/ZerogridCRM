@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -607,7 +608,7 @@ function SupportInbox({
       )}
       {mutation.isError && (
         <p role="alert" className="shrink-0 px-3 pb-2 text-sm text-destructive">
-          {mutation.error.message}
+          {userErrorMessage(mutation.error, "We couldn’t update the support conversation. Try again.")}
         </p>
       )}
     </div>

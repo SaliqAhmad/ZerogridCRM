@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { PendingLabel, PreLeadLoading } from "@/components/app/prelead-feedback";
 import {
   SalesPerformance,
@@ -429,7 +430,9 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
       queryClient.invalidateQueries();
     },
     onError: (err) => {
-      toast.error(`Could not qualify lead: ${err.message}`);
+      toast.error(
+        userErrorMessage(err, "We couldn’t qualify the inquiry. Review the details and try again."),
+      );
     },
   });
 
@@ -448,7 +451,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
       queryClient.invalidateQueries();
     },
     onError: (err) => {
-      toast.error(`Could not archive inquiry: ${err.message}`);
+      toast.error(userErrorMessage(err, "We couldn’t archive the inquiry. Try again."));
     },
   });
 
@@ -502,12 +505,14 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                 ...(search ? { search } : {}),
               }}
             />
-            <ImportLeadsDialog
-              orgId={activeOrg.org_id}
-              buttonLabel="Import Pre-Leads"
-              title="Import Pre-Leads from CSV"
-              defaultSource="pre-lead"
-            />
+            {hasPermission("leads.create") && (
+              <ImportLeadsDialog
+                orgId={activeOrg.org_id}
+                buttonLabel="Import Pre-Leads"
+                title="Import Pre-Leads from CSV"
+                defaultSource="pre-lead"
+              />
+            )}
           </div>
         </header>
         {initialRecord && (
@@ -981,7 +986,10 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
             )}
             {conversionPreview.error && (
               <p role="alert" className="text-sm text-destructive">
-                {conversionPreview.error.message}
+                {userErrorMessage(
+                  conversionPreview.error,
+                  "We couldn’t load the inquiry details. Close this dialog and try again.",
+                )}
               </p>
             )}
             {/* Qualification Note */}

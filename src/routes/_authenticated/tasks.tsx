@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -96,7 +97,7 @@ function WorkspaceTasks({
         queryKey: ["workspace-notifications", orgId],
       });
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(userErrorMessage(error, "We couldn’t save the task change. Try again.")),
   });
 
   return (

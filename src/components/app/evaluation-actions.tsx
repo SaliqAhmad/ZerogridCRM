@@ -1,3 +1,4 @@
+import { userErrorMessage } from "@/lib/user-error";
 import { formatCurrency } from "@/lib/active-org";
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -216,7 +217,7 @@ export function EvaluationActions({
           </AlertDialogHeader>
           {deletion.error && (
             <p role="alert" className="text-sm text-destructive">
-              {deletion.error.message}
+              {userErrorMessage(deletion.error, "We couldn’t delete the evaluation. Try again.")}
             </p>
           )}
           <AlertDialogFooter>
@@ -394,7 +395,7 @@ export function EvaluationActions({
             )}
             {handoff.error && (
               <p role="alert" className="text-sm text-destructive">
-                {handoff.error.message}
+                {userErrorMessage(handoff.error, "We couldn’t move the evaluation to Leads. Review its details and try again.")}
               </p>
             )}
             <DialogFooter>
