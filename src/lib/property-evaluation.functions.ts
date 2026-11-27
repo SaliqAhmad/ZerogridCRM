@@ -1,3 +1,4 @@
+import { requirePreLeadEstimateGeneration } from "@/lib/prelead-estimates";
 import { crmUuid } from "@/lib/validation";
 import {
   crmReadClient,
@@ -203,6 +204,7 @@ export const openPropertyEvaluation = createServerFn({ method: "POST" })
             unavailable: false,
           };
       }
+      requirePreLeadEstimateGeneration();
       const { data: assignedProperty } = parcel
         ? await context.supabase
             .from("leads")
@@ -276,6 +278,7 @@ export const confirmEvaluationParcel = createServerFn({ method: "POST" })
     org.extend({ id, objectId, key: parcelKey, previousKey: parcelKey.nullable() }).parse(input),
   )
   .handler(async ({ data, context }) => {
+    requirePreLeadEstimateGeneration();
     await requireEstimateAccess(context.supabase, context.userId, data.orgId, true);
     const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     await requireEstimateRecord(context.supabase, context.userId, data.orgId, "intake", data.id);

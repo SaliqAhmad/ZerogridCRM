@@ -1,3 +1,4 @@
+import { preLeadEstimateGenerationEnabled } from "@/lib/prelead-estimates";
 import { userErrorMessage } from "@/lib/user-error";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PropertyEstimateSummary } from "./property-estimate-summary";
@@ -305,7 +306,7 @@ export function AutomaticEvaluation({
               : "You are offline. Estimate generation will resume when your connection returns."}
           </p>
         )}
-        {!canGenerate && !savedId && (
+        {preLeadEstimateGenerationEnabled && !canGenerate && !savedId && (
           <p>This property is waiting for a team member with estimate permission.</p>
         )}
         {latest && ready && (

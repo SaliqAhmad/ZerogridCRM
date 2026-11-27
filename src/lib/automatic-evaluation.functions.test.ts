@@ -1,3 +1,4 @@
+import { requirePreLeadEstimateGeneration } from "@/lib/prelead-estimates";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   generateAutomaticEvaluation,
@@ -10,6 +11,7 @@ import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { getOrgProposalCatalog, getOrgProposalSettings } from "./proposals.server";
 import { buildAutomaticEvaluation } from "./automatic-evaluation";
 
+vi.mock("@/lib/prelead-estimates", () => ({ requirePreLeadEstimateGeneration: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({
   createServerFn: () => {
     let validate = (v: unknown): unknown => v;
@@ -168,6 +170,17 @@ beforeEach(() => {
   } as unknown as ReturnType<typeof buildAutomaticEvaluation>);
   rpc.mockResolvedValue({ data: { household_id: householdId, version: 1 }, error: null });
 });
+it("stops estimate generation before any lookups or writes while it is paused", async () => {
+  const actual =
+    await vi.importActual<typeof import("@/lib/prelead-estimates")>("@/lib/prelead-estimates");
+  vi.mocked(requirePreLeadEstimateGeneration).mockImplementationOnce(
+    actual.requirePreLeadEstimateGeneration,
+  );
+  await expect(call()).rejects.toThrow(actual.preLeadEstimatePausedMessage);
+  expect(buildAutomaticEvaluation).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+});
+
 it("saves only server-stored option prices as a revision of the same household", async () => {
   target = { id: householdId, parcel_key: "parcel", unit_key: "single", latest_version: 2 };
   savedPayload = {

@@ -341,7 +341,7 @@ export function PropertyCardGrid({
                 <AssignHouseholds
                   reviewSelection={selection}
                   primary
-                  label="Assign to Sales"
+                  label="Assign owners"
                   onDone={() => {
                     setSelection([]);
                     setSelecting(false);

@@ -1,3 +1,4 @@
+import { preLeadEstimateGenerationEnabled } from "@/lib/prelead-estimates";
 import { userErrorMessage } from "@/lib/user-error";
 import { PendingLabel, PreLeadLoading } from "@/components/app/prelead-feedback";
 import {
@@ -198,13 +199,13 @@ function PreLeadsPage() {
         <h1 className="text-xl font-semibold tracking-tight">Pre-Leads</h1>
         <p className="mt-1 text-xs text-muted-foreground">
           {view === "properties"
-            ? "Find a property to assign to Sales or prepare an estimate."
+            ? "Find properties and assign them to an owner."
             : view === "inquiries"
-              ? "Review incoming requests, assign a salesperson, or prepare an estimate."
+              ? "Review and assign incoming requests."
               : view === "assigned"
                 ? management
                   ? "Review the households your team is working on."
-                  : "Pick up outreach and estimates for the households assigned to you."
+                  : "Follow up with the households assigned to you."
                 : view === "evaluations"
                   ? "Reopen or manage saved property estimates."
                   : "Review your team’s household outreach."}
@@ -747,13 +748,13 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                         <UserCheck className="size-4" aria-hidden="true" />
                         {lead.assigned_to ? (
                           <>
-                            Sales owner:{" "}
+                            Assigned to:{" "}
                             <strong className="text-foreground">
                               {memberName(members, lead.assigned_to) || "Assigned team member"}
                             </strong>
                           </>
                         ) : (
-                          "No salesperson assigned"
+                          "No owner assigned"
                         )}
                       </p>
 
@@ -815,11 +816,12 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                         <AssignHouseholds
                           leadIds={[lead.id]}
                           address={lead.address || lead.name}
-                          label={lead.assigned_to ? "Change Sales owner" : "Assign to Sales"}
+                          label={lead.assigned_to ? "Change owner" : "Assign owner"}
                           primary={!lead.assigned_to}
                         />
                       )}
-                      {isPending &&
+                      {preLeadEstimateGenerationEnabled &&
+                        isPending &&
                         hasPermission("inbox.qualify") &&
                         hasPermission("proposals.view") &&
                         hasPermission("proposals.create") && (

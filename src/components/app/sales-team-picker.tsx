@@ -6,6 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useOrgMembers } from "./leads-ui";
 import { ProfileAvatar } from "./profile-avatar";
 import { useWorkspace } from "./workspace";
+import { canAssignPreLeadTo } from "@/lib/sales-assignment";
 
 export function SalesTeamPicker({
   owners,
@@ -23,38 +24,41 @@ export function SalesTeamPicker({
   const fieldName = useId();
   const single = singleOwner || count === 1;
   const maxOwners = Math.min(count, 20);
-  const { activeOrg } = useWorkspace();
+  const { activeOrg, session } = useWorkspace();
   const members = useOrgMembers(activeOrg.org_id);
   const eligible =
     members.data?.filter(
       (m) =>
         m.status === "active" &&
         m.joined_at &&
-        !["admin", "super_admin", "manager", "viewer"].includes(m.role) &&
-        m.permissions?.includes("leads.edit"),
+        canAssignPreLeadTo(activeOrg.custom_role, session.userId, m.user_id, {
+          roleId: m.role,
+          baseRole: m.base_role,
+          permissions: m.permissions,
+        }),
     ) ?? [];
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-2">
-      <legend className="text-sm font-medium">{single ? "Salesperson" : "Sales team"}</legend>
+      <legend className="text-sm font-medium">{single ? "Owner" : "Owners"}</legend>
       <p className="text-xs text-muted-foreground">
         {single
           ? count === 1
-            ? "Choose the salesperson who will own this household."
-            : "Choose one salesperson for all selected households."
-          : "Choose one or more salespeople. Households are divided evenly, with one owner each."}
+            ? "Choose who will own this household."
+            : "Choose one owner for all selected households."
+          : "Choose one or more owners. Households are divided evenly, with one owner each."}
       </p>
       <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border p-2">
         {members.isPending || (members.isFetching && members.isError) ? (
           <div className="px-2">
             <PreLeadLoading
               compact
-              title="Loading salespeople…"
+              title="Loading team members…"
               paused={members.fetchStatus === "paused"}
             />
           </div>
         ) : members.isError ? (
           <div className="space-y-2 p-2 text-sm">
-            <p role="alert">Could not load the sales team.</p>
+            <p role="alert">Could not load team members.</p>
             <Button
               size="sm"
               variant="outline"
@@ -66,7 +70,7 @@ export function SalesTeamPicker({
           </div>
         ) : !eligible.length ? (
           <p className="p-2 text-sm text-muted-foreground">
-            No active joined salespeople available.
+            No eligible team members are available.
           </p>
         ) : (
           eligible.map((member) => {
@@ -109,6 +113,8 @@ export function SalesTeamPicker({
                 />
                 <span className="min-w-0 flex-1 truncate text-sm">
                   {member.full_name || member.email}
+                  {member.user_id === session.userId && " (You)"}
+                  {member.role === "admin" && member.user_id !== session.userId && " · Admin"}
                 </span>
                 {!single && selected >= 0 && (
                   <span className="text-xs tabular-nums text-muted-foreground">

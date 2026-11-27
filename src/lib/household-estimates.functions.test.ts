@@ -9,6 +9,7 @@ import { requireEstimateAccess, prepareEstimate } from "./household-estimates.se
 import { requireParcelAccess } from "./parcels.server";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 
+vi.mock("@/lib/prelead-estimates", () => ({ requirePreLeadEstimateGeneration: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({
   createServerFn: () => {
     let validate = (input: unknown): unknown => input;

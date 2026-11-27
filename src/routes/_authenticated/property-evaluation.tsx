@@ -1,3 +1,7 @@
+import {
+  preLeadEstimateGenerationEnabled,
+  preLeadEstimatePausedMessage,
+} from "@/lib/prelead-estimates";
 import { userErrorMessage } from "@/lib/user-error";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { crmUuid } from "@/lib/validation";
@@ -43,7 +47,10 @@ function PropertyEvaluationPage() {
   const { activeOrg, hasPermission } = useWorkspace();
   const orgId = activeOrg.org_id;
   const canView = hasPermission("inbox.view") && hasPermission("proposals.view");
-  const canGenerate = hasPermission("inbox.qualify") && hasPermission("proposals.create");
+  const canGenerate =
+    preLeadEstimateGenerationEnabled &&
+    hasPermission("inbox.qualify") &&
+    hasPermission("proposals.create");
   const open = useServerFn(openPropertyEvaluation);
   const locator = search.intake
     ? { kind: "intake" as const, id: search.intake }
@@ -162,6 +169,11 @@ function PropertyEvaluationPage() {
           />
         )}
       </StickyPageHeader>
+      {canView && !preLeadEstimateGenerationEnabled && (
+        <p role="status" className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+          {preLeadEstimatePausedMessage}
+        </p>
+      )}
       {!canView ? (
         <p>You do not have permission to view property estimates.</p>
       ) : !locator ? (
@@ -211,7 +223,7 @@ function PropertyEvaluationPage() {
                   aria-label="Heating estimate"
                 >
                   {parcelMatch}
-                  {!canGenerate && (
+                  {!canGenerate && preLeadEstimateGenerationEnabled && (
                     <p className="text-sm text-muted-foreground">
                       This estimate is waiting for a confirmed parcel.
                     </p>

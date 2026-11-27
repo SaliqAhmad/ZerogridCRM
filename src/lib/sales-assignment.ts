@@ -4,10 +4,29 @@ export type SalesAssignmentTarget = {
   property?: { key: string; unit: string; address: string; snapshot: unknown };
 };
 
+export function canAssignPreLeadTo(
+  actorRole: string | undefined,
+  actorId: string,
+  ownerId: string,
+  owner: {
+    roleId: string;
+    baseRole?: "admin" | "sales" | undefined;
+    permissions?: readonly string[] | undefined;
+  },
+) {
+  if (owner.roleId === "admin" || owner.roleId === "super_admin")
+    return actorRole === "super_admin" && (owner.roleId === "admin" || ownerId === actorId);
+  return (
+    owner.baseRole === "sales" &&
+    !["manager", "viewer"].includes(owner.roleId) &&
+    Boolean(owner.permissions?.includes("leads.edit"))
+  );
+}
+
 /** Stable, even distribution; a household always has one accountable owner. */
 export function salesAssignmentPlan(targets: SalesAssignmentTarget[], owners: string[]) {
   const team = [...new Set(owners)];
-  if (!team.length || team.length > 20) throw new Error("Choose 1–20 salespeople.");
+  if (!team.length || team.length > 20) throw new Error("Choose 1–20 owners.");
   const unique = new Map<string, SalesAssignmentTarget>();
   for (const target of targets) {
     const identity = target.leadId

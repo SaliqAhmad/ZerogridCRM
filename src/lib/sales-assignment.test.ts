@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { salesAssignmentPlan, type SalesAssignmentTarget } from "./sales-assignment";
+import {
+  canAssignPreLeadTo,
+  salesAssignmentPlan,
+  type SalesAssignmentTarget,
+} from "./sales-assignment";
 
 describe("single owner team distribution", () => {
   const rows = Array.from({ length: 11 }, (_, i) => ({
@@ -35,5 +39,39 @@ describe("single owner team distribution", () => {
         ["a"],
       ),
     ).toThrow();
+  });
+});
+
+describe("pre-lead assignment eligibility", () => {
+  it.each([
+    ["super_admin", "actor", "super_admin", true],
+    ["super_admin", "other", "super_admin", false],
+    ["super_admin", "other", "admin", true],
+    ["admin", "other", "admin", false],
+    ["admin", "other", "super_admin", false],
+    ["super_admin", "other", "sales", true],
+    ["admin", "other", "sales", true],
+    ["super_admin", "other", "manager", false],
+    ["super_admin", "other", "viewer", false],
+  ])(
+    "%s assigning to %s with the %s role is allowed = %s",
+    (actorRole, ownerId, roleId, allowed) => {
+      expect(
+        canAssignPreLeadTo(actorRole, "actor", ownerId, {
+          roleId,
+          baseRole: "sales",
+          permissions: ["leads.edit"],
+        }),
+      ).toBe(allowed);
+    },
+  );
+  it("requires Sales owners to have lead editing access", () => {
+    expect(
+      canAssignPreLeadTo("super_admin", "actor", "other", {
+        roleId: "sales",
+        baseRole: "sales",
+        permissions: [],
+      }),
+    ).toBe(false);
   });
 });

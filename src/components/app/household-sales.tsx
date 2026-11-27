@@ -1,3 +1,4 @@
+import { preLeadEstimateGenerationEnabled } from "@/lib/prelead-estimates";
 import { userErrorMessage } from "@/lib/user-error";
 import { PendingLabel, PreLeadLoading } from "./prelead-feedback";
 import { useRefreshSales } from "./use-sales-refresh";
@@ -84,11 +85,10 @@ export function AssignHouseholds({
       refresh();
       setOpen(false);
       onDone?.();
-      toast.success(
-        count === 1 ? "Household assigned to Sales." : `${count} households assigned to Sales.`,
-      );
+      toast.success(count === 1 ? "Household assigned." : `${count} households assigned.`);
     },
-    onError: (e) => toast.error(userErrorMessage(e, "We couldn’t save the household change. Try again.")),
+    onError: (e) =>
+      toast.error(userErrorMessage(e, "We couldn’t save the household change. Try again.")),
   });
   if (!isAdmin) return null;
   return (
@@ -112,7 +112,7 @@ export function AssignHouseholds({
           className="min-h-11"
         >
           <UserRoundPlus className="size-4" aria-hidden="true" />
-          {label ?? (count > 1 ? `Assign ${count} households` : "Assign to Sales")}
+          {label ?? (count > 1 ? `Assign ${count} households` : "Assign owner")}
         </Button>
       </DialogTrigger>
       <DialogContent
@@ -124,17 +124,17 @@ export function AssignHouseholds({
       >
         <DialogHeader>
           <DialogTitle ref={reviewHeading} tabIndex={-1}>
-            {count === 1 ? "Assign household to Sales" : "Assign households to Sales"}
+            {count === 1 ? "Assign household" : "Assign households"}
           </DialogTitle>
           <DialogDescription>
             {address && (
               <span className="mb-1 block break-words font-medium text-foreground">{address}</span>
             )}
             {count === 1
-              ? "The salesperson will find this record in My households."
+              ? "The owner will find this record in My households."
               : reviewSelection
-                ? `Review the ${count} selected households and choose their salesperson.`
-                : `${count} households will appear in the selected salespeople’s My households views.`}
+                ? `Review the ${count} selected households and choose their owners.`
+                : `${count} households will appear in the selected owners’ My households views.`}
           </DialogDescription>
         </DialogHeader>
         {reviewSelection && (
@@ -173,12 +173,15 @@ export function AssignHouseholds({
         />
         {mutation.isError && (
           <p role="alert" className="text-sm text-destructive">
-            {userErrorMessage(mutation.error, "We couldn’t assign the households. Check the selections and try again.")}
+            {userErrorMessage(
+              mutation.error,
+              "We couldn’t assign the households. Check the selections and try again.",
+            )}
           </p>
         )}
         {mutation.isPending && (
           <p role="status" className="text-sm text-muted-foreground">
-            {mutation.isPaused ? "Waiting for a connection…" : "Saving the Sales assignment…"}
+            {mutation.isPaused ? "Waiting for a connection…" : "Saving the assignment…"}
           </p>
         )}
         <DialogFooter>
@@ -236,6 +239,7 @@ export function AssignExplorerHousehold({
   };
   const ready = !multifamily || Boolean(unitLabel);
   const canEstimate =
+    preLeadEstimateGenerationEnabled &&
     hasPermission("inbox.qualify") &&
     hasPermission("proposals.view") &&
     hasPermission("proposals.create");
@@ -260,12 +264,12 @@ export function AssignExplorerHousehold({
           {assignments.isPending || (assignments.isFetching && assignments.isError) ? (
             <PreLeadLoading
               compact
-              title="Checking Sales assignment…"
+              title="Checking assignment…"
               paused={assignments.fetchStatus === "paused"}
             />
           ) : assignments.isError ? (
             <p>
-              Could not check the Sales assignment.{" "}
+              Could not check the assignment.{" "}
               <button
                 type="button"
                 className="min-h-8 underline"
@@ -293,13 +297,13 @@ export function AssignExplorerHousehold({
                 </p>
               ))
           ) : (
-            <p>No salesperson assigned</p>
+            <p>No owner assigned</p>
           )}
         </div>
       </div>
       {isAdmin && multifamily && (
         <label className="block text-xs font-medium">
-          Unit for Sales assignment
+          Unit for assignment
           <input
             className="field mt-1"
             value={unit}
@@ -314,15 +318,15 @@ export function AssignExplorerHousehold({
       )}
       {hasOwner && canEstimate && (
         <p className="text-xs text-muted-foreground">
-          The salesperson can find this household in My households. You can also prepare its
-          estimate here.
+          The owner can find this household in My households. You can also prepare its estimate
+          here.
         </p>
       )}
       <div className="flex flex-wrap gap-2">
         <AssignHouseholds
           properties={ready ? [selection] : []}
           address={property.address}
-          label={hasOwner ? "Change Sales owner" : "Assign to Sales"}
+          label={hasOwner ? "Change owner" : "Assign owner"}
           primary={isAdmin && !hasOwner && !assignments.isPending}
         />
         {canEstimate && (
@@ -675,7 +679,7 @@ export function AssignedHouseholds({
           </h2>
           <p className="text-sm text-muted-foreground">
             {broad
-              ? "Review ownership, outreach, and estimates across your team."
+              ? "Review ownership and outreach across your team."
               : "Open an assigned household to record outreach or work on its estimate."}
           </p>
         </div>
@@ -753,7 +757,7 @@ export function AssignedHouseholds({
         {broad && (
           <select
             className="field w-full sm:max-w-xs"
-            aria-label="Assigned salesperson"
+            aria-label="Assigned owner"
             value={owner}
             onChange={(e) => {
               setOwner(e.target.value);
@@ -853,6 +857,7 @@ export function AssignedHouseholds({
                       size="sm"
                       className="col-span-2 whitespace-normal max-md:min-h-11 md:col-auto"
                       variant={
+                        preLeadEstimateGenerationEnabled &&
                         hasPermission("proposals.view") &&
                         row.is_prelead &&
                         hasPermission("proposals.create")
@@ -883,22 +888,26 @@ export function AssignedHouseholds({
                       Details & history
                     </Link>
                   </Button>
-                  {row.is_prelead && hasPermission("proposals.view") && (
-                    <Button
-                      size="sm"
-                      variant={hasPermission("proposals.create") ? "default" : "outline"}
-                      className="whitespace-normal max-md:min-h-11"
-                      asChild
-                    >
-                      <Link
-                        to="/property-evaluation"
-                        search={{ inquiry: row.id, from: "assigned" }}
+                  {preLeadEstimateGenerationEnabled &&
+                    row.is_prelead &&
+                    hasPermission("proposals.view") && (
+                      <Button
+                        size="sm"
+                        variant={hasPermission("proposals.create") ? "default" : "outline"}
+                        className="whitespace-normal max-md:min-h-11"
+                        asChild
                       >
-                        <Calculator className="size-4" aria-hidden="true" />
-                        {hasPermission("proposals.create") ? "Estimate property" : "Open estimate"}
-                      </Link>
-                    </Button>
-                  )}
+                        <Link
+                          to="/property-evaluation"
+                          search={{ inquiry: row.id, from: "assigned" }}
+                        >
+                          <Calculator className="size-4" aria-hidden="true" />
+                          {hasPermission("proposals.create")
+                            ? "Estimate property"
+                            : "Open estimate"}
+                        </Link>
+                      </Button>
+                    )}
                 </div>
               </article>
             ))}

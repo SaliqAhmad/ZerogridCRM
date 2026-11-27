@@ -58,6 +58,7 @@ export type AssignableMember = Pick<
   | "email"
   | "avatar_path"
   | "role"
+  | "base_role"
   | "permissions"
   | "status"
   | "joined_at"
@@ -101,6 +102,7 @@ export const listAssignableMembers = createServerFn({ method: "GET" })
         email: profile?.email ?? "",
         avatar_path: profile?.avatar_url ?? null,
         role: role.id,
+        base_role: role.baseRole,
         permissions: memberPermissions(
           config,
           role,

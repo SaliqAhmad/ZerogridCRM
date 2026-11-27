@@ -1,3 +1,4 @@
+import { requirePreLeadEstimateGeneration } from "@/lib/prelead-estimates";
 import { crmUuid } from "@/lib/validation";
 import {
   crmReadClient,
@@ -220,6 +221,7 @@ export const generateHouseholdEstimate = createServerFn({ method: "POST" })
       .parse(input),
   )
   .handler(async ({ data, context }) => {
+    requirePreLeadEstimateGeneration();
     await requireEstimateAccess(context.supabase, context.userId, data.orgId, true);
     const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     const admin = getSupabaseAdmin();

@@ -6,7 +6,7 @@ import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { requireOrgMembership } from "./org.server";
 import { crmReadClient, requireLeadRecord } from "./record-access.server";
 import { OUTREACH_STATUSES, seesAllHouseholds } from "./household-sales";
-import { salesAssignmentPlan } from "./sales-assignment";
+import { canAssignPreLeadTo, salesAssignmentPlan } from "./sales-assignment";
 import { loadStreetAssignment } from "./street-assignment.server";
 import { fetchParcelsByKeys, fetchParcelsByObjectIds } from "./parcels.server";
 import { geometrySchema, type ParcelFeature } from "./parcels";
@@ -17,6 +17,21 @@ import { matchesParcelCrmFilter, PARCEL_CRM_STAGES } from "./parcel-crm-filter";
 import { assignmentNavigationSchema, prioritizeDueFollowups } from "./assignment-navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 const org = z.object({ orgId: crmUuid() });
+
+async function requireAssignmentOwners(
+  supabase: SupabaseClient,
+  orgId: string,
+  actorId: string,
+  owners: string[],
+) {
+  const actor = await requireOrgMembership(supabase, actorId, orgId, "admin");
+  if (!owners.length) throw new Error("Choose an owner.");
+  for (const id of new Set(owners)) {
+    const owner = await getUserRoleAndPermissions(supabase, orgId, id, true);
+    if (!canAssignPreLeadTo(actor.customRoleId, actorId, id, owner))
+      throw new Error("Choose an eligible active team member.");
+  }
+}
 
 const householdFollowupDay = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/New_York",
@@ -168,18 +183,8 @@ export const assignSalesHouseholds = createServerFn({ method: "POST" })
       .parse(raw),
   )
   .handler(async ({ data, context }) => {
-    await requireOrgMembership(context.supabase, context.userId, data.orgId, "admin");
     const owners = [...new Set(data.owners ?? (data.owner ? [data.owner] : []))];
-    if (!owners.length) throw new Error("Choose a salesperson.");
-    for (const ownerId of owners) {
-      const owner = await getUserRoleAndPermissions(context.supabase, data.orgId, ownerId, true);
-      if (
-        owner.baseRole !== "sales" ||
-        ["manager", "viewer"].includes(owner.roleId) ||
-        !owner.permissions.includes("leads.edit")
-      )
-        throw new Error("Choose an active joined salesperson.");
-    }
+    await requireAssignmentOwners(context.supabase, data.orgId, context.userId, owners);
     const properties = [];
     const sources = await fetchParcelsByObjectIds(data.properties.map(({ objectId }) => objectId));
     for (const item of data.properties) {
@@ -221,6 +226,10 @@ export const assignSalesHouseholds = createServerFn({ method: "POST" })
             p_properties: properties,
           });
     if (error) {
+      if (error.message.includes("Choose a joined salesperson"))
+        throw new Error("Apply migration 0051 to enable assignment to admins or to yourself.");
+      if (error.message.includes("Only pre-leads can be assigned to an administrator"))
+        throw new Error(error.message);
       if (error.code === "23514" && error.message.includes("leads_contact_or_property"))
         throw new Error(
           "Apply migration 0028 in Supabase to fix Property Explorer household assignment. No assignment was saved.",
@@ -640,16 +649,7 @@ export const assignStreetHouseholds = createServerFn({ method: "POST" })
       .parse(raw),
   )
   .handler(async ({ data, context }) => {
-    await requireOrgMembership(context.supabase, context.userId, data.orgId, "admin");
-    for (const id of new Set(data.owners)) {
-      const owner = await getUserRoleAndPermissions(context.supabase, data.orgId, id, true);
-      if (
-        owner.baseRole !== "sales" ||
-        ["manager", "viewer"].includes(owner.roleId) ||
-        !owner.permissions.includes("leads.edit")
-      )
-        throw new Error("Choose active joined salespeople.");
-    }
+    await requireAssignmentOwners(context.supabase, data.orgId, context.userId, data.owners);
     const preview = await loadStreetAssignment(data.orgId, data);
     if (preview.fingerprint !== data.fingerprint)
       throw new Error(
@@ -669,6 +669,10 @@ export const assignStreetHouseholds = createServerFn({ method: "POST" })
         ),
       })),
     });
+    if (error?.message.includes("Choose a joined salesperson"))
+      throw new Error("Apply migration 0051 to enable assignment to admins or to yourself.");
+    if (error?.message.includes("Only pre-leads can be assigned to an administrator"))
+      throw new Error(error.message);
     if (error)
       throw new Error(
         error.code === "PGRST202"

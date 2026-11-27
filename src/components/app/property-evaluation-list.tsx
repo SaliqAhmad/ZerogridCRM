@@ -1,3 +1,7 @@
+import {
+  preLeadEstimateGenerationEnabled,
+  preLeadEstimatePausedMessage,
+} from "@/lib/prelead-estimates";
 import { userErrorMessage } from "@/lib/user-error";
 import { PreLeadLoading } from "./prelead-feedback";
 import { BulkActions } from "./bulk-actions";
@@ -58,6 +62,11 @@ export function PropertyEvaluationList({ orgId }: { orgId: string }) {
           </Button>
         </div>
       </div>
+      {!preLeadEstimateGenerationEnabled && (
+        <p role="status" className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+          {preLeadEstimatePausedMessage} Saved estimates are available to view.
+        </p>
+      )}
       <BulkActions
         orgId={orgId}
         targets={rows
@@ -103,12 +112,12 @@ export function PropertyEvaluationList({ orgId }: { orgId: string }) {
                 ? "No archived estimates"
                 : "No active estimates"}
           </p>
-          {!archived && page === 1 && (
+          {preLeadEstimateGenerationEnabled && !archived && page === 1 && (
             <p className="mt-1 text-sm text-muted-foreground">
               Start an estimate from a property or an incoming inquiry.
             </p>
           )}
-          {!archived && page === 1 && (
+          {preLeadEstimateGenerationEnabled && !archived && page === 1 && (
             <Button size="sm" variant="outline" asChild className="mt-4">
               <Link to="/inbox" search={{ view: "properties" }}>
                 Open Property Explorer
