@@ -1,0 +1,112 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { useState } from "react";
+
+import { listMyTasks, type Task } from "@/lib/tasks.functions";
+import { countLabel } from "@/lib/count-label";
+import { useWorkspace, PageHeader, EmptyState, ListSkeleton } from "@/components/app/workspace";
+import { TaskRow, TASKS_UNAVAILABLE, todayLocal } from "@/components/app/tasks-ui";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+export const Route = createFileRoute("/_authenticated/tasks")({
+  head: () => ({
+    meta: [
+      { title: "Tasks — Servn CRM" },
+      { name: "description", content: "Follow-ups due today, overdue and coming up." },
+      { property: "og:title", content: "Tasks — Servn CRM" },
+      { property: "og:description", content: "Follow-ups due today, overdue and coming up." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex" },
+    ],
+  }),
+  component: TasksPage,
+});
+
+function TasksPage() {
+  const { activeOrg } = useWorkspace();
+  const [scope, setScope] = useState<"mine" | "team">("mine");
+  const fetchTasks = useServerFn(listMyTasks);
+  const today = todayLocal();
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["tasks", activeOrg.org_id, scope, today],
+    queryFn: () => fetchTasks({ data: { orgId: activeOrg.org_id, scope, today } }),
+    staleTime: 60_000,
+    placeholderData: (prev) => prev,
+  });
+
+  return (
+    <>
+      <PageHeader
+        title="Tasks"
+        description="Open follow-ups on your leads."
+        action={
+          <Tabs value={scope} onValueChange={(v) => setScope(v as "mine" | "team")}>
+            <TabsList>
+              <TabsTrigger value="mine">My tasks</TabsTrigger>
+              <TabsTrigger value="team">Whole team</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        }
+      />
+      <div className="space-y-6 p-8">
+        {isLoading && !data ? (
+          <ListSkeleton message="Loading task queue..." />
+        ) : error ? (
+          <EmptyState title="Could not load tasks" description="Try refreshing the page." />
+        ) : data?.unavailable ? (
+          <EmptyState title="Tasks aren't set up yet" description={TASKS_UNAVAILABLE} />
+        ) : data && data.overdue.length + data.today.length + data.upcoming.length === 0 ? (
+          <EmptyState
+            title="Nothing to do"
+            description="Add tasks from a lead's page to see them here."
+          />
+        ) : data ? (
+          <div className="grid gap-6 lg:grid-cols-3">
+            <TaskGroup title="Overdue" tasks={data.overdue} orgId={activeOrg.org_id} overdue />
+            <TaskGroup title="Today" tasks={data.today} orgId={activeOrg.org_id} />
+            <TaskGroup title="Upcoming" tasks={data.upcoming} orgId={activeOrg.org_id} />
+          </div>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+function TaskGroup({
+  title,
+  tasks,
+  orgId,
+  overdue,
+}: {
+  title: string;
+  tasks: Task[];
+  orgId: string;
+  overdue?: boolean;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">
+          {title}{" "}
+          <span className="ml-1 text-sm font-normal text-muted-foreground">
+            {tasks.length} {countLabel(tasks.length, "task")}
+          </span>
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {tasks.length ? (
+          <ul className="divide-y divide-border">
+            {tasks.map((t) => (
+              <TaskRow key={t.id} task={t} orgId={orgId} overdue={overdue ?? false} />
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">None.</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

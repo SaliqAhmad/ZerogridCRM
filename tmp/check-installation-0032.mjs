@@ -1,0 +1,23 @@
+import {PGlite} from "./household-sql-check/node_modules/@electric-sql/pglite/dist/index.js";
+import {readFileSync} from "node:fs";
+import assert from "node:assert/strict";
+const db = new PGlite();
+await db.exec(`
+create role anon; create role authenticated; create role service_role;
+create table organizations(id uuid primary key, status text, theme jsonb);
+create table leads(id uuid primary key, org_id uuid, deleted_at timestamptz, is_prelead bool, status text, lost_reason text);
+insert into organizations values('00000000-0000-0000-0000-000000000001','active','{}');
+insert into leads values('00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000001',null,false,'lost',null);
+`);
+const original = readFileSync("db/migrations/0025_lead_handoff_and_workflow_saves.sql","utf8");
+await db.exec(original.slice(original.indexOf("create or replace function public.patch_workspace_workflow"), original.indexOf("-- Proposal saves")));
+await db.exec(readFileSync("db/migrations/0032_complete_installation.sql","utf8"));
+const finish = "select complete_workspace_installation('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002',null,'{\"completed_at\":\"confirmed\"}','null')";
+await assert.rejects(db.exec(finish), /Lead unavailable/);
+assert.deepEqual((await db.query("select theme from organizations")).rows[0].theme,{});
+await db.exec("update leads set status='quoted'");
+await db.exec(finish);
+assert.equal((await db.query("select status from leads")).rows[0].status,"won");
+assert.equal((await db.query("select theme from organizations")).rows[0].theme.lead_workflows["00000000-0000-0000-0000-000000000002"].completed_at,"confirmed");
+await db.close();
+console.log("PASS migration 0032 commits completion and Won atomically, and rolls back on ineligible leads.");

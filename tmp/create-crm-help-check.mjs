@@ -1,0 +1,24 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+let source = readFileSync('tmp/mobile-qa/team-help-check.mjs', 'utf8');
+source = source.replace('createRoot(document.getElementById', "import{ExplorerFuelFilters}from'@/components/app/explorer-fuel-filters';import{IncomeQualification}from'@/components/app/income-qualification';\ncreateRoot(document.getElementById");
+source = source.replace('<Route.component/>','<Route.component/><ExplorerFuelFilters category="all" fuels={[]} owner="all" stage="all" management canViewLeads owners={[]} onCategory={()=>{}} onFuels={()=>{}} onOwner={()=>{}} onStage={()=>{}}/><IncomeQualification zip="01824" town="Chelmsford"/>');
+source = source.replace('await button.hover();', "const before = await button.evaluate(el => getComputedStyle(el).backgroundColor); await button.hover(); assert.equal(before, 'rgba(0, 0, 0, 0)'); assert.equal(await button.evaluate(el => getComputedStyle(el).backgroundColor), before);");
+source = source.replace('    assert.deepEqual(errors,[]);', `    await page.getByRole('button',{name:'Filters',exact:true}).click();
+    const filters = page.getByRole('dialog',{name:'Property filters',exact:true});
+    await filters.waitFor();
+    const stage = filters.getByRole('button',{name:'About CRM stage',exact:true});
+    if (isMobile) await stage.tap();
+    else { await stage.hover(); await page.getByRole('tooltip').waitFor(); await stage.click(); }
+    const stageHelp = page.getByRole('dialog',{name:'CRM stage',exact:true});
+    await stageHelp.waitFor();
+    assert.match(await stageHelp.textContent(), /sales pipeline/);
+    await page.keyboard.press('Escape');
+    await stageHelp.waitFor({state:'hidden'});
+    await filters.waitFor();
+    await filters.getByRole('button',{name:'Close filters'}).click();
+    const screening = page.getByRole('button',{name:'About Income & ZIP screening',exact:true});
+    if (isMobile) await screening.tap();
+    else await screening.click();
+    await page.getByRole('dialog',{name:'Income & ZIP screening'}).waitFor();
+    assert.deepEqual(errors,[]);`);
+writeFileSync('tmp/mobile-qa/crm-help-check.mjs', source);

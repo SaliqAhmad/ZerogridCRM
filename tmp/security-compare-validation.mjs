@@ -1,0 +1,14 @@
+import ts from 'typescript';import fs from 'node:fs';import {execFileSync} from 'node:child_process';import {resolve} from 'node:path';import {pathToFileURL} from 'node:url';import assert from 'node:assert/strict';
+const oldZod=pathToFileURL(resolve('tmp/security-baseline/zod3/index.js')).href,newZod=pathToFileURL(resolve('node_modules/zod/index.js')).href;
+function moduleUrl(source,zod,helper){const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replaceAll('"zod"',JSON.stringify(zod)).replaceAll('"@/lib/validation"',JSON.stringify(helper||''));return 'data:text/javascript;base64,'+Buffer.from(compiled).toString('base64')}
+const helper=moduleUrl(fs.readFileSync('src/lib/validation.ts','utf8'),newZod);
+const old=await import(moduleUrl(execFileSync('git',['show','HEAD:src/lib/schemas.ts'],{encoding:'utf8'}),oldZod));
+const next=await import(moduleUrl(fs.readFileSync('src/lib/schemas.ts','utf8'),newZod,helper));
+const emails=['person@example.com','a+b@example.com',"a'b@example.com",'a_b@example.com','a@bad-.com','bad','a..b@example.com','a@-bad.com',''];
+const ids=['11111111-1111-1111-1111-111111111111','00000000-0000-0000-0000-000000000000','aabbccdd-0000-0000-0000-aabbccddeeff','bad-id',''];
+const fixtures=[{},undefined,null,{name:'API key'},{title:'Follow up',due_date:'2026-11-16'},{content:' Notes '},{email:'person@example.com',password:'password123'},{password:'password123',confirm:'password123'},{password:'password123',confirm:'different'},{name:'Workspace',slug:'workspace',owner_email:'person@example.com',owner_name:'Owner'},{name:'Workspace',theme:{}},{primary:'#ffffff',extra:'value'}];
+for(const email of emails){fixtures.push({email},{name:' Homeowner ',email},{full_name:' Team member ',email});for(const assigned_to of ids){fixtures.push({name:' Homeowner ',email,phone:'(978) 555-0100',assigned_to,service_type:'hvac',status:'qualified',estimated_value:'12500'},{title:'Follow up',due_date:'2026-11-16',assigned_to,assignee_ids:[assigned_to]});}}
+for(const estimated_value of ['',null,undefined,0,-1,100000001,'500','bad'])fixtures.push({name:'Homeowner',email:'person@example.com',estimated_value});
+let checked=0,accepted=0;
+for(const [name,schema]of Object.entries(old)){if(typeof schema?.safeParse!=='function')continue;for(const input of fixtures){const a=schema.safeParse(input),b=next[name].safeParse(input);assert.equal(b.success,a.success,`${name}: input acceptance changed for ${JSON.stringify(input)}`);if(a.success){assert.deepEqual(b.data,a.data,`${name}: output changed`);accepted++}checked++;}}
+console.log(`PASS: ${checked} shared-schema Zod 3→4 differential checks (${accepted} accepted input/output comparisons), covering contacts, UUID syntax, forms, defaults, invites, tasks and coercion.`);

@@ -1,0 +1,1042 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireOrgMembership } from "@/lib/org.server";
+import {
+  activityInputSchema,
+  activityDescription,
+  activityDetails,
+  canLogActivity,
+} from "@/lib/lead-activity";
+import { loadActivityActors, activityActorLabel } from "@/lib/activity-actors.server";
+import {
+  LEADS_PAGE_SIZE,
+  LEAD_STATUSES,
+  SERVICE_TYPES,
+  leadInputSchema,
+  leadNoteSchema,
+  leadUpdateSchema,
+  type LeadStatus,
+  type ServiceType,
+} from "@/lib/schemas";
+import {
+  calculateStageDeadline,
+  type StageDeadlineInfo,
+  type OrgWorkflowConfig,
+} from "@/lib/workflow";
+import {
+  getOrgWorkflowConfig,
+  getOrgLeadWorkflows,
+  getLeadWorkflow,
+  updateLeadWorkflow,
+  type LeadWorkflowRecord,
+} from "@/lib/workflow.server";
+
+export type Lead = {
+  id: string;
+  org_id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  service_type: ServiceType;
+  status: LeadStatus;
+  source: string;
+  estimated_value: number | null;
+  notes: string | null;
+  lost_reason: string | null;
+  assigned_to: string | null;
+  created_at: string;
+  installation_stage?: string;
+  stage_updated_at?: string;
+  stage_due_date?: string | null;
+  deadline_info?: StageDeadlineInfo;
+  status_color?: string;
+  status_label?: string;
+};
+
+const LEAD_COLUMNS =
+  "id, org_id, name, email, phone, address, service_type, status, source, estimated_value, notes, lost_reason, assigned_to, created_at";
+
+const listInput = z.object({
+  orgId: z.string().uuid(),
+  page: z.number().int().min(1).default(1),
+  search: z.string().trim().max(120).optional(),
+  status: z.enum(LEAD_STATUSES).optional(),
+  serviceType: z.enum(SERVICE_TYPES).optional(),
+  installationStage: z.string().optional(),
+  /** A member's user id, or "unassigned". */
+  owner: z.union([z.string().uuid(), z.literal("unassigned")]).optional(),
+  wonOnly: z.boolean().optional(),
+  mode: z.enum(["pipeline", "inbox", "all"]).default("pipeline"),
+  inboxTab: z.enum(["pending", "qualified", "archived", "all"]).default("pending").optional(),
+});
+
+/** Returns a valid owner id for the org, or null. Rejects non-members. */
+async function resolveOwner(
+  supabase: SupabaseClient,
+  orgId: string,
+  assignedTo: string | undefined,
+): Promise<string | null> {
+  if (!assignedTo) return null;
+  const { data } = await supabase
+    .from("organization_members")
+    .select("user_id")
+    .eq("org_id", orgId)
+    .eq("user_id", assignedTo)
+    .maybeSingle();
+  if (!data) throw new Error("Owner must be a member of this organization");
+  return assignedTo;
+}
+
+export const listLeads = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => listInput.parse(input))
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<{ leads: Lead[]; total: number; page: number; config: OrgWorkflowConfig }> => {
+      const { supabase, userId } = context;
+      await requireOrgMembership(supabase, userId, data.orgId);
+
+      const from = (data.page - 1) * LEADS_PAGE_SIZE;
+      let query = supabase
+        .from("leads")
+        .select(LEAD_COLUMNS, { count: "exact" })
+        .eq("org_id", data.orgId)
+        .is("deleted_at", null);
+
+      if (data.mode === "inbox") {
+        // In Pre-Leads mode, include website inquiries, imported pre-leads, and partner inquiries
+        query = query.in("source", ["website", "csv-import", "pre-lead", "inquiry", "import"]);
+        if (data.inboxTab === "pending") {
+          query = query.eq("status", "new");
+        } else if (data.inboxTab === "qualified") {
+          query = query.neq("status", "new").neq("status", "lost");
+        } else if (data.inboxTab === "archived") {
+          query = query.eq("status", "lost");
+        }
+      } else if (data.mode === "pipeline") {
+        // In Pipeline mode, show all leads together (website + manual + import)
+        if (data.wonOnly) {
+          query = query.eq("status", "won");
+        } else if (data.status) {
+          query = query.eq("status", data.status);
+        }
+      } else {
+        if (data.wonOnly) query = query.eq("status", "won");
+        else if (data.status) query = query.eq("status", data.status);
+      }
+
+      if (data.serviceType) query = query.eq("service_type", data.serviceType);
+      if (data.owner === "unassigned") query = query.is("assigned_to", null);
+      else if (data.owner) query = query.eq("assigned_to", data.owner);
+      if (data.search) {
+        const term = `%${data.search}%`;
+        query = query.or(`name.ilike.${term},email.ilike.${term},phone.ilike.${term}`);
+      }
+
+      const [{ data: rows, count, error }, workflowConfig, leadWorkflows] = await Promise.all([
+        query.order("created_at", { ascending: false }).range(from, from + LEADS_PAGE_SIZE - 1),
+        getOrgWorkflowConfig(supabase, data.orgId),
+        getOrgLeadWorkflows(supabase, data.orgId),
+      ]);
+
+      if (error) throw new Error(`Could not load leads: ${error.message}`);
+
+      let leads: Lead[] = (rows ?? []).map((row: Lead) => {
+        const wf = leadWorkflows[row.id];
+        const stage = wf?.installation_stage ?? "not_started";
+        const stageStartedAt = wf?.stage_updated_at ?? row.created_at;
+        const customDueDate = wf?.stage_due_date ?? null;
+        const deadline_info = calculateStageDeadline({
+          installationStage: stage,
+          stageStartedAt,
+          customDueDate,
+          workflowConfig,
+        });
+
+        const matchedStatus = workflowConfig.leadStatuses?.find((s) => s.id === row.status);
+
+        return {
+          ...(row as Lead),
+          installation_stage: stage,
+          stage_updated_at: stageStartedAt,
+          stage_due_date: customDueDate,
+          deadline_info,
+          ...(matchedStatus?.color !== undefined ? { status_color: matchedStatus.color } : {}),
+          status_label: matchedStatus?.name ?? row.status,
+        };
+      });
+
+      if (data.installationStage && data.installationStage !== "all") {
+        leads = leads.filter((l) => l.installation_stage === data.installationStage);
+      }
+
+      return { leads, total: count ?? 0, page: data.page, config: workflowConfig };
+    },
+  );
+
+export const getInboxCount = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ orgId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }): Promise<{ count: number }> => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId);
+
+    const { count, error } = await supabase
+      .from("leads")
+      .select("id", { count: "exact", head: true })
+      .eq("org_id", data.orgId)
+      .is("deleted_at", null)
+      .in("source", ["website", "csv-import", "pre-lead", "inquiry", "import"])
+      .eq("status", "new");
+
+    if (error) return { count: 0 };
+    return { count: count ?? 0 };
+  });
+
+export const qualifyWebsiteLead = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        orgId: z.string().uuid(),
+        leadId: z.string().uuid(),
+        status: z.enum(LEAD_STATUSES).default("qualified"),
+        assignedTo: z.string().uuid().optional().or(z.literal("")),
+        estimatedValue: z.number().min(0).max(100_000_000).optional(),
+        notes: z.string().max(2000).optional(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId);
+
+    const owner = await resolveOwner(supabase, data.orgId, data.assignedTo || undefined);
+
+    const updatePayload: Record<string, unknown> = {
+      status: data.status,
+      assigned_to: owner,
+      updated_at: new Date().toISOString(),
+    };
+    if (data.estimatedValue !== undefined && !isNaN(data.estimatedValue)) {
+      updatePayload["estimated_value"] = data.estimatedValue;
+    }
+
+    const { data: updated, error } = await supabase
+      .from("leads")
+      .update(updatePayload)
+      .eq("org_id", data.orgId)
+      .eq("id", data.leadId)
+      .select("id, name, status")
+      .single();
+
+    if (error || !updated) {
+      throw new Error(`Could not qualify lead: ${error?.message || "Not found"}`);
+    }
+
+    await supabase.from("lead_activities").insert({
+      org_id: data.orgId,
+      lead_id: data.leadId,
+      actor_id: userId,
+      event_type: "lead_qualified",
+      description: `Inquiry qualified and moved to pipeline (status: ${data.status})`,
+      metadata: {
+        status: data.status,
+        assigned_to: owner,
+        estimated_value: data.estimatedValue,
+      },
+    });
+
+    if (data.notes && data.notes.trim()) {
+      await supabase.from("lead_notes").insert({
+        org_id: data.orgId,
+        lead_id: data.leadId,
+        user_id: userId,
+        content: `Qualification note:\n${data.notes.trim()}`,
+      });
+    }
+
+    return { ok: true, lead: updated };
+  });
+
+export const rejectWebsiteLead = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        orgId: z.string().uuid(),
+        leadId: z.string().uuid(),
+        reason: z.string().trim().min(1, "Please provide a reason").max(300),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId);
+
+    const { data: updated, error } = await supabase
+      .from("leads")
+      .update({
+        status: "lost",
+        lost_reason: data.reason,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("org_id", data.orgId)
+      .eq("id", data.leadId)
+      .select("id, name")
+      .single();
+
+    if (error || !updated) {
+      throw new Error(`Could not archive inquiry: ${error?.message || "Not found"}`);
+    }
+
+    await supabase.from("lead_activities").insert({
+      org_id: data.orgId,
+      lead_id: data.leadId,
+      actor_id: userId,
+      event_type: "inquiry_rejected",
+      description: `Inquiry rejected from Inbox: ${data.reason}`,
+      metadata: { reason: data.reason },
+    });
+
+    return { ok: true, lead: updated };
+  });
+
+export type LeadDetail = {
+  lead: Lead;
+  workflow: LeadWorkflowRecord & { deadline_info: StageDeadlineInfo };
+  notes: { id: string; content: string; created_at: string; author: string }[];
+  activities: {
+    id: string;
+    event_type: string;
+    description: string | null;
+    created_at: string;
+    actor: string;
+    note: string;
+    occurredAt: string;
+  }[];
+};
+
+export const getLead = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({ orgId: z.string().uuid(), leadId: z.string().uuid() }).parse(input),
+  )
+  .handler(async ({ data, context }): Promise<LeadDetail> => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId);
+
+    const { data: lead, error } = await supabase
+      .from("leads")
+      .select(LEAD_COLUMNS)
+      .eq("org_id", data.orgId)
+      .eq("id", data.leadId)
+      .is("deleted_at", null)
+      .maybeSingle();
+
+    if (error || !lead) throw new Error("Lead not found");
+
+    const [
+      { data: notes, error: notesError },
+      { data: activities, error: activitiesError },
+      leadWf,
+      workflowConfig,
+    ] = await Promise.all([
+      supabase
+        .from("lead_notes")
+        .select("id, user_id, content, created_at")
+        .eq("org_id", data.orgId)
+        .eq("lead_id", data.leadId)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("lead_activities")
+        .select("id, actor_id, event_type, description, metadata, created_at")
+        .eq("org_id", data.orgId)
+        .eq("lead_id", data.leadId)
+        .order("created_at", { ascending: false }),
+      getLeadWorkflow(supabase, data.orgId, data.leadId),
+      getOrgWorkflowConfig(supabase, data.orgId),
+    ]);
+
+    if (notesError || activitiesError) {
+      const error = notesError ?? activitiesError;
+      console.error("Lead timeline lookup failed", { code: error?.code, message: error?.message });
+      throw new Error("Could not load lead timeline");
+    }
+    const actors = await loadActivityActors(supabase, [
+      ...(notes ?? []).map((n) => n["user_id"] as string | null),
+      ...(activities ?? []).map((a) => a["actor_id"] as string | null),
+    ]);
+
+    const deadline_info = calculateStageDeadline({
+      installationStage: leadWf.installation_stage,
+      stageStartedAt: leadWf.stage_updated_at,
+      customDueDate: leadWf.stage_due_date,
+      workflowConfig,
+    });
+
+    const matchedStatus = workflowConfig.leadStatuses?.find(
+      (s) => s.id === (lead as unknown as Lead).status,
+    );
+
+    const fullLead: Lead = {
+      ...(lead as unknown as Lead),
+      installation_stage: leadWf.installation_stage,
+      stage_updated_at: leadWf.stage_updated_at,
+      stage_due_date: leadWf.stage_due_date,
+      deadline_info,
+      ...(matchedStatus?.color !== undefined ? { status_color: matchedStatus.color } : {}),
+      status_label: matchedStatus?.name ?? (lead as unknown as Lead).status,
+    };
+
+    return {
+      lead: fullLead,
+      workflow: {
+        ...leadWf,
+        deadline_info,
+      },
+      notes: (notes ?? []).map((n) => {
+        return {
+          id: n["id"] as string,
+          content: n["content"] as string,
+          created_at: n["created_at"] as string,
+          author: activityActorLabel(actors, n["user_id"] as string | null),
+        };
+      }),
+      activities: (activities ?? [])
+        .map((a) => {
+          return {
+            id: a["id"] as string,
+            event_type: a["event_type"] as string,
+            description: (a["description"] as string | null) ?? null,
+            created_at: a["created_at"] as string,
+            actor: activityActorLabel(actors, a["actor_id"] as string | null),
+            ...activityDetails(a["metadata"], a["created_at"] as string),
+          };
+        })
+        .sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt)),
+    };
+  });
+
+export const createLead = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({ orgId: z.string().uuid(), lead: leadInputSchema }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId);
+
+    const payload = data.lead;
+    const assignedTo = await resolveOwner(supabase, data.orgId, payload.assigned_to || undefined);
+    const { data: inserted, error } = await supabase
+      .from("leads")
+      .insert({
+        org_id: data.orgId,
+        created_by: userId,
+        name: payload.name,
+        email: payload.email ? payload.email : null,
+        phone: payload.phone ?? null,
+        address: payload.address ?? null,
+        service_type: payload.service_type,
+        status: payload.status,
+        source: payload.source ?? "manual",
+        estimated_value: payload.estimated_value ?? null,
+        notes: payload.notes ?? null,
+        assigned_to: assignedTo,
+      })
+      .select("id")
+      .single();
+
+    if (error || !inserted) throw new Error(error?.message ?? "Could not create the lead");
+
+    await supabase.from("lead_activities").insert({
+      org_id: data.orgId,
+      lead_id: inserted["id"] as string,
+      actor_id: userId,
+      event_type: "lead_created",
+      description: "Lead created manually",
+      metadata: { source: payload.source ?? "manual" },
+    });
+
+    return { id: inserted["id"] as string };
+  });
+
+export const updateLead = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({ orgId: z.string().uuid(), leadId: z.string().uuid(), lead: leadUpdateSchema })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId);
+
+    const payload = data.lead;
+    const assignedTo = await resolveOwner(supabase, data.orgId, payload.assigned_to || undefined);
+    const { error } = await supabase
+      .from("leads")
+      .update({
+        name: payload.name,
+        email: payload.email ? payload.email : null,
+        phone: payload.phone ?? null,
+        address: payload.address ?? null,
+        service_type: payload.service_type,
+        source: payload.source ?? "manual",
+        estimated_value: payload.estimated_value ?? null,
+        notes: payload.notes ?? null,
+        assigned_to: assignedTo,
+      })
+      .eq("org_id", data.orgId)
+      .eq("id", data.leadId)
+      .is("deleted_at", null);
+    if (error) throw new Error("Could not update the lead");
+
+    await supabase.from("lead_activities").insert({
+      org_id: data.orgId,
+      lead_id: data.leadId,
+      actor_id: userId,
+      event_type: "lead_updated",
+      description: "Lead details updated",
+      metadata: {},
+    });
+
+    return { ok: true };
+  });
+
+export const updateLeadStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        orgId: z.string().uuid(),
+        leadId: z.string().uuid(),
+        status: z.enum(LEAD_STATUSES),
+        lostReason: z.string().trim().max(500).optional(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId);
+
+    const { data: current } = await supabase
+      .from("leads")
+      .select("status")
+      .eq("org_id", data.orgId)
+      .eq("id", data.leadId)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (!current) throw new Error("Lead not found");
+    const from = current["status"] as LeadStatus;
+
+    const lostReason = data.status === "lost" ? data.lostReason || null : null;
+    const { error } = await supabase
+      .from("leads")
+      .update({ status: data.status, lost_reason: lostReason })
+      .eq("org_id", data.orgId)
+      .eq("id", data.leadId);
+    if (error) throw new Error("Could not update the lead status");
+
+    await supabase.from("lead_activities").insert({
+      org_id: data.orgId,
+      lead_id: data.leadId,
+      actor_id: userId,
+      event_type: "status_changed",
+      description: `Status changed from ${from} to ${data.status}`,
+      metadata: { from, to: data.status, lost_reason: lostReason },
+    });
+
+    return { ok: true };
+  });
+
+export const logLeadActivity = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        orgId: z.string().uuid(),
+        leadId: z.string().uuid(),
+        activity: activityInputSchema,
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const membership = await requireOrgMembership(supabase, userId, data.orgId);
+    if (!canLogActivity(membership.role))
+      throw new Error("Only admin and sales members can log activity");
+    const { data: lead, error: leadError } = await supabase
+      .from("leads")
+      .select("id, status")
+      .eq("org_id", data.orgId)
+      .eq("id", data.leadId)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (leadError || !lead) throw new Error("Lead not found");
+
+    const occurredAt = data.activity.occurredAt ?? new Date().toISOString();
+    const { error } = await supabase.from("lead_activities").insert({
+      org_id: data.orgId,
+      lead_id: data.leadId,
+      actor_id: userId,
+      event_type: `${data.activity.type}_logged`,
+      description: activityDescription(data.activity),
+      metadata: {
+        type: data.activity.type,
+        outcome: data.activity.outcome ?? null,
+        note: data.activity.note,
+        occurred_at: occurredAt,
+      },
+    });
+    if (error) throw new Error("Could not save activity");
+    return { ok: true, suggestContacted: lead["status"] === "new" };
+  });
+
+export const addLeadNote = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({ orgId: z.string().uuid(), leadId: z.string().uuid(), note: leadNoteSchema })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId);
+
+    const { error } = await supabase.from("lead_notes").insert({
+      org_id: data.orgId,
+      lead_id: data.leadId,
+      user_id: userId,
+      content: data.note.content,
+    });
+    if (error) throw new Error("Could not save the note");
+
+    await supabase.from("lead_activities").insert({
+      org_id: data.orgId,
+      lead_id: data.leadId,
+      actor_id: userId,
+      event_type: "note_added",
+      description: "Note added",
+      metadata: {},
+    });
+
+    return { ok: true };
+  });
+
+export const deleteLead = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({ orgId: z.string().uuid(), leadId: z.string().uuid() }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId, "admin");
+
+    const { error } = await supabase
+      .from("leads")
+      .update({ deleted_at: new Date().toISOString() })
+      .eq("org_id", data.orgId)
+      .eq("id", data.leadId);
+    if (error) throw new Error("Could not delete the lead");
+
+    await supabase.from("lead_activities").insert({
+      org_id: data.orgId,
+      lead_id: data.leadId,
+      actor_id: userId,
+      event_type: "lead_archived",
+      description: "Lead archived (soft-deleted)",
+      metadata: {},
+    });
+
+    return { ok: true };
+  });
+
+const filterInput = listInput.omit({ page: true });
+
+/** Returns the current filtered lead list as CSV text (max 5000 rows). */
+export const exportLeads = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => filterInput.parse(input))
+  .handler(async ({ data, context }): Promise<{ csv: string; count: number }> => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId);
+    const { toCsv, CSV_HEADERS } = await import("@/lib/lead-import");
+
+    let query = supabase
+      .from("leads")
+      .select(LEAD_COLUMNS)
+      .eq("org_id", data.orgId)
+      .is("deleted_at", null);
+    if (data.wonOnly) query = query.eq("status", "won");
+    else if (data.status) query = query.eq("status", data.status);
+    if (data.serviceType) query = query.eq("service_type", data.serviceType);
+    if (data.owner === "unassigned") query = query.is("assigned_to", null);
+    else if (data.owner) query = query.eq("assigned_to", data.owner);
+    if (data.search) {
+      const term = `%${data.search}%`;
+      query = query.or(`name.ilike.${term},email.ilike.${term},phone.ilike.${term}`);
+    }
+    const [{ data: rows, error }, { data: members }, workflowConfig, leadWorkflows] =
+      await Promise.all([
+        query.order("created_at", { ascending: false }).limit(5000),
+        supabase.from("organization_members").select("user_id").eq("org_id", data.orgId),
+        getOrgWorkflowConfig(supabase, data.orgId),
+        getOrgLeadWorkflows(supabase, data.orgId),
+      ]);
+    if (error) throw new Error("Could not export leads");
+
+    const memberIds = [...new Set((members ?? []).map((m) => m["user_id"] as string))];
+    const { data: memberProfiles } =
+      memberIds.length > 0
+        ? await supabase.from("profiles").select("id, email").in("id", memberIds)
+        : { data: [] };
+
+    const emailById = new Map<string, string>();
+    for (const p of memberProfiles ?? []) {
+      if (p.email) emailById.set(p.id, p.email);
+    }
+    const leads = (rows ?? []) as unknown as Lead[];
+    const csv = toCsv(
+      [...CSV_HEADERS, "created_at", "deadline_status"],
+      leads.map((l) => {
+        const wf = leadWorkflows[l.id];
+        const stage = wf?.installation_stage ?? "not_started";
+        const deadline = calculateStageDeadline({
+          installationStage: stage,
+          stageStartedAt: wf?.stage_updated_at ?? l.created_at,
+          customDueDate: wf?.stage_due_date,
+          workflowConfig,
+        });
+
+        return [
+          l.name,
+          l.email,
+          l.phone,
+          l.address,
+          l.service_type,
+          l.status,
+          l.source,
+          l.estimated_value,
+          l.notes,
+          l.assigned_to ? (emailById.get(l.assigned_to) ?? "") : "",
+          stage,
+          l.created_at,
+          deadline.label,
+        ];
+      }),
+    );
+    return { csv, count: leads.length };
+  });
+
+export type CsvPreviewRow = {
+  rowNumber: number;
+  data: Record<string, string>;
+  isValid: boolean;
+  isDuplicate: boolean;
+  error?: string;
+};
+
+export type CsvPreviewResult = {
+  totalRows: number;
+  validCount: number;
+  invalidCount: number;
+  duplicateCount: number;
+  previewRows: CsvPreviewRow[];
+};
+
+/** Previews and validates CSV rows with duplicate detection before committing. */
+export const previewCsvImport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({ orgId: z.string().uuid(), csv: z.string().min(1).max(2_000_000) }).parse(input),
+  )
+  .handler(async ({ data, context }): Promise<CsvPreviewResult> => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId);
+    const { parseCsv, csvToRecords, normalizeEmail, normalizePhone, CSV_MAX_ROWS } =
+      await import("@/lib/lead-import");
+    const { findDuplicateLead } = await import("@/lib/lead-dedupe");
+
+    const records = csvToRecords(parseCsv(data.csv));
+    if (records.length === 0) throw new Error("The file has no lead rows. Check the header row.");
+    if (records.length > CSV_MAX_ROWS) {
+      throw new Error(
+        `Preview supports up to ${CSV_MAX_ROWS} rows at a time (this file has ${records.length}).`,
+      );
+    }
+
+    const { data: members } = await supabase
+      .from("organization_members")
+      .select("user_id")
+      .eq("org_id", data.orgId);
+    const memberIds = [...new Set((members ?? []).map((m) => m["user_id"] as string))];
+    const { data: memberProfiles } =
+      memberIds.length > 0
+        ? await supabase.from("profiles").select("id, email").in("id", memberIds)
+        : { data: [] };
+
+    const ownerByEmail = new Map<string, string>();
+    for (const p of memberProfiles ?? []) {
+      if (p.email) ownerByEmail.set(p.email.toLowerCase(), p.id);
+    }
+
+    const seen = new Set<string>();
+    const previewRows: CsvPreviewRow[] = [];
+    let validCount = 0;
+    let invalidCount = 0;
+    let duplicateCount = 0;
+
+    for (const [i, rec] of records.entries()) {
+      const rowNum = i + 2;
+      const parsed = leadInputSchema.safeParse({
+        name: rec["name"] ?? "",
+        email: rec["email"] ?? "",
+        phone: rec["phone"] || undefined,
+        address: rec["address"] || undefined,
+        service_type: (rec["service_type"] || "solar").toLowerCase(),
+        status: (rec["status"] || "new").toLowerCase(),
+        source: rec["source"] || undefined,
+        estimated_value: rec["estimated_value"]
+          ? rec["estimated_value"].replace(/[$,\s]/g, "")
+          : undefined,
+        notes: rec["notes"] || undefined,
+      });
+
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        const error = `${issue?.path.join(".") || "row"}: ${issue?.message ?? "invalid"}`;
+        previewRows.push({
+          rowNumber: rowNum,
+          data: rec,
+          isValid: false,
+          isDuplicate: false,
+          error,
+        });
+        invalidCount++;
+        continue;
+      }
+
+      const lead = parsed.data;
+      const ownerEmail = (rec["owner_email"] ?? "").toLowerCase();
+      const ownerId = ownerEmail ? ownerByEmail.get(ownerEmail) : undefined;
+      if (ownerEmail && !ownerId) {
+        previewRows.push({
+          rowNumber: rowNum,
+          data: rec,
+          isValid: false,
+          isDuplicate: false,
+          error: `owner_email: ${ownerEmail} is not on this team`,
+        });
+        invalidCount++;
+        continue;
+      }
+
+      const keys = [normalizeEmail(lead.email), normalizePhone(lead.phone)].filter(
+        Boolean,
+      ) as string[];
+      if (keys.some((k) => seen.has(k))) {
+        previewRows.push({
+          rowNumber: rowNum,
+          data: rec,
+          isValid: false,
+          isDuplicate: true,
+          error: "Duplicate of an earlier row in this file",
+        });
+        duplicateCount++;
+        continue;
+      }
+
+      const isExisting = await findDuplicateLead(supabase, data.orgId, lead.email, lead.phone);
+      if (isExisting) {
+        previewRows.push({
+          rowNumber: rowNum,
+          data: rec,
+          isValid: false,
+          isDuplicate: true,
+          error: "A lead with this email or phone already exists in the database",
+        });
+        duplicateCount++;
+        continue;
+      }
+
+      keys.forEach((k) => seen.add(k));
+      previewRows.push({
+        rowNumber: rowNum,
+        data: rec,
+        isValid: true,
+        isDuplicate: false,
+      });
+      validCount++;
+    }
+
+    return {
+      totalRows: records.length,
+      validCount,
+      invalidCount,
+      duplicateCount,
+      previewRows,
+    };
+  });
+
+export type ImportResult = {
+  imported: number;
+  skipped: { row: number; reason: string }[];
+};
+
+/** Imports up to CSV_MAX_ROWS leads. Invalid and duplicate rows are skipped and reported. */
+export const importLeads = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        orgId: z.string().uuid(),
+        csv: z.string().min(1).max(2_000_000),
+        defaultSource: z.string().optional(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }): Promise<ImportResult> => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId);
+    const {
+      parseCsv,
+      csvToRecords,
+      normalizeEmail,
+      normalizePhone,
+      normalizeSource,
+      CSV_MAX_ROWS,
+    } = await import("@/lib/lead-import");
+    const { findDuplicateLead } = await import("@/lib/lead-dedupe");
+    const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = getSupabaseAdmin();
+
+    const records = csvToRecords(parseCsv(data.csv));
+    if (records.length === 0) throw new Error("The file has no lead rows. Check the header row.");
+    if (records.length > CSV_MAX_ROWS) {
+      throw new Error(
+        `Import up to ${CSV_MAX_ROWS} rows at a time (this file has ${records.length}).`,
+      );
+    }
+
+    const { data: members } = await supabase
+      .from("organization_members")
+      .select("user_id")
+      .eq("org_id", data.orgId);
+    const memberIds = [...new Set((members ?? []).map((m) => m["user_id"] as string))];
+    const { data: memberProfiles } =
+      memberIds.length > 0
+        ? await supabase.from("profiles").select("id, email").in("id", memberIds)
+        : { data: [] };
+
+    const ownerByEmail = new Map<string, string>();
+    for (const p of memberProfiles ?? []) {
+      if (p.email) ownerByEmail.set(p.email.toLowerCase(), p.id);
+    }
+
+    const seen = new Set<string>();
+    const skipped: ImportResult["skipped"] = [];
+    let imported = 0;
+
+    for (const [i, rec] of records.entries()) {
+      const rowNum = i + 2; // header is row 1
+      const parsed = leadInputSchema.safeParse({
+        name: rec["name"] ?? "",
+        email: rec["email"] ?? "",
+        phone: rec["phone"] || undefined,
+        address: rec["address"] || undefined,
+        service_type: (rec["service_type"] || "solar").toLowerCase(),
+        status: (rec["status"] || "new").toLowerCase(),
+        source: rec["source"] || undefined,
+        estimated_value: rec["estimated_value"]
+          ? rec["estimated_value"].replace(/[$,\s]/g, "")
+          : undefined,
+        notes: rec["notes"] || undefined,
+      });
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        skipped.push({
+          row: rowNum,
+          reason: `${issue?.path.join(".") || "row"}: ${issue?.message ?? "invalid"}`,
+        });
+        continue;
+      }
+      const lead = parsed.data;
+      const ownerEmail = (rec["owner_email"] ?? "").toLowerCase();
+      const ownerId = ownerEmail ? ownerByEmail.get(ownerEmail) : undefined;
+      if (ownerEmail && !ownerId) {
+        skipped.push({ row: rowNum, reason: `owner_email: ${ownerEmail} is not on this team` });
+        continue;
+      }
+
+      const keys = [normalizeEmail(lead.email), normalizePhone(lead.phone)].filter(
+        Boolean,
+      ) as string[];
+      if (keys.some((k) => seen.has(k))) {
+        skipped.push({ row: rowNum, reason: "Duplicate of an earlier row in this file" });
+        continue;
+      }
+      if (await findDuplicateLead(supabase, data.orgId, lead.email, lead.phone)) {
+        skipped.push({ row: rowNum, reason: "A lead with this email or phone already exists" });
+        continue;
+      }
+      keys.forEach((k) => seen.add(k));
+
+      const source = normalizeSource(lead.source, data.defaultSource ?? "csv-import");
+      const { data: inserted, error } = await supabase
+        .from("leads")
+        .insert({
+          org_id: data.orgId,
+          created_by: userId,
+          name: lead.name,
+          email: lead.email ? lead.email : null,
+          phone: lead.phone ?? null,
+          address: lead.address ?? null,
+          service_type: lead.service_type,
+          status: lead.status,
+          source,
+          estimated_value: lead.estimated_value ?? null,
+          notes: lead.notes ?? null,
+          assigned_to: ownerId ?? null,
+        })
+        .select("id")
+        .single();
+      if (error || !inserted) {
+        skipped.push({ row: rowNum, reason: "Could not save this row" });
+        continue;
+      }
+
+      const leadId = inserted["id"] as string;
+
+      // Handle installation stage if specified
+      if (rec["installation_stage"]) {
+        const rawStage = rec["installation_stage"].toLowerCase().replace(/[\s-]+/g, "_");
+        await updateLeadWorkflow({
+          admin,
+          orgId: data.orgId,
+          leadId,
+          stageId: rawStage,
+          stageName: rec["installation_stage"],
+          notes: "Imported with stage from CSV",
+        });
+      }
+
+      await supabase.from("lead_activities").insert({
+        org_id: data.orgId,
+        lead_id: leadId,
+        actor_id: userId,
+        event_type: "lead_created",
+        description: "Lead imported from CSV",
+        metadata: { source: "csv_import" },
+      });
+      imported++;
+    }
+
+    return { imported, skipped };
+  });
