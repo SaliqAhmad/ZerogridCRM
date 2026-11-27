@@ -31,7 +31,7 @@ export function AgreementDocument({ embedded = false }: { embedded?: boolean }) 
 
   const tier =
     q.tiers.find((t) => t.id === q.selectedTierId) ??
-    (q.mode === "single" ? q.tiers[0] ?? null : null);
+    (q.mode === "single" ? (q.tiers[0] ?? null) : null);
 
   if (!tier)
     return (
@@ -66,11 +66,7 @@ export function AgreementDocument({ embedded = false }: { embedded?: boolean }) 
 
   return (
     <div
-      className={
-        embedded
-          ? "print:p-0"
-          : "mx-auto max-w-4xl px-4 py-6 print:max-w-none print:p-0"
-      }
+      className={embedded ? "print:p-0" : "mx-auto max-w-4xl px-4 py-6 print:max-w-none print:p-0"}
     >
       {!embedded && (
         <div className="no-print mb-4 flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3">
@@ -171,9 +167,7 @@ export function AgreementDocument({ embedded = false }: { embedded?: boolean }) 
                       <span className="text-muted-foreground"> — {li.detail}</span>
                     )}
                   </td>
-                  <td className="text-right font-mono">
-                    {usd(lineRetail(li, s) * li.qty, true)}
-                  </td>
+                  <td className="text-right font-mono">{usd(lineRetail(li, s) * li.qty, true)}</td>
                 </tr>
               ))}
             </tbody>
@@ -234,8 +228,8 @@ export function AgreementDocument({ embedded = false }: { embedded?: boolean }) 
               <tbody>
                 <tr>
                   <td>
-                    Mass Save heat pump rebate (
-                    {tier.massSave === "none" ? "n/a" : tier.massSave}, {t.tons} ton)
+                    Mass Save heat pump rebate ({tier.massSave === "none" ? "n/a" : tier.massSave},{" "}
+                    {t.tons} ton)
                   </td>
                   <td className="text-right font-mono">{usd(t.massSave)}</td>
                 </tr>
@@ -313,7 +307,9 @@ export function AgreementDocument({ embedded = false }: { embedded?: boolean }) 
               Equipment carries the manufacturer's warranty when registered; contractor warrants
               installation labor for one (1) year from completion.
             </li>
-            <li>Changes to the scope must be agreed in writing by both parties via change order.</li>
+            <li>
+              Changes to the scope must be agreed in writing by both parties via change order.
+            </li>
             <li>
               Concealed conditions (e.g., asbestos, structural, electrical service upgrades) are
               excluded unless listed and may require a change order.
@@ -348,15 +344,15 @@ export function AgreementDocument({ embedded = false }: { embedded?: boolean }) 
             </p>
             <p>
               If you cancel, any property traded in, any payments made by you under the contract or
-              sale, and any negotiable instrument executed by you will be returned within ten business
-              days following receipt by the seller of your cancellation notice, and any security
-              interest arising out of the transaction will be cancelled.
+              sale, and any negotiable instrument executed by you will be returned within ten
+              business days following receipt by the seller of your cancellation notice, and any
+              security interest arising out of the transaction will be cancelled.
             </p>
             <p>
               If you cancel, you must make available to the seller at your residence, in
-              substantially as good condition as when received, any goods delivered to you under this
-              contract or sale; or you may, if you wish, comply with the instructions of the seller
-              regarding the return shipment of the goods at the seller's expense and risk.
+              substantially as good condition as when received, any goods delivered to you under
+              this contract or sale; or you may, if you wish, comply with the instructions of the
+              seller regarding the return shipment of the goods at the seller's expense and risk.
             </p>
             <p>
               If you do make the goods available to the seller and the seller does not pick them up
@@ -375,7 +371,7 @@ export function AgreementDocument({ embedded = false }: { embedded?: boolean }) 
             </p>
             <p className="pt-2 font-semibold">I hereby cancel this transaction.</p>
           </div>
-          <div className="print-keep mt-6 grid grid-cols-2 gap-10">
+          <div className="print-keep mt-6 grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-10">
             <div>
               <div className="h-8 border-b border-foreground" />
               <p className="text-xs">Buyer's signature</p>

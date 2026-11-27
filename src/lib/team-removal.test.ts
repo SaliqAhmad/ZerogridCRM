@@ -1,6 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, expect, it, vi } from "vitest";
-import { removeOrganizationMember, revokeOrganizationInvitation } from "./team-removal.server";
+import {
+  removeOrganizationMember,
+  revokeOrganizationInvitation,
+  previewMemberRemoval,
+  transferAndRemoveMember,
+} from "./team-removal.server";
 import { removeOrgMemberAccess } from "./roles.server";
 
 vi.mock("./roles.server", () => ({ removeOrgMemberAccess: vi.fn() }));
@@ -66,6 +71,9 @@ function fixture() {
     throw new Error("Never delete global Auth accounts from Teams");
   });
   const client = {
+    rpc: vi
+      .fn()
+      .mockResolvedValue({ data: { leadsTransferred: 2, tasksTransferred: 3 }, error: null }),
     from: vi.fn((table: string) => {
       const query = builder(table);
       queries.push(query);
@@ -79,12 +87,54 @@ function fixture() {
     queries,
     getUserById,
     deleteUser,
+    rpc: client.rpc,
   };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(removeOrgMemberAccess).mockResolvedValue();
+});
+
+it("transfers work and removes membership with one database operation", async () => {
+  const f = fixture();
+  await transferAndRemoveMember(f.admin, "org", "actor", "member", "a".repeat(32), "replacement");
+  expect(f.rpc).toHaveBeenCalledExactlyOnceWith("remove_workspace_member", {
+    p_org: "org",
+    p_actor: "actor",
+    p_target: "member",
+    p_replacement: "replacement",
+    p_revision: "a".repeat(32),
+  });
+  expect(f.queries).toHaveLength(0);
+  expect(f.deleteUser).not.toHaveBeenCalled();
+});
+
+it("fails closed while the atomic migration is missing", async () => {
+  const f = fixture();
+  f.rpc.mockResolvedValue({ data: null, error: { code: "PGRST202" } });
+  await expect(
+    transferAndRemoveMember(f.admin, "org", "actor", "member", "a".repeat(32)),
+  ).rejects.toThrow(/migration 0043/);
+  expect(f.queries).toHaveLength(0);
+});
+
+it("asks for another review when assignments changed", async () => {
+  const f = fixture();
+  f.rpc.mockResolvedValue({
+    data: null,
+    error: { code: "40001", message: "Assignments changed. Refresh the removal preview." },
+  });
+  await expect(
+    transferAndRemoveMember(f.admin, "org", "actor", "member", "a".repeat(32), "replacement"),
+  ).rejects.toThrow(/Assignments changed/);
+  expect(f.queries).toHaveLength(0);
+});
+
+it("rejects a malformed preview instead of enabling removal", async () => {
+  const f = fixture();
+  f.rpc.mockResolvedValue({ data: {}, error: null });
+  await expect(previewMemberRemoval(f.admin, "org", "actor", "member")).rejects.toThrow(/preview/);
 });
 
 it("removes the verified membership and outstanding links in this workspace, preserving the Auth account", async () => {

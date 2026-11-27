@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import type { z } from "zod";
 
 import { supabase } from "@/integrations/supabase/client";
+import { APP_VERSION } from "@/lib/app-version";
 import { signInSchema } from "@/lib/schemas";
 import { ServnLogo } from "@/components/app/logo";
 import { Button } from "@/components/ui/button";
@@ -80,12 +81,13 @@ function AuthPage() {
             <span className="block text-[#c6f279]">Whole-home comfort.</span>
           </h2>
           <p className="mx-auto max-w-md text-base leading-relaxed text-[#f4f3ec]/80">
-            Cold-climate inverter heat pumps, multi-zone automation, and hospital-grade air purification in one engineering-led platform.
+            Cold-climate inverter heat pumps, multi-zone automation, and hospital-grade air
+            purification in one engineering-led platform.
           </p>
         </div>
 
         <p className="relative font-mono text-[11px] font-medium uppercase tracking-[0.25em] text-[#f4f3ec]/60">
-          © 2026 ZeroGrid · Powered by servn
+          © 2026 ZeroGrid · Version {APP_VERSION}
         </p>
       </div>
 
@@ -108,7 +110,10 @@ function AuthPage() {
 
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5" noValidate>
               <div className="space-y-2">
-                <Label htmlFor="email" className="font-mono text-xs uppercase tracking-wider text-[#0c2417]">
+                <Label
+                  htmlFor="email"
+                  className="font-mono text-xs uppercase tracking-wider text-[#0c2417]"
+                >
                   Email
                 </Label>
                 <Input
@@ -126,7 +131,10 @@ function AuthPage() {
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <Label htmlFor="password" className="font-mono text-xs uppercase tracking-wider text-[#0c2417]">
+                  <Label
+                    htmlFor="password"
+                    className="font-mono text-xs uppercase tracking-wider text-[#0c2417]"
+                  >
                     Password
                   </Label>
                   <Link

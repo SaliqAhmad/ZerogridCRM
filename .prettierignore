@@ -6,3 +6,11 @@ pnpm-lock.yaml
 package-lock.json
 bun.lock
 routeTree.gen.ts
+
+# Local previews, diagnostics and generated deployment files
+tmp
+scratch
+.vercel
+.tanstack
+.wrangler
+src/data/*.json

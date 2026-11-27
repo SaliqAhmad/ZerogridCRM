@@ -1,42 +1,42 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { SupportChat } from "./support-chat";
+import {
+  createContext,
+  useContext,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import {
-  Building2,
-  Contact,
-  FileText,
-  Inbox,
-  KeyRound,
-  LayoutDashboard,
-  ListChecks,
-  LogOut,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Search,
-  Settings,
-  Users,
-  Users2,
-} from "lucide-react";
-
+import { Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionSummary, type Membership, type SessionSummary } from "@/lib/orgs.functions";
-import { getInboxCount } from "@/lib/leads.functions";
+import { useInboxCount } from "./use-inbox-count";
+import { getMyTaskCount } from "@/lib/tasks.functions";
 import { readStoredOrgId, storeOrgId } from "@/lib/active-org";
 import { getThemeInlineStyles, resolveOrgTheme } from "@/lib/theme";
 import { ServnLogo } from "@/components/app/logo";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+  Sheet,
+  SheetContent,
+  SheetTitle,
+  SheetDescription,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { ALL_PERMISSIONS, type PermissionKey } from "@/lib/permissions";
+import { type PermissionKey } from "@/lib/permissions";
+import { isProfileQuery } from "@/lib/profile";
+import { WorkspaceSearch } from "./workspace-search";
+import { WorkspaceNotifications } from "./workspace-notifications";
+import { NAV } from "./workspace-navigation-items";
+import { WorkspaceNavigation } from "./workspace-navigation";
 
 type WorkspaceValue = {
   session: SessionSummary;
@@ -48,6 +48,7 @@ type WorkspaceValue = {
 };
 
 const WorkspaceContext = createContext<WorkspaceValue | null>(null);
+const EMPTY_PERMISSIONS: PermissionKey[] = [];
 
 // eslint-disable-next-line react-refresh/only-export-components
 export function useWorkspace(): WorkspaceValue {
@@ -55,27 +56,6 @@ export function useWorkspace(): WorkspaceValue {
   if (!ctx) throw new Error("useWorkspace must be used inside the workspace shell");
   return ctx;
 }
-
-type NavItem = {
-  to: string;
-  label: string;
-  icon: typeof LayoutDashboard;
-  showBadge?: boolean;
-  permission?: PermissionKey;
-  adminOnly?: boolean;
-};
-
-const NAV: NavItem[] = [
-  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { to: "/inbox", label: "Pre-Leads", icon: Inbox, showBadge: true, permission: "inbox.view" },
-  { to: "/leads", label: "Leads", icon: Contact, permission: "leads.view" },
-  { to: "/proposals", label: "Proposals", icon: FileText, permission: "proposals.view" },
-  { to: "/tasks", label: "Tasks", icon: ListChecks },
-  { to: "/customers", label: "Customers", icon: Users2 },
-  { to: "/team", label: "Team", icon: Users, permission: "team.view" },
-  { to: "/api-keys", label: "API Keys", icon: KeyRound, permission: "api_keys.manage" },
-  { to: "/settings", label: "Settings", icon: Settings, permission: "settings.view" },
-];
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const fetchSession = useServerFn(getSessionSummary);
@@ -101,13 +81,70 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       if (!result || !Array.isArray(result.memberships)) return null;
       return result as Awaited<ReturnType<typeof fetchSession>>;
     },
-    staleTime: 5 * 60_000,
+    staleTime: 30_000,
+    refetchInterval: 30_000,
     gcTime: 15 * 60_000,
     retry: 1,
   });
 
+  const accessSignature = session
+    ? JSON.stringify([
+        session.userId,
+        session.memberships.map((m) => [m.org_id, m.role, m.custom_role, m.permissions]),
+      ])
+    : "";
+  const previousAccess = useRef(accessSignature);
+  useEffect(() => {
+    if (previousAccess.current && previousAccess.current !== accessSignature) {
+      void queryClient.cancelQueries({ predicate: (q) => q.queryKey[0] !== "session-summary" });
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "session-summary" });
+    }
+    previousAccess.current = accessSignature;
+  }, [accessSignature, queryClient]);
+  const signedInUserId = session?.userId;
+  useEffect(() => {
+    if (!signedInUserId) return;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    function refreshProfiles() {
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        void queryClient.invalidateQueries({ predicate: isProfileQuery });
+      }, 150);
+    }
+    const channel = supabase
+      .channel("workspace-profiles:" + signedInUserId)
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "profiles" },
+        refreshProfiles,
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") refreshProfiles();
+      });
+    return () => {
+      clearTimeout(refreshTimer);
+      void supabase.removeChannel(channel);
+    };
+  }, [queryClient, signedInUserId]);
+
   const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [supportPanelHost, setSupportPanelHost] = useState<HTMLDivElement | null>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [pathname, activeOrgId]);
+
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 768px)");
+    const closeOnDesktop = () => {
+      if (desktop.matches) setMobileNavOpen(false);
+    };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
 
   useEffect(() => {
     if (!session) return;
@@ -136,15 +173,38 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     [activeOrg?.theme, activeOrg?.slug],
   );
 
-  const fetchInboxCount = useServerFn(getInboxCount);
-  const { data: inboxCountData } = useQuery({
-    queryKey: ["inbox-count", activeOrg?.org_id],
-    queryFn: () =>
-      activeOrg ? fetchInboxCount({ data: { orgId: activeOrg.org_id } }) : { count: 0 },
-    enabled: !!activeOrg?.org_id,
-    staleTime: 30_000,
-  });
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const shell = shellRef.current;
+    const resize = () => {
+      if (viewport.scale === 1 && window.innerWidth < 768)
+        shell?.style.setProperty("--workspace-height", `${viewport.height}px`);
+      else shell?.style.removeProperty("--workspace-height");
+    };
+    resize();
+    viewport.addEventListener("resize", resize);
+    window.addEventListener("resize", resize);
+    return () => {
+      viewport.removeEventListener("resize", resize);
+      window.removeEventListener("resize", resize);
+      shell?.style.removeProperty("--workspace-height");
+    };
+  }, [activeOrg?.org_id]);
+
+  const { data: inboxCountData } = useInboxCount(
+    activeOrg?.org_id,
+    Boolean(activeOrg?.permissions?.includes("inbox.view")),
+  );
   const inboxCount = inboxCountData?.count ?? 0;
+  const fetchTaskCount = useServerFn(getMyTaskCount);
+  const { data: taskCountData } = useQuery({
+    queryKey: ["task-count", activeOrg?.org_id, signedInUserId],
+    queryFn: () =>
+      activeOrg ? fetchTaskCount({ data: { orgId: activeOrg.org_id } }) : { count: 0, unread: 0 },
+    enabled: !!activeOrg?.org_id,
+    refetchInterval: 30_000,
+  });
 
   useEffect(() => {
     if (!activeOrg) return;
@@ -173,6 +233,39 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       document.title = originalTitle;
     };
   }, [activeOrg, effectiveTheme, pathname]);
+
+  const isAdmin =
+    activeOrg?.role === "admin" ||
+    activeOrg?.custom_role === "admin" ||
+    activeOrg?.custom_role === "super_admin";
+  const permissions = activeOrg?.permissions ?? EMPTY_PERMISSIONS;
+  const checkPermission = useCallback(
+    (key: PermissionKey) => permissions.includes(key),
+    [permissions],
+  );
+  const setActiveOrg = useCallback(
+    (orgId: string) => {
+      setActiveOrgId(orgId);
+      storeOrgId(orgId);
+      queryClient.invalidateQueries();
+    },
+    [queryClient],
+  );
+  // Sidebar state should not invalidate every page's workspace context.
+  const workspaceValue = useMemo<WorkspaceValue | null>(
+    () =>
+      session && activeOrg
+        ? {
+            session,
+            activeOrg,
+            isAdmin,
+            hasPermission: checkPermission,
+            permissions,
+            setActiveOrg,
+          }
+        : null,
+    [session, activeOrg, isAdmin, checkPermission, permissions, setActiveOrg],
+  );
 
   if (isError) {
     return (
@@ -226,172 +319,66 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!activeOrg) return null;
+  if (!activeOrg || !workspaceValue) return null;
 
-  const isAdmin = activeOrg.role === "admin" || activeOrg.custom_role === "admin";
-  const permissions = activeOrg.permissions ?? (isAdmin ? ALL_PERMISSIONS : []);
-  const checkPermission = (key: PermissionKey) => isAdmin || permissions.includes(key);
+  const navigationProps = {
+    session,
+    activeOrg,
+    isAdmin,
+    hasPermission: checkPermission,
+    pathname,
+    inboxCount,
+    taskCount: taskCountData?.count ?? 0,
+    unreadTaskCount: taskCountData?.unread ?? 0,
+    onNavigate: () => setMobileNavOpen(false),
+    onSignOut: signOut,
+  };
 
   return (
-    <WorkspaceContext.Provider
-      value={{
-        session,
-        activeOrg,
-        isAdmin,
-        hasPermission: checkPermission,
-        permissions,
-        setActiveOrg: (orgId: string) => {
-          setActiveOrgId(orgId);
-          storeOrgId(orgId);
-          queryClient.invalidateQueries();
-        },
-      }}
-    >
+    <WorkspaceContext.Provider value={workspaceValue}>
       <div
-        className="workspace-light flex h-dvh overflow-hidden bg-background text-foreground"
+        ref={shellRef}
+        className="workspace-light flex h-[var(--workspace-height,100dvh)] overflow-hidden bg-background text-foreground"
         style={getThemeInlineStyles(effectiveTheme)}
       >
-        <aside
-          aria-label="Workspace navigation"
-          className={cn(
-            "flex h-full shrink-0 flex-col overflow-y-auto border-r border-sidebar-border bg-sidebar transition-[width] duration-200 motion-reduce:transition-none",
-            sidebarCollapsed ? "w-16" : "w-16 md:w-60",
-          )}
-        >
-          {/* Static organization header */}
-          <div
-            className={cn(
-              "flex h-20 items-center px-4",
-              sidebarCollapsed ? "justify-center px-2" : "justify-start",
-            )}
+        <div className="hidden h-full shrink-0 md:block">
+          <WorkspaceNavigation {...navigationProps} mobile={false} collapsed={sidebarCollapsed} />
+        </div>
+
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <a
+            href="#workspace-content"
+            className="fixed left-4 top-2 z-[100] -translate-y-24 rounded-md bg-primary px-4 py-2 text-primary-foreground focus:translate-y-0"
           >
-            <div
-              className={cn(
-                "flex min-w-0 items-center gap-3",
-                sidebarCollapsed && "justify-center",
-              )}
-            >
-              <OrgLogo
-                key={activeOrg.logo_url ?? activeOrg.org_id}
-                url={activeOrg.logo_url}
-                name={activeOrg.name}
-                className="h-8 w-8"
-              />
-              <div
-                className={cn("min-w-0 flex-1", sidebarCollapsed ? "hidden" : "hidden md:block")}
-              >
-                <span className="block truncate font-medium text-sidebar-foreground">
-                  {activeOrg.name}
-                </span>
-                <span className="block text-xs font-normal text-muted-foreground capitalize">
-                  {activeOrg.role_name ?? (activeOrg.role === "admin" ? "Admin" : "Sales")}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <nav className={cn("flex-1 space-y-1 px-2", !sidebarCollapsed && "md:px-3")}>
-            <p
-              className={cn(
-                "px-3 pb-2 text-[11px] font-medium uppercase text-muted-foreground",
-                sidebarCollapsed ? "hidden" : "hidden md:block",
-              )}
-            >
-              Workspace
-            </p>
-            {NAV.filter((item) => {
-              if (item.adminOnly && !isAdmin) return false;
-              if (item.permission && !checkPermission(item.permission)) return false;
-              return true;
-            }).map((item) => {
-              const Icon = item.icon;
-              const active = pathname === item.to || pathname.startsWith(`${item.to}/`);
-              const badgeCount = "showBadge" in item && item.showBadge ? inboxCount : 0;
-              return (
-                <Link
-                  to={item.to}
-                  key={item.to}
-                  aria-current={active ? "page" : undefined}
-                  aria-label={item.label}
-                  title={item.label}
-                  className={cn(
-                    "flex h-10 w-full items-center justify-center gap-3 rounded-md px-3 text-sm font-medium transition-colors cursor-pointer",
-                    !sidebarCollapsed && "md:justify-start",
-                    active
-                      ? "bg-sidebar-primary text-sidebar-primary-foreground font-semibold shadow-xs"
-                      : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground",
-                  )}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className={sidebarCollapsed ? "hidden" : "hidden md:inline"}>
-                    {item.label}
-                  </span>
-                  {badgeCount > 0 && !sidebarCollapsed && (
-                    <span className="ml-auto hidden md:inline-flex items-center justify-center rounded-full bg-[#c6f279] px-2 py-0.5 text-[10px] font-bold text-[#0c2417] shadow-xs">
-                      {badgeCount}
-                    </span>
-                  )}
-                </Link>
-              );
-            })}
-          </nav>
-
-          {activeOrg.theme?.powered_by_servn ? (
-            <div
-              className={cn(
-                "flex items-center justify-center gap-1.5 border-t border-sidebar-border/60 px-4 py-2.5 text-[11px] text-muted-foreground md:justify-start",
-                sidebarCollapsed && "hidden",
-              )}
-            >
-              <span>Powered by</span>
-              <span className="font-semibold text-sidebar-foreground">servn</span>
-            </div>
-          ) : null}
-
-          <div className="border-t border-sidebar-border p-2">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label="Account menu"
-                  title={session.fullName}
-                  className={cn(
-                    "flex h-auto w-full items-center justify-center gap-3 rounded-md px-2 py-2.5 text-left text-sidebar-foreground transition-colors cursor-pointer hover:bg-sidebar-accent hover:text-sidebar-foreground",
-                    !sidebarCollapsed && "md:justify-start md:px-3",
-                  )}
-                >
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-soft text-xs font-semibold uppercase text-primary">
-                    {session.fullName.slice(0, 2)}
-                  </span>
-                  <span
-                    className={cn(
-                      "min-w-0 flex-1",
-                      sidebarCollapsed ? "hidden" : "hidden md:block",
-                    )}
+            Skip to page content
+          </a>
+          <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-2 sm:px-4 md:px-8">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+              <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+                <SheetTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="md:hidden"
+                    aria-label="Open workspace navigation"
                   >
-                    <span className="block truncate font-medium">{session.fullName}</span>
-                    <span className="block truncate text-xs font-normal capitalize text-muted-foreground">
-                      {activeOrg.role_name ?? activeOrg.role}
-                    </span>
-                  </span>
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-56">
-                <DropdownMenuLabel className="truncate">{session.email}</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={signOut}>
-                  <LogOut className="mr-2 h-4 w-4" />
-                  Sign out
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </aside>
-
-        <main className="min-w-0 flex-1 overflow-y-auto">
-          <header className="flex h-16 items-center justify-between gap-3 border-b border-border bg-card px-4 md:px-8">
-            <div className="flex min-w-0 items-center gap-3">
+                    <Menu />
+                  </Button>
+                </SheetTrigger>
+                <SheetContent
+                  side="left"
+                  className="workspace-light w-[min(20rem,90vw)] border-0 p-0 [&>button]:text-sidebar-foreground"
+                  style={getThemeInlineStyles(effectiveTheme)}
+                >
+                  <SheetTitle className="sr-only">Workspace navigation</SheetTitle>
+                  <SheetDescription className="sr-only">
+                    Navigate CRM pages or open your account menu.
+                  </SheetDescription>
+                  <WorkspaceNavigation {...navigationProps} mobile collapsed={false} />
+                </SheetContent>
+              </Sheet>
               <Button
+                className="hidden md:inline-flex"
                 variant="ghost"
                 size="icon"
                 onClick={() => setSidebarCollapsed((value) => !value)}
@@ -404,25 +391,81 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               <span className="hidden text-muted-foreground sm:inline">/</span>
               <span className="truncate text-sm font-medium">
                 {NAV.find((item) => pathname === item.to || pathname.startsWith(`${item.to}/`))
-                  ?.label ?? "Workspace"}
+                  ?.label ??
+                  (pathname === "/account"
+                    ? "Account settings"
+                    : pathname === "/property-evaluation"
+                      ? "Property estimation"
+                      : "Workspace")}
               </span>
             </div>
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="text-muted-foreground shadow-none"
-            >
-              <Link to="/leads" aria-label="Search leads">
-                <Search />
-                <span className="hidden sm:inline">Search leads</span>
-              </Link>
-            </Button>
+            <div className="flex shrink-0 items-center gap-2">
+              <WorkspaceSearch key={activeOrg.org_id} orgId={activeOrg.org_id} />
+              <WorkspaceNotifications
+                key={`notifications:${activeOrg.org_id}:${session.userId}`}
+                orgId={activeOrg.org_id}
+                userId={session.userId}
+                canViewLeads={checkPermission("leads.view")}
+              />
+              <SupportChat
+                key={`support:${activeOrg.org_id}:${session.userId}`}
+                orgId={activeOrg.org_id}
+                userId={session.userId}
+                panelHost={supportPanelHost}
+              />
+            </div>
           </header>
-          {children}
-        </main>
+          <div className="relative flex min-h-0 flex-1">
+            <main
+              id="workspace-content"
+              tabIndex={-1}
+              className="workspace-content min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto focus:outline-none"
+            >
+              {children}
+            </main>
+            <div
+              ref={setSupportPanelHost}
+              className="absolute inset-0 z-40 flex min-h-0 bg-card empty:hidden lg:static lg:w-[min(25rem,34vw)] lg:shrink-0 lg:border-l lg:border-border"
+            />
+          </div>
+        </div>
       </div>
     </WorkspaceContext.Provider>
+  );
+}
+
+export function StickyPageHeader({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const header = ref.current;
+    const container = header?.closest("main");
+    if (!header || !container) return;
+    const measure = () =>
+      container.style.setProperty(
+        "--page-header-height",
+        `${header.getBoundingClientRect().height + 16}px`,
+      );
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    return () => {
+      observer.disconnect();
+      container.style.removeProperty("--page-header-height");
+    };
+  }, []);
+  return (
+    <header
+      ref={ref}
+      className={cn("workspace-page-header sticky top-0 z-20 bg-card shadow-xs", className)}
+    >
+      {children}
+    </header>
   );
 }
 
@@ -436,13 +479,17 @@ export function PageHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border bg-card px-4 py-6 md:px-8">
+    <StickyPageHeader className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-border px-4 py-4 md:px-8">
       <div className="min-w-0">
-        <h1 className="break-words font-display text-3xl">{title}</h1>
+        <h1 className="break-words font-display text-2xl md:text-3xl">{title}</h1>
         {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
       </div>
-      {action}
-    </div>
+      {action ? (
+        <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 sm:w-auto [&>div]:flex-wrap">
+          {action}
+        </div>
+      ) : null}
+    </StickyPageHeader>
   );
 }
 
@@ -483,20 +530,9 @@ export function CircularLoader({
         className,
       )}
     >
-      <div className="relative flex items-center justify-center">
-        <div
-          className={cn(
-            "rounded-full border-2 border-muted border-t-primary animate-spin",
-            size === "sm" && "h-5 w-5 border-2",
-            size === "default" && "h-8 w-8 border-[2.5px]",
-            size === "lg" && "h-10 w-10 border-3",
-          )}
-        />
-      </div>
+      <LoadingSpinner className={size === "sm" ? "size-5" : size === "lg" ? "size-10" : "size-8"} />
       {message ? (
-        <p className="mt-3 text-xs md:text-sm font-medium text-muted-foreground animate-pulse">
-          {message}
-        </p>
+        <p className="mt-3 text-xs md:text-sm font-medium text-muted-foreground">{message}</p>
       ) : null}
     </div>
   );
@@ -524,49 +560,4 @@ export function ListSkeleton({
   return <CircularLoader message={message} />;
 }
 
-/** Organization logo from storage, falling back to the default Servn logo or building icon. */
-export function OrgLogo({
-  url,
-  name,
-  className,
-}: {
-  url: string | null;
-  name: string;
-  className?: string;
-}) {
-  const [failed, setFailed] = useState(false);
-  const [fallbackFailed, setFallbackFailed] = useState(false);
-
-  if (url && !failed) {
-    return (
-      <img
-        src={url}
-        alt={`${name} logo`}
-        onError={() => setFailed(true)}
-        className={cn("shrink-0 rounded bg-transparent object-contain p-0.5", className)}
-      />
-    );
-  }
-
-  if (!fallbackFailed) {
-    return (
-      <img
-        src="/icons/logo-dark.png"
-        alt="ZeroGrid logo"
-        onError={() => setFallbackFailed(true)}
-        className={cn("shrink-0 rounded bg-transparent object-contain p-0.5", className)}
-      />
-    );
-  }
-
-  return (
-    <span
-      className={cn(
-        "grid shrink-0 place-items-center rounded bg-sidebar-accent/50 text-sidebar-foreground",
-        className,
-      )}
-    >
-      <Building2 className="h-4 w-4 text-sidebar-foreground" />
-    </span>
-  );
-}
+export { OrgLogo } from "./org-logo";

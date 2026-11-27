@@ -33,15 +33,7 @@ const options = [
   { type: "visit", label: "Visit", Icon: MapPin },
 ] as const;
 
-export function ActivityLogForm({
-  orgId,
-  leadId,
-  onLogged,
-}: {
-  orgId: string;
-  leadId: string;
-  onLogged: (suggestContacted: boolean) => void;
-}) {
+export function ActivityLogForm({ orgId, leadId }: { orgId: string; leadId: string }) {
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<ActivityInput["type"]>("call");
   const [outcome, setOutcome] = useState("none");
@@ -65,7 +57,6 @@ export function ActivityLogForm({
       setOpen(false);
       setError("");
       toast.success("Activity logged");
-      onLogged(result.suggestContacted);
       queryClient.invalidateQueries({ queryKey: ["lead", orgId, leadId] });
       queryClient.invalidateQueries({ queryKey: ["dashboard", orgId] });
     },
@@ -90,7 +81,7 @@ export function ActivityLogForm({
           if (!mutation.isPending) setOpen(value);
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+        <DialogContent className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Log activity</DialogTitle>
             <DialogDescription>Record a call, text, or visit.</DialogDescription>

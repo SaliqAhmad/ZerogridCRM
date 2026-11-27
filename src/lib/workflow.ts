@@ -19,9 +19,23 @@ export type InstallationStageDefinition = {
   color: string;
   order: number;
   isTerminal?: boolean;
+  adminOnly?: boolean;
+  required?: boolean;
+  proposalStage?: boolean;
 };
 
-export const DEFAULT_INSTALLATION_STAGES: InstallationStageDefinition[] = [
+export const WORKFLOW_TYPES = ["general_rebates", "turnkey"] as const;
+export const WORKFLOW_ID_PATTERN = /^(general_rebates|turnkey|custom_[a-z0-9_]+)$/;
+export type WorkflowType = (typeof WORKFLOW_TYPES)[number] | `custom_${string}`;
+export const WORKFLOW_LABELS: Record<WorkflowType, string> = {
+  general_rebates: "General Rebates",
+  turnkey: "Turnkey",
+};
+
+export const DEFAULT_INSTALLATION_STAGES: [
+  InstallationStageDefinition,
+  ...InstallationStageDefinition[],
+] = [
   {
     id: "not_started",
     name: "Not Started",
@@ -163,12 +177,22 @@ export type ColorPreset = {
   previewBg: string;
 };
 
+const NEUTRAL_COLOR: ColorPreset = {
+  id: "slate",
+  name: "Slate (Neutral)",
+  badgeClass: "bg-slate-500/15 text-slate-700 dark:text-slate-400 border-slate-500/30",
+  rowClass: "hover:bg-muted/40 transition-colors",
+  textClass: "text-muted-foreground",
+  previewBg: "bg-slate-500",
+};
+
 export const COLOR_PRESETS: ColorPreset[] = [
   {
     id: "blue",
     name: "Blue",
     badgeClass: "bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/30",
-    rowClass: "bg-blue-500/[0.08] dark:bg-blue-950/30 hover:bg-blue-500/[0.14] border-l-4 border-l-blue-500 transition-colors",
+    rowClass:
+      "bg-blue-500/[0.08] dark:bg-blue-950/30 hover:bg-blue-500/[0.14] border-l-4 border-l-blue-500 transition-colors",
     textClass: "text-blue-600 dark:text-blue-400",
     previewBg: "bg-blue-500",
   },
@@ -176,7 +200,8 @@ export const COLOR_PRESETS: ColorPreset[] = [
     id: "sky",
     name: "Sky",
     badgeClass: "bg-sky-500/15 text-sky-700 dark:text-sky-400 border-sky-500/30",
-    rowClass: "bg-sky-500/[0.08] dark:bg-sky-950/30 hover:bg-sky-500/[0.14] border-l-4 border-l-sky-500 transition-colors",
+    rowClass:
+      "bg-sky-500/[0.08] dark:bg-sky-950/30 hover:bg-sky-500/[0.14] border-l-4 border-l-sky-500 transition-colors",
     textClass: "text-sky-600 dark:text-sky-400",
     previewBg: "bg-sky-500",
   },
@@ -184,7 +209,8 @@ export const COLOR_PRESETS: ColorPreset[] = [
     id: "teal",
     name: "Teal",
     badgeClass: "bg-teal-500/15 text-teal-700 dark:text-teal-400 border-teal-500/30",
-    rowClass: "bg-teal-500/[0.08] dark:bg-teal-950/30 hover:bg-teal-500/[0.14] border-l-4 border-l-teal-500 transition-colors",
+    rowClass:
+      "bg-teal-500/[0.08] dark:bg-teal-950/30 hover:bg-teal-500/[0.14] border-l-4 border-l-teal-500 transition-colors",
     textClass: "text-teal-600 dark:text-teal-400",
     previewBg: "bg-teal-500",
   },
@@ -192,7 +218,8 @@ export const COLOR_PRESETS: ColorPreset[] = [
     id: "emerald",
     name: "Emerald (Green)",
     badgeClass: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30",
-    rowClass: "bg-emerald-500/[0.08] dark:bg-emerald-950/30 hover:bg-emerald-500/[0.14] border-l-4 border-l-emerald-500 transition-colors",
+    rowClass:
+      "bg-emerald-500/[0.08] dark:bg-emerald-950/30 hover:bg-emerald-500/[0.14] border-l-4 border-l-emerald-500 transition-colors",
     textClass: "text-emerald-600 dark:text-emerald-400",
     previewBg: "bg-emerald-500",
   },
@@ -200,7 +227,8 @@ export const COLOR_PRESETS: ColorPreset[] = [
     id: "yellow",
     name: "Yellow",
     badgeClass: "bg-yellow-500/15 text-yellow-700 dark:text-yellow-400 border-yellow-500/30",
-    rowClass: "bg-yellow-500/[0.08] dark:bg-yellow-950/25 hover:bg-yellow-500/[0.14] border-l-4 border-l-yellow-400 transition-colors",
+    rowClass:
+      "bg-yellow-500/[0.08] dark:bg-yellow-950/25 hover:bg-yellow-500/[0.14] border-l-4 border-l-yellow-400 transition-colors",
     textClass: "text-yellow-600 dark:text-yellow-400",
     previewBg: "bg-yellow-500",
   },
@@ -208,7 +236,8 @@ export const COLOR_PRESETS: ColorPreset[] = [
     id: "amber",
     name: "Amber",
     badgeClass: "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30",
-    rowClass: "bg-amber-500/[0.10] dark:bg-amber-950/35 hover:bg-amber-500/[0.16] border-l-4 border-l-amber-500 transition-colors",
+    rowClass:
+      "bg-amber-500/[0.10] dark:bg-amber-950/35 hover:bg-amber-500/[0.16] border-l-4 border-l-amber-500 transition-colors",
     textClass: "text-amber-600 dark:text-amber-400",
     previewBg: "bg-amber-500",
   },
@@ -216,7 +245,8 @@ export const COLOR_PRESETS: ColorPreset[] = [
     id: "orange",
     name: "Orange",
     badgeClass: "bg-orange-500/15 text-orange-700 dark:text-orange-400 border-orange-500/30",
-    rowClass: "bg-orange-500/[0.10] dark:bg-orange-950/35 hover:bg-orange-500/[0.16] border-l-4 border-l-orange-500 transition-colors",
+    rowClass:
+      "bg-orange-500/[0.10] dark:bg-orange-950/35 hover:bg-orange-500/[0.16] border-l-4 border-l-orange-500 transition-colors",
     textClass: "text-orange-600 dark:text-orange-400",
     previewBg: "bg-orange-500",
   },
@@ -224,7 +254,8 @@ export const COLOR_PRESETS: ColorPreset[] = [
     id: "rose",
     name: "Rose (Pink/Red)",
     badgeClass: "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30",
-    rowClass: "bg-rose-500/[0.12] dark:bg-rose-950/40 hover:bg-rose-500/[0.18] border-l-4 border-l-rose-600 transition-colors",
+    rowClass:
+      "bg-rose-500/[0.12] dark:bg-rose-950/40 hover:bg-rose-500/[0.18] border-l-4 border-l-rose-600 transition-colors",
     textClass: "text-rose-600 dark:text-rose-400",
     previewBg: "bg-rose-500",
   },
@@ -232,7 +263,8 @@ export const COLOR_PRESETS: ColorPreset[] = [
     id: "red",
     name: "Red (Crimson)",
     badgeClass: "bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/30",
-    rowClass: "bg-red-500/[0.14] dark:bg-red-950/45 hover:bg-red-500/[0.20] border-l-4 border-l-red-600 transition-colors",
+    rowClass:
+      "bg-red-500/[0.14] dark:bg-red-950/45 hover:bg-red-500/[0.20] border-l-4 border-l-red-600 transition-colors",
     textClass: "text-red-600 dark:text-red-400",
     previewBg: "bg-red-600",
   },
@@ -240,7 +272,8 @@ export const COLOR_PRESETS: ColorPreset[] = [
     id: "purple",
     name: "Purple",
     badgeClass: "bg-purple-500/15 text-purple-700 dark:text-purple-400 border-purple-500/30",
-    rowClass: "bg-purple-500/[0.10] dark:bg-purple-950/35 hover:bg-purple-500/[0.16] border-l-4 border-l-purple-500 transition-colors",
+    rowClass:
+      "bg-purple-500/[0.10] dark:bg-purple-950/35 hover:bg-purple-500/[0.16] border-l-4 border-l-purple-500 transition-colors",
     textClass: "text-purple-600 dark:text-purple-400",
     previewBg: "bg-purple-500",
   },
@@ -248,28 +281,22 @@ export const COLOR_PRESETS: ColorPreset[] = [
     id: "indigo",
     name: "Indigo",
     badgeClass: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-400 border-indigo-500/30",
-    rowClass: "bg-indigo-500/[0.10] dark:bg-indigo-950/35 hover:bg-indigo-500/[0.16] border-l-4 border-l-indigo-500 transition-colors",
+    rowClass:
+      "bg-indigo-500/[0.10] dark:bg-indigo-950/35 hover:bg-indigo-500/[0.16] border-l-4 border-l-indigo-500 transition-colors",
     textClass: "text-indigo-600 dark:text-indigo-400",
     previewBg: "bg-indigo-500",
   },
-  {
-    id: "slate",
-    name: "Slate (Neutral)",
-    badgeClass: "bg-slate-500/15 text-slate-700 dark:text-slate-400 border-slate-500/30",
-    rowClass: "hover:bg-muted/40 transition-colors",
-    textClass: "text-muted-foreground",
-    previewBg: "bg-slate-500",
-  },
+  NEUTRAL_COLOR,
 ];
 
 export function getColorPreset(idOrClass?: string): ColorPreset {
-  if (!idOrClass) return COLOR_PRESETS[11]; // slate
+  if (!idOrClass) return NEUTRAL_COLOR; // slate
   const found = COLOR_PRESETS.find((c) => c.id === idOrClass);
   if (found) return found;
   for (const p of COLOR_PRESETS) {
     if (idOrClass.includes(p.id)) return p;
   }
-  return COLOR_PRESETS[11];
+  return NEUTRAL_COLOR;
 }
 
 export type DeadlineRulesConfig = {
@@ -296,6 +323,8 @@ export type OrgWorkflowConfig = {
   stages: InstallationStageDefinition[];
   leadStatuses: CustomLeadStatusDefinition[];
   deadlines: DeadlineRulesConfig;
+  tracks?: Partial<Record<WorkflowType, InstallationStageDefinition[]>>;
+  workflowNames?: Partial<Record<WorkflowType, string>>;
 };
 
 export const DEFAULT_WORKFLOW_CONFIG: OrgWorkflowConfig = {
@@ -303,6 +332,213 @@ export const DEFAULT_WORKFLOW_CONFIG: OrgWorkflowConfig = {
   leadStatuses: DEFAULT_LEAD_STATUSES,
   deadlines: DEFAULT_DEADLINE_RULES,
 };
+
+/** Use the same defaults for dashboard and lead-detail workflow configuration. */
+export function resolveWorkflowConfig(
+  config?:
+    | (Partial<Omit<OrgWorkflowConfig, "deadlines">> & { deadlines?: Partial<DeadlineRulesConfig> })
+    | null,
+): OrgWorkflowConfig {
+  return {
+    stages: config?.stages?.length ? config.stages : DEFAULT_WORKFLOW_CONFIG.stages,
+    leadStatuses: config?.leadStatuses?.length
+      ? config.leadStatuses
+      : DEFAULT_WORKFLOW_CONFIG.leadStatuses,
+    deadlines: { ...DEFAULT_WORKFLOW_CONFIG.deadlines, ...config?.deadlines },
+    ...(config?.tracks ? { tracks: config.tracks } : {}),
+    ...(config?.workflowNames ? { workflowNames: config.workflowNames } : {}),
+  };
+}
+
+const assessment = (type: WorkflowType): [string, string, string] => [
+  "assessment",
+  "Assessment",
+  type === "turnkey"
+    ? "In-person assessment with Energy Hero."
+    : "In-person assessment with Colt Home Services or Energy Hero.",
+];
+type StageSeed = [
+  id: string,
+  name: string,
+  description?: string,
+  days?: number,
+  admin?: boolean,
+  required?: boolean,
+];
+const installation: StageSeed[] = [
+  ["permits", "Apply for Permits"],
+  ["material_order", "Send Material Order to Supplier", "", 0, true],
+  [
+    "scheduling",
+    "Scheduling",
+    "Coordinate with the sales rep, customer, installer, and admins.",
+    0,
+    true,
+  ],
+  ["install_commission", "Install and Commissioning", "", 0, true],
+  ["inspection_scheduled", "Inspections Scheduled", "", 0, true],
+  ["inspection_completed", "Inspections Completed", "", 0, true],
+];
+const stageSeeds: Record<(typeof WORKFLOW_TYPES)[number], StageSeed[]> = {
+  general_rebates: [
+    assessment("general_rebates"),
+    ["manual_j", "Manual J", "Optional."],
+    ["proposal", "Create a Proposal"],
+    ["coral_rebates", "Coral Instant Rebates"],
+    ["contract", "Sign Contract"],
+    [
+      "heat_loan",
+      "Apply for Mass Save HEAT Loan",
+      "Approval usually takes 2–3 days per the workflow reference.",
+      3,
+    ],
+    ...installation,
+  ],
+  turnkey: [
+    assessment("turnkey"),
+    ["manual_j", "Manual J", "Required before moving past this stage.", 0, false, true],
+    ["proposal", "Create a Proposal"],
+    ["disclosure", "Sign Disclosure and Documents"],
+    ["sign_proposal", "Sign Proposal"],
+    ["send_to_hpc", "Send Signed Proposal and Disclosure to HPC"],
+    ["energy_hero_docs", "Send Documents and Proposal to Energy Hero"],
+    [
+      "funding",
+      "Mass Save Funding Approved by HPC",
+      "Allow 6–8 weeks per the workflow reference.",
+      56,
+    ],
+    ...installation,
+    ["funding_release", "Send Installation Photo to HPC for Funding Release"],
+  ],
+};
+
+export function stagesForWorkflow(config: OrgWorkflowConfig, type?: WorkflowType) {
+  if (!type) return config.stages;
+  const stages =
+    config.tracks?.[type] ??
+    (type === "general_rebates" || type === "turnkey" ? stageSeeds[type] : []).map(
+      ([id, name, description = "", days = 0, adminOnly, required], order) => ({
+        id,
+        name,
+        description,
+        order,
+        defaultDurationDays: days,
+        color: getColorPreset("blue").badgeClass,
+        ...(adminOnly ? { adminOnly } : {}),
+        ...(required ? { required } : {}),
+        ...(id === "proposal" ? { proposalStage: true } : {}),
+      }),
+    );
+  // Existing tracks without a role flag retain their original proposal stage.
+  // Once configured, the explicit role takes precedence over IDs and labels.
+  const hasProposalRole = stages.some((stage) => typeof stage.proposalStage === "boolean");
+  return stages.map((stage, order) => ({
+    ...stage,
+    proposalStage: hasProposalRole ? stage.proposalStage === true : stage.id === "proposal",
+    ...(["material_order", "scheduling"].includes(stage.id) ? { adminOnly: true } : {}),
+    order,
+    isTerminal: order === stages.length - 1,
+  }));
+}
+
+export function isPastContractSigning(stages: InstallationStageDefinition[], stageId: string) {
+  const currentIndex = stages.findIndex((stage) => stage.id === stageId);
+  const signingIndex = stages.findIndex((stage) =>
+    ["contract", "sign_proposal", "disclosure_signed"].includes(stage.id),
+  );
+  return signingIndex >= 0 && currentIndex > signingIndex;
+}
+
+export function workflowOptions(config: OrgWorkflowConfig) {
+  return [
+    ...WORKFLOW_TYPES,
+    ...(Object.keys(config.tracks ?? {}).filter((id) =>
+      /^custom_[a-z0-9_]+$/.test(id),
+    ) as WorkflowType[]),
+  ].map((id) => ({
+    id,
+    name: config.workflowNames?.[id] ?? WORKFLOW_LABELS[id] ?? "Custom workflow",
+  }));
+}
+
+export function configuredWorkflow(config: OrgWorkflowConfig, type: string): type is WorkflowType {
+  return workflowOptions(config).some((option) => option.id === type);
+}
+
+export const stageCompletionPrompts: Record<string, string> = {
+  assessment: "Record the completed assessment date and assessor.",
+  proposal: "Record the proposal number or reference.",
+  contract: "Record the contract signature date.",
+  disclosure: "Record the signed disclosure date or reference.",
+  sign_proposal: "Record the proposal signature date.",
+  send_to_hpc: "Record the date the signed proposal and disclosure were sent.",
+  energy_hero_docs: "Record the date documents were sent to the assigned partner.",
+  permits: "Record the permit application date or reference.",
+  material_order: "Record the supplier and order reference.",
+  scheduling: "Record the confirmed installation date.",
+  install_commission: "Record the installation date and commissioning result.",
+  inspection_scheduled: "Record the scheduled inspection date.",
+  inspection_completed: "Record the inspection date and result.",
+  funding: "Record the funding approval date and reference.",
+  funding_release: "Record when the installation photos were submitted to HPC.",
+};
+
+export function workflowCompletionStages(
+  stages: InstallationStageDefinition[],
+  currentId: string,
+  targetId: string,
+  complete: boolean,
+) {
+  const current = stages.findIndex((stage) => stage.id === currentId);
+  const target = stages.findIndex((stage) => stage.id === targetId);
+  if (current < 0 || target < current) return [];
+  return stages
+    .slice(current, target + Number(complete))
+    .filter((stage) => stage.required || stage.isTerminal || stageCompletionPrompts[stage.id]);
+}
+
+export function proposalStageError(
+  config: OrgWorkflowConfig,
+  workflow?: { workflow_type?: WorkflowType; installation_stage: string },
+) {
+  if (!workflow?.workflow_type || !configuredWorkflow(config, workflow.workflow_type))
+    return "Assign a workflow to this lead before creating a proposal.";
+  const stages = stagesForWorkflow(config, workflow.workflow_type);
+  const stage = stages.find((s) => s.id === workflow.installation_stage);
+  const proposalStage = stages.find((item) => item.proposalStage);
+  return stage?.proposalStage
+    ? null
+    : proposalStage
+      ? `Move this lead to ${proposalStage.name} before creating a proposal.`
+      : "Configure a proposal creation stage for this workflow before creating a proposal.";
+}
+
+export function workflowTransitionError(
+  stages: InstallationStageDefinition[],
+  currentId: string,
+  targetId: string,
+  isAdmin: boolean,
+) {
+  const target = stages.findIndex((stage) => stage.id === targetId);
+  if (target < 0) return "Select a stage in this lead’s workflow.";
+  const current = stages.findIndex((stage) => stage.id === currentId);
+  const restricted = (stage: InstallationStageDefinition | undefined) =>
+    stage?.adminOnly || stage?.id === "material_order" || stage?.id === "scheduling";
+  if ((restricted(stages[target]) || restricted(stages[current])) && !isAdmin)
+    return "Only admins can update this stage.";
+  if (!isAdmin && (target > current + 1 || target < current))
+    return "Only Admins and Super Admins can skip or revisit pipeline steps.";
+  if (
+    target > current &&
+    stages
+      .slice(current + 1, target)
+      .some((stage) => stage.required || (restricted(stage) && !isAdmin))
+  ) {
+    return "Complete the required stages and ask an admin to advance through restricted stages.";
+  }
+  return null;
+}
 
 export type DeadlineSeverity = "normal" | "warning" | "overdue" | "critical";
 
@@ -405,12 +641,14 @@ export function calculateStageDeadline(params: {
   stageStartedAt: string | null | undefined;
   customDueDate: string | null | undefined;
   workflowConfig?: OrgWorkflowConfig | null;
+  calendarDay?: string;
 }): StageDeadlineInfo {
   const {
     installationStage = "not_started",
     stageStartedAt,
     customDueDate,
     workflowConfig,
+    calendarDay,
   } = params;
 
   const config = workflowConfig ?? DEFAULT_WORKFLOW_CONFIG;
@@ -419,7 +657,12 @@ export function calculateStageDeadline(params: {
   const rules = config.deadlines ?? DEFAULT_DEADLINE_RULES;
 
   // If deadlines disabled, or stage is Not Started or Terminal (Completed), no overdue highlighting
-  if (!rules.enabled || stage.id === "not_started" || stage.isTerminal) {
+  if (
+    !rules.enabled ||
+    stage.id === "not_started" ||
+    stage.isTerminal ||
+    (!customDueDate && stage.defaultDurationDays === 0)
+  ) {
     return {
       severity: "normal",
       daysRemaining: null,
@@ -445,17 +688,21 @@ export function calculateStageDeadline(params: {
   if (customDueDate) {
     targetDue = new Date(customDueDate);
   } else {
-    targetDue = new Date(startTime.getTime() + (stage.defaultDurationDays || 7) * 24 * 60 * 60 * 1000);
+    targetDue = new Date(startTime.getTime() + stage.defaultDurationDays * 24 * 60 * 60 * 1000);
   }
 
   // Calculate days remaining (positive = upcoming, negative = overdue)
-  const diffMs = targetDue.getTime() - now.getTime();
+  const dueDate = targetDue.toISOString().slice(0, 10);
+  const diffMs = calendarDay
+    ? Date.parse(dueDate) - Date.parse(calendarDay)
+    : targetDue.getTime() - now.getTime();
   const daysRemaining = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
 
   const dueDateFormatted = targetDue.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
+    ...(calendarDay ? { timeZone: "UTC" } : {}),
   });
 
   const warningDays = rules.warningThresholdDays;
@@ -466,7 +713,7 @@ export function calculateStageDeadline(params: {
       severity: "critical",
       daysRemaining,
       daysInStage,
-      dueDate: targetDue.toISOString().slice(0, 10),
+      dueDate,
       dueDateFormatted,
       label: `Severely Overdue: ${Math.abs(daysRemaining)} days past deadline for ${stage.name}`,
       isOverdue: true,
@@ -481,7 +728,7 @@ export function calculateStageDeadline(params: {
       severity: "overdue",
       daysRemaining,
       daysInStage,
-      dueDate: targetDue.toISOString().slice(0, 10),
+      dueDate,
       dueDateFormatted,
       label: `Overdue by ${Math.abs(daysRemaining)} ${Math.abs(daysRemaining) === 1 ? "day" : "days"} (${stage.name})`,
       isOverdue: true,
@@ -496,7 +743,7 @@ export function calculateStageDeadline(params: {
       severity: "warning",
       daysRemaining,
       daysInStage,
-      dueDate: targetDue.toISOString().slice(0, 10),
+      dueDate,
       dueDateFormatted,
       label: `Due in ${daysRemaining} ${daysRemaining === 1 ? "day" : "days"} (${stage.name})`,
       isOverdue: false,
@@ -510,7 +757,7 @@ export function calculateStageDeadline(params: {
     severity: "normal",
     daysRemaining,
     daysInStage,
-    dueDate: targetDue.toISOString().slice(0, 10),
+    dueDate,
     dueDateFormatted,
     label: `On Schedule (${stage.name})`,
     isOverdue: false,

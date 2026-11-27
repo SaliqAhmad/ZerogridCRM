@@ -1,16 +1,36 @@
+import { crmUuid } from "@/lib/validation";
+import { crmReadClient } from "./record-access.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { requireOrgMembership } from "@/lib/org.server";
 import { LEAD_STATUSES, type LeadStatus, type OrgRole, type OrgTheme } from "@/lib/schemas";
 import { calculatePipelineValue, isOpenLeadStatus } from "@/lib/pipeline";
-import { loadActivityActors, activityActorLabel } from "@/lib/activity-actors.server";
+import { leadPlacementFilter, withLeadPlacement } from "./lead-placement";
+import { loadActivityProfiles, activityActorProfile } from "@/lib/activity-actors.server";
+import { missingTaskAssignees, taskAssignees } from "@/lib/tasks.functions";
 import { dashboardActivityLead } from "@/lib/dashboard-activity";
+import { dashboardDay } from "@/lib/dashboard-date";
 import { activityDetails } from "@/lib/lead-activity";
+import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
+import { getUserRoleAndPermissions } from "./roles.server";
 import { resolveOrgTheme } from "@/lib/theme";
-import { ALL_PERMISSIONS, DEFAULT_ROLES, resolveOrgRoles, type PermissionKey } from "@/lib/permissions";
-import { calculateStageDeadline, DEFAULT_INSTALLATION_STAGES } from "@/lib/workflow";
-import { getOrgWorkflowConfig, getOrgLeadWorkflows } from "@/lib/workflow.server";
+import { WORKSPACE_DEVELOPER_ROLE_NAME, type PermissionKey } from "@/lib/permissions";
+import {
+  calculateStageDeadline,
+  DEFAULT_INSTALLATION_STAGES,
+  stagesForWorkflow,
+  WORKFLOW_TYPES,
+  workflowOptions,
+  type WorkflowType,
+  resolveWorkflowConfig,
+  type OrgWorkflowConfig,
+} from "@/lib/workflow";
+import {
+  getOrgWorkflowConfig,
+  getOrgLeadWorkflows,
+  type LeadWorkflowRecord,
+} from "@/lib/workflow.server";
 
 export type Membership = {
   org_id: string;
@@ -29,6 +49,7 @@ export type SessionSummary = {
   userId: string;
   email: string;
   fullName: string;
+  avatarPath: string | null;
   isPlatformAdmin: boolean;
   memberships: Membership[];
 };
@@ -41,11 +62,11 @@ export const getSessionSummary = createServerFn({ method: "GET" })
     const [memberResult, { data: adminRow }, { data: profile }] = await Promise.all([
       supabase
         .from("organization_members")
-        .select("org_id, role, created_at, organizations(name, slug, logo_url, status, theme)")
+        .select("org_id, role, created_at, organizations(name, slug, logo_url, status)")
         .eq("user_id", userId)
         .order("created_at", { ascending: true }),
       supabase.from("platform_admins").select("id").eq("user_id", userId).maybeSingle(),
-      supabase.from("profiles").select("full_name").eq("id", userId).maybeSingle(),
+      supabase.from("profiles").select("full_name, avatar_url").eq("id", userId).maybeSingle(),
     ]);
 
     let memberRows: Array<Record<string, unknown>> | null =
@@ -59,61 +80,53 @@ export const getSessionSummary = createServerFn({ method: "GET" })
       memberRows = (fallback.data as Array<Record<string, unknown>> | null) ?? null;
     }
 
-    const memberships: Membership[] = (memberRows ?? [])
-      .map((row) => {
-        const raw = row["organizations"] as unknown;
-        const org = (Array.isArray(raw) ? raw[0] : raw) as
-          | {
-              name: string;
-              slug: string;
-              logo_url: string | null;
-              status: "active" | "suspended";
-              theme?: OrgTheme | null;
-            }
-          | null
-          | undefined;
-        if (!org) return null;
+    const memberships = (
+      await Promise.all(
+        (memberRows ?? []).map(async (row): Promise<Membership | null> => {
+          const raw = row["organizations"] as unknown;
+          const org = (Array.isArray(raw) ? raw[0] : raw) as
+            | {
+                name: string;
+                slug: string;
+                logo_url: string | null;
+                status: "active" | "suspended";
+                theme?: OrgTheme | null;
+              }
+            | null
+            | undefined;
+          if (!org) return null;
 
-        const themeObj = (org.theme ?? {}) as Record<string, unknown>;
-        const memberRoles = (themeObj["member_roles"] as Record<string, string> | null) ?? {};
-        const proposalAccess = (themeObj["proposal_access"] as Record<string, boolean> | null) ?? {};
-        const customRoles = resolveOrgRoles(themeObj["custom_roles"] as any);
-        const assignedRoleId = memberRoles[userId] || (row["role"] as string);
-        const roleDef =
-          customRoles.find((r) => r.id === assignedRoleId) ||
-          DEFAULT_ROLES.find((r) => r.id === row["role"]) ||
-          DEFAULT_ROLES[0];
-
-        const explicitProposalAccess = proposalAccess[userId];
-        let effectivePermissions = [...roleDef.permissions];
-        if (roleDef.id === "admin" || roleDef.baseRole === "admin" || (row["role"] as string) === "admin") {
-          effectivePermissions = [...ALL_PERMISSIONS];
-        } else if (explicitProposalAccess === true) {
-          if (!effectivePermissions.includes("proposals.create")) effectivePermissions.push("proposals.create");
-          if (!effectivePermissions.includes("proposals.view")) effectivePermissions.push("proposals.view");
-        } else if (explicitProposalAccess === false) {
-          effectivePermissions = effectivePermissions.filter((p) => p !== "proposals.create");
-        }
-
-        return {
-          org_id: row["org_id"] as string,
-          role: row["role"] as OrgRole,
-          custom_role: roleDef.id,
-          role_name: roleDef.name,
-          permissions: effectivePermissions,
-          name: org.name,
-          slug: org.slug,
-          logo_url: org.logo_url,
-          status: org.status,
-          theme: resolveOrgTheme(org.theme, org.slug),
-        };
-      })
-      .filter((m): m is Membership => m !== null);
+          const access = await getUserRoleAndPermissions(supabase, row["org_id"] as string, userId);
+          const roleDef = access.roleDef;
+          const effectivePermissions = access.permissions;
+          const { data: branding } = await getSupabaseAdmin()
+            .from("organizations")
+            .select("theme")
+            .eq("id", row["org_id"] as string)
+            .maybeSingle();
+          return {
+            org_id: row["org_id"] as string,
+            role: row["role"] as OrgRole,
+            custom_role: roleDef.id,
+            role_name: effectivePermissions.includes("api_keys.manage")
+              ? WORKSPACE_DEVELOPER_ROLE_NAME
+              : roleDef.name,
+            permissions: effectivePermissions,
+            name: org.name,
+            slug: org.slug,
+            logo_url: org.logo_url,
+            status: org.status,
+            theme: resolveOrgTheme(branding?.theme, org.slug),
+          };
+        }),
+      )
+    ).filter((m): m is Membership => m !== null);
 
     return {
       userId,
       email,
       fullName: (profile?.["full_name"] as string | null) ?? email,
+      avatarPath: (profile?.["avatar_url"] as string | null) ?? null,
       isPlatformAdmin: Boolean(adminRow),
       memberships,
     };
@@ -124,7 +137,7 @@ export type ActionItemType = "workflow" | "task" | "followup";
 export type DashboardActionItem = {
   id: string;
   type: ActionItemType;
-  leadId: string;
+  leadId: string | null;
   leadName: string;
   title: string;
   stageId?: string;
@@ -138,7 +151,10 @@ export type DashboardActionItem = {
   assignedTo: {
     id: string;
     name: string;
+    avatarPath: string | null;
   } | null;
+  assignees?: NonNullable<DashboardActionItem["assignedTo"]>[];
+  canOpenLead?: boolean;
   leadStatus: LeadStatus;
   phone: string | null;
   email: string | null;
@@ -153,6 +169,9 @@ export type InstallationStageSummary = {
   order: number;
   color: string;
   count: number;
+  isTerminal?: boolean;
+  workflowType?: WorkflowType;
+  workflowLabel?: string;
 };
 
 export type DashboardOperations = {
@@ -178,15 +197,14 @@ export type DashboardData = {
     won: number;
     lost: number;
     open: number;
-    pipelineValue: number;
-    wonValue: number;
-    avgDealValue: number;
+    pipelineValue: number | null;
+    wonValue: number | null;
+    avgDealValue: number | null;
     winRate: number;
     newLast30: number;
   };
   pipeline: { status: LeadStatus; count: number }[];
   bySource: { source: string; count: number }[];
-  byService: { service_type: string; count: number; value: number }[];
   topLeads: {
     id: string;
     name: string;
@@ -198,6 +216,7 @@ export type DashboardData = {
     lead_id: string | null;
     leadName: string;
     actor: string;
+    avatarPath: string | null;
     event_type: string;
     description: string | null;
     created_at: string;
@@ -209,43 +228,51 @@ export type DashboardData = {
 
 export const getDashboard = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        orgId: crmUuid(),
+        today: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .optional(),
       })
       .parse(input),
   )
   .handler(async ({ data, context }): Promise<DashboardData> => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
+    const access = await requireOrgMembership(supabase, userId, data.orgId, "leads.view");
+    await crmReadClient(supabase, userId, data.orgId);
+    const financial = access.customRoleId === "super_admin";
 
-    const [
-      leadsRes,
-      tasksRes,
-      orgThemeRes,
-      profilesRes,
-      recentRes,
-    ] = await Promise.all([
-      supabase
-        .from("leads")
-        .select("id, name, status, estimated_value, source, service_type, created_at, phone, email, assigned_to")
-        .eq("org_id", data.orgId)
-        .is("deleted_at", null),
-      supabase
-        .from("lead_tasks")
-        .select("id, lead_id, title, due_date, assigned_to, status, leads(name, status, phone, email)")
-        .eq("org_id", data.orgId)
-        .eq("status", "open")
-        .order("due_date", { ascending: true })
-        .limit(100),
-      supabase
-        .from("organizations")
-        .select("theme")
-        .eq("id", data.orgId)
-        .maybeSingle(),
-      supabase.from("profiles").select("id, full_name, email"),
+    const loadTasks = async () => {
+      const query = (multi: boolean) =>
+        supabase
+          .from("lead_tasks")
+          .select(
+            "id, lead_id, title, due_date, assigned_to, status, leads(name, status, phone, email)" +
+              (multi ? ", assignee_ids" : ""),
+          )
+          .eq("org_id", data.orgId)
+          .eq("status", "open")
+          .order("due_date", { ascending: true })
+          .limit(100);
+      const result = await query(true);
+      return missingTaskAssignees(result.error) ? query(false) : result;
+    };
+    const [leadsRes, tasksRes, orgThemeRes, recentRes] = await Promise.all([
+      withLeadPlacement((legacy) =>
+        supabase
+          .from("leads")
+          .select(
+            "id, name, status, estimated_value, source, service_type, created_at, phone, email, assigned_to",
+          )
+          .eq("org_id", data.orgId)
+          .is("deleted_at", null)
+          .or(leadPlacementFilter("pipeline", "all", legacy)),
+      ),
+      loadTasks(),
+      getSupabaseAdmin().from("organizations").select("theme").eq("id", data.orgId).maybeSingle(),
       supabase
         .from("lead_activities")
         .select(
@@ -256,17 +283,6 @@ export const getDashboard = createServerFn({ method: "GET" })
         .limit(10),
     ]);
 
-    const orgTheme = (orgThemeRes.data?.["theme"] as Record<string, unknown> | null) ?? {};
-    const rawWorkflowConfig = orgTheme["workflow_config"] as Record<string, any> | undefined;
-    const workflowConfig = rawWorkflowConfig
-      ? {
-          stages: rawWorkflowConfig.stages?.length ? rawWorkflowConfig.stages : DEFAULT_INSTALLATION_STAGES,
-          leadStatuses: rawWorkflowConfig.leadStatuses?.length ? rawWorkflowConfig.leadStatuses : LEAD_STATUSES,
-          deadlines: rawWorkflowConfig.deadlines ?? {},
-        }
-      : { stages: DEFAULT_INSTALLATION_STAGES, leadStatuses: LEAD_STATUSES, deadlines: {} };
-    const leadWorkflows = (orgTheme["lead_workflows"] as Record<string, any> | undefined) ?? {};
-
     if (leadsRes.error) {
       console.error("Dashboard leads lookup failed", {
         code: leadsRes.error.code,
@@ -276,19 +292,31 @@ export const getDashboard = createServerFn({ method: "GET" })
     }
 
     const rows = leadsRes.data ?? [];
-    const openTasks = tasksRes.error ? [] : (tasksRes.data ?? []);
+    const visibleLeadIds = new Set(rows.map((lead) => lead.id));
+    const orgTheme = (orgThemeRes.data?.["theme"] as Record<string, unknown> | null) ?? {};
+    const rawWorkflowConfig = orgTheme["workflow_config"] as Partial<OrgWorkflowConfig> | undefined;
+    const workflowConfig = resolveWorkflowConfig(rawWorkflowConfig);
+    const leadWorkflows = Object.fromEntries(
+      Object.entries(
+        (orgTheme["lead_workflows"] as Record<string, LeadWorkflowRecord> | undefined) ?? {},
+      ).filter(([id]) => visibleLeadIds.has(id)),
+    );
+
+    const openTasks = (tasksRes.error ? [] : (tasksRes.data ?? [])) as unknown as (Record<
+      string,
+      unknown
+    > &
+      Parameters<typeof taskAssignees>[0])[];
     const recent = recentRes.error ? [] : (recentRes.data ?? []);
 
-    const profileMap: Record<string, string> = {};
-    for (const p of profilesRes.data ?? []) {
-      if (p.id) {
-        profileMap[p.id] = p.full_name || p.email || "Team member";
-      }
-    }
+    const profiles = await loadActivityProfiles(supabase, [
+      ...rows.map((lead) => lead.assigned_to),
+      ...openTasks.flatMap(taskAssignees),
+      ...recent.map((entry) => entry.actor_id),
+    ]);
 
     const counts: Record<string, number> = {};
     const sourceCounts: Record<string, number> = {};
-    const serviceAgg: Record<string, { count: number; value: number }> = {};
     const pipelineValue = calculatePipelineValue(
       rows.map((row) => ({
         status: row["status"] as LeadStatus,
@@ -305,10 +333,6 @@ export const getDashboard = createServerFn({ method: "GET" })
       if (status === "won") wonValue += value;
       const source = (row["source"] as string | null) || "manual";
       sourceCounts[source] = (sourceCounts[source] ?? 0) + 1;
-      const service = (row["service_type"] as string | null) || "solar";
-      serviceAgg[service] ??= { count: 0, value: 0 };
-      serviceAgg[service].count += 1;
-      if (status !== "lost") serviceAgg[service].value += value;
       if (new Date(row["created_at"] as string).getTime() >= thirtyDaysAgo) newLast30 += 1;
     }
 
@@ -326,24 +350,13 @@ export const getDashboard = createServerFn({ method: "GET" })
         estimated_value: (r["estimated_value"] as number | null) ?? null,
       }));
 
-    // Resolve actor names directly from profileMap to save an extra roundtrip
-    const actors = new Map<string, string>();
-    for (const r of recent ?? []) {
-      const actorId = r["actor_id"] as string | null;
-      if (actorId && !actors.has(actorId)) {
-        actors.set(actorId, profileMap[actorId] || "Team member");
-      }
-    }
-
     const statuses: LeadStatus[] = [...LEAD_STATUSES];
 
     // ==========================================
     // Operations & Action-Oriented Logic
     // ==========================================
     const now = new Date();
-    const todayStr =
-      data.today ??
-      `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const todayStr = data.today ?? dashboardDay(now);
     const todayTime = new Date(`${todayStr}T00:00:00Z`).getTime();
 
     const overdueItems: DashboardActionItem[] = [];
@@ -353,14 +366,7 @@ export const getDashboard = createServerFn({ method: "GET" })
     const pendingFollowups: DashboardActionItem[] = [];
     let completedInstallationsCount = 0;
 
-    const stagesList =
-      workflowConfig.stages && workflowConfig.stages.length > 0
-        ? workflowConfig.stages
-        : DEFAULT_INSTALLATION_STAGES;
     const stageCounts: Record<string, number> = {};
-    for (const s of stagesList) {
-      stageCounts[s.id] = 0;
-    }
 
     for (const row of rows) {
       const leadId = row["id"] as string;
@@ -368,34 +374,34 @@ export const getDashboard = createServerFn({ method: "GET" })
       const leadStatus = row["status"] as LeadStatus;
       const assignedId = (row["assigned_to"] as string | null) ?? null;
       const assignedUser = assignedId
-        ? { id: assignedId, name: profileMap[assignedId] ?? "Team member" }
+        ? { id: assignedId, ...activityActorProfile(profiles, assignedId, "Team member") }
         : null;
 
       const wf = leadWorkflows[leadId];
       const stageId = wf?.installation_stage ?? "not_started";
-      const stageDef = stagesList.find((s) => s.id === stageId) ?? stagesList[0];
+      const stagesList = stagesForWorkflow(workflowConfig, wf?.workflow_type);
+      const stageDef = stagesList.find((s) => s.id === stageId) ?? DEFAULT_INSTALLATION_STAGES[0];
       const stageStartedAt = wf?.stage_updated_at ?? (row["created_at"] as string);
       const customDueDate = wf?.stage_due_date ?? null;
 
-      if (stageCounts[stageId] !== undefined) {
-        stageCounts[stageId]++;
-      }
+      const stageKey = wf?.workflow_type ? wf.workflow_type + ":" + stageId : stageId;
+      stageCounts[stageKey] = (stageCounts[stageKey] ?? 0) + 1;
 
-      if (stageId === "completed") {
+      if (stageDef.isTerminal) {
         completedInstallationsCount++;
       }
 
       // Check active installation workflow
-      if (stageId !== "not_started" && stageId !== "completed" && leadStatus !== "lost") {
+      if (stageId !== "not_started" && !stageDef.isTerminal && leadStatus !== "lost") {
         const deadlineInfo = calculateStageDeadline({
           installationStage: stageId,
           stageStartedAt,
           customDueDate,
-          workflowConfig,
+          workflowConfig: { ...workflowConfig, stages: stagesList },
+          calendarDay: todayStr,
         });
 
-        const isDueToday =
-          deadlineInfo.dueDate === todayStr || deadlineInfo.daysRemaining === 0;
+        const isDueToday = deadlineInfo.daysRemaining === 0;
 
         const actionItem: DashboardActionItem = {
           id: `wf-${leadId}`,
@@ -408,19 +414,19 @@ export const getDashboard = createServerFn({ method: "GET" })
           status: isDueToday
             ? "due_today"
             : deadlineInfo.isOverdue
-            ? "overdue"
-            : deadlineInfo.daysRemaining !== null && deadlineInfo.daysRemaining <= 7
-            ? "upcoming"
-            : "pending",
+              ? "overdue"
+              : deadlineInfo.daysRemaining !== null && deadlineInfo.daysRemaining <= 7
+                ? "upcoming"
+                : "pending",
           severity: isDueToday
             ? "today"
             : deadlineInfo.severity === "critical"
-            ? "critical"
-            : deadlineInfo.isOverdue
-            ? "overdue"
-            : deadlineInfo.daysRemaining !== null && deadlineInfo.daysRemaining <= 7
-            ? "warning"
-            : "normal",
+              ? "critical"
+              : deadlineInfo.isOverdue
+                ? "overdue"
+                : deadlineInfo.daysRemaining !== null && deadlineInfo.daysRemaining <= 7
+                  ? "warning"
+                  : "normal",
           dueDate: deadlineInfo.dueDate,
           dueDateFormatted: deadlineInfo.dueDateFormatted,
           daysRemaining: deadlineInfo.daysRemaining,
@@ -430,9 +436,7 @@ export const getDashboard = createServerFn({ method: "GET" })
           phone: (row["phone"] as string | null) ?? null,
           email: (row["email"] as string | null) ?? null,
           serviceType: (row["service_type"] as string | null) || "hvac",
-          urgencyLabel: isDueToday
-            ? `Due today: ${stageDef.name}`
-            : deadlineInfo.label,
+          urgencyLabel: isDueToday ? `Due today: ${stageDef.name}` : deadlineInfo.label,
           detailUrl: `/leads/${leadId}`,
         };
 
@@ -450,7 +454,7 @@ export const getDashboard = createServerFn({ method: "GET" })
       }
 
       // Pending follow-ups: New or Contacted leads
-      if ((leadStatus === "new" || leadStatus === "contacted") && leadStatus !== "lost") {
+      if (leadStatus === "new" || leadStatus === "contacted") {
         const createdDate = new Date(row["created_at"] as string);
         const ageInDays = Math.max(
           0,
@@ -495,12 +499,13 @@ export const getDashboard = createServerFn({ method: "GET" })
         email: string | null;
       } | null;
 
-      const leadId = task["lead_id"] as string;
-      const leadName = leadInfo?.name ?? "Lead";
-      const assignedId = (task["assigned_to"] as string | null) ?? null;
-      const assignedUser = assignedId
-        ? { id: assignedId, name: profileMap[assignedId] ?? "Team member" }
-        : null;
+      const leadId = task["lead_id"] as string | null;
+      const leadName = leadInfo?.name ?? (leadId ? "Lead" : "Standalone task");
+      const assignees = taskAssignees(task).map((id) => ({
+        id,
+        ...activityActorProfile(profiles, id, "Team member"),
+      }));
+      const assignedUser = assignees[0] ?? null;
 
       const taskDue = task["due_date"] as string;
       const taskDueTime = new Date(`${taskDue}T00:00:00Z`).getTime();
@@ -525,14 +530,16 @@ export const getDashboard = createServerFn({ method: "GET" })
         severity: isDueToday
           ? "today"
           : diffDays < -2
-          ? "critical"
-          : diffDays < 0
-          ? "overdue"
-          : "warning",
+            ? "critical"
+            : diffDays < 0
+              ? "overdue"
+              : "warning",
         dueDate: taskDue,
         dueDateFormatted,
         daysRemaining: diffDays,
         assignedTo: assignedUser,
+        assignees,
+        canOpenLead: Boolean(leadInfo),
         leadStatus: leadInfo?.status ?? "qualified",
         phone: leadInfo?.phone ?? null,
         email: leadInfo?.email ?? null,
@@ -540,9 +547,9 @@ export const getDashboard = createServerFn({ method: "GET" })
         urgencyLabel: isDueToday
           ? `Due today: ${task["title"]}`
           : diffDays < 0
-          ? `${Math.abs(diffDays)}d overdue: ${task["title"]}`
-          : `Due in ${diffDays}d: ${task["title"]}`,
-        detailUrl: `/leads/${leadId}`,
+            ? `${Math.abs(diffDays)}d overdue: ${task["title"]}`
+            : `Due in ${diffDays}d: ${task["title"]}`,
+        detailUrl: leadInfo && leadId ? `/leads/${leadId}` : `/tasks#task-${task["id"]}`,
       };
 
       if (isDueToday) {
@@ -563,13 +570,40 @@ export const getDashboard = createServerFn({ method: "GET" })
       return (a.daysRemaining ?? 999) - (b.daysRemaining ?? 999);
     });
 
-    const stageDistribution: InstallationStageSummary[] = stagesList.map((stage) => ({
-      id: stage.id,
-      name: stage.name,
-      order: stage.order,
-      color: stage.color,
-      count: stageCounts[stage.id] ?? 0,
-    }));
+    const stageDistribution: InstallationStageSummary[] = [
+      undefined,
+      ...workflowOptions(workflowConfig).map((o) => o.id),
+    ]
+      .filter(
+        (type) => !type || Object.values(leadWorkflows).some((wf) => wf.workflow_type === type),
+      )
+      .flatMap((type) =>
+        (type
+          ? stagesForWorkflow(workflowConfig, type)
+          : [{ id: "unassigned", name: "Assign workflow", order: 0, color: "", isTerminal: false }]
+        ).map((stage) => {
+          const id = type ? type + ":" + stage.id : stage.id;
+          return {
+            id,
+            name: stage.name,
+            ...(type
+              ? {
+                  workflowType: type,
+                  workflowLabel:
+                    workflowOptions(workflowConfig).find((o) => o.id === type)?.name ?? "Workflow",
+                }
+              : {}),
+            order: stage.order,
+            color: stage.color,
+            count: type
+              ? (stageCounts[id] ?? 0)
+              : Object.entries(stageCounts)
+                  .filter(([key]) => !key.includes(":"))
+                  .reduce((sum, [, count]) => sum + count, 0),
+            isTerminal: !!stage.isTerminal,
+          };
+        }),
+      );
 
     const operations: DashboardOperations = {
       counts: {
@@ -594,9 +628,9 @@ export const getDashboard = createServerFn({ method: "GET" })
         won,
         lost,
         open: rows.filter((r) => isOpenLeadStatus(r["status"] as LeadStatus)).length,
-        pipelineValue,
-        wonValue,
-        avgDealValue: won > 0 ? Math.round(wonValue / won) : 0,
+        pipelineValue: financial ? pipelineValue : null,
+        wonValue: financial ? wonValue : null,
+        avgDealValue: financial ? (won > 0 ? Math.round(wonValue / won) : 0) : null,
         winRate: decided > 0 ? Math.round((won / decided) * 100) : 0,
         newLast30,
       },
@@ -604,11 +638,9 @@ export const getDashboard = createServerFn({ method: "GET" })
       bySource: Object.entries(sourceCounts)
         .map(([source, count]) => ({ source, count }))
         .sort((a, b) => b.count - a.count),
-      byService: Object.entries(serviceAgg)
-        .map(([service_type, agg]) => ({ service_type, ...agg }))
-        .sort((a, b) => b.value - a.value),
       topLeads,
       recent: (recent ?? []).map((r) => {
+        const actor = activityActorProfile(profiles, r["actor_id"] as string | null);
         const rawLead = r["leads"] as unknown;
         const lead = (Array.isArray(rawLead) ? rawLead[0] : rawLead) as {
           name: string;
@@ -617,7 +649,8 @@ export const getDashboard = createServerFn({ method: "GET" })
         return {
           id: r["id"] as string,
           ...dashboardActivityLead(lead, r["lead_id"] as string),
-          actor: activityActorLabel(actors, r["actor_id"] as string | null),
+          actor: actor.name,
+          avatarPath: actor.avatarPath,
           event_type: r["event_type"] as string,
           description: (r["description"] as string | null) ?? null,
           created_at: r["created_at"] as string,
@@ -627,4 +660,3 @@ export const getDashboard = createServerFn({ method: "GET" })
       operations,
     };
   });
-

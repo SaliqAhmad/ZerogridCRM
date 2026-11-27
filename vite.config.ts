@@ -3,7 +3,7 @@ import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
 export default defineConfig({
   nitro: {
-    preset: process.env.VERCEL ? "vercel" : (process.env.NITRO_PRESET || "vercel"),
+    preset: process.env["VERCEL"] ? "vercel" : process.env["NITRO_PRESET"] || "vercel",
   },
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
@@ -11,10 +11,18 @@ export default defineConfig({
     server: { entry: "server" },
   },
   vite: {
+    // Keep the application optimizer separate from standalone component previews.
+    cacheDir: "node_modules/.vite/zerogrid-crm",
     // Pre-bundle UI primitives up front so the first page that uses one doesn't
     // trigger a mid-session dependency re-optimization (stale dynamic-import crash).
     optimizeDeps: {
       include: [
+        "cmdk",
+        "jspdf",
+        "maplibre-gl",
+        "@turf/boolean-point-in-polygon",
+        "@turf/union",
+        "@turf/difference",
         "@radix-ui/react-checkbox",
         "@radix-ui/react-tabs",
         "@radix-ui/react-select",

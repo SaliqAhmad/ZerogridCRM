@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -15,10 +16,10 @@ export type ApiKey = {
 
 export const listApiKeys = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orgId: z.string().uuid() }).parse(input))
+  .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
   .handler(async ({ data, context }): Promise<ApiKey[]> => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "admin");
+    await requireOrgMembership(supabase, userId, data.orgId, "api_keys.manage");
 
     const { data: rows, error } = await supabase
       .from("organization_api_keys")
@@ -31,12 +32,10 @@ export const listApiKeys = createServerFn({ method: "GET" })
 
 export const createApiKey = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z.object({ orgId: z.string().uuid(), key: apiKeySchema }).parse(input),
-  )
+  .validator((input: unknown) => z.object({ orgId: crmUuid(), key: apiKeySchema }).parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "admin");
+    await requireOrgMembership(supabase, userId, data.orgId, "api_keys.manage");
 
     const { randomBytes, createHash } = await import("node:crypto");
     const secret = randomBytes(24).toString("hex");
@@ -57,12 +56,10 @@ export const createApiKey = createServerFn({ method: "POST" })
 
 export const revokeApiKey = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z.object({ orgId: z.string().uuid(), keyId: z.string().uuid() }).parse(input),
-  )
+  .validator((input: unknown) => z.object({ orgId: crmUuid(), keyId: crmUuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "admin");
+    await requireOrgMembership(supabase, userId, data.orgId, "api_keys.manage");
 
     const { error } = await supabase
       .from("organization_api_keys")

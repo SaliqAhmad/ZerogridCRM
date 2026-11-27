@@ -1,3 +1,4 @@
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 
@@ -39,7 +40,12 @@ function Index() {
     <div className="flex min-h-screen items-center justify-center bg-muted">
       <div className="text-center">
         <ServnLogo className="justify-center" />
-        <p className="mt-4 text-sm text-muted-foreground">Loading your workspace…</p>
+        <p
+          role="status"
+          className="mt-4 flex items-center justify-center gap-2 text-sm text-muted-foreground"
+        >
+          <LoadingSpinner /> Loading your workspace…
+        </p>
       </div>
     </div>
   );

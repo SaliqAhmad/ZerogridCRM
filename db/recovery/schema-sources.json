@@ -1,0 +1,50 @@
+{
+  "targetProject": "tqpvesfcjtiyrvvuqpqq",
+  "sourceFiles": [
+    {
+      "file": "db/migrations/0001_servn_init.sql",
+      "sha256": "464bcd2f131cdb2f9476e8333b464a5c9306d9e2d482be95ba1a3e52f27e298f"
+    },
+    {
+      "file": "db/migrations/0002_leads_lost_reason.sql",
+      "sha256": "0b944c8848ced012d5ae7c35319c2ef02dd218d1384ff5f69bb5438f0aaa9e04"
+    },
+    {
+      "file": "db/migrations/0003_leads_owner_qualified.sql",
+      "sha256": "c4241fa35a743ce7abee27b191649aee51361d7097bf679750a31fdc20a36856"
+    },
+    {
+      "file": "db/migrations/0004_lead_tasks.sql",
+      "sha256": "b4d0b2b70ae67497c695e58c65bc38a74e28d7da003cb9c469a559d5dacb5303"
+    },
+    {
+      "file": "db/migrations/0005_quick_activity_guards.sql",
+      "sha256": "f223bfa1b96e74aa9129205d7ec8d546cb1aa04cb1588a5ce92ea701b565ea94"
+    },
+    {
+      "file": "db/migrations/0006_custom_roles_and_permissions.sql",
+      "sha256": "f2329fad04150d1aeca660b4aff0acc565973129b754ea03150f9bcf21b29820"
+    },
+    {
+      "file": "db/migrations/0006_org_theme.sql",
+      "sha256": "b3c0493623e0d177228ba967a7349281765bca4eee99691942bc9d8e4f253c95"
+    },
+    {
+      "file": "db/migrations/0007_lead_workflow_and_installation.sql",
+      "sha256": "29cd434430f3a59bca1a8254f0447697a46853e8f7b49446401df8b180f2e367"
+    },
+    {
+      "file": "db/migrations/0008_manual_team_invitations.sql",
+      "sha256": "c1fea569ef14d6ce64143ce74280cc2275210d6d0bf95a942e10fcd8fd068b86"
+    },
+    {
+      "file": "db/migrations/0009_property_prospects.sql",
+      "sha256": "b69139b95295ff503279afc199fa338e80618ac7c62aa21babc9ee28382439a6"
+    },
+    {
+      "file": "db/migrations/0010_household_estimates.sql",
+      "sha256": "a89c468e051628ad28c8a158f8e1f96e5e644941a4238ddc0f7b699273f275ea"
+    }
+  ],
+  "schemaBundleSha256": "ad774992d937e383de4bac618e12a0d57b71e633a13b469a54637638c42d1a6b"
+}

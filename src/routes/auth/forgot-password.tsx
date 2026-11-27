@@ -12,6 +12,7 @@ import { forgotPasswordSchema } from "@/lib/schemas";
 import { ServnLogo } from "@/components/app/logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { requestPasswordRecovery } from "@/lib/password-recovery";
 import { Label } from "@/components/ui/label";
 
 export const Route = createFileRoute("/auth/forgot-password")({
@@ -45,15 +46,14 @@ function ForgotPasswordPage() {
     setServerError(null);
     try {
       const redirectTo = await fetchResetRedirect();
-      const { error } = await supabase.auth.resetPasswordForEmail(values.email, { redirectTo });
-      // Same message whether or not the account exists.
-      if (error && /rate|too many/i.test(error.message)) {
-        setServerError("Too many requests. Wait a minute and try again.");
-        return;
-      }
+      await requestPasswordRecovery(supabase.auth, values.email, redirectTo);
       setSent(true);
-    } catch {
-      setServerError("Password reset is unavailable. Please try again later.");
+    } catch (error) {
+      setServerError(
+        error instanceof Error
+          ? error.message
+          : "Password reset is unavailable. Please try again later.",
+      );
     }
   }
 

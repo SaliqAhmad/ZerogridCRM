@@ -1,0 +1,19 @@
+# Keep local credentials and generated output out of deployment uploads.
+.git
+node_modules
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+.vercel
+.output
+.tanstack
+.nitro
+.vinxi
+dist
+dist-ssr
+*.log
+
+# Local SQL test runtimes, fixtures and render previews.
+tmp

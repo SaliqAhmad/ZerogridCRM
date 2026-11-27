@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -5,6 +6,7 @@ import { requireOrgMembership } from "@/lib/org.server";
 import {
   ALL_PERMISSIONS,
   DEFAULT_ROLES,
+  WORKSPACE_DEVELOPER_ROLE_NAME,
   type PermissionKey,
   type RoleDefinition,
 } from "@/lib/permissions";
@@ -14,23 +16,37 @@ export type RoleWithCount = RoleDefinition & {
   memberCount: number;
 };
 
-const permissionSchema = z.enum(
-  ALL_PERMISSIONS as [PermissionKey, ...PermissionKey[]],
-);
+const permissionSchema = z
+  .enum(ALL_PERMISSIONS as [PermissionKey, ...PermissionKey[]])
+  .refine(
+    (key) => key !== "api_keys.manage",
+    `API key management requires a protected ${WORKSPACE_DEVELOPER_ROLE_NAME} grant.`,
+  );
+const roleNameSchema = z
+  .string()
+  .trim()
+  .min(2, "Name must be at least 2 characters")
+  .max(50)
+  .refine(
+    (name) => !["dev", WORKSPACE_DEVELOPER_ROLE_NAME.toLowerCase()].includes(name.toLowerCase()),
+    `${WORKSPACE_DEVELOPER_ROLE_NAME} is a reserved role name`,
+  );
 
 export const listRoles = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orgId: z.string().uuid() }).parse(input))
+  .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
   .handler(async ({ data, context }): Promise<RoleWithCount[]> => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
+    const access = await requireOrgMembership(supabase, userId, data.orgId);
+    if (
+      !access.permissions.includes("team.view") &&
+      !access.permissions.includes("settings.manage_roles")
+    )
+      throw new Error("Permission to view team roles is required.");
 
     const [config, { data: members }] = await Promise.all([
       getOrgAccessConfig(supabase, data.orgId),
-      supabase
-        .from("organization_members")
-        .select("user_id, role")
-        .eq("org_id", data.orgId),
+      supabase.from("organization_members").select("user_id, role").eq("org_id", data.orgId),
     ]);
 
     // Count how many members are assigned to each role
@@ -48,12 +64,12 @@ export const listRoles = createServerFn({ method: "GET" })
 
 export const createRole = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         role: z.object({
-          name: z.string().trim().min(2, "Name must be at least 2 characters").max(50),
+          name: roleNameSchema,
           description: z.string().trim().max(250).default(""),
           baseRole: z.enum(["admin", "sales"]).default("sales"),
           permissions: z.array(permissionSchema).min(1, "Select at least one permission"),
@@ -63,8 +79,15 @@ export const createRole = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<{ ok: boolean; roleId: string }> => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "settings.manage_roles");
+    const actor = await requireOrgMembership(supabase, userId, data.orgId, "settings.manage_roles");
 
+    if (data.role.baseRole === "admin" && actor.role !== "admin")
+      throw new Error("Only admins can create administrator roles.");
+    if (
+      actor.customRoleId !== "super_admin" &&
+      data.role.permissions.some((p) => !actor.permissions.includes(p))
+    )
+      throw new Error("You cannot grant permissions you do not have.");
     const config = await getOrgAccessConfig(supabase, data.orgId);
 
     // Generate unique slug id
@@ -96,13 +119,13 @@ export const createRole = createServerFn({ method: "POST" })
 
 export const updateRole = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         roleId: z.string(),
         updates: z.object({
-          name: z.string().trim().min(2).max(50).optional(),
+          name: roleNameSchema.optional(),
           description: z.string().trim().max(250).optional(),
           permissions: z.array(permissionSchema).min(1).optional(),
         }),
@@ -111,17 +134,25 @@ export const updateRole = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<{ ok: boolean }> => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "settings.manage_roles");
+    const actor = await requireOrgMembership(supabase, userId, data.orgId, "settings.manage_roles");
 
     const config = await getOrgAccessConfig(supabase, data.orgId);
     const roleIndex = config.custom_roles.findIndex((r) => r.id === data.roleId);
 
     if (roleIndex === -1) throw new Error("Role not found");
+    if (data.roleId === "super_admin" && actor.customRoleId !== "super_admin")
+      throw new Error("Only a Super Admin can manage this role.");
+    if (
+      actor.customRoleId !== "super_admin" &&
+      data.updates.permissions?.some((p) => !actor.permissions.includes(p))
+    )
+      throw new Error("You cannot grant permissions you do not have.");
 
     const existingRole = config.custom_roles[roleIndex];
+    if (!existingRole) throw new Error("Role not found");
 
     // Admin role must maintain core admin and role permissions to prevent lock-out
-    let nextPermissions = data.updates.permissions ?? existingRole.permissions;
+    const nextPermissions = data.updates.permissions ?? existingRole.permissions;
     if (existingRole.id === "admin") {
       const requiredAdmin: PermissionKey[] = [
         "settings.view",
@@ -154,10 +185,10 @@ export const updateRole = createServerFn({ method: "POST" })
 
 export const deleteRole = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         roleId: z.string(),
       })
       .parse(input),

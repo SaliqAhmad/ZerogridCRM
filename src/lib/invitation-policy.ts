@@ -4,6 +4,8 @@ export type InvitationActor = { role: "admin" | "sales"; permissions: Permission
 
 export function canInviteRole(actor: InvitationActor, role: RoleDefinition): boolean {
   if (!actor.permissions.includes("team.invite")) return false;
+  // Promote an existing joined account through the protected member-role action.
+  if (role.id === "super_admin") return false;
   if (role.id === "admin" || role.baseRole === "admin") {
     return actor.role === "admin" && actor.permissions.includes("team.manage_roles");
   }

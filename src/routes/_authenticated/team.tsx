@@ -1,3 +1,7 @@
+import { userErrorMessage } from "@/lib/user-error";
+import { ProfileAvatar } from "@/components/app/profile-avatar";
+import { ContextualHelp } from "@/components/app/contextual-help";
+import { changeSupportAgent, readSupport } from "@/lib/support.functions";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -23,6 +27,7 @@ import {
   inviteMember,
   listMembers,
   removeMember,
+  getMemberRemovalPreview,
   resendInvite,
   revokeInvite,
   updateMemberRole,
@@ -34,6 +39,7 @@ import { memberInviteSchema } from "@/lib/schemas";
 import { canInviteRole } from "@/lib/invitation-policy";
 import { useWorkspace, PageHeader, ListSkeleton } from "@/components/app/workspace";
 import { formatDate } from "@/lib/active-org";
+import { countLabel } from "@/lib/count-label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -90,18 +96,51 @@ export const Route = createFileRoute("/_authenticated/team")({
 
 type InviteValues = z.infer<typeof memberInviteSchema>;
 
+const supportAccessHelp =
+  "Lets a member read and reply to private support requests from teammates and mark them resolved.";
+const proposalToolHelp =
+  "Controls whether a member can use the Proposal Tool to create customer proposals.";
+
 function TeamPage() {
   const { activeOrg, isAdmin, hasPermission, session, permissions } = useWorkspace();
+  const canViewTeam = hasPermission("team.view");
   const queryClient = useQueryClient();
 
   const canInvite = isAdmin || hasPermission("team.invite");
+  const isSuperAdmin = activeOrg.custom_role === "super_admin";
+  const fetchSupport = useServerFn(readSupport);
+  const grantSupport = useServerFn(changeSupportAgent);
+  const support = useQuery({
+    queryKey: ["support", activeOrg.org_id, session.userId, "team"],
+    enabled: canViewTeam && isSuperAdmin,
+    queryFn: () => fetchSupport({ data: { orgId: activeOrg.org_id } }),
+    retry: false,
+  });
+  const supportAgentMutation = useMutation({
+    mutationFn: (input: { userId: string; enabled: boolean }) =>
+      grantSupport({ data: { orgId: activeOrg.org_id, ...input } }),
+    onSuccess: () => {
+      toast.success("Support access updated");
+      void queryClient.invalidateQueries({ queryKey: ["support", activeOrg.org_id] });
+    },
+    onError: (error) => toast.error(userErrorMessage(error, "We couldn’t update the team settings. Try again.")),
+  });
   const canManageRoles = isAdmin || hasPermission("team.manage_roles");
+  const canManageMember = (member: Member) =>
+    canManageRoles &&
+    !member.is_owner &&
+    !member.is_dev &&
+    member.user_id !== session.userId &&
+    member.status === "active" &&
+    (isSuperAdmin ||
+      (member.base_role !== "admin" && member.role !== "admin" && member.role !== "super_admin"));
   const canPerformActions = canInvite || canManageRoles;
 
   const fetchMembers = useServerFn(listMembers);
   const fetchRoles = useServerFn(listRoles);
   const setRole = useServerFn(updateMemberRole);
   const kick = useServerFn(removeMember);
+  const fetchRemovalPreview = useServerFn(getMemberRemovalPreview);
   const revoke = useServerFn(revokeInvite);
   const resend = useServerFn(resendInvite);
   const setProposalAccess = useServerFn(setUserProposalAccess);
@@ -109,6 +148,20 @@ function TeamPage() {
     action: "remove" | "revoke";
     member: Member;
   } | null>(null);
+  const [replacementUserId, setReplacementUserId] = useState("");
+  const removalPreview = useQuery({
+    queryKey: ["member-removal-preview", activeOrg.org_id, pendingRemoval?.member.user_id],
+    queryFn: () =>
+      fetchRemovalPreview({
+        data: { orgId: activeOrg.org_id, memberUserId: pendingRemoval!.member.user_id },
+      }),
+    enabled: pendingRemoval?.action === "remove",
+    retry: false,
+    staleTime: 0,
+  });
+  const requiresReplacement = Boolean(
+    removalPreview.data && removalPreview.data.leadCount + removalPreview.data.taskCount > 0,
+  );
 
   const [linkModalData, setLinkModalData] = useState<{
     email: string;
@@ -121,6 +174,7 @@ function TeamPage() {
   const { data: members, isLoading: membersLoading } = useQuery({
     queryKey: ["members", activeOrg.org_id],
     queryFn: () => fetchMembers({ data: { orgId: activeOrg.org_id } }),
+    enabled: canViewTeam,
     staleTime: 60_000,
     placeholderData: (prev) => prev,
   });
@@ -128,6 +182,7 @@ function TeamPage() {
   const { data: roles } = useQuery({
     queryKey: ["roles", activeOrg.org_id],
     queryFn: () => fetchRoles({ data: { orgId: activeOrg.org_id } }),
+    enabled: canViewTeam,
     staleTime: 60_000,
     placeholderData: (prev) => prev,
   });
@@ -141,11 +196,11 @@ function TeamPage() {
           allowed: input.allowed,
         },
       }),
-    onSuccess: () => {
+    onSuccess: async () => {
       toast.success("Proposal generation permission updated");
-      queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] });
+      await queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] });
     },
-    onError: (e: Error) => toast.error(e.message || "Could not update proposal access"),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t update proposal access. Try again.")),
   });
 
   const roleMutation = useMutation({
@@ -156,7 +211,7 @@ function TeamPage() {
       queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] });
       queryClient.invalidateQueries({ queryKey: ["roles", activeOrg.org_id] });
     },
-    onError: (e: Error) => toast.error(e.message || "Could not update role"),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t update role. Try again.")),
   });
 
   const resendMutation = useMutation({
@@ -184,7 +239,7 @@ function TeamPage() {
         emailMessage: result.emailMessage,
       });
     },
-    onError: (e: Error) => toast.error(e.message || "Could not resend invite"),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t resend invite. Try again.")),
   });
 
   const revokeMutation = useMutation({
@@ -205,21 +260,60 @@ function TeamPage() {
       queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] });
       queryClient.invalidateQueries({ queryKey: ["roles", activeOrg.org_id] });
     },
-    onError: (e: Error) => toast.error(e.message || "Could not revoke invite"),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t revoke invite. Try again.")),
   });
 
   const removeMutation = useMutation({
-    mutationFn: (memberUserId: string) => kick({ data: { orgId: activeOrg.org_id, memberUserId } }),
+    mutationFn: (memberUserId: string) => {
+      if (!removalPreview.data) throw new Error("Load the removal preview before continuing.");
+      return kick({
+        data: {
+          orgId: activeOrg.org_id,
+          memberUserId,
+          revision: removalPreview.data.revision,
+          ...(replacementUserId ? { replacementUserId } : {}),
+        },
+      });
+    },
     onSuccess: () => {
-      toast.success("Member removed");
+      toast.success(
+        requiresReplacement ? "Member removed and assigned work transferred." : "Member removed.",
+      );
       setPendingRemoval(null);
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] });
       queryClient.invalidateQueries({ queryKey: ["roles", activeOrg.org_id] });
+      for (const key of [
+        "leads",
+        "lead",
+        "tasks",
+        "lead-tasks",
+        "sales-households",
+        "property-assignments",
+        "dashboard",
+        "workspace-notifications",
+        "support",
+      ]) {
+        void queryClient.invalidateQueries({ queryKey: [key, activeOrg.org_id] });
+      }
     },
-    onError: (e: Error) => toast.error(e.message || "Could not remove member"),
+    onError: (e: Error) => {
+      toast.error(userErrorMessage(e, "We couldn’t remove member. Try again."));
+      void removalPreview.refetch();
+    },
   });
+
+  if (!canViewTeam) {
+    return (
+      <div className="p-6">
+        <h1 className="text-lg font-semibold">Team access restricted</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Your role does not have access to team management.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -251,13 +345,42 @@ function TeamPage() {
           <ListSkeleton rows={4} />
         ) : (
           <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-            <Table>
+            <div className="flex flex-wrap gap-x-3 border-b px-3 text-xs font-medium text-muted-foreground sm:hidden">
+              {isSuperAdmin && (
+                <span className="inline-flex items-center">
+                  Support access
+                  <ContextualHelp label="Support access" description={supportAccessHelp} />
+                </span>
+              )}
+              <span className="inline-flex items-center">
+                Proposal Tool
+                <ContextualHelp label="Proposal Tool" description={proposalToolHelp} />
+              </span>
+            </div>
+            <Table mobileLayout="cards">
               <TableHeader>
                 <TableRow>
                   <TableHead>Member</TableHead>
                   <TableHead>Email</TableHead>
                   <TableHead>Role</TableHead>
-                  <TableHead>Proposal Tool</TableHead>
+                  {isSuperAdmin && (
+                    <TableHead>
+                      <span className="inline-flex items-center whitespace-nowrap">
+                        Support access
+                        <span className="hidden sm:inline-flex">
+                          <ContextualHelp label="Support access" description={supportAccessHelp} />
+                        </span>
+                      </span>
+                    </TableHead>
+                  )}
+                  <TableHead>
+                    <span className="inline-flex items-center whitespace-nowrap">
+                      Proposal Tool
+                      <span className="hidden sm:inline-flex">
+                        <ContextualHelp label="Proposal Tool" description={proposalToolHelp} />
+                      </span>
+                    </span>
+                  </TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Joined / Invited</TableHead>
                   {canPerformActions ? <TableHead className="text-right">Actions</TableHead> : null}
@@ -268,19 +391,18 @@ function TeamPage() {
                   <TableRow key={member.id} className="hover:bg-muted/40">
                     <TableCell className="font-medium">
                       <div className="flex items-center gap-2">
+                        <ProfileAvatar
+                          name={member.full_name ?? member.email}
+                          path={member.avatar_path}
+                        />
                         <span>{member.full_name ?? member.email.split("@")[0]}</span>
-                        {member.is_owner ? (
-                          <Badge variant="secondary" className="text-xs">
-                            Owner
-                          </Badge>
-                        ) : null}
                       </div>
                     </TableCell>
 
                     <TableCell className="text-muted-foreground">{member.email}</TableCell>
 
                     <TableCell>
-                      {canManageRoles && !member.is_owner && roles && !member.invitation_id ? (
+                      {canManageMember(member) && roles && !member.invitation_id ? (
                         <Select
                           value={member.role}
                           onValueChange={(newRole) =>
@@ -294,11 +416,13 @@ function TeamPage() {
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {roles.map((r) => (
-                              <SelectItem key={r.id} value={r.id} className="text-xs">
-                                <span className="font-medium">{r.name}</span>
-                              </SelectItem>
-                            ))}
+                            {roles
+                              .filter((r) => isSuperAdmin || r.baseRole !== "admin")
+                              .map((r) => (
+                                <SelectItem key={r.id} value={r.id} className="text-xs">
+                                  {r.name}
+                                </SelectItem>
+                              ))}
                           </SelectContent>
                         </Select>
                       ) : (
@@ -311,49 +435,76 @@ function TeamPage() {
                       )}
                     </TableCell>
 
-                    <TableCell>
-                      <button
-                        type="button"
-                        disabled={
-                          !canManageRoles ||
-                          member.is_owner ||
-                          Boolean(member.invitation_id) ||
-                          proposalAccessMutation.isPending
-                        }
-                        onClick={() => {
-                          proposalAccessMutation.mutate({
-                            targetUserId: member.user_id,
-                            allowed: !member.can_generate_proposals,
-                          });
-                        }}
-                        className={
-                          canManageRoles && !member.is_owner
-                            ? "cursor-pointer"
-                            : "cursor-default opacity-80"
-                        }
-                        title={
-                          canManageRoles && !member.is_owner
-                            ? `Click to ${member.can_generate_proposals ? "revoke" : "grant"} proposal generation access`
-                            : undefined
-                        }
-                      >
-                        {member.can_generate_proposals ? (
-                          <Badge
+                    {isSuperAdmin && (
+                      <TableCell>
+                        {support.data?.unavailable ? (
+                          "Unavailable"
+                        ) : support.isError ? (
+                          "Could not load"
+                        ) : member.status === "active" && support.data ? (
+                          <Button
+                            size="sm"
                             variant="outline"
-                            className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20 text-xs gap-1"
+                            disabled={supportAgentMutation.isPending}
+                            onClick={() =>
+                              supportAgentMutation.mutate({
+                                userId: member.user_id,
+                                enabled: !support.data?.agentIds.includes(member.user_id),
+                              })
+                            }
                           >
-                            <Check className="h-3 w-3" />
-                            Enabled
-                          </Badge>
+                            {support.data.agentIds.includes(member.user_id)
+                              ? "Revoke Support"
+                              : "Grant Support"}
+                          </Button>
+                        ) : member.status === "pending" ? (
+                          "Pending invite"
                         ) : (
-                          <Badge
-                            variant="outline"
-                            className="bg-muted text-muted-foreground border-border text-xs"
-                          >
-                            Disabled
-                          </Badge>
+                          "Loading…"
                         )}
-                      </button>
+                      </TableCell>
+                    )}
+                    <TableCell>
+                      {canManageMember(member) &&
+                      member.role !== "super_admin" &&
+                      !member.invitation_id ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="min-h-9 gap-2 whitespace-nowrap bg-card shadow-xs"
+                          disabled={proposalAccessMutation.isPending}
+                          aria-label={`${member.can_generate_proposals ? "Disable" : "Enable"} Proposal Tool for ${member.full_name ?? member.email}`}
+                          onClick={() =>
+                            proposalAccessMutation.mutate({
+                              targetUserId: member.user_id,
+                              allowed: !member.can_generate_proposals,
+                            })
+                          }
+                        >
+                          <span
+                            className={
+                              member.can_generate_proposals
+                                ? "text-emerald-700 dark:text-emerald-400"
+                                : "text-muted-foreground"
+                            }
+                          >
+                            {member.can_generate_proposals ? "Enabled" : "Disabled"}
+                          </span>
+                          <span className="border-l pl-2 font-semibold">
+                            {proposalAccessMutation.isPending &&
+                            proposalAccessMutation.variables?.targetUserId === member.user_id
+                              ? "Saving…"
+                              : member.can_generate_proposals
+                                ? "Disable"
+                                : "Enable"}
+                          </span>
+                        </Button>
+                      ) : (
+                        <Badge variant="outline" className="text-xs text-muted-foreground">
+                          {member.can_generate_proposals ? "Enabled" : "Disabled"}
+                        </Badge>
+                      )}
                     </TableCell>
 
                     <TableCell>
@@ -412,15 +563,18 @@ function TeamPage() {
                           ) : null}
 
                           {member.invitation_id ||
-                          member.is_owner ||
-                          member.user_id === session.userId ||
-                          !canManageRoles ? null : (
+                          member.role === "super_admin" ||
+                          !canManageMember(member) ? null : (
                             <Button
                               variant="ghost"
                               size="sm"
                               className="h-8 text-xs text-muted-foreground hover:text-destructive"
                               disabled={removeMutation.isPending}
-                              onClick={() => setPendingRemoval({ action: "remove", member })}
+                              onClick={() => {
+                                setReplacementUserId("");
+                                removeMutation.reset();
+                                setPendingRemoval({ action: "remove", member });
+                              }}
                             >
                               Remove
                             </Button>
@@ -443,7 +597,7 @@ function TeamPage() {
             setPendingRemoval(null);
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <AlertDialogHeader>
             <AlertDialogTitle>
               {pendingRemoval?.action === "revoke" ? "Revoke invitation?" : "Remove team member?"}
@@ -455,12 +609,152 @@ function TeamPage() {
               Their account and access to other workspaces will be kept.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {pendingRemoval?.action === "remove" && (
+            <div className="space-y-4">
+              {removalPreview.isPending ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  Checking assigned work…
+                </p>
+              ) : removalPreview.isError ? (
+                <div className="space-y-2">
+                  <p role="alert" className="text-sm text-destructive">
+                    {userErrorMessage(removalPreview.error, "We couldn’t load the member’s removal details. Try again.")}
+                  </p>
+                  <Button
+                    variant="outline"
+                    disabled={removalPreview.isFetching}
+                    onClick={() => void removalPreview.refetch()}
+                  >
+                    Retry preview
+                  </Button>
+                </div>
+              ) : (
+                removalPreview.data && (
+                  <>
+                    <p className="text-sm">
+                      {removalPreview.data.preleadCount}{" "}
+                      {countLabel(removalPreview.data.preleadCount, "Pre-Lead")}
+                      {" · "}
+                      {removalPreview.data.leadCount - removalPreview.data.preleadCount}{" "}
+                      {countLabel(
+                        removalPreview.data.leadCount - removalPreview.data.preleadCount,
+                        "Lead",
+                      )}
+                      {" · "}
+                      {removalPreview.data.taskCount}{" "}
+                      {countLabel(removalPreview.data.taskCount, "task")} (
+                      {removalPreview.data.openTaskCount} open).
+                    </p>
+                    {!!removalPreview.data.leadCount && (
+                      <details className="rounded-md border p-3">
+                        <summary className="cursor-pointer text-sm font-medium">
+                          Affected Pre-Leads and Leads
+                        </summary>
+                        <ul className="mt-2 max-h-36 space-y-2 overflow-y-auto text-sm">
+                          {removalPreview.data.leads.map((lead) => (
+                            <li key={lead.id} className="break-words">
+                              {lead.name}{" "}
+                              <span className="text-muted-foreground">
+                                · {lead.isPrelead ? "Pre-Lead" : "Lead"}
+                                {lead.archived ? " · Archived" : ""}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        {removalPreview.data.leadCount > 50 && (
+                          <p className="mt-2 text-xs text-muted-foreground">
+                            Showing the first 50. All {removalPreview.data.leadCount} households
+                            will transfer.
+                          </p>
+                        )}
+                      </details>
+                    )}
+                    {!!removalPreview.data.taskCount && (
+                      <details className="rounded-md border p-3">
+                        <summary className="cursor-pointer text-sm font-medium">
+                          Affected tasks
+                        </summary>
+                        <ul className="mt-2 max-h-36 space-y-2 overflow-y-auto text-sm">
+                          {removalPreview.data.tasks.map((task) => (
+                            <li key={task.id} className="break-words">
+                              {task.title}
+                              <span className="text-muted-foreground">
+                                {" "}
+                                · {task.status === "open" ? "Open" : "Completed"}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        {removalPreview.data.taskCount > 50 && (
+                          <p className="mt-2 text-xs text-muted-foreground">
+                            Showing the first 50. All {removalPreview.data.taskCount} tasks will
+                            transfer.
+                          </p>
+                        )}
+                      </details>
+                    )}
+                    {requiresReplacement && (
+                      <div className="space-y-2">
+                        <Label htmlFor="removal-replacement">Transfer assigned work to</Label>
+                        <Select
+                          value={replacementUserId}
+                          onValueChange={setReplacementUserId}
+                          disabled={removeMutation.isPending}
+                        >
+                          <SelectTrigger id="removal-replacement">
+                            <SelectValue placeholder="Choose a replacement member" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {removalPreview.data.replacements.map((member) => (
+                              <SelectItem key={member.userId} value={member.userId}>
+                                {member.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">
+                          This member takes over all assignments, including archived households and
+                          completed tasks. Other assignees on shared tasks stay assigned.
+                        </p>
+                        {!removalPreview.data.replacements.length && (
+                          <p role="alert" className="text-sm text-destructive">
+                            Add an active replacement member before removing this person.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {removalPreview.isFetching && (
+                      <p role="status" className="text-xs text-muted-foreground">
+                        Updating preview…
+                      </p>
+                    )}
+                    {removeMutation.error && (
+                      <p role="alert" className="text-sm text-destructive">
+                        {userErrorMessage(removeMutation.error, "We couldn’t remove the team member. Try again.")}
+                      </p>
+                    )}
+                  </>
+                )
+              )}
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={removeMutation.isPending || revokeMutation.isPending}>
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
-              disabled={removeMutation.isPending || revokeMutation.isPending}
+              disabled={
+                removeMutation.isPending ||
+                revokeMutation.isPending ||
+                (pendingRemoval?.action === "remove" &&
+                  (!removalPreview.data ||
+                    removalPreview.isError ||
+                    removalPreview.isFetching ||
+                    (requiresReplacement &&
+                      !removalPreview.data.replacements.some(
+                        (member) => member.userId === replacementUserId,
+                      ))))
+              }
               onClick={(event) => {
                 event.preventDefault();
                 if (!pendingRemoval) return;
@@ -473,7 +767,9 @@ function TeamPage() {
                 ? "Please wait…"
                 : pendingRemoval?.action === "revoke"
                   ? "Revoke invitation"
-                  : "Remove member"}
+                  : requiresReplacement
+                    ? "Transfer work and remove"
+                    : "Remove member"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -535,7 +831,7 @@ function InviteDialog({
       queryClient.invalidateQueries({ queryKey: ["roles", orgId] });
       onInviteSuccess(email, result.inviteLink ?? undefined, result.emailSent, result.emailMessage);
     },
-    onError: (e: Error) => toast.error(e.message || "Could not send the invite"),
+    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t send the invite. Try again.")),
   });
 
   return (

@@ -1,3 +1,4 @@
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -13,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CheckCircle2, ShieldCheck, Loader2, AlertTriangle, Eye, EyeOff } from "lucide-react";
+import { CheckCircle2, ShieldCheck, AlertTriangle, Eye, EyeOff } from "lucide-react";
 
 export const Route = createFileRoute("/auth/accept-invite")({
   ssr: false,
@@ -256,7 +257,7 @@ function AcceptInvitePage() {
           <CardContent>
             {loading ? (
               <div className="flex flex-col items-center justify-center py-8 text-center space-y-3">
-                <Loader2 className="h-8 w-8 text-primary animate-spin" />
+                <LoadingSpinner className="h-8 w-8 text-primary" />
                 <p className="text-sm font-medium text-foreground">
                   Verifying invitation credentials...
                 </p>
@@ -362,7 +363,7 @@ function AcceptInvitePage() {
                 >
                   {form.formState.isSubmitting ? (
                     <span className="flex items-center gap-2">
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <LoadingSpinner className="h-4 w-4" />
                       Activating account...
                     </span>
                   ) : (

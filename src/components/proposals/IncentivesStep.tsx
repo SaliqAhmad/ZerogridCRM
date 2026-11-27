@@ -7,13 +7,7 @@ import { financing, tierTotals, usd } from "@/lib/proposals/pricing";
 import { setQuote, useStore } from "@/lib/proposals/store";
 import type { Tier, MassSaveTier } from "@/lib/proposals/types";
 
-export function IncentivesStep({
-  tier,
-  onTier,
-}: {
-  tier: Tier;
-  onTier: (id: string) => void;
-}) {
+export function IncentivesStep({ tier, onTier }: { tier: Tier; onTier: (id: string) => void }) {
   const { quote, settings } = useStore();
   const tiers = quote.mode === "single" ? quote.tiers.slice(0, 1) : quote.tiers;
   const total = tierTotals(tier, settings);
@@ -21,20 +15,14 @@ export function IncentivesStep({
   return (
     <div className="space-y-7">
       {quote.mode === "gbb" && !tiers.some((t) => t.id === quote.selectedTierId) && (
-        <Feedback
-          kind="info"
-          title="Your options are ready to compare"
-        >
+        <Feedback kind="info" title="Your options are ready to compare">
           Choose the system to include in your agreement. You can still adjust incentives and
           payment preferences.
         </Feedback>
       )}
 
       {quote.selectedTierId && (
-        <p
-          role="status"
-          className="flex items-center gap-2 text-sm font-semibold text-success"
-        >
+        <p role="status" className="flex items-center gap-2 text-sm font-semibold text-success">
           <Check className="size-4" />
           {tiers.find((t) => t.id === quote.selectedTierId)?.name} selected for your agreement
         </p>
@@ -71,15 +59,11 @@ export function IncentivesStep({
               }
             >
               <option value="none">No rebate</option>
-              <option value="basic">
-                Basic · {usd(settings.rebates.basicPerTon)} / ton
-              </option>
+              <option value="basic">Basic · {usd(settings.rebates.basicPerTon)} / ton</option>
               <option value="partial">
                 Partial-home · {usd(settings.rebates.partialPerTon)} / ton
               </option>
-              <option value="whole">
-                Whole-home · {usd(settings.rebates.wholeHome)}
-              </option>
+              <option value="whole">Whole-home · {usd(settings.rebates.wholeHome)}</option>
             </select>
           </Field>
           <div className="flex items-center justify-between bg-secondary p-4">
@@ -87,8 +71,8 @@ export function IncentivesStep({
             <strong className="font-mono text-xl text-success">{usd(total.massSave)}</strong>
           </div>
           <p className="text-xs text-muted-foreground">
-            Utility: {quote.utilityProvider || "Not provided"}. Eligibility, qualifying equipment and
-            program approval must be verified.
+            Utility: {quote.utilityProvider || "Not provided"}. Eligibility, qualifying equipment
+            and program approval must be verified.
           </p>
         </div>
 
@@ -127,7 +111,7 @@ export function IncentivesStep({
           </span>
         </div>
         <div className="overflow-x-auto">
-          <div className={`grid gap-4 ${tiers.length > 1 ? "min-w-[660px] grid-cols-3" : ""}`}>
+          <div className={`grid gap-4 ${tiers.length > 1 ? "grid-cols-1 lg:grid-cols-3" : ""}`}>
             {tiers.map((t) => {
               const v = tierTotals(t, settings);
               const heat = financing({ ...quote, financing: "heat" }, v.subtotal, settings);
@@ -164,7 +148,10 @@ export function IncentivesStep({
                       <p className="mt-1 font-display text-2xl font-bold">{usd(v.net)}</p>
                     </div>
                     <Metric label="HEAT Loan · 0%" value={`${usd(heat.monthly, true)}/mo`} />
-                    <Metric label={`Standard · ${quote.apr}%`} value={`${usd(loan.monthly, true)}/mo`} />
+                    <Metric
+                      label={`Standard · ${quote.apr}%`}
+                      value={`${usd(loan.monthly, true)}/mo`}
+                    />
                     <p className="text-xs text-muted-foreground">
                       Based on {quote.depositPct}% deposit
                     </p>

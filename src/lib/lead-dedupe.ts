@@ -1,13 +1,19 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { z } from "zod";
 import { normalizeEmail, normalizePhone } from "@/lib/lead-import";
+import type { publicLeadSchema } from "@/lib/schemas";
 
-type Client = { from: (t: string) => any };
+type Client = Pick<SupabaseClient, "rpc">;
 
-const quote = (v: string) => `"${v.replace(/["\\]/g, "")}"`;
+export const leadContactIdentity = (
+  email: string | null | undefined,
+  phone: string | null | undefined,
+) => ({ email: normalizeEmail(email) || null, phone: normalizePhone(phone) });
 
 /**
  * Duplicate rule (shared by CSV import and the public API): an active lead in the
- * same organization with the same email (case-insensitive) or the same phone
- * (as typed, or digits only). Returns the existing lead id, or null.
+ * same organization with the same email (case-insensitive) or the same phone.
+ * The website write calls this same lookup inside its database transaction.
  */
 export async function findDuplicateLead(
   supabase: Client,
@@ -15,21 +21,31 @@ export async function findDuplicateLead(
   email: string | null | undefined,
   phone: string | null | undefined,
 ): Promise<string | null> {
-  const e = normalizeEmail(email);
-  const raw = (phone ?? "").trim();
-  const digits = normalizePhone(phone);
-  const clauses: string[] = [];
-  if (e) clauses.push(`email.ilike.${quote(e.replace(/[%_]/g, "\\$&"))}`);
-  if (raw) clauses.push(`phone.eq.${quote(raw)}`);
-  if (digits && digits !== raw) clauses.push(`phone.eq.${quote(digits)}`);
-  if (!clauses.length) return null;
+  const normalizedEmail = normalizeEmail(email);
+  const trimmedPhone = phone?.trim() || null;
+  if (!normalizedEmail && !trimmedPhone) return null;
+  const { data, error } = await supabase.rpc("find_duplicate_lead", {
+    p_org: orgId,
+    p_email: normalizedEmail,
+    p_phone: trimmedPhone,
+  });
+  if (error) throw new Error("Could not check for existing leads.");
+  return data as string | null;
+}
 
-  const { data } = await supabase
-    .from("leads")
-    .select("id")
-    .eq("org_id", orgId)
-    .is("deleted_at", null)
-    .or(clauses.join(","))
-    .limit(1);
-  return (data?.[0]?.id as string | undefined) ?? null;
+export function saveWebsiteInquiry(
+  supabase: Client,
+  orgId: string,
+  apiKeyId: string,
+  lead: z.infer<typeof publicLeadSchema>,
+  campaign: string | null,
+  idempotencyKey: string | null,
+) {
+  return supabase.rpc("save_website_inquiry", {
+    p_org: orgId,
+    p_api_key: apiKeyId,
+    p_lead: lead,
+    p_campaign: campaign,
+    p_idempotency_key: idempotencyKey,
+  });
 }

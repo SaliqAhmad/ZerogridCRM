@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import { z } from "zod";
 
 export const SERVICE_TYPES = ["solar", "hvac", "roofing"] as const;
@@ -36,32 +37,46 @@ const optionalText = (max: number) =>
     .optional()
     .transform((v) => (v ? v : undefined));
 
-/** Shared by the /leads form and the public POST /api/public/v1/leads endpoint. */
-export const leadInputSchema = z
-  .object({
-    name: z.string().trim().min(1, "Name is required").max(160),
-    email: z.string().trim().email("Enter a valid email").optional().or(z.literal("")),
-    phone: phoneField,
-    address: optionalText(300),
-    service_type: z.enum(SERVICE_TYPES).default("solar"),
-    status: z.enum(LEAD_STATUSES).default("new"),
-    source: optionalText(60),
-    estimated_value: z.coerce
-      .number({ message: "Enter a number" })
-      .min(0, "Value cannot be negative")
-      .max(100_000_000, "Value is too large")
-      .optional(),
-    notes: optionalText(4000),
-    assigned_to: z.string().uuid().optional().or(z.literal("")),
-  })
-  .refine((v) => (v.email && v.email.length > 0) || (v.phone && v.phone.length > 0), {
-    message: "Provide at least an email or a phone number",
-    path: ["email"],
-  });
+const optionalProjectValue = z.preprocess(
+  (value) => (value === "" || value === null ? undefined : value),
+  z.coerce
+    .number({ message: "Enter a number" })
+    .min(0, "Value cannot be negative")
+    .max(100_000_000, "Value is too large")
+    .optional(),
+);
+
+const leadFields = z.object({
+  name: z.string().trim().min(1, "Name is required").max(160),
+  email: z.string().trim().email("Enter a valid email").optional().or(z.literal("")),
+  phone: phoneField,
+  address: optionalText(300),
+  service_type: z.enum(SERVICE_TYPES).default("solar"),
+  status: z.enum(LEAD_STATUSES).default("new"),
+  source: optionalText(60),
+  estimated_value: optionalProjectValue,
+  notes: optionalText(4000),
+  assigned_to: crmUuid().optional().or(z.literal("")),
+});
+const hasLeadContact = (lead: { email?: string | undefined; phone?: string | undefined }) =>
+  Boolean(lead.email || lead.phone);
+const leadContactIssue = {
+  message: "Provide at least an email or a phone number",
+  path: ["email"],
+};
+
+export const leadInputSchema = leadFields.refine(hasLeadContact, leadContactIssue);
+export const manualLeadInputSchema = leadFields
+  .omit({ service_type: true, status: true, source: true })
+  .extend({ address: z.string().trim().min(1, "Enter the property address").max(300) })
+  .refine(hasLeadContact, leadContactIssue);
 
 export type LeadInput = z.infer<typeof leadInputSchema>;
+export type ManualLeadInput = z.infer<typeof manualLeadInputSchema>;
 
-export const publicLeadSchema = leadInputSchema;
+export const publicLeadSchema = leadFields
+  .omit({ status: true, assigned_to: true })
+  .refine(hasLeadContact, leadContactIssue);
 
 /** Editable lead fields on the detail page. Must keep an email or phone (database rule). */
 export const leadUpdateSchema = z
@@ -72,13 +87,9 @@ export const leadUpdateSchema = z
     address: optionalText(300),
     service_type: z.enum(SERVICE_TYPES),
     source: optionalText(60),
-    estimated_value: z.coerce
-      .number({ message: "Enter a number" })
-      .min(0, "Value cannot be negative")
-      .max(100_000_000, "Value is too large")
-      .optional(),
+    estimated_value: optionalProjectValue,
     notes: optionalText(4000),
-    assigned_to: z.string().uuid().optional().or(z.literal("")),
+    assigned_to: crmUuid().optional().or(z.literal("")),
   })
   .refine((v) => (v.email && v.email.length > 0) || (v.phone && v.phone.length > 0), {
     message: "Keep at least an email or a phone number",
@@ -127,11 +138,17 @@ export const orgSettingsSchema = z.object({
   theme: orgThemeSchema,
 });
 
-export const taskInputSchema = z.object({
-  title: z.string().trim().min(1, "Title is required").max(200),
-  due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a due date"),
-  assigned_to: z.string().uuid().optional().or(z.literal("")),
-});
+export const taskInputSchema = z
+  .object({
+    title: z.string().trim().min(1, "Title is required").max(200),
+    due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a due date"),
+    assigned_to: crmUuid().optional().or(z.literal("")),
+    assignee_ids: z.array(crmUuid()).max(50).optional(),
+  })
+  .refine((task) => Boolean(task.assignee_ids ? task.assignee_ids.length : task.assigned_to), {
+    message: "Choose at least one assignee.",
+    path: ["assignee_ids"],
+  });
 
 export type LeadUpdate = z.infer<typeof leadUpdateSchema>;
 

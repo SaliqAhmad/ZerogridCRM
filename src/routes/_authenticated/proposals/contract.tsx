@@ -70,7 +70,7 @@ function ContractPage() {
 
   return (
     <div className="space-y-6">
-      <div className="no-print flex items-center justify-between border-b pb-4">
+      <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b pb-4">
         <Link
           to="/proposals"
           className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
