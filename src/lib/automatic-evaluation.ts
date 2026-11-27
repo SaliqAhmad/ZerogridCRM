@@ -4,12 +4,8 @@ import type { OrgCatalogData } from "./proposals.server";
 import type { Settings } from "./proposals/types";
 import type { HouseholdIncomeScreening } from "./household-income-screening";
 import { defaultEquipmentLabor } from "./proposals/catalog";
-import {
-  estimateHouseholdDefaults,
-  priceEstimateScope,
-  resolveEstimateItems,
-  unitKey,
-} from "./household-estimates";
+import { priceEstimateScope, resolveEstimateItems } from "./household-estimates";
+import { estimateHouseholdDefaults, unitKey } from "./properties/household";
 
 export const AUTOMATIC_METHOD = "automatic-heating-screen-v1";
 export type Range = { low: number; typical: number; high: number };

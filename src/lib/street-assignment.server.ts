@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { fetchStreetForAssignment, fetchStreetForParcel } from "./parcels.server";
-import { isMultifamily } from "./household-estimates";
+import { isMultifamily } from "./properties/household";
 import type { SalesAssignmentTarget } from "./sales-assignment";
 
 export type StreetRequest =

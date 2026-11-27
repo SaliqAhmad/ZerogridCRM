@@ -16,7 +16,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionSummary, type Membership, type SessionSummary } from "@/lib/orgs.functions";
-import { getInboxCount } from "@/lib/leads.functions";
+import { useInboxCount } from "./use-inbox-count";
 import { getMyTaskCount } from "@/lib/tasks.functions";
 import { readStoredOrgId, storeOrgId } from "@/lib/active-org";
 import { getThemeInlineStyles, resolveOrgTheme } from "@/lib/theme";
@@ -192,14 +192,10 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     };
   }, [activeOrg?.org_id]);
 
-  const fetchInboxCount = useServerFn(getInboxCount);
-  const { data: inboxCountData } = useQuery({
-    queryKey: ["inbox-count", activeOrg?.org_id],
-    queryFn: () =>
-      activeOrg ? fetchInboxCount({ data: { orgId: activeOrg.org_id } }) : { count: 0 },
-    enabled: !!activeOrg?.org_id,
-    staleTime: 30_000,
-  });
+  const { data: inboxCountData } = useInboxCount(
+    activeOrg?.org_id,
+    Boolean(activeOrg?.permissions?.includes("inbox.view")),
+  );
   const inboxCount = inboxCountData?.count ?? 0;
   const fetchTaskCount = useServerFn(getMyTaskCount);
   const { data: taskCountData } = useQuery({

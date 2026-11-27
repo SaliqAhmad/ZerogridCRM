@@ -4,7 +4,7 @@ import { PendingLabel, PreLeadLoading } from "./prelead-feedback";
 import { useRefreshSales } from "./use-sales-refresh";
 import { SalesTeamPicker } from "./sales-team-picker";
 import { AssignStreet } from "./assign-street";
-import { isMultifamily, unitKey } from "@/lib/household-estimates";
+import { isMultifamily, unitKey } from "@/lib/properties/household";
 import { ArchivedLeads } from "./archived-leads";
 import { BulkActions } from "./bulk-actions";
 import { useId, useRef, useState } from "react";

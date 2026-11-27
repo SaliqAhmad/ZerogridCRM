@@ -8,7 +8,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { Inbox, Clock, AlertTriangle, CheckCircle2 } from "lucide-react";
 
-import { listLeads, getInboxCount } from "@/lib/leads.functions";
+import { listLeads } from "@/lib/leads.functions";
+import { useInboxCount } from "@/components/app/use-inbox-count";
 import { countLabel } from "@/lib/count-label";
 import { LEADS_PAGE_SIZE, type LeadStatus } from "@/lib/schemas";
 import {
@@ -107,11 +108,7 @@ function LeadsPage() {
   const total = data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / LEADS_PAGE_SIZE));
 
-  const fetchInboxCount = useServerFn(getInboxCount);
-  const { data: inboxCountData } = useQuery({
-    queryKey: ["inbox-count", activeOrg.org_id],
-    queryFn: () => fetchInboxCount({ data: { orgId: activeOrg.org_id } }),
-  });
+  const { data: inboxCountData } = useInboxCount(activeOrg.org_id, hasPermission("inbox.view"));
   const pendingInboxCount = inboxCountData?.count ?? 0;
 
   const stages = data?.config?.stages ?? DEFAULT_INSTALLATION_STAGES;

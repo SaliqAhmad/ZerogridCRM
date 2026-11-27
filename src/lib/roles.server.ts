@@ -199,10 +199,44 @@ export async function getUserRoleAndPermissions(
     throw new Error("User is not a member of this organization");
   }
 
-  const assignedRoleId = config.member_roles[userId] || (member["role"] as string);
+  return resolveMemberAccess(config, orgId, userId, member);
+}
+
+/** Resolves active owners using one membership query and one workspace access configuration. */
+export async function getActiveMembersAccess(
+  supabase: SupabaseClient,
+  orgId: string,
+  userIds: string[],
+) {
+  const [{ data, error }, config] = await Promise.all([
+    supabase
+      .from("organization_members")
+      .select("user_id,role,joined_at")
+      .eq("org_id", orgId)
+      .in("user_id", userIds)
+      .not("joined_at", "is", null),
+    getOrgAccessConfig(supabase, orgId, true),
+  ]);
+  if (error) throw new Error("Could not verify active team members.");
+
+  const members = new Map((data ?? []).map((member) => [member.user_id, member]));
+  return userIds.map((id) => {
+    const member = members.get(id);
+    if (!member?.joined_at) throw new Error("User is not a member of this organization");
+    return resolveMemberAccess(config, orgId, id, member);
+  });
+}
+
+function resolveMemberAccess(
+  config: OrgAccessConfig,
+  orgId: string,
+  userId: string,
+  member: { role: string; joined_at: string | null },
+) {
+  const assignedRoleId = config.member_roles[userId] || member.role;
   const roleDef: RoleDefinition =
     config.custom_roles.find((r) => r.id === assignedRoleId) ||
-    DEFAULT_ROLES.find((r) => r.id === member["role"]) ||
+    DEFAULT_ROLES.find((r) => r.id === member.role) ||
     DEFAULT_ROLES.find((r) => r.id === "viewer")!;
 
   const effectivePermissions = memberPermissions(

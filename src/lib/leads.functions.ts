@@ -3,7 +3,7 @@ import { crmUuid } from "@/lib/validation";
 import { crmReadClient, requireConversionContact, requireLeadRecord } from "./record-access.server";
 import { fetchParcels, requireParcelAccess } from "./parcels.server";
 import { searchLocation, singleParcelSelection } from "./parcels";
-import { isMultifamily, unitKey } from "./household-estimates";
+import { isMultifamily, unitKey } from "./properties/household";
 import { estimateSchemaUnavailable } from "./household-estimates.server";
 import { estimateLeadValue } from "./lead-estimate-value";
 import { savedLeadEstimateValue } from "./lead-estimate-value.server";

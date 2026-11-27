@@ -48,7 +48,6 @@ import {
   listPropertyProspects,
   savePropertyProspect,
   removePropertyProspect,
-  linkPropertyLead,
   getPropertyProspect,
 } from "@/lib/parcels.functions";
 import { getEstimateMapStatus } from "@/lib/household-estimates.functions";
@@ -56,7 +55,6 @@ import type { AssessorResult } from "@/lib/assessor";
 import { OUTREACH_LABELS, type OutreachStatus } from "@/lib/household-sales";
 import { getPropertyAssignments } from "@/lib/household-sales.functions";
 import type { ParcelHoverTarget } from "./parcel-map";
-import { listLeads } from "@/lib/leads.functions";
 import {
   boundsSchema,
   searchLocation,
@@ -78,7 +76,7 @@ import {
 } from "@/lib/parcels";
 import { useWorkspace } from "@/components/app/workspace";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { LeadLinker } from "./property-explorer/lead-linker";
 import { Label } from "@/components/ui/label";
 import { ParcelAddressSearch } from "./parcel-address-search";
 import { ParcelAssessorDetails } from "./parcel-assessor";
@@ -90,14 +88,13 @@ const MapCanvas = lazy(loadMapCanvas);
 const RESULT_PAGE_SIZE = 50;
 const empty: ParcelCollection = { type: "FeatureCollection", features: [] };
 const noMunicipalities: NonNullable<Awaited<ReturnType<typeof getParcelMunicipalities>>> = [];
+const currencyFormat = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 0,
+});
 const money = (v: number | null | undefined) =>
-  v == null
-    ? "Not recorded"
-    : new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency: "USD",
-        maximumFractionDigits: 0,
-      }).format(v);
+  v == null ? "Not recorded" : currencyFormat.format(v);
 const number = (v: number | null | undefined) =>
   v == null ? "Not recorded" : v.toLocaleString("en-US");
 
@@ -2332,111 +2329,6 @@ function Detail({ label, value, wide }: { label: string; value: string; wide?: b
     <div className={wide ? "col-span-2" : ""}>
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="mt-1 break-words font-medium">{value}</dd>
-    </div>
-  );
-}
-
-function LeadLinker({
-  orgId,
-  prospect,
-  onLinked,
-}: {
-  orgId: string;
-  prospect: PropertyProspect;
-  onLinked: () => void;
-}) {
-  const fetchLeads = useServerFn(listLeads);
-  const link = useServerFn(linkPropertyLead);
-  const [open, setOpen] = useState(false);
-  const [term, setTerm] = useState("");
-  const [search, setSearch] = useState("");
-  const leads = useQuery({
-    queryKey: ["property-link-leads", orgId, search],
-    queryFn: () => fetchLeads({ data: { orgId, search, mode: "all" } }),
-    enabled: open && search.length >= 2,
-    retry: false,
-  });
-  const mutation = useMutation({
-    mutationFn: (leadId: string | null) => link({ data: { orgId, id: prospect.id, leadId } }),
-    onSuccess: () => {
-      toast.success("Property link updated");
-      setOpen(false);
-      onLinked();
-    },
-    onError: (e) => toast.error(userErrorMessage(e, "We couldn’t update the property. Try again.")),
-  });
-  if (!open)
-    return (
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-        {prospect.lead_id ? "Change lead link" : "Link existing CRM lead"}
-      </Button>
-    );
-  return (
-    <div className="space-y-2">
-      <form
-        className="flex gap-1"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setSearch(term.trim());
-        }}
-      >
-        <Input
-          aria-label="Find CRM lead by name, email or phone"
-          value={term}
-          onChange={(e) => setTerm(e.target.value)}
-          minLength={2}
-          maxLength={120}
-          required
-          placeholder="Name, email or phone"
-        />
-        <Button size="sm" type="submit" aria-label="Search CRM leads">
-          <Search className="size-3" />
-        </Button>
-      </form>
-      {leads.isFetching && (
-        <p className="text-xs" role="status">
-          Finding leads…
-        </p>
-      )}
-      {leads.isError && (
-        <p className="text-xs" role="alert">
-          Could not search leads. Try again.
-        </p>
-      )}
-      {leads.data?.leads.map((lead) => (
-        <button
-          key={lead.id}
-          disabled={mutation.isPending}
-          className="block w-full rounded-md border border-border p-2 text-left text-xs hover:bg-muted"
-          onClick={() => mutation.mutate(lead.id)}
-        >
-          {lead.name}
-          <span className="block text-muted-foreground">
-            {lead.address || lead.email || lead.phone}
-          </span>
-        </button>
-      ))}
-      {leads.data?.leads.length === 0 && (
-        <p className="text-xs text-muted-foreground">No matching leads.</p>
-      )}
-      {(leads.data?.total ?? 0) > (leads.data?.leads.length ?? 0) && (
-        <p className="text-xs text-muted-foreground">More matches available. Narrow your search.</p>
-      )}
-      <div className="flex gap-2">
-        {prospect.lead_id && (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={mutation.isPending}
-            onClick={() => mutation.mutate(null)}
-          >
-            Unlink
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
-          Cancel
-        </Button>
-      </div>
     </div>
   );
 }

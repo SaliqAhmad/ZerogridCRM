@@ -11,7 +11,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
-import { isMultifamily } from "./household-estimates";
+import { isMultifamily } from "./properties/household";
 import { estimateSchemaUnavailable, requireEstimateAccess } from "./household-estimates.server";
 import { leadContactIdentity } from "./lead-dedupe";
 import { requireOrgMembership } from "./org.server";

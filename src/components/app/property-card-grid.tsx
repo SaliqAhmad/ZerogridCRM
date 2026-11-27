@@ -30,7 +30,7 @@ import { getPropertyCardParcel, getPropertyCards } from "@/lib/parcels.functions
 import { FUEL_STYLES, isUnbuiltParcel, parcelFuelLabel, type ParcelFuel } from "@/lib/parcel-fuel";
 import { countLabel } from "@/lib/count-label";
 import { mapLabel } from "@/lib/parcel-map-view";
-import { estimateHouseholdDefaults } from "@/lib/household-estimates";
+import { estimateHouseholdDefaults } from "@/lib/properties/household";
 import { AssignHouseholds, type AssignmentSelection } from "./household-sales";
 import type { ParcelFeature, PropertyCard, PropertyCardPage } from "@/lib/parcels";
 import {

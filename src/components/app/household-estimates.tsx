@@ -16,17 +16,15 @@ import {
   getHouseholdEstimateTarget,
 } from "@/lib/household-estimates.functions";
 import {
-  estimateHouseholdDefaults,
   estimateInputsSchema,
   estimateItemsSchema,
   incomeReference,
-  isMultifamily,
   priceEstimateScope,
   resolveEstimateItems,
-  unitKey,
   type EstimateInputs,
   type EstimateVersion,
 } from "@/lib/household-estimates";
+import { estimateHouseholdDefaults, isMultifamily, unitKey } from "@/lib/properties/household";
 import type { ParcelFeature } from "@/lib/parcels";
 import { defaultEquipmentLabor } from "@/lib/proposals/catalog";
 import { usd, retailFromCost } from "@/lib/proposals/pricing";

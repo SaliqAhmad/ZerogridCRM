@@ -10,8 +10,8 @@ import { canAssignPreLeadTo, salesAssignmentPlan } from "./sales-assignment";
 import { loadStreetAssignment } from "./street-assignment.server";
 import { fetchParcelsByKeys, fetchParcelsByObjectIds } from "./parcels.server";
 import { geometrySchema, type ParcelFeature } from "./parcels";
-import { unitKey, isMultifamily } from "./household-estimates";
-import { getUserRoleAndPermissions } from "./roles.server";
+import { unitKey, isMultifamily } from "./properties/household";
+import { getActiveMembersAccess } from "./roles.server";
 import { loadActivityProfiles, activityActorProfile } from "./activity-actors.server";
 import { matchesParcelCrmFilter, PARCEL_CRM_STAGES } from "./parcel-crm-filter";
 import { assignmentNavigationSchema, prioritizeDueFollowups } from "./assignment-navigation";
@@ -26,11 +26,9 @@ async function requireAssignmentOwners(
 ) {
   const actor = await requireOrgMembership(supabase, actorId, orgId, "admin");
   if (!owners.length) throw new Error("Choose an owner.");
-  for (const id of new Set(owners)) {
-    const owner = await getUserRoleAndPermissions(supabase, orgId, id, true);
-    if (!canAssignPreLeadTo(actor.customRoleId, owner))
-      throw new Error("Choose an eligible active team member.");
-  }
+  const members = await getActiveMembersAccess(supabase, orgId, [...new Set(owners)]);
+  if (members.some((member) => !canAssignPreLeadTo(actor.customRoleId, member)))
+    throw new Error("Choose an eligible active team member.");
 }
 
 const householdFollowupDay = new Intl.DateTimeFormat("en-CA", {

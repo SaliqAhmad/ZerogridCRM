@@ -114,8 +114,6 @@ export function SalesTeamPicker({
                 <span className="min-w-0 flex-1 truncate text-sm">
                   {member.full_name || member.email}
                   {member.user_id === session.userId && " (You)"}
-                  {member.role === "admin" && " · Admin"}
-                  {member.role === "super_admin" && " · Super Admin"}
                 </span>
                 {!single && selected >= 0 && (
                   <span className="text-xs tabular-nums text-muted-foreground">

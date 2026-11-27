@@ -16,12 +16,12 @@ import { getOrgProposalCatalog, getOrgProposalSettings } from "./proposals.serve
 import { loadActivityProfiles, activityActorProfile } from "./activity-actors.server";
 import { requireParcelAccess } from "./parcels.server";
 import {
-  unitKey,
   estimateInputsSchema,
   type SavedEvaluationVersion,
   isManualEstimate,
   type TrackedHousehold,
 } from "./household-estimates";
+import { unitKey } from "./properties/household";
 import {
   estimateSchemaUnavailable,
   prepareEstimate,

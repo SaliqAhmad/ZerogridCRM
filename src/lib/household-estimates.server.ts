@@ -6,7 +6,6 @@ import {
   calculateEstimate,
   estimateInputsSchema,
   incomeReference,
-  unitKey,
   validateHousehold,
   resolveEstimateItems,
   ESTIMATE_METHOD,
@@ -14,6 +13,7 @@ import {
   type EstimateInputs,
   type EstimatePayload,
 } from "./household-estimates";
+import { unitKey } from "./properties/household";
 
 export function estimateSchemaUnavailable(error: { code?: string } | null) {
   return Boolean(error && ["42P01", "PGRST205", "PGRST202", "42883"].includes(error.code ?? ""));

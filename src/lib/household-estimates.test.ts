@@ -2,15 +2,14 @@ import { describe, expect, it } from "vitest";
 import data from "@/data/household-income.json";
 import {
   calculateEstimate,
-  estimateHouseholdDefaults,
   estimateInputsSchema,
   estimateItemsSchema,
   incomeReference,
   priceEstimateScope,
   resolveEstimateItems,
-  unitKey,
   validateHousehold,
 } from "./household-estimates";
+import { estimateHouseholdDefaults, unitKey } from "./properties/household";
 import { defaultProposalSettings } from "./proposals.server";
 import { tierTotals } from "./proposals/pricing";
 import { normalizeParcelResponse } from "./parcels";

@@ -35,13 +35,13 @@ import { PropertyEvaluationList } from "@/components/app/property-evaluation-lis
 import { ArchivedLeads } from "@/components/app/archived-leads";
 import { BulkActions } from "@/components/app/bulk-actions";
 import {
-  getInboxCount,
   listLeads,
   qualifyWebsiteLead,
   rejectWebsiteLead,
   type Lead,
 } from "@/lib/leads.functions";
 import { getActiveEvaluationCount } from "@/lib/property-evaluation.functions";
+import { useInboxCount } from "@/components/app/use-inbox-count";
 import {
   WORKFLOW_TYPES,
   workflowOptions,
@@ -157,14 +157,8 @@ function PreLeadsPage() {
   const canViewEvaluations = hasPermission("proposals.view");
   const orgId = activeOrg.org_id;
   const navigationRef = useRef<HTMLElement>(null);
-  const loadInquiries = useServerFn(getInboxCount);
   const loadEvaluations = useServerFn(getActiveEvaluationCount);
-  const inquiries = useQuery({
-    queryKey: ["inbox-count", orgId],
-    queryFn: () => loadInquiries({ data: { orgId } }),
-    enabled: canView,
-    refetchInterval: 30_000,
-  });
+  const inquiries = useInboxCount(orgId, canView, true);
   const evaluations = useQuery({
     queryKey: ["property-evaluations", orgId, "active-count"],
     queryFn: () => loadEvaluations({ data: { orgId } }),

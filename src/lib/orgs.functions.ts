@@ -283,15 +283,6 @@ export const getDashboard = createServerFn({ method: "GET" })
         .limit(10),
     ]);
 
-    const orgTheme = (orgThemeRes.data?.["theme"] as Record<string, unknown> | null) ?? {};
-    const rawWorkflowConfig = orgTheme["workflow_config"] as Partial<OrgWorkflowConfig> | undefined;
-    const workflowConfig = resolveWorkflowConfig(rawWorkflowConfig);
-    const leadWorkflows = Object.fromEntries(
-      Object.entries(
-        (orgTheme["lead_workflows"] as Record<string, LeadWorkflowRecord> | undefined) ?? {},
-      ).filter(([id]) => (leadsRes.data ?? []).some((l) => l.id === id)),
-    );
-
     if (leadsRes.error) {
       console.error("Dashboard leads lookup failed", {
         code: leadsRes.error.code,
@@ -301,6 +292,16 @@ export const getDashboard = createServerFn({ method: "GET" })
     }
 
     const rows = leadsRes.data ?? [];
+    const visibleLeadIds = new Set(rows.map((lead) => lead.id));
+    const orgTheme = (orgThemeRes.data?.["theme"] as Record<string, unknown> | null) ?? {};
+    const rawWorkflowConfig = orgTheme["workflow_config"] as Partial<OrgWorkflowConfig> | undefined;
+    const workflowConfig = resolveWorkflowConfig(rawWorkflowConfig);
+    const leadWorkflows = Object.fromEntries(
+      Object.entries(
+        (orgTheme["lead_workflows"] as Record<string, LeadWorkflowRecord> | undefined) ?? {},
+      ).filter(([id]) => visibleLeadIds.has(id)),
+    );
+
     const openTasks = (tasksRes.error ? [] : (tasksRes.data ?? [])) as unknown as (Record<
       string,
       unknown
@@ -309,7 +310,7 @@ export const getDashboard = createServerFn({ method: "GET" })
     const recent = recentRes.error ? [] : (recentRes.data ?? []);
 
     const profiles = await loadActivityProfiles(supabase, [
-      ...(leadsRes.data ?? []).map((lead) => lead.assigned_to),
+      ...rows.map((lead) => lead.assigned_to),
       ...openTasks.flatMap(taskAssignees),
       ...recent.map((entry) => entry.actor_id),
     ]);

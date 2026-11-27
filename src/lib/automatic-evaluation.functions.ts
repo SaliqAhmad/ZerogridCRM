@@ -13,7 +13,6 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
-import reference from "@/data/ma-heating-reference.json";
 import {
   AUTOMATIC_METHOD,
   automaticHousehold,
@@ -275,10 +274,11 @@ export const generateAutomaticEvaluation = createServerFn({ method: "POST" })
           })
           .parse(candidate);
     }
-    const [assessor, settings, catalog] = await Promise.all([
+    const [assessor, settings, catalog, { default: reference }] = await Promise.all([
       fetchAssessorRecord(property.properties),
       getOrgProposalSettings(admin, data.orgId, true),
       getOrgProposalCatalog(admin, data.orgId, true),
+      import("@/data/ma-heating-reference.json"),
     ]);
     const result = buildAutomaticEvaluation(
       data.overrides?.area
