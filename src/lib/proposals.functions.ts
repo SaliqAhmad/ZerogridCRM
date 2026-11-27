@@ -1,3 +1,7 @@
+import { crmUuid } from "@/lib/validation";
+import { requireLeadRecord, permittedQuotes } from "./record-access.server";
+import { canViewFinances } from "./financial-access.server";
+import { customerSettings, customerCatalog, customerQuote } from "./financial-access";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -14,27 +18,32 @@ import {
   getOrgProposalById,
   saveOrgProposal,
   deleteOrgProposal,
+  loadProposalLead,
 } from "@/lib/proposals.server";
-import { getOrgAccessConfig, saveOrgAccessConfig } from "@/lib/roles.server";
 import type { Equipment, Quote, Settings } from "@/lib/proposals/types";
+import { proposalStageError } from "./workflow";
+import { getLeadWorkflow, getOrgWorkflowConfig } from "./workflow.server";
 
 export const getProposalSettings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orgId: z.string().uuid() }).parse(input))
+  .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
   .handler(async ({ data, context }): Promise<Settings> => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.view");
     const admin = getSupabaseAdmin();
-    return getOrgProposalSettings(admin, data.orgId);
+    const settings = await getOrgProposalSettings(admin, data.orgId);
+    return (await canViewFinances(supabase, userId, data.orgId))
+      ? settings
+      : customerSettings(settings);
   });
 
 export const saveProposalSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        settings: z.record(z.unknown()),
+        orgId: crmUuid(),
+        settings: z.record(z.string(), z.unknown()),
       })
       .parse(input),
   )
@@ -47,20 +56,23 @@ export const saveProposalSettings = createServerFn({ method: "POST" })
 
 export const getProposalCatalog = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orgId: z.string().uuid() }).parse(input))
+  .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.view");
     const admin = getSupabaseAdmin();
-    return getOrgProposalCatalog(admin, data.orgId);
+    const catalog = await getOrgProposalCatalog(admin, data.orgId);
+    return (await canViewFinances(supabase, userId, data.orgId))
+      ? catalog
+      : customerCatalog(catalog, await getOrgProposalSettings(admin, data.orgId));
   });
 
 export const createEquipment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         item: z.object({
           brand: z.string().min(1, "Brand required"),
           category: z.string().min(1, "Category required"),
@@ -77,17 +89,17 @@ export const createEquipment = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.manage_catalog");
     const admin = getSupabaseAdmin();
-    return addCustomEquipment(admin, data.orgId, data.item);
+    return addCustomEquipment(admin, data.orgId, { ...data.item, btu: data.item.btu ?? null });
   });
 
 export const updateEquipment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         itemId: z.string().min(1),
-        patch: z.record(z.unknown()),
+        patch: z.record(z.string(), z.unknown()),
       })
       .parse(input),
   )
@@ -101,10 +113,10 @@ export const updateEquipment = createServerFn({ method: "POST" })
 
 export const deleteEquipment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         itemId: z.string().min(1),
       })
       .parse(input),
@@ -119,20 +131,28 @@ export const deleteEquipment = createServerFn({ method: "POST" })
 
 export const listProposals = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orgId: z.string().uuid() }).parse(input))
+  .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
   .handler(async ({ data, context }): Promise<Quote[]> => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.view");
     const admin = getSupabaseAdmin();
-    return getOrgProposals(admin, data.orgId);
+    const quotes = await permittedQuotes(
+      supabase,
+      userId,
+      data.orgId,
+      await getOrgProposals(admin, data.orgId),
+    );
+    if (await canViewFinances(supabase, userId, data.orgId)) return quotes;
+    const settings = await getOrgProposalSettings(admin, data.orgId);
+    return quotes.map((q) => customerQuote(q, settings));
   });
 
 export const getProposal = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
+        orgId: crmUuid(),
         proposalId: z.string().min(1),
       })
       .parse(input),
@@ -141,16 +161,20 @@ export const getProposal = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.view");
     const admin = getSupabaseAdmin();
-    return getOrgProposalById(admin, data.orgId, data.proposalId);
+    const quote = await getOrgProposalById(admin, data.orgId, data.proposalId);
+    if (quote) await requireLeadRecord(supabase, userId, data.orgId, quote.leadId);
+    return !quote || (await canViewFinances(supabase, userId, data.orgId))
+      ? quote
+      : customerQuote(quote, await getOrgProposalSettings(admin, data.orgId));
   });
 
 export const saveProposal = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        quote: z.record(z.unknown()),
+        orgId: crmUuid(),
+        quote: z.record(z.string(), z.unknown()),
       })
       .parse(input),
   )
@@ -159,16 +183,44 @@ export const saveProposal = createServerFn({ method: "POST" })
     // Server-side authorization check: user must have proposals.create permission (or explicit admin grant)
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.create");
     const admin = getSupabaseAdmin();
-    return saveOrgProposal(admin, data.orgId, data.quote as unknown as Quote, userId);
+    const financial = await canViewFinances(supabase, userId, data.orgId);
+    let quote = data.quote as unknown as Quote;
+    await requireLeadRecord(supabase, userId, data.orgId, quote.leadId);
+    const previous = quote.id ? await getOrgProposalById(admin, data.orgId, quote.id) : null;
+    if (previous) await requireLeadRecord(supabase, userId, data.orgId, previous.leadId);
+    if (!financial) {
+      const catalog = await getOrgProposalCatalog(admin, data.orgId);
+      const settings = await getOrgProposalSettings(admin, data.orgId);
+      quote = {
+        ...quote,
+        tiers: quote.tiers.map((tier) => ({
+          ...tier,
+          items: tier.items.map((item) => {
+            const equipment = catalog.equipment.find((e) => e.id === item.refId);
+            const addon = catalog.addons.find((a) => a.id === item.refId);
+            const cost =
+              item.kind === "equipment" && equipment
+                ? (catalog.costOverrides[equipment.id] ?? equipment.cost)
+                : item.kind === "addon" && addon
+                  ? addon.cost
+                  : 0;
+            return { ...item, unitCost: cost, fixedPrice: item.fixedPrice ?? item.unitCost };
+          }),
+        })),
+      };
+      const saved = await saveOrgProposal(admin, data.orgId, quote, userId);
+      return customerQuote(saved, settings);
+    }
+    return saveOrgProposal(admin, data.orgId, quote, userId);
   });
 
 export const deleteProposal = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        proposalId: z.string().min(1),
+        orgId: crmUuid(),
+        proposalId: z.string().min(1).max(180),
       })
       .parse(input),
   )
@@ -176,17 +228,20 @@ export const deleteProposal = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.create");
     const admin = getSupabaseAdmin();
-    await deleteOrgProposal(admin, data.orgId, data.proposalId);
+    const previous = await getOrgProposalById(admin, data.orgId, data.proposalId);
+    if (!previous || !(await permittedQuotes(supabase, userId, data.orgId, [previous])).length)
+      throw new Error("This proposal is unavailable or outside your proposal access.");
+    await deleteOrgProposal(admin, data.orgId, data.proposalId, previous);
     return { success: true };
   });
 
 export const setUserProposalAccess = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        targetUserId: z.string().uuid(),
+        orgId: crmUuid(),
+        targetUserId: crmUuid(),
         allowed: z.boolean(),
       })
       .parse(input),
@@ -194,30 +249,27 @@ export const setUserProposalAccess = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "team.manage_roles");
-
-    const admin = getSupabaseAdmin();
-    const config = await getOrgAccessConfig(admin, data.orgId);
-    const updatedAccess = {
-      ...(config.proposal_access || {}),
-      [data.targetUserId]: data.allowed,
-    };
-
-    const nextConfig = {
-      ...config,
-      proposal_access: updatedAccess,
-    };
-
-    await saveOrgAccessConfig(admin, data.orgId, nextConfig);
+    if (data.targetUserId === userId)
+      throw new Error("You can’t change your own Proposal Tool access.");
+    const { error } = await getSupabaseAdmin().rpc("set_workspace_member_proposal_access", {
+      p_org: data.orgId,
+      p_actor: userId,
+      p_target: data.targetUserId,
+      p_allowed: data.allowed,
+    });
+    if (error?.code === "PGRST202")
+      throw new Error("Apply migration 0041 before changing Proposal Tool access.");
+    if (error) throw new Error(error.message);
     return { success: true };
   });
 
 export const getLeadProposalContext = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        leadId: z.string().uuid(),
+        orgId: crmUuid(),
+        leadId: crmUuid(),
       })
       .parse(input),
   )
@@ -225,13 +277,13 @@ export const getLeadProposalContext = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId, "proposals.view");
 
-    const { data: lead, error } = await supabase
-      .from("leads")
-      .select("id, name, email, phone, address, estimated_value, service_type, notes")
-      .eq("org_id", data.orgId)
-      .eq("id", data.leadId)
-      .maybeSingle();
-
-    if (error || !lead) return null;
-    return lead;
+    const admin = getSupabaseAdmin();
+    await requireLeadRecord(supabase, userId, data.orgId, data.leadId);
+    const [lead, workflow, config] = await Promise.all([
+      loadProposalLead(admin, data.orgId, data.leadId),
+      getLeadWorkflow(admin, data.orgId, data.leadId),
+      getOrgWorkflowConfig(admin, data.orgId),
+    ]);
+    if (!lead) return null;
+    return { ...lead, proposalError: proposalStageError(config, workflow) };
   });

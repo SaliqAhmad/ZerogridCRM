@@ -1,0 +1,270 @@
+import { expect, it, vi } from "vitest";
+import {
+  filterMapPropertyAssignments,
+  getPropertyAssignments,
+  listAssignedMapProperties,
+  listAssignmentNavigation,
+} from "./household-sales.functions";
+import { fetchParcelsByKeys } from "./parcels.server";
+import { matchesParcelCrmFilter } from "./parcel-crm-filter";
+import { prioritizeDueFollowups } from "./assignment-navigation";
+import { requireOrgMembership } from "./org.server";
+
+vi.mock("@tanstack/react-start", () => ({
+  createServerFn: () => {
+    let validate = (value: unknown) => value;
+    const chain = {
+      middleware: () => chain,
+      validator: (fn: typeof validate) => {
+        validate = fn;
+        return chain;
+      },
+      handler:
+        (fn: (args: { data: unknown; context: unknown }) => unknown) =>
+        (args: { data: unknown; context: unknown }) =>
+          fn({ ...args, data: validate(args.data) }),
+    };
+    return chain;
+  },
+}));
+vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
+vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: () => ({}) }));
+vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
+vi.mock("./parcels.server", () => ({ fetchParcels: vi.fn(), fetchParcelsByKeys: vi.fn() }));
+vi.mock("./activity-actors.server", () => ({
+  loadActivityProfiles: async () => new Map([["sales", { name: "Riley", avatarPath: null }]]),
+  activityActorProfile: (profiles: Map<string, { name: string }>, id: string) => profiles.get(id),
+}));
+
+it("combines direct assignments and estimate/prospect links without returning unassigned Sales records", async () => {
+  const orgId = "11111111-1111-4111-8111-111111111111";
+  vi.mocked(requireOrgMembership).mockResolvedValue({
+    role: "sales",
+    customRoleId: "sales",
+  } as Awaited<ReturnType<typeof requireOrgMembership>>);
+  const direct = { id: "direct", property_unit: "unit:A", assigned_to: "sales", is_prelead: true };
+  const converted = {
+    id: "converted",
+    property_unit: null,
+    assigned_to: "sales",
+    is_prelead: false,
+  };
+  const read = (data: unknown) => ({
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    is: vi.fn().mockReturnThis(),
+    in: vi.fn().mockReturnThis(),
+    filter: vi.fn().mockReturnThis(),
+    not: vi.fn().mockReturnThis(),
+    then: (resolve: (result: unknown) => void) => resolve({ data, error: null }),
+  });
+  const directRead = read([direct]);
+  const linkedRead = read([converted]);
+  const estimates = read([{ evaluation_lead_id: "converted", unit_key: "unit:B" }]);
+  const prospects = read([{ lead_id: "direct" }, { lead_id: "outside-sales-scope" }]);
+  const from = vi
+    .fn()
+    .mockReturnValueOnce(directRead)
+    .mockReturnValueOnce(estimates)
+    .mockReturnValueOnce(prospects)
+    .mockReturnValueOnce(linkedRead);
+  const run = getPropertyAssignments as unknown as (args: unknown) => Promise<unknown>;
+  const result = await run({
+    data: {
+      orgId,
+      key: '[56,"F_1","parcel-a"]',
+      map: { footprint: "footprint", relatedKeys: ['[56,"F_1","parcel-b"]'] },
+    },
+    context: { supabase: { from }, userId: "sales" },
+  });
+  const exactKeys = String.raw`("[56,\"F_1\",\"parcel-a\"]","[56,\"F_1\",\"parcel-b\"]")`;
+  expect(directRead.filter).toHaveBeenCalledWith("property_key", "in", exactKeys);
+  expect(prospects.filter).toHaveBeenCalledWith("parcel_key", "in", exactKeys);
+  expect(estimates.eq).toHaveBeenCalledWith("footprint", "footprint");
+  expect(linkedRead.in).toHaveBeenCalledWith("id", ["converted", "outside-sales-scope"]);
+  for (const leadQuery of [directRead, linkedRead]) {
+    expect(leadQuery.eq).toHaveBeenCalledWith("org_id", orgId);
+    expect(leadQuery.eq).toHaveBeenCalledWith("assigned_to", "sales");
+    expect(leadQuery.is).toHaveBeenCalledWith("deleted_at", null);
+  }
+  expect(result).toEqual([
+    { ...direct, owner: { name: "Riley", avatarPath: null } },
+    { ...converted, property_unit: "unit:B", owner: { name: "Riley", avatarPath: null } },
+  ]);
+});
+
+it("rejects other owners and unassigned searches for a Sales session before querying records", async () => {
+  vi.mocked(requireOrgMembership).mockResolvedValue({
+    role: "sales",
+    customRoleId: "sales",
+    permissions: ["inbox.view", "leads.view"],
+  } as Awaited<ReturnType<typeof requireOrgMembership>>);
+  const from = vi.fn();
+  const run = filterMapPropertyAssignments as unknown as (args: unknown) => Promise<unknown>;
+  for (const owner of ["all", "unassigned", "22222222-2222-4222-8222-222222222222"]) {
+    await expect(
+      run({
+        data: {
+          orgId: "11111111-1111-4111-8111-111111111111",
+          keys: ["parcel"],
+          owner,
+          stage: "all",
+        },
+        context: { supabase: { from }, userId: "sales" },
+      }),
+    ).rejects.toThrow("Sales can only filter their own assignments");
+  }
+  expect(from).not.toHaveBeenCalled();
+});
+
+it("requires stage and owner to match the same underlying household", () => {
+  const records = [
+    { assigned_to: "sales", is_prelead: true },
+    { assigned_to: null, is_prelead: false },
+  ];
+  expect(matchesParcelCrmFilter(records, "sales", "lead")).toBe(false);
+  expect(matchesParcelCrmFilter(records, "sales", "prelead")).toBe(true);
+  expect(matchesParcelCrmFilter(records, "unassigned", "lead")).toBe(true);
+  expect(matchesParcelCrmFilter([], "unassigned", "all")).toBe(true);
+  expect(matchesParcelCrmFilter([], "unassigned", "prelead")).toBe(false);
+});
+
+it("promotes due follow-ups while preserving the list order within both groups", () => {
+  const records = ["d", "c", "b", "a"].map((id) => ({ id }));
+  expect(prioritizeDueFollowups(records, new Set(["a", "c"]))).toEqual([
+    { id: "c", followupDue: true },
+    { id: "a", followupDue: true },
+    { id: "d", followupDue: false },
+    { id: "b", followupDue: false },
+  ]);
+});
+
+it("keeps the owner and outreach filters across pages and promotes a due household from a later page", async () => {
+  const orgId = "11111111-1111-4111-8111-111111111111";
+  const owner = "22222222-2222-4222-8222-222222222222";
+  vi.mocked(requireOrgMembership).mockResolvedValue({
+    role: "sales",
+    customRoleId: "manager",
+  } as Awaited<ReturnType<typeof requireOrgMembership>>);
+  const leads = {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    is: vi.fn().mockReturnThis(),
+    or: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(),
+    range: vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: Array.from({ length: 250 }, (_, index) => ({ id: `row-${index}` })),
+        error: null,
+      })
+      .mockResolvedValueOnce({ data: [{ id: "later-due" }], error: null }),
+  };
+  const tasks = {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    lte: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(),
+    range: vi.fn().mockResolvedValue({ data: [{ lead_id: "later-due" }], error: null }),
+  };
+  const from = vi.fn((table: string) => (table === "leads" ? leads : tasks));
+  const run = listAssignmentNavigation as unknown as (
+    args: unknown,
+  ) => Promise<{ id: string; followupDue: boolean }[]>;
+  const queue = await run({
+    data: { orgId, navigation: { owner, search: "Main", status: "follow_up" } },
+    context: { supabase: { from }, userId: "manager" },
+  });
+  expect(leads.eq).toHaveBeenCalledWith("assigned_to", owner);
+  expect(leads.eq).toHaveBeenCalledWith("outreach_status", "follow_up");
+  expect(leads.or).toHaveBeenCalledWith('name.ilike."%Main%",address.ilike."%Main%"');
+  expect(leads.range).toHaveBeenNthCalledWith(2, 250, 499);
+  expect(queue).toHaveLength(251);
+  expect(queue.slice(0, 2)).toEqual([
+    { id: "later-due", followupDue: true },
+    { id: "row-0", followupDue: false },
+  ]);
+});
+
+it("loads workspace assignments by owner and stage, resolving exact parcels while keeping unmapped records", async () => {
+  const orgId = "11111111-1111-4111-8111-111111111111";
+  const userId = "22222222-2222-4222-8222-222222222222";
+  vi.mocked(requireOrgMembership).mockResolvedValue({
+    role: "sales",
+    customRoleId: "sales",
+    permissions: ["inbox.view", "leads.view"],
+  } as Awaited<ReturnType<typeof requireOrgMembership>>);
+  const exact = '[56,"F_1","parcel-a"]';
+  const remote = {
+    type: "Feature",
+    properties: { key: exact },
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [-73, 42],
+          [-73, 43],
+          [-72, 42],
+          [-73, 42],
+        ],
+      ],
+    },
+  } as unknown as Awaited<ReturnType<typeof fetchParcelsByKeys>>[number];
+  vi.mocked(fetchParcelsByKeys).mockResolvedValueOnce([remote]);
+  const leads = {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    is: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(),
+    range: vi.fn().mockResolvedValue({
+      data: [
+        {
+          id: "mapped",
+          name: "Remote",
+          address: "Remote address",
+          is_prelead: false,
+          property_key: exact,
+        },
+        { id: "unmapped", name: "Unmapped", address: null, is_prelead: false, property_key: null },
+      ],
+      error: null,
+    }),
+  };
+  const links = {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    not: vi.fn().mockReturnThis(),
+    or: vi.fn().mockResolvedValue({ data: [], error: null }),
+    in: vi.fn().mockResolvedValue({ data: [], error: null }),
+  };
+  const tasks = {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    lte: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(),
+    range: vi.fn().mockResolvedValue({ data: [{ lead_id: "unmapped" }], error: null }),
+  };
+  const from = vi.fn((table: string) =>
+    table === "leads" ? leads : table === "lead_tasks" ? tasks : links,
+  );
+  const run = listAssignedMapProperties as unknown as (args: unknown) => Promise<unknown>;
+  const context = { supabase: { from }, userId };
+  await expect(
+    run({ data: { orgId, owner: "33333333-3333-4333-8333-333333333333", stage: "lead" }, context }),
+  ).rejects.toThrow("only view their own assignments");
+  expect(from).not.toHaveBeenCalled();
+  const result = await run({ data: { orgId, owner: "mine", stage: "lead" }, context });
+  expect(leads.eq).toHaveBeenCalledWith("assigned_to", userId);
+  expect(leads.eq).toHaveBeenCalledWith("is_prelead", false);
+  expect(fetchParcelsByKeys).toHaveBeenCalledWith([exact]);
+  expect(tasks.eq).toHaveBeenCalledWith("status", "open");
+  expect(tasks.lte).toHaveBeenCalledWith("due_date", expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
+  expect(result).toMatchObject({
+    parcels: [remote],
+    records: [
+      { id: "unmapped", parcelKeys: [], followupDue: true },
+      { id: "mapped", parcelKeys: [exact], followupDue: false },
+    ],
+    geometryUnavailable: false,
+  });
+});

@@ -62,7 +62,7 @@ function CustomersPage() {
         ) : (
           <>
             <div className="overflow-hidden rounded-lg border border-border bg-card">
-              <Table>
+              <Table mobileLayout="cards">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Name</TableHead>
@@ -99,7 +99,7 @@ function CustomersPage() {
                 </TableBody>
               </Table>
             </div>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
                 Page {page} of {pageCount}
               </p>

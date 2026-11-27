@@ -2,12 +2,79 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
-  ({ className, ...props }, ref) => (
-    <div className="relative w-full overflow-auto">
-      <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props} />
-    </div>
-  ),
+type TableProps = React.HTMLAttributes<HTMLTableElement> & { mobileLayout?: "scroll" | "cards" };
+
+function columnText(node: React.ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (React.isValidElement<{ children?: React.ReactNode }>(node))
+    return columnText(node.props.children);
+  return React.Children.toArray(node).map(columnText).join(" ").trim();
+}
+
+const Table = React.forwardRef<HTMLTableElement, TableProps>(
+  ({ className, children, mobileLayout = "scroll", ...props }, ref) => {
+    const sections = React.Children.toArray(children);
+    const header = sections.find(
+      (child) => React.isValidElement(child) && child.type === TableHeader,
+    ) as React.ReactElement<{ children: React.ReactNode }> | undefined;
+    const headerRow = React.Children.toArray(header?.props.children)[0] as
+      React.ReactElement<{ children: React.ReactNode }> | undefined;
+    const labels = React.Children.toArray(headerRow?.props.children).map(columnText);
+    const content =
+      mobileLayout === "cards"
+        ? sections.map((section) => {
+            if (
+              !React.isValidElement<{ children: React.ReactNode }>(section) ||
+              section.type !== TableBody
+            )
+              return section;
+            return React.cloneElement(
+              section,
+              {},
+              React.Children.map(section.props.children, (row) => {
+                if (
+                  !React.isValidElement<{ children: React.ReactNode }>(row) ||
+                  row.type !== TableRow
+                )
+                  return row;
+                return React.cloneElement(
+                  row,
+                  {},
+                  React.Children.toArray(row.props.children).map((cell, index) => {
+                    if (
+                      !React.isValidElement<
+                        React.TdHTMLAttributes<HTMLTableCellElement> & { "data-label"?: string }
+                      >(cell)
+                    )
+                      return cell;
+                    return React.cloneElement(cell, { "data-label": labels[index] || "" });
+                  }),
+                );
+              }),
+            );
+          })
+        : children;
+    return (
+      <div
+        className="relative min-w-0 w-full max-w-full overflow-auto"
+        tabIndex={0}
+        role="region"
+        aria-label="Scrollable records"
+      >
+        <table
+          ref={ref}
+          className={cn(
+            "w-full caption-bottom text-sm",
+            mobileLayout === "cards" && "mobile-record-cards",
+            className,
+          )}
+          {...props}
+        >
+          {content}
+        </table>
+      </div>
+    );
+  },
 );
 Table.displayName = "Table";
 

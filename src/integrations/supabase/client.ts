@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { authFlowForCallback } from "@/lib/auth-flow";
 
 const url =
   (import.meta.env["VITE_SUPABASE_URL"] as string | undefined) ||
@@ -19,6 +20,6 @@ export const supabase: SupabaseClient = createClient(url, anonKey, {
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,
-    flowType: "pkce",
+    flowType: authFlowForCallback(typeof window === "undefined" ? undefined : window.location.href),
   },
 });

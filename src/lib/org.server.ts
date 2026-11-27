@@ -30,6 +30,7 @@ export async function requireOrgMembership(
     supabase,
     orgId,
     userId,
+    true,
   );
 
   if (requiredAuth) {

@@ -13,13 +13,7 @@ export function ServnLogo({
   const src = tone === "dark" ? "/icons/logo-cream.png" : "/icons/logo-dark.png";
 
   const imgSizeClass =
-    size === "sm"
-      ? "h-6 w-6"
-      : size === "lg"
-        ? "h-9 w-9"
-        : size === "xl"
-          ? "h-11 w-11"
-          : "h-7 w-7";
+    size === "sm" ? "h-6 w-6" : size === "lg" ? "h-9 w-9" : size === "xl" ? "h-11 w-11" : "h-7 w-7";
 
   const textSizeClass =
     size === "sm"
@@ -32,11 +26,7 @@ export function ServnLogo({
 
   return (
     <span className={cn("inline-flex items-center gap-3", className)}>
-      <img
-        src={src}
-        alt="ZeroGrid"
-        className={cn("select-none object-contain", imgSizeClass)}
-      />
+      <img src={src} alt="ZeroGrid" className={cn("select-none object-contain", imgSizeClass)} />
       <span
         className={cn(
           "font-display tracking-tight",

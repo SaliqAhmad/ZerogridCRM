@@ -1,3 +1,4 @@
+import { useWorkspace } from "@/components/app/workspace";
 import { useState } from "react";
 import { Copy, Plus, Search, Trash2, Package, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,8 @@ export function EquipmentBuilder({
   availableEquipment?: Equipment[] | undefined;
 }) {
   const { quote, settings } = useStore();
+  const { hasPermission } = useWorkspace();
+  const financial = hasPermission("finances.view");
   const [group, setGroup] = useState(0);
   const [search, setSearch] = useState("");
   const [equipmentId, setEquipmentId] = useState("");
@@ -74,9 +77,7 @@ export function EquipmentBuilder({
               >
                 {t.name}
                 <span className="text-xs opacity-70">
-                  {t.items
-                    .filter((i) => i.kind === "equipment")
-                    .reduce((a, i) => a + i.qty, 0)}
+                  {t.items.filter((i) => i.kind === "equipment").reduce((a, i) => a + i.qty, 0)}
                 </span>
               </Button>
             ))}
@@ -177,10 +178,7 @@ export function EquipmentBuilder({
                     <option key={e.id} value={e.id}>
                       {e.model} — {e.description} ·{" "}
                       {usd(
-                        retailFromCost(
-                          settings.costOverrides[e.id] ?? e.cost,
-                          settings.marginPct,
-                        ),
+                        retailFromCost(settings.costOverrides[e.id] ?? e.cost, settings.marginPct),
                       )}
                     </option>
                   ))}
@@ -234,7 +232,8 @@ export function EquipmentBuilder({
                   <p className="break-words text-sm font-semibold">{item.name}</p>
                 )}
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {item.detail} · Wholesale {usd(item.unitCost, true)}
+                  {item.detail} · {financial ? "Wholesale" : "Price"}{" "}
+                  {usd(financial ? item.unitCost : lineRetail(item, settings), true)}
                 </p>
               </div>
               <Quantity
@@ -387,8 +386,7 @@ export function EquipmentBuilder({
             {totals.hours.toFixed(1)} labor hours · {totals.grossMarginPct.toFixed(1)}% gross margin
           </p>
           <p className="mt-1 font-semibold">
-            Contract price{" "}
-            <span className="float-right font-mono">{usd(totals.subtotal)}</span>
+            Contract price <span className="float-right font-mono">{usd(totals.subtotal)}</span>
           </p>
         </div>
       </div>

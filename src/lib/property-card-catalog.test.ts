@@ -1,0 +1,118 @@
+import { gzipSync } from "node:zlib";
+import { expect, it, vi } from "vitest";
+import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
+import {
+  readStoredPropertyCardPage,
+  readStoredCardParcel,
+  readStoredExactProperty,
+} from "./parcel-town-snapshot.server";
+import { exactPropertyAddress } from "./exact-property-address";
+import {
+  catalogStreet,
+  propertyCatalogPath,
+  searchPropertyCatalog,
+  sortPropertyCatalog,
+  type PropertyCatalogRow,
+} from "./property-card-catalog";
+import { townParcelChunkPath } from "./parcel-town-snapshot";
+
+it("matches the Boston parcel shorthand TE against Terrace and TER", () => {
+  const row: PropertyCatalogRow = [2, null, "2 BROWNSON TE", "BROWNSON TE", "", "residential", 0];
+  const rows = [
+    row,
+    [3, null, "3 BROWNSON TE", "BROWNSON TE", "", "residential", 0] satisfies PropertyCatalogRow,
+  ];
+  expect(exactPropertyAddress(rows, "2 BROWNSON TER")).toBe(row);
+  expect(exactPropertyAddress(rows, "2 Brownson Terrace")).toBe(row);
+  expect(searchPropertyCatalog(rows, "Brownson Terrace")).toEqual(rows);
+  expect(searchPropertyCatalog(rows, "2 Brownson TER")).toEqual([row]);
+});
+vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
+const blob = (value: unknown) => new Blob([new Uint8Array(gzipSync(JSON.stringify(value)))]);
+
+it("pages a saved catalog in numeric street order without reading geometry until opening a card", async () => {
+  const townId = 160;
+  const version = "a".repeat(64);
+  const catalog = sortPropertyCatalog(
+    Array.from({ length: 26 }, (_, index): PropertyCatalogRow => {
+      const id = 26 - index;
+      const address = `${id} CENTRAL ST`;
+      return [id, null, address, catalogStreet("", address), "Single Family", "residential", 0];
+    }),
+  );
+  catalog.splice(
+    2,
+    0,
+    [100, null, "2A CENTRAL ST", "CENTRAL ST", "General Office Buildings", "commercial", 0],
+    [101, null, "2B CENTRAL ST", "CENTRAL ST", "Industrial Warehouse", "industrial", 0],
+    [102, null, "2C CENTRAL ST", "CENTRAL ST", "Undevelopable Residential Land", "residential", 0],
+    [103, null, "2D CENTRAL ST", "CENTRAL ST", "Mixed Use Primarily Residential", "other", 0],
+  );
+  const parcel = {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        properties: { TOWN_ID: 160, OBJECTID: 25, SITE_ADDR: "25 CENTRAL ST" },
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            [
+              [-71.3, 42.6],
+              [-71.2, 42.6],
+              [-71.2, 42.7],
+              [-71.3, 42.6],
+            ],
+          ],
+        },
+      },
+    ],
+  };
+  const download = vi.fn(async (path: string) => {
+    if (path === propertyCatalogPath(townId, version)) return { data: blob(catalog), error: null };
+    if (path === townParcelChunkPath(townId, version, 0))
+      return { data: blob(parcel), error: null };
+    return { data: null, error: { statusCode: "404", message: "Object not found" } };
+  });
+  const maybeSingle = vi.fn().mockResolvedValue({ data: { version, chunk_count: 1 }, error: null });
+  vi.mocked(getSupabaseAdmin).mockReturnValue({
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle }) }) }),
+    storage: { from: () => ({ download }) },
+  } as unknown as ReturnType<typeof getSupabaseAdmin>);
+
+  const first = await readStoredPropertyCardPage(townId, "", 0, true);
+  expect(first?.cards.map(({ properties }) => properties.objectId)).toEqual(
+    Array.from({ length: 24 }, (_, index) => index + 1),
+  );
+  expect(first?.next).toBe(24);
+  const second = await readStoredPropertyCardPage(townId, "Central Street", 24, true);
+  expect(second?.cards.map(({ properties }) => properties.objectId)).toEqual([25, 26]);
+  expect(second?.next).toBeNull();
+  const unfiltered = await readStoredPropertyCardPage(townId, "2A Central St", 0);
+  expect(unfiltered?.cards[0]?.properties.category).toBe("commercial");
+  expect(download).toHaveBeenCalledTimes(1);
+  expect(maybeSingle).toHaveBeenCalledTimes(1);
+  expect((await readStoredCardParcel(townId, version, 0, 25))?.properties.objectId).toBe(25);
+  expect(download).toHaveBeenLastCalledWith(townParcelChunkPath(townId, version, 0));
+  expect((await readStoredExactProperty(townId, "25 Central Street"))?.properties.objectId).toBe(
+    25,
+  );
+  expect(await readStoredExactProperty(townId, "25 Central")).toBeNull();
+});
+
+it("opens only a complete unique address and preserves ambiguity across units", () => {
+  const rows: PropertyCatalogRow[] = [
+    [1, null, "9 MAIN ST", "MAIN ST", "", "residential", 0],
+    [2, null, "10 MAIN ST", "MAIN ST", "", "residential", 0],
+    [3, null, "10 MAIN ST #2", "MAIN ST", "", "residential", 0],
+    [4, null, "11 MAIN ST #2", "MAIN ST", "", "residential", 0],
+  ];
+  expect(exactPropertyAddress(rows, "9 Main Street")?.[0]).toBe(1);
+  expect(exactPropertyAddress(rows, "Main Street")).toBeNull();
+  expect(exactPropertyAddress(rows, "9 Main")).toBeNull();
+  expect(exactPropertyAddress(rows, "9 Main St #")).toBeNull();
+  expect(exactPropertyAddress(rows, "10 Main St")).toBeNull();
+  expect(exactPropertyAddress(rows, "10 Main Street Apt 2")?.[0]).toBe(3);
+  expect(exactPropertyAddress(rows, "11 Main St")).toBeNull();
+  expect(exactPropertyAddress([...rows, rows[0]!], "9 Main St")).toBeNull();
+});

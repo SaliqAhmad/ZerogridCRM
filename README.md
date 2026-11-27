@@ -14,7 +14,8 @@ Multi-tenant CRM and operations platform tailored for whole-home electrification
 
 ### Prerequisites
 
-- [Bun](https://bun.sh) (recommended) or Node.js >= 20
+- [Bun](https://bun.sh) 1.4.4 or newer (the packageManager pin is 1.4.4)
+- Node.js 20.19+ or 22.12+ for Node-based scripts and browser QA
 - Supabase project credentials
 
 ### Environment Setup
@@ -35,7 +36,7 @@ manual invitation, future email setup and custom-domain migration steps.
 ### Installation & Development
 
 ```sh
-bun install
+bun install --frozen-lockfile
 bun run dev
 ```
 
@@ -47,3 +48,5 @@ The app will be available at `http://localhost:8080`.
 - **Styling**: Tailwind CSS, Radix UI Primitives, Lucide Icons
 - **Database / Auth**: Supabase PostgreSQL & Auth
 - **State & Routing**: TanStack Router, TanStack Query
+
+Security fixes use version-scoped dependency overrides and a Bun v3 lockfile. Older Bun versions cannot reproduce this install. Use the pinned package manager for local and deployment builds; do not regenerate the lockfile with an older version. See [security upgrade validation](docs/security-upgrade-2026-11-16.md).

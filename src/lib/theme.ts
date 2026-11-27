@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
-import type { OrgTheme } from "@/lib/schemas";
+import { orgThemeSchema, type OrgTheme } from "@/lib/schemas";
 
-export const ZEROGRID_THEME: OrgTheme = {
+export const ZEROGRID_THEME: NonNullable<OrgTheme> = {
   primary: "#0c2417",
   primary_foreground: "#f4f3ec",
   accent: "#c6f279",
@@ -29,15 +29,13 @@ export const ZEROGRID_THEME: OrgTheme = {
 };
 
 /**
- * Returns the theme to use for an organization.
- * Falls back to default Servn (null) for standard organizations,
- * or ZEROGRID_THEME for ZeroGrid if not configured in the database.
+ * Returns a workspace theme, using ZeroGrid defaults when branding is absent.
  */
-export function resolveOrgTheme(theme?: OrgTheme | null, slug?: string): OrgTheme {
+export function resolveOrgTheme(theme?: OrgTheme | null, slug?: string): NonNullable<OrgTheme> {
   if (theme && (theme.primary || theme.sidebar || theme.background)) {
     return {
       ...ZEROGRID_THEME,
-      ...theme,
+      ...orgThemeSchema.parse(theme),
     };
   }
   return ZEROGRID_THEME;

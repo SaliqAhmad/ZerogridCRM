@@ -35,4 +35,10 @@ dist-ssr
 # Local env files (never commit real keys)
 .env
 .env.*
-!.env.example
+.env.example
+
+.vercel
+
+# Local generation metadata and temporary QA output
+.lovable/
+tmp/

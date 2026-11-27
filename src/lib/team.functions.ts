@@ -1,3 +1,4 @@
+import { crmUuid } from "@/lib/validation";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -8,36 +9,120 @@ import {
   rotateManualInvitation,
 } from "@/lib/invitations.server";
 import { requireInvitableRole } from "@/lib/invitation-policy";
-import { removeOrganizationMember, revokeOrganizationInvitation } from "@/lib/team-removal.server";
+import {
+  removeOrganizationMember,
+  revokeOrganizationInvitation,
+  previewMemberRemoval,
+  transferAndRemoveMember,
+} from "@/lib/team-removal.server";
 import { memberInviteSchema } from "@/lib/schemas";
-import { getOrgAccessConfig, saveOrgAccessConfig } from "@/lib/roles.server";
-import { DEFAULT_ROLES, type PermissionKey, type RoleDefinition } from "@/lib/permissions";
+import {
+  getOrgAccessConfig,
+  getUserRoleAndPermissions,
+  memberPermissions,
+  saveOrgAccessConfig,
+} from "@/lib/roles.server";
+import {
+  DEFAULT_ROLES,
+  WORKSPACE_DEVELOPER_ROLE_NAME,
+  type PermissionKey,
+  type RoleDefinition,
+} from "@/lib/permissions";
+import { workspaceCoowners } from "@/lib/coownership.server";
+import { isWorkspaceDev } from "@/lib/super-admin.server";
 
 export type Member = {
   invitation_id?: string;
   id: string;
   user_id: string;
   role: string; // custom or system role id
+  base_role?: RoleDefinition["baseRole"];
   role_name: string;
   role_color?: string | undefined;
   permissions?: PermissionKey[] | undefined;
   email: string;
   full_name: string | null;
+  avatar_path?: string | null;
   joined_at: string | null;
   invited_at: string;
   is_owner: boolean;
+  is_dev?: boolean;
   status: "active" | "pending";
   can_generate_proposals?: boolean | undefined;
 };
 
-export const listMembers = createServerFn({ method: "GET" })
+export type AssignableMember = Pick<
+  Member,
+  | "user_id"
+  | "full_name"
+  | "email"
+  | "avatar_path"
+  | "role"
+  | "base_role"
+  | "permissions"
+  | "status"
+  | "joined_at"
+>;
+
+/** Active identities for assignment controls, without invitation or access-management details. */
+export const listAssignableMembers = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orgId: z.string().uuid() }).parse(input))
-  .handler(async ({ data, context }): Promise<Member[]> => {
+  .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
+  .handler(async ({ data, context }): Promise<AssignableMember[]> => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId);
+    const { data: rows, error } = await supabase
+      .from("organization_members")
+      .select("user_id,role,joined_at")
+      .eq("org_id", data.orgId)
+      .not("joined_at", "is", null);
+    if (error) throw new Error("Could not load available assignees.");
+    if (!rows?.length) return [];
+    const [config, profiles] = await Promise.all([
+      getOrgAccessConfig(supabase, data.orgId),
+      supabase
+        .from("profiles")
+        .select("id,full_name,email,avatar_url")
+        .in(
+          "id",
+          rows.map((row) => row.user_id),
+        ),
+    ]);
+    if (profiles.error) throw new Error("Could not load available assignees.");
+    const byId = new Map((profiles.data ?? []).map((profile) => [profile.id, profile]));
+    return rows.map((row) => {
+      const profile = byId.get(row.user_id);
+      const role =
+        config.custom_roles.find(
+          (role) => role.id === (config.member_roles[row.user_id] ?? row.role),
+        ) ?? DEFAULT_ROLES.find((role) => role.id === row.role)!;
+      return {
+        user_id: row.user_id,
+        full_name: profile?.full_name ?? null,
+        email: profile?.email ?? "",
+        avatar_path: profile?.avatar_url ?? null,
+        role: role.id,
+        base_role: role.baseRole,
+        permissions: memberPermissions(
+          config,
+          role,
+          row.user_id,
+          isWorkspaceDev(data.orgId, row.user_id, role.id),
+        ),
+        status: "active" as const,
+        joined_at: row.joined_at,
+      };
+    });
+  });
 
-    const [{ data: rows, error: memberErr }, { data: org }, config] = await Promise.all([
+export const listMembers = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
+  .handler(async ({ data, context }): Promise<Member[]> => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId, "team.view");
+
+    const [{ data: rows, error: memberErr }, { data: org }, config, ownership] = await Promise.all([
       supabase
         .from("organization_members")
         .select("id, user_id, role, joined_at, invited_at, invited_email")
@@ -45,6 +130,10 @@ export const listMembers = createServerFn({ method: "GET" })
         .order("created_at", { ascending: true }),
       supabase.from("organizations").select("owner_id").eq("id", data.orgId).maybeSingle(),
       getOrgAccessConfig(supabase, data.orgId),
+      workspaceCoowners(
+        (await import("@/integrations/supabase/client.server")).getSupabaseAdmin(),
+        data.orgId,
+      ),
     ]);
 
     if (memberErr) {
@@ -57,12 +146,18 @@ export const listMembers = createServerFn({ method: "GET" })
 
     const { data: profileRows } =
       userIds.length > 0
-        ? await supabase.from("profiles").select("id, full_name, email").in("id", userIds)
+        ? await supabase
+            .from("profiles")
+            .select("id, full_name, email, avatar_url")
+            .in("id", userIds)
         : { data: [] };
 
-    const profileMap = new Map<string, { full_name: string | null; email: string }>();
+    const profileMap = new Map<
+      string,
+      { full_name: string | null; email: string; avatar_url: string | null }
+    >();
     for (const p of profileRows ?? []) {
-      profileMap.set(p.id, { full_name: p.full_name, email: p.email });
+      profileMap.set(p.id, p);
     }
 
     const ownerId = (org?.["owner_id"] as string | null) ?? null;
@@ -78,26 +173,30 @@ export const listMembers = createServerFn({ method: "GET" })
         DEFAULT_ROLES[0]!;
 
       const joinedAt = (row["joined_at"] as string | null) ?? null;
-      const userProposalOverride = config.proposal_access?.[memberUserId];
-      const canGenerateProposals =
-        userProposalOverride !== undefined
-          ? userProposalOverride
-          : roleDef.permissions.includes("proposals.create");
+      const isDev = Boolean(joinedAt) && isWorkspaceDev(data.orgId, memberUserId, roleDef.id);
+      const permissions = memberPermissions(config, roleDef, memberUserId, isDev);
 
       return {
         id: row["id"] as string,
         user_id: memberUserId,
         role: roleDef.id,
-        role_name: roleDef.name,
-        role_color: roleDef.color,
-        permissions: roleDef.permissions,
+        base_role: roleDef.baseRole,
+        role_name: isDev ? WORKSPACE_DEVELOPER_ROLE_NAME : roleDef.name,
+        role_color: isDev
+          ? "bg-sky-500/15 text-sky-800 dark:text-sky-300 border-sky-500/30"
+          : roleDef.color,
+        is_dev: isDev,
+        permissions,
         email: p?.email ?? (row["invited_email"] as string | null) ?? "",
         full_name: p?.full_name ?? null,
+        avatar_path: p?.avatar_url ?? null,
         joined_at: joinedAt,
         invited_at: row["invited_at"] as string,
-        is_owner: memberUserId === ownerId,
+        is_owner: ownership.available
+          ? ownership.userIds.includes(memberUserId)
+          : memberUserId === ownerId,
         status: joinedAt ? "active" : "pending",
-        can_generate_proposals: canGenerateProposals,
+        can_generate_proposals: permissions.includes("proposals.create"),
       };
     });
     const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -110,6 +209,7 @@ export const listMembers = createServerFn({ method: "GET" })
         user_id: "",
         role: invitation.role_id,
         role_name: role?.name ?? invitation.role_id,
+        role_color: role?.color,
         email: invitation.email,
         full_name: invitation.full_name,
         joined_at: null,
@@ -129,8 +229,8 @@ export const listMembers = createServerFn({ method: "GET" })
 
 export const inviteMember = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z.object({ orgId: z.string().uuid(), member: memberInviteSchema }).parse(input),
+  .validator((input: unknown) =>
+    z.object({ orgId: crmUuid(), member: memberInviteSchema }).parse(input),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -154,12 +254,12 @@ export const inviteMember = createServerFn({ method: "POST" })
 /** Generate a fresh manual link; rotating it invalidates the previous link. */
 export const resendInvite = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        memberUserId: z.string().uuid().optional(),
-        invitationId: z.string().uuid().optional(),
+        orgId: crmUuid(),
+        memberUserId: crmUuid().optional(),
+        invitationId: crmUuid().optional(),
       })
       .refine(
         (input) => Boolean(input.memberUserId) !== Boolean(input.invitationId),
@@ -218,12 +318,12 @@ export const resendInvite = createServerFn({ method: "POST" })
 /** Revokes a pending invitation */
 export const revokeInvite = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        memberUserId: z.string().uuid().optional(),
-        invitationId: z.string().uuid().optional(),
+        orgId: crmUuid(),
+        memberUserId: crmUuid().optional(),
+        invitationId: crmUuid().optional(),
       })
       .refine(
         (input) => Boolean(input.memberUserId) !== Boolean(input.invitationId),
@@ -247,22 +347,37 @@ export const revokeInvite = createServerFn({ method: "POST" })
 
 export const updateMemberRole = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
-        orgId: z.string().uuid(),
-        memberUserId: z.string().uuid(),
+        orgId: crmUuid(),
+        memberUserId: crmUuid(),
         role: z.string().trim().min(1),
       })
       .parse(input),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "team.manage_roles");
-
-    const config = await getOrgAccessConfig(supabase, data.orgId);
+    const actor = await requireOrgMembership(supabase, userId, data.orgId, "team.manage_roles");
+    if (data.memberUserId === userId) throw new Error("You can’t change your own role.");
+    const [config, target] = await Promise.all([
+      getOrgAccessConfig(supabase, data.orgId, true),
+      getUserRoleAndPermissions(supabase, data.orgId, data.memberUserId, true),
+    ]);
+    if (isWorkspaceDev(data.orgId, data.memberUserId, target.roleId))
+      throw new Error(`This ${WORKSPACE_DEVELOPER_ROLE_NAME} role is protected.`);
+    if (target.baseRole === "admin" && actor.customRoleId !== "super_admin")
+      throw new Error("Only a Super Admin can change an Admin’s role.");
+    const ownership = await workspaceCoowners(
+      (await import("@/integrations/supabase/client.server")).getSupabaseAdmin(),
+      data.orgId,
+    );
+    if (ownership.userIds.includes(data.memberUserId))
+      throw new Error("This Super Admin’s role is protected.");
     const targetRole = config.custom_roles.find((r) => r.id === data.role);
     if (!targetRole) throw new Error("Role definition not found");
+    if (targetRole.baseRole === "admin" && actor.customRoleId !== "super_admin")
+      throw new Error("Only a Super Admin can assign an administrator role.");
 
     const isTargetAdmin = targetRole.id === "admin" || targetRole.baseRole === "admin";
 
@@ -283,46 +398,80 @@ export const updateMemberRole = createServerFn({ method: "POST" })
       }
     }
 
-    const { data: org } = await supabase
+    const { data: org, error: orgError } = await supabase
       .from("organizations")
       .select("owner_id")
       .eq("id", data.orgId)
       .maybeSingle();
 
-    if ((org?.["owner_id"] as string | null) === data.memberUserId && !isTargetAdmin) {
-      throw new Error("The organization owner must stay an admin");
+    if (orgError || !org) throw new Error("Could not verify workspace ownership.");
+    if (org.owner_id === data.memberUserId) {
+      throw new Error("The workspace owner’s role is protected.");
     }
 
     // Update DB base role column
-    const { error } = await supabase
-      .from("organization_members")
-      .update({ role: targetRole.baseRole })
-      .eq("org_id", data.orgId)
-      .eq("user_id", data.memberUserId);
-
-    if (error) throw new Error(`Could not update the member role: ${error.message}`);
-
-    // Update custom role mapping
     const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
     const admin = getSupabaseAdmin();
-    await saveOrgAccessConfig(admin, data.orgId, {
-      member_roles: { [data.memberUserId]: targetRole.id },
+    const { error } = await admin.rpc("set_workspace_member_role", {
+      p_org_id: data.orgId,
+      p_actor: userId,
+      p_user_id: data.memberUserId,
+      p_role_id: targetRole.id,
     });
+    if (error)
+      throw new Error(
+        error.code === "PGRST202"
+          ? "Apply migration 0024 before changing member roles."
+          : error.message,
+      );
 
     return { ok: true };
   });
 
+export const getMemberRemovalPreview = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    z.object({ orgId: crmUuid(), memberUserId: crmUuid() }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await requireOrgMembership(context.supabase, context.userId, data.orgId, "team.manage_roles");
+    const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
+    return previewMemberRemoval(getSupabaseAdmin(), data.orgId, context.userId, data.memberUserId);
+  });
+
 export const removeMember = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z.object({ orgId: z.string().uuid(), memberUserId: z.string().uuid() }).parse(input),
+  .validator((input: unknown) =>
+    z
+      .object({
+        orgId: crmUuid(),
+        memberUserId: crmUuid(),
+        revision: z.string().regex(/^[a-f0-9]{32}$/),
+        replacementUserId: crmUuid().optional(),
+      })
+      .parse(input),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "team.manage_roles");
+    const actor = await requireOrgMembership(supabase, userId, data.orgId, "team.manage_roles");
+    if (data.memberUserId === userId) throw new Error("You can’t remove yourself from Team.");
 
     const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
-    await removeOrganizationMember(getSupabaseAdmin(), data.orgId, data.memberUserId);
+    const target = await getUserRoleAndPermissions(supabase, data.orgId, data.memberUserId, true);
+    if (target.roleId === "super_admin")
+      throw new Error(
+        "Demote this Super Admin before removing them. Only a Super Admin can do that.",
+      );
+    if (target.baseRole === "admin" && actor.customRoleId !== "super_admin")
+      throw new Error("Only a Super Admin can remove an Admin.");
+    await transferAndRemoveMember(
+      getSupabaseAdmin(),
+      data.orgId,
+      userId,
+      data.memberUserId,
+      data.revision,
+      data.replacementUserId,
+    );
     return { ok: true };
   });
 
@@ -332,7 +481,7 @@ export const removeMember = createServerFn({ method: "POST" })
  */
 export const completeInviteAcceptance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
         fullName: z.string().trim().optional(),

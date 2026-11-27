@@ -9,6 +9,9 @@ export default tseslint.config(
   {
     ignores: [
       "dist",
+      "tmp",
+      "scratch",
+      ".wrangler",
       ".output",
       ".vinxi",
       ".vercel",

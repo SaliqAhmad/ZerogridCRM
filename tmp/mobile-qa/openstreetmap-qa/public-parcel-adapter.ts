@@ -1,1 +1,0 @@
-export {fetchParcels,fetchMunicipalityOverview} from "@/lib/parcels.server"; export {readMapRoads} from "@/lib/parcel-scope.server";

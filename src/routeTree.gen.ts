@@ -11,13 +11,18 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as AuthenticatedAccountRouteImport } from './routes/_authenticated/account'
 import { Route as AuthenticatedApiKeysRouteImport } from './routes/_authenticated/api-keys'
+import { Route as AuthenticatedChatRouteImport } from './routes/_authenticated/chat'
 import { Route as AuthenticatedCustomersRouteImport } from './routes/_authenticated/customers'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedInboxRouteImport } from './routes/_authenticated/inbox'
+import { Route as AuthenticatedPropertyEvaluationRouteImport } from './routes/_authenticated/property-evaluation'
+import { Route as AuthenticatedResourcesRouteImport } from './routes/_authenticated/resources'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedTasksRouteImport } from './routes/_authenticated/tasks'
 import { Route as AuthenticatedTeamRouteImport } from './routes/_authenticated/team'
+import { Route as AuthenticatedTrainingRouteImport } from './routes/_authenticated/training'
 import { Route as AuthIndexRouteImport } from './routes/auth/index'
 import { Route as AuthAcceptInviteRouteImport } from './routes/auth/accept-invite'
 import { Route as AuthForgotPasswordRouteImport } from './routes/auth/forgot-password'
@@ -28,6 +33,9 @@ import { Route as AuthenticatedProposalsIndexRouteImport } from './routes/_authe
 import { Route as AuthenticatedProposalsBuilderRouteImport } from './routes/_authenticated/proposals/builder'
 import { Route as AuthenticatedProposalsCatalogRouteImport } from './routes/_authenticated/proposals/catalog'
 import { Route as AuthenticatedProposalsContractRouteImport } from './routes/_authenticated/proposals/contract'
+import { Route as ApiInternalHouseholdRefreshRouteImport } from './routes/api/internal/household-refresh'
+import { Route as ApiInternalParcelFuelRefreshRouteImport } from './routes/api/internal/parcel-fuel-refresh'
+import { Route as ApiInternalMonthlyHouseholdRefreshSlotRouteImport } from './routes/api/internal/monthly-household-refresh.$slot'
 import { Route as ApiPublicV1LeadsRouteImport } from './routes/api/public/v1/leads'
 
 const IndexRoute = IndexRouteImport.update({
@@ -39,9 +47,19 @@ const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAccountRoute = AuthenticatedAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedApiKeysRoute = AuthenticatedApiKeysRouteImport.update({
   id: '/api-keys',
   path: '/api-keys',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedChatRoute = AuthenticatedChatRouteImport.update({
+  id: '/chat',
+  path: '/chat',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedCustomersRoute = AuthenticatedCustomersRouteImport.update({
@@ -59,6 +77,17 @@ const AuthenticatedInboxRoute = AuthenticatedInboxRouteImport.update({
   path: '/inbox',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedPropertyEvaluationRoute =
+  AuthenticatedPropertyEvaluationRouteImport.update({
+    id: '/property-evaluation',
+    path: '/property-evaluation',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedResourcesRoute = AuthenticatedResourcesRouteImport.update({
+  id: '/resources',
+  path: '/resources',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -72,6 +101,11 @@ const AuthenticatedTasksRoute = AuthenticatedTasksRouteImport.update({
 const AuthenticatedTeamRoute = AuthenticatedTeamRouteImport.update({
   id: '/team',
   path: '/team',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedTrainingRoute = AuthenticatedTrainingRouteImport.update({
+  id: '/training',
+  path: '/training',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthIndexRoute = AuthIndexRouteImport.update({
@@ -129,6 +163,24 @@ const AuthenticatedProposalsContractRoute =
     path: '/proposals/contract',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const ApiInternalHouseholdRefreshRoute =
+  ApiInternalHouseholdRefreshRouteImport.update({
+    id: '/api/internal/household-refresh',
+    path: '/api/internal/household-refresh',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiInternalParcelFuelRefreshRoute =
+  ApiInternalParcelFuelRefreshRouteImport.update({
+    id: '/api/internal/parcel-fuel-refresh',
+    path: '/api/internal/parcel-fuel-refresh',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiInternalMonthlyHouseholdRefreshSlotRoute =
+  ApiInternalMonthlyHouseholdRefreshSlotRouteImport.update({
+    id: '/api/internal/monthly-household-refresh/$slot',
+    path: '/api/internal/monthly-household-refresh/$slot',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicV1LeadsRoute = ApiPublicV1LeadsRouteImport.update({
   id: '/api/public/v1/leads',
   path: '/api/public/v1/leads',
@@ -137,13 +189,18 @@ const ApiPublicV1LeadsRoute = ApiPublicV1LeadsRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/account': typeof AuthenticatedAccountRoute
   '/api-keys': typeof AuthenticatedApiKeysRoute
+  '/chat': typeof AuthenticatedChatRoute
   '/customers': typeof AuthenticatedCustomersRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/inbox': typeof AuthenticatedInboxRoute
+  '/property-evaluation': typeof AuthenticatedPropertyEvaluationRoute
+  '/resources': typeof AuthenticatedResourcesRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/tasks': typeof AuthenticatedTasksRoute
   '/team': typeof AuthenticatedTeamRoute
+  '/training': typeof AuthenticatedTrainingRoute
   '/auth/accept-invite': typeof AuthAcceptInviteRoute
   '/auth/forgot-password': typeof AuthForgotPasswordRoute
   '/auth/reset-password': typeof AuthResetPasswordRoute
@@ -152,19 +209,27 @@ export interface FileRoutesByFullPath {
   '/proposals/builder': typeof AuthenticatedProposalsBuilderRoute
   '/proposals/catalog': typeof AuthenticatedProposalsCatalogRoute
   '/proposals/contract': typeof AuthenticatedProposalsContractRoute
+  '/api/internal/household-refresh': typeof ApiInternalHouseholdRefreshRoute
+  '/api/internal/parcel-fuel-refresh': typeof ApiInternalParcelFuelRefreshRoute
   '/leads/': typeof AuthenticatedLeadsIndexRoute
   '/proposals/': typeof AuthenticatedProposalsIndexRoute
+  '/api/internal/monthly-household-refresh/$slot': typeof ApiInternalMonthlyHouseholdRefreshSlotRoute
   '/api/public/v1/leads': typeof ApiPublicV1LeadsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/account': typeof AuthenticatedAccountRoute
   '/api-keys': typeof AuthenticatedApiKeysRoute
+  '/chat': typeof AuthenticatedChatRoute
   '/customers': typeof AuthenticatedCustomersRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/inbox': typeof AuthenticatedInboxRoute
+  '/property-evaluation': typeof AuthenticatedPropertyEvaluationRoute
+  '/resources': typeof AuthenticatedResourcesRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/tasks': typeof AuthenticatedTasksRoute
   '/team': typeof AuthenticatedTeamRoute
+  '/training': typeof AuthenticatedTrainingRoute
   '/auth/accept-invite': typeof AuthAcceptInviteRoute
   '/auth/forgot-password': typeof AuthForgotPasswordRoute
   '/auth/reset-password': typeof AuthResetPasswordRoute
@@ -173,21 +238,29 @@ export interface FileRoutesByTo {
   '/proposals/builder': typeof AuthenticatedProposalsBuilderRoute
   '/proposals/catalog': typeof AuthenticatedProposalsCatalogRoute
   '/proposals/contract': typeof AuthenticatedProposalsContractRoute
+  '/api/internal/household-refresh': typeof ApiInternalHouseholdRefreshRoute
+  '/api/internal/parcel-fuel-refresh': typeof ApiInternalParcelFuelRefreshRoute
   '/leads': typeof AuthenticatedLeadsIndexRoute
   '/proposals': typeof AuthenticatedProposalsIndexRoute
+  '/api/internal/monthly-household-refresh/$slot': typeof ApiInternalMonthlyHouseholdRefreshSlotRoute
   '/api/public/v1/leads': typeof ApiPublicV1LeadsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/_authenticated/account': typeof AuthenticatedAccountRoute
   '/_authenticated/api-keys': typeof AuthenticatedApiKeysRoute
+  '/_authenticated/chat': typeof AuthenticatedChatRoute
   '/_authenticated/customers': typeof AuthenticatedCustomersRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/inbox': typeof AuthenticatedInboxRoute
+  '/_authenticated/property-evaluation': typeof AuthenticatedPropertyEvaluationRoute
+  '/_authenticated/resources': typeof AuthenticatedResourcesRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/tasks': typeof AuthenticatedTasksRoute
   '/_authenticated/team': typeof AuthenticatedTeamRoute
+  '/_authenticated/training': typeof AuthenticatedTrainingRoute
   '/auth/accept-invite': typeof AuthAcceptInviteRoute
   '/auth/forgot-password': typeof AuthForgotPasswordRoute
   '/auth/reset-password': typeof AuthResetPasswordRoute
@@ -196,21 +269,29 @@ export interface FileRoutesById {
   '/_authenticated/proposals/builder': typeof AuthenticatedProposalsBuilderRoute
   '/_authenticated/proposals/catalog': typeof AuthenticatedProposalsCatalogRoute
   '/_authenticated/proposals/contract': typeof AuthenticatedProposalsContractRoute
+  '/api/internal/household-refresh': typeof ApiInternalHouseholdRefreshRoute
+  '/api/internal/parcel-fuel-refresh': typeof ApiInternalParcelFuelRefreshRoute
   '/_authenticated/leads/': typeof AuthenticatedLeadsIndexRoute
   '/_authenticated/proposals/': typeof AuthenticatedProposalsIndexRoute
+  '/api/internal/monthly-household-refresh/$slot': typeof ApiInternalMonthlyHouseholdRefreshSlotRoute
   '/api/public/v1/leads': typeof ApiPublicV1LeadsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/account'
     | '/api-keys'
+    | '/chat'
     | '/customers'
     | '/dashboard'
     | '/inbox'
+    | '/property-evaluation'
+    | '/resources'
     | '/settings'
     | '/tasks'
     | '/team'
+    | '/training'
     | '/auth/accept-invite'
     | '/auth/forgot-password'
     | '/auth/reset-password'
@@ -219,19 +300,27 @@ export interface FileRouteTypes {
     | '/proposals/builder'
     | '/proposals/catalog'
     | '/proposals/contract'
+    | '/api/internal/household-refresh'
+    | '/api/internal/parcel-fuel-refresh'
     | '/leads/'
     | '/proposals/'
+    | '/api/internal/monthly-household-refresh/$slot'
     | '/api/public/v1/leads'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/account'
     | '/api-keys'
+    | '/chat'
     | '/customers'
     | '/dashboard'
     | '/inbox'
+    | '/property-evaluation'
+    | '/resources'
     | '/settings'
     | '/tasks'
     | '/team'
+    | '/training'
     | '/auth/accept-invite'
     | '/auth/forgot-password'
     | '/auth/reset-password'
@@ -240,20 +329,28 @@ export interface FileRouteTypes {
     | '/proposals/builder'
     | '/proposals/catalog'
     | '/proposals/contract'
+    | '/api/internal/household-refresh'
+    | '/api/internal/parcel-fuel-refresh'
     | '/leads'
     | '/proposals'
+    | '/api/internal/monthly-household-refresh/$slot'
     | '/api/public/v1/leads'
   id:
     | '__root__'
     | '/'
     | '/_authenticated'
+    | '/_authenticated/account'
     | '/_authenticated/api-keys'
+    | '/_authenticated/chat'
     | '/_authenticated/customers'
     | '/_authenticated/dashboard'
     | '/_authenticated/inbox'
+    | '/_authenticated/property-evaluation'
+    | '/_authenticated/resources'
     | '/_authenticated/settings'
     | '/_authenticated/tasks'
     | '/_authenticated/team'
+    | '/_authenticated/training'
     | '/auth/accept-invite'
     | '/auth/forgot-password'
     | '/auth/reset-password'
@@ -262,8 +359,11 @@ export interface FileRouteTypes {
     | '/_authenticated/proposals/builder'
     | '/_authenticated/proposals/catalog'
     | '/_authenticated/proposals/contract'
+    | '/api/internal/household-refresh'
+    | '/api/internal/parcel-fuel-refresh'
     | '/_authenticated/leads/'
     | '/_authenticated/proposals/'
+    | '/api/internal/monthly-household-refresh/$slot'
     | '/api/public/v1/leads'
   fileRoutesById: FileRoutesById
 }
@@ -274,6 +374,9 @@ export interface RootRouteChildren {
   AuthForgotPasswordRoute: typeof AuthForgotPasswordRoute
   AuthResetPasswordRoute: typeof AuthResetPasswordRoute
   AuthIndexRoute: typeof AuthIndexRoute
+  ApiInternalHouseholdRefreshRoute: typeof ApiInternalHouseholdRefreshRoute
+  ApiInternalParcelFuelRefreshRoute: typeof ApiInternalParcelFuelRefreshRoute
+  ApiInternalMonthlyHouseholdRefreshSlotRoute: typeof ApiInternalMonthlyHouseholdRefreshSlotRoute
   ApiPublicV1LeadsRoute: typeof ApiPublicV1LeadsRoute
 }
 
@@ -293,11 +396,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/account': {
+      id: '/_authenticated/account'
+      path: '/account'
+      fullPath: '/account'
+      preLoaderRoute: typeof AuthenticatedAccountRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/api-keys': {
       id: '/_authenticated/api-keys'
       path: '/api-keys'
       fullPath: '/api-keys'
       preLoaderRoute: typeof AuthenticatedApiKeysRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/chat': {
+      id: '/_authenticated/chat'
+      path: '/chat'
+      fullPath: '/chat'
+      preLoaderRoute: typeof AuthenticatedChatRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/customers': {
@@ -321,6 +438,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedInboxRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/property-evaluation': {
+      id: '/_authenticated/property-evaluation'
+      path: '/property-evaluation'
+      fullPath: '/property-evaluation'
+      preLoaderRoute: typeof AuthenticatedPropertyEvaluationRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/resources': {
+      id: '/_authenticated/resources'
+      path: '/resources'
+      fullPath: '/resources'
+      preLoaderRoute: typeof AuthenticatedResourcesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/settings': {
       id: '/_authenticated/settings'
       path: '/settings'
@@ -340,6 +471,13 @@ declare module '@tanstack/react-router' {
       path: '/team'
       fullPath: '/team'
       preLoaderRoute: typeof AuthenticatedTeamRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/training': {
+      id: '/_authenticated/training'
+      path: '/training'
+      fullPath: '/training'
+      preLoaderRoute: typeof AuthenticatedTrainingRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/auth/': {
@@ -412,6 +550,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedProposalsContractRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/internal/household-refresh': {
+      id: '/api/internal/household-refresh'
+      path: '/api/internal/household-refresh'
+      fullPath: '/api/internal/household-refresh'
+      preLoaderRoute: typeof ApiInternalHouseholdRefreshRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/internal/parcel-fuel-refresh': {
+      id: '/api/internal/parcel-fuel-refresh'
+      path: '/api/internal/parcel-fuel-refresh'
+      fullPath: '/api/internal/parcel-fuel-refresh'
+      preLoaderRoute: typeof ApiInternalParcelFuelRefreshRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/internal/monthly-household-refresh/$slot': {
+      id: '/api/internal/monthly-household-refresh/$slot'
+      path: '/api/internal/monthly-household-refresh/$slot'
+      fullPath: '/api/internal/monthly-household-refresh/$slot'
+      preLoaderRoute: typeof ApiInternalMonthlyHouseholdRefreshSlotRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/v1/leads': {
       id: '/api/public/v1/leads'
       path: '/api/public/v1/leads'
@@ -423,13 +582,18 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedAccountRoute: typeof AuthenticatedAccountRoute
   AuthenticatedApiKeysRoute: typeof AuthenticatedApiKeysRoute
+  AuthenticatedChatRoute: typeof AuthenticatedChatRoute
   AuthenticatedCustomersRoute: typeof AuthenticatedCustomersRoute
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
   AuthenticatedInboxRoute: typeof AuthenticatedInboxRoute
+  AuthenticatedPropertyEvaluationRoute: typeof AuthenticatedPropertyEvaluationRoute
+  AuthenticatedResourcesRoute: typeof AuthenticatedResourcesRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedTasksRoute: typeof AuthenticatedTasksRoute
   AuthenticatedTeamRoute: typeof AuthenticatedTeamRoute
+  AuthenticatedTrainingRoute: typeof AuthenticatedTrainingRoute
   AuthenticatedLeadsLeadIdRoute: typeof AuthenticatedLeadsLeadIdRoute
   AuthenticatedProposalsBuilderRoute: typeof AuthenticatedProposalsBuilderRoute
   AuthenticatedProposalsCatalogRoute: typeof AuthenticatedProposalsCatalogRoute
@@ -439,13 +603,18 @@ interface AuthenticatedRouteRouteChildren {
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedAccountRoute: AuthenticatedAccountRoute,
   AuthenticatedApiKeysRoute: AuthenticatedApiKeysRoute,
+  AuthenticatedChatRoute: AuthenticatedChatRoute,
   AuthenticatedCustomersRoute: AuthenticatedCustomersRoute,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
   AuthenticatedInboxRoute: AuthenticatedInboxRoute,
+  AuthenticatedPropertyEvaluationRoute: AuthenticatedPropertyEvaluationRoute,
+  AuthenticatedResourcesRoute: AuthenticatedResourcesRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedTasksRoute: AuthenticatedTasksRoute,
   AuthenticatedTeamRoute: AuthenticatedTeamRoute,
+  AuthenticatedTrainingRoute: AuthenticatedTrainingRoute,
   AuthenticatedLeadsLeadIdRoute: AuthenticatedLeadsLeadIdRoute,
   AuthenticatedProposalsBuilderRoute: AuthenticatedProposalsBuilderRoute,
   AuthenticatedProposalsCatalogRoute: AuthenticatedProposalsCatalogRoute,
@@ -464,6 +633,10 @@ const rootRouteChildren: RootRouteChildren = {
   AuthForgotPasswordRoute: AuthForgotPasswordRoute,
   AuthResetPasswordRoute: AuthResetPasswordRoute,
   AuthIndexRoute: AuthIndexRoute,
+  ApiInternalHouseholdRefreshRoute: ApiInternalHouseholdRefreshRoute,
+  ApiInternalParcelFuelRefreshRoute: ApiInternalParcelFuelRefreshRoute,
+  ApiInternalMonthlyHouseholdRefreshSlotRoute:
+    ApiInternalMonthlyHouseholdRefreshSlotRoute,
   ApiPublicV1LeadsRoute: ApiPublicV1LeadsRoute,
 }
 export const routeTree = rootRouteImport
