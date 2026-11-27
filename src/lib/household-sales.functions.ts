@@ -28,7 +28,7 @@ async function requireAssignmentOwners(
   if (!owners.length) throw new Error("Choose an owner.");
   for (const id of new Set(owners)) {
     const owner = await getUserRoleAndPermissions(supabase, orgId, id, true);
-    if (!canAssignPreLeadTo(actor.customRoleId, actorId, id, owner))
+    if (!canAssignPreLeadTo(actor.customRoleId, owner))
       throw new Error("Choose an eligible active team member.");
   }
 }
@@ -226,8 +226,11 @@ export const assignSalesHouseholds = createServerFn({ method: "POST" })
             p_properties: properties,
           });
     if (error) {
-      if (error.message.includes("Choose a joined salesperson"))
-        throw new Error("Apply migration 0051 to enable assignment to admins or to yourself.");
+      if (
+        error.message.includes("Choose a joined salesperson") ||
+        error.message.includes("Only a super-admin can assign pre-leads to themselves or an admin")
+      )
+        throw new Error("Apply migration 0052 to enable assignment to admins and super-admins.");
       if (error.message.includes("Only pre-leads can be assigned to an administrator"))
         throw new Error(error.message);
       if (error.code === "23514" && error.message.includes("leads_contact_or_property"))
@@ -669,8 +672,11 @@ export const assignStreetHouseholds = createServerFn({ method: "POST" })
         ),
       })),
     });
-    if (error?.message.includes("Choose a joined salesperson"))
-      throw new Error("Apply migration 0051 to enable assignment to admins or to yourself.");
+    if (
+      error?.message.includes("Choose a joined salesperson") ||
+      error?.message.includes("Only a super-admin can assign pre-leads to themselves or an admin")
+    )
+      throw new Error("Apply migration 0052 to enable assignment to admins and super-admins.");
     if (error?.message.includes("Only pre-leads can be assigned to an administrator"))
       throw new Error(error.message);
     if (error)

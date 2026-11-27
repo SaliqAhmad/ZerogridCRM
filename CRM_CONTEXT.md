@@ -28,7 +28,7 @@ ZeroGrid CRM is a workspace-based sales and operations tool for Massachusetts ho
 
 - Each workspace has its own members, records, and settings. Built-in roles include Super Admin, Admin, Manager, Sales, and Viewer. Effective permissions determine what each member can see and do.
 - Admins and super-admins manage resources. A link can be visible to **admins and super-admins only**, **all CRM members**, or **the CRM and public website**. Public visibility takes effect on the website after publishing. Placement and audience are separate choices.
-- The latest CRM changes let super-admins assign pre-leads to themselves, admins, and eligible Sales team members. Admins can assign them to eligible Sales team members. The expanded assignment options require the matching CRM database migration.
+- The latest CRM changes let super-admins assign pre-leads to themselves, other super-admins, admins, and eligible Sales team members. Admins can assign them to eligible Sales team members. The expanded assignment options require the matching CRM database migration.
 
 ## Current status and opportunities
 

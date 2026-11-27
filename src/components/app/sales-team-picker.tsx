@@ -31,7 +31,7 @@ export function SalesTeamPicker({
       (m) =>
         m.status === "active" &&
         m.joined_at &&
-        canAssignPreLeadTo(activeOrg.custom_role, session.userId, m.user_id, {
+        canAssignPreLeadTo(activeOrg.custom_role, {
           roleId: m.role,
           baseRole: m.base_role,
           permissions: m.permissions,
@@ -114,7 +114,8 @@ export function SalesTeamPicker({
                 <span className="min-w-0 flex-1 truncate text-sm">
                   {member.full_name || member.email}
                   {member.user_id === session.userId && " (You)"}
-                  {member.role === "admin" && member.user_id !== session.userId && " · Admin"}
+                  {member.role === "admin" && " · Admin"}
+                  {member.role === "super_admin" && " · Super Admin"}
                 </span>
                 {!single && selected >= 0 && (
                   <span className="text-xs tabular-nums text-muted-foreground">

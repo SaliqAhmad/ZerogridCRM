@@ -44,30 +44,26 @@ describe("single owner team distribution", () => {
 
 describe("pre-lead assignment eligibility", () => {
   it.each([
-    ["super_admin", "actor", "super_admin", true],
-    ["super_admin", "other", "super_admin", false],
-    ["super_admin", "other", "admin", true],
-    ["admin", "other", "admin", false],
-    ["admin", "other", "super_admin", false],
-    ["super_admin", "other", "sales", true],
-    ["admin", "other", "sales", true],
-    ["super_admin", "other", "manager", false],
-    ["super_admin", "other", "viewer", false],
-  ])(
-    "%s assigning to %s with the %s role is allowed = %s",
-    (actorRole, ownerId, roleId, allowed) => {
-      expect(
-        canAssignPreLeadTo(actorRole, "actor", ownerId, {
-          roleId,
-          baseRole: "sales",
-          permissions: ["leads.edit"],
-        }),
-      ).toBe(allowed);
-    },
-  );
+    ["super_admin", "super_admin", true],
+    ["super_admin", "admin", true],
+    ["admin", "admin", false],
+    ["admin", "super_admin", false],
+    ["super_admin", "sales", true],
+    ["admin", "sales", true],
+    ["super_admin", "manager", false],
+    ["super_admin", "viewer", false],
+  ])("%s assigning to %s is allowed = %s", (actorRole, roleId, allowed) => {
+    expect(
+      canAssignPreLeadTo(actorRole, {
+        roleId,
+        baseRole: roleId === "admin" || roleId === "super_admin" ? "admin" : "sales",
+        permissions: ["leads.edit"],
+      }),
+    ).toBe(allowed);
+  });
   it("requires Sales owners to have lead editing access", () => {
     expect(
-      canAssignPreLeadTo("super_admin", "actor", "other", {
+      canAssignPreLeadTo("super_admin", {
         roleId: "sales",
         baseRole: "sales",
         permissions: [],

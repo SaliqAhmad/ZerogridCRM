@@ -6,8 +6,6 @@ export type SalesAssignmentTarget = {
 
 export function canAssignPreLeadTo(
   actorRole: string | undefined,
-  actorId: string,
-  ownerId: string,
   owner: {
     roleId: string;
     baseRole?: "admin" | "sales" | undefined;
@@ -15,7 +13,7 @@ export function canAssignPreLeadTo(
   },
 ) {
   if (owner.roleId === "admin" || owner.roleId === "super_admin")
-    return actorRole === "super_admin" && (owner.roleId === "admin" || ownerId === actorId);
+    return actorRole === "super_admin";
   return (
     owner.baseRole === "sales" &&
     !["manager", "viewer"].includes(owner.roleId) &&
