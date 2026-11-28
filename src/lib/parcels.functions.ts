@@ -25,6 +25,7 @@ import {
   fetchTownParcelPage,
   fetchParcelTownDirectory,
   fetchParcels,
+  fetchUniqueParcelsByKeys,
   isProspectSchemaMissing,
   requireParcelAccess,
 } from "./parcels.server";
@@ -42,12 +43,11 @@ import {
   readStoredCardParcel,
   readStoredPropertyCardPage,
   readStoredExactProperty,
-  readStoredExactPropertyMatch,
   readStoredAssessmentByKey,
   readTownParcelSnapshot,
 } from "./parcel-town-snapshot.server";
-import { queryParcelPilot, readParcelPilot, suggestParcelPilot } from "./parcel-pilot.server";
-import { parcelPilotTownId, type TownParcelSnapshot } from "./parcel-town-snapshot";
+import { queryParcelPilot, readParcelPilot, snapshotPointWithFallback, suggestParcelPilot } from "./parcel-pilot.server";
+import { LOWELL_PARCEL_TOWN_ID, parcelPilotTownId, type TownParcelSnapshot } from "./parcel-town-snapshot";
 
 const orgInput = z.object({ orgId: crmUuid() });
 const propertyCardPageInput = orgInput.extend({
@@ -84,8 +84,7 @@ export const getExactPropertyParcel = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
-    const match = await readStoredExactPropertyMatch(data.townId, data.text);
-    return match ? withSavedParcelAssessment(match.feature, match.version, match.chunk) : null;
+    return readStoredExactProperty(data.townId, data.text);
   });
 
 export const getPropertyCardParcel = createServerFn({ method: "GET" })
@@ -243,7 +242,7 @@ export const suggestParcelAddresses = createServerFn({ method: "GET" })
 export const getPropertyProspect = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) => orgInput.extend({ key: z.string().min(1).max(250) }).parse(input))
-  .handler(async ({ data, context }): Promise<{ prospect: PropertyProspect | null }> => {
+  .handler(async ({ data, context }): Promise<{ prospect: PropertyProspect | null; unavailable: boolean }> => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
     const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     const { data: row, error } = await crm
@@ -252,8 +251,11 @@ export const getPropertyProspect = createServerFn({ method: "GET" })
       .eq("org_id", data.orgId)
       .eq("parcel_key", data.key)
       .maybeSingle();
-    if (error && !isProspectSchemaMissing(error)) throw new Error("Could not check saved property");
-    return { prospect: (row as PropertyProspect | null) ?? null };
+    if (error) {
+      if (isProspectSchemaMissing(error)) return { prospect: null, unavailable: true };
+      throw new Error("Could not check saved property");
+    }
+    return { prospect: (row as PropertyProspect | null) ?? null, unavailable: false };
   });
 export const queryParcels = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -262,6 +264,7 @@ export const queryParcels = createServerFn({ method: "GET" })
       .extend({
         query: parcelQuerySchema,
         townId: z.number().int().min(1).max(351).optional(),
+        pointTownHint: z.literal(LOWELL_PARCEL_TOWN_ID).optional(),
         fullAssessments: z.boolean().optional(),
         snapshotVersion: z
           .string()
@@ -273,6 +276,17 @@ export const queryParcels = createServerFn({ method: "GET" })
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
     await crmReadClient(context.supabase, context.userId, data.orgId);
+    if (
+      data.query.mode === "point" &&
+      (data.townId ?? data.pointTownHint) === LOWELL_PARCEL_TOWN_ID &&
+      !data.snapshotVersion
+    ) {
+      // A hint selects a local snapshot. The live fallback retains statewide coverage.
+      return snapshotPointWithFallback(
+        () => queryParcelPilot(LOWELL_PARCEL_TOWN_ID, data.query),
+        () => fetchParcels(data.query, data.townId),
+      );
+    }
     const pilotTown =
       data.query.mode === "search" ? parcelPilotTownId(data.query.town) : data.townId;
     if (pilotTown) {
@@ -367,40 +381,40 @@ export const savePropertyProspect = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId, true);
-    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
     // Never trust browser-supplied ownership, values or geometry.
-    const result = await fetchParcels({ mode: "detail", objectId: data.objectId });
-    const feature = result.collection.features[0];
-    if (!feature?.properties.key)
-      throw new Error(
-        "This record has no complete assessment identifier and cannot be saved safely",
-      );
-    if (feature.properties.key !== data.expectedKey)
+    const [, currentParcels] = await Promise.all([
+      requireParcelAssignment(context.supabase, context.userId, data.orgId, data.expectedKey, "single"),
+      fetchUniqueParcelsByKeys([data.expectedKey]),
+    ]);
+    const feature = currentParcels.get(data.expectedKey);
+    if (!feature || feature.properties.key !== data.expectedKey)
       throw new Error("The source record changed. Refresh the map and select this property again.");
-    await requireParcelAssignment(
-      context.supabase,
-      context.userId,
-      data.orgId,
-      feature.properties.key,
-      "single",
-    );
-    const { error } = await getSupabaseAdmin().from("property_prospects").upsert(
+    const savedProperties = getSupabaseAdmin().from("property_prospects");
+    const { data: inserted, error } = await savedProperties.upsert(
       {
         org_id: data.orgId,
         parcel_key: feature.properties.key,
         snapshot: feature,
-        retrieved_at: result.retrievedAt,
+        retrieved_at: new Date().toISOString(),
         created_by: context.userId,
       },
       { onConflict: "org_id,parcel_key", ignoreDuplicates: true },
-    );
+    ).select(columns).maybeSingle();
     if (error)
       throw new Error(
         isProspectSchemaMissing(error)
           ? "Saving properties is not set up in this workspace yet"
           : "Could not save this property",
       );
-    return { ok: true };
+    if (inserted) return { ok: true, prospect: inserted as PropertyProspect };
+    const { data: existing, error: lookupError } = await savedProperties
+      .select(columns)
+      .eq("org_id", data.orgId)
+      .eq("parcel_key", data.expectedKey)
+      .maybeSingle();
+    if (lookupError || !existing)
+      throw new Error("Could not confirm the saved property. Refresh the map and try again.");
+    return { ok: true, prospect: existing as PropertyProspect };
   });
 
 export const removePropertyProspect = createServerFn({ method: "POST" })

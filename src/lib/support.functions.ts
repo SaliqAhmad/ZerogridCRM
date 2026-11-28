@@ -7,6 +7,7 @@ import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { requireOrgMembership } from "./org.server";
 
 const workspace = z.object({ orgId: crmUuid() });
+const conversationColumns = "id,requester_id,subject,resolved_at,delete_after";
 export type SupportThread = {
   id: string;
   requester_id: string;
@@ -20,6 +21,7 @@ export type SupportMessage = {
   body: string;
   created_at: string;
 };
+type SupportPerson = { name: string; avatarPath: string | null };
 
 export const readSupport = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -32,15 +34,18 @@ export const readSupport = createServerFn({ method: "GET" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await requireOrgMembership(supabase, userId, data.orgId);
+    const conversationsQuery = supabase
+      .from("support_conversations")
+      .select(conversationColumns)
+      .eq("org_id", data.orgId);
     const [threads, agents] = await Promise.all([
-      supabase
-        .from("support_conversations")
-        .select("id,requester_id,subject,resolved_at,delete_after")
-        .eq("org_id", data.orgId)
-        .order("resolved_at", { ascending: false, nullsFirst: true })
-        .order("updated_at", { ascending: false })
-        .order("id")
-        .limit(100),
+      data.threadId
+        ? conversationsQuery.eq("id", data.threadId).limit(1)
+        : conversationsQuery
+            .order("resolved_at", { ascending: false, nullsFirst: true })
+            .order("updated_at", { ascending: false })
+            .order("id")
+            .limit(100),
       supabase.from("support_agents").select("user_id").eq("org_id", data.orgId),
     ]);
     if (
@@ -55,24 +60,14 @@ export const readSupport = createServerFn({ method: "GET" })
         messages: [] as SupportMessage[],
         unreadThrough: null,
         hasOlder: false,
-        people: {} as Record<string, string>,
+        people: {} as Record<string, SupportPerson>,
       };
     if (threads.error || agents.error) throw new Error("Could not load support conversations.");
     const conversations = threads.data as SupportThread[];
     let messages: SupportMessage[] = [];
     let hasOlder = false;
     let unreadThrough: string | null = null;
-    if (data.threadId && !conversations.some(({ id }) => id === data.threadId)) {
-      const result = await supabase
-        .from("support_conversations")
-        .select("id,requester_id,subject,resolved_at,delete_after")
-        .eq("org_id", data.orgId)
-        .eq("id", data.threadId)
-        .maybeSingle();
-      if (result.error) throw new Error("Could not load the support conversation.");
-      if (result.data) conversations.push(result.data as SupportThread);
-    }
-    if (data.threadId && conversations.some(({ id }) => id === data.threadId)) {
+    if (data.threadId && conversations.length) {
       if (!data.before) {
         // Capture the unread update before loading messages so a later reply stays unread.
         const { data: notice } = await supabase
@@ -107,7 +102,7 @@ export const readSupport = createServerFn({ method: "GET" })
       messages,
       unreadThrough,
       hasOlder,
-      people: Object.fromEntries([...profiles].map(([id, profile]) => [id, profile.name])),
+      people: Object.fromEntries(profiles),
     };
   });
 

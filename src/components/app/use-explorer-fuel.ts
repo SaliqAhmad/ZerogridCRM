@@ -19,6 +19,8 @@ export function useExplorerFuel(
   features: ParcelFeature[],
   neighborhood: ParcelFeature[],
   enabled: boolean,
+  loadTown: boolean,
+  selectedKey: string | null | undefined,
 ) {
   const list = useServerFn(listParcelFuels);
   const listTown = useServerFn(listTownParcelFuels);
@@ -27,19 +29,22 @@ export function useExplorerFuel(
   const keys = useMemo(
     () =>
       [
-        ...new Set(
-          features.flatMap(({ properties }) =>
-            properties.townId !== townId && properties.key ? [properties.key] : [],
-          ),
-        ),
+        ...new Set([
+          ...(selectedKey && !loadTown ? [selectedKey] : []),
+          ...(enabled
+            ? features.flatMap(({ properties }) =>
+                properties.townId !== townId && properties.key ? [properties.key] : [],
+              )
+            : []),
+        ]),
       ].sort(),
-    [features, townId],
+    [enabled, features, loadTown, selectedKey, townId],
   );
   const queryKey = ["explorer-fuel", orgId, townId, keys] as const;
   const townQueryKey = ["town-map-fuel", orgId, townId] as const;
   const townFuel = useQuery({
     queryKey: townQueryKey,
-    enabled: townId !== null,
+    enabled: loadTown && townId !== null,
     queryFn: ({ signal }) => listTown({ data: { orgId, townId: townId! }, signal }),
     staleTime: 5 * 60_000,
     gcTime: 10 * 60_000,
@@ -47,7 +52,7 @@ export function useExplorerFuel(
     retry: false,
   });
   const query = useQuery({
-    enabled: enabled && keys.length > 0,
+    enabled: keys.length > 0,
     queryKey,
     queryFn: async ({ signal }) => {
       const pages = await Promise.all(
@@ -63,6 +68,7 @@ export function useExplorerFuel(
     staleTime: 60_000,
     retry: false,
   });
+  const selectedFuelRequested = Boolean(selectedKey && keys.includes(selectedKey));
   const rows = useMemo(
     () =>
       new Map(
@@ -113,6 +119,7 @@ export function useExplorerFuel(
   const mutation = useMutation({
     onSettled: () => {
       void client.invalidateQueries({ queryKey: ["town-map-fuel", orgId] });
+      void client.invalidateQueries({ queryKey: ["property-assignments", orgId, "town-map"] });
     },
     mutationFn: async () => {
       const parcels = available.slice(0, 40);
@@ -153,6 +160,9 @@ export function useExplorerFuel(
   return {
     rows,
     townFuel,
+    selectedFuelPending: selectedFuelRequested && query.isFetching,
+    selectedFuelUnavailable:
+      selectedFuelRequested && (query.isError || Boolean(query.data?.unavailable)),
     query: {
       isFetching: townFuel.isFetching || query.isFetching,
       isError: townFuel.isError || query.isError,

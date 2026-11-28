@@ -7,7 +7,7 @@ import { AssignStreet } from "./assign-street";
 import { isMultifamily, unitKey } from "@/lib/properties/household";
 import { ArchivedLeads } from "./archived-leads";
 import { BulkActions } from "./bulk-actions";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Calculator, UserRoundPlus } from "lucide-react";
 import { countLabel } from "@/lib/count-label";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -29,6 +29,7 @@ import {
 import { useWorkspace } from "./workspace";
 import { useOrgMembers } from "./leads-ui";
 import { ProfileAvatar } from "./profile-avatar";
+import { AssigneeAvatars } from "./assignee-avatars";
 import {
   getPropertyAssignments,
   listSalesHouseholds,
@@ -66,6 +67,9 @@ export function AssignHouseholds({
     [owners, setOwners] = useState<string[]>([]);
   const [review, setReview] = useState<AssignmentSelection[]>([]);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const unitInput = useRef<HTMLInputElement>(null);
+  const unitId = useId();
+  const singleRequiredUnit = reviewSelection?.length === 1 && reviewSelection[0]?.requiresUnit;
   const missingUnit = review.some((item) => item.requiresUnit && !item.unit?.trim());
   const assign = useServerFn(assignSalesHouseholds);
   const refresh = useRefreshSales();
@@ -116,10 +120,11 @@ export function AssignHouseholds({
         </Button>
       </DialogTrigger>
       <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain"
         onOpenAutoFocus={(event) => {
           if (!reviewSelection) return;
           event.preventDefault();
-          reviewHeading.current?.focus();
+          (singleRequiredUnit ? unitInput.current : reviewHeading.current)?.focus();
         }}
       >
         <DialogHeader>
@@ -137,17 +142,31 @@ export function AssignHouseholds({
                 : `${count} households will appear in the selected owners’ My households views.`}
           </DialogDescription>
         </DialogHeader>
-        {reviewSelection && (
+        {singleRequiredUnit && (
+          <div className="space-y-1.5">
+            <label htmlFor={unitId} className="text-sm font-medium">Unit number</label>
+            <Input id={unitId} ref={unitInput} required maxLength={80} disabled={mutation.isPending}
+              value={review[0]?.unit ?? ""} aria-describedby={`${unitId}-hint`}
+              onChange={(event) => {
+                const unit = event.target.value;
+                setReview((items) => items.map((item) => ({ ...item, unit })));
+              }} />
+            <p id={`${unitId}-hint`} className="text-xs text-muted-foreground">
+              Enter the apartment or unit you want to assign.
+            </p>
+          </div>
+        )}
+        {reviewSelection && !singleRequiredUnit && (
           <ul
             aria-label="Selected households"
             className="max-h-52 divide-y overflow-y-auto rounded-lg border"
           >
             {review.map((item, index) => (
-              <li key={item.key} className="flex flex-wrap items-center justify-between gap-2 p-2.5">
+              <li key={`${item.key}:${index}`} className="flex flex-wrap items-center justify-between gap-2 p-2.5">
                 <span className="min-w-0 flex-1 break-words text-sm font-medium">{item.address}</span>
                 <Input
                   aria-label={`Unit for ${item.address}`}
-                  placeholder={item.requiresUnit ? "Unit required" : "Unit (if applicable)"}
+                  placeholder={item.requiresUnit ? "Enter unit" : "Unit (if applicable)"}
                   required={item.requiresUnit}
                   value={item.unit ?? ""}
                   maxLength={80}
@@ -212,53 +231,56 @@ export function AssignExplorerHousehold({
   property,
   basket,
   setBasket,
+  saveAction,
 }: {
   property: ParcelProperties;
   basket: AssignmentSelection[];
   setBasket: import("react").Dispatch<import("react").SetStateAction<AssignmentSelection[]>>;
+  saveAction?: ReactNode;
 }) {
   const { isAdmin, activeOrg, hasPermission } = useWorkspace();
   const headingId = useId();
-  const [unit, setUnit] = useState("");
+  const [batchUnit, setBatchUnit] = useState("");
   const fetchAssignments = useServerFn(getPropertyAssignments);
   const assignments = useQuery({
     queryKey: ["property-assignments", activeOrg.org_id, property.key],
     queryFn: () => fetchAssignments({ data: { orgId: activeOrg.org_id, key: property.key! } }),
-    enabled: Boolean(property.key),
+    enabled: Boolean(property.key && property.category === "residential"),
     retry: false,
     refetchInterval: 30_000,
   });
-  if (!property.key || property.category !== "residential") return null;
+  if (!property.key || property.category !== "residential") return saveAction ?? null;
   const multifamily = isMultifamily(property);
-  const unitLabel = multifamily ? unit.trim() : "";
-  const selection = {
+  const selection: AssignmentSelection = {
     objectId: property.objectId,
     key: property.key,
-    unit: unitLabel,
+    unit: "",
     address: property.address,
+    requiresUnit: multifamily,
   };
-  const ready = !multifamily || Boolean(unitLabel);
+  const unitLabel = multifamily ? batchUnit.trim() : "";
+  const batchSelection = { ...selection, unit: unitLabel };
   const canEstimate =
     preLeadEstimateGenerationEnabled &&
     hasPermission("inbox.qualify") &&
     hasPermission("proposals.view") &&
     hasPermission("proposals.create");
   const rows = assignments.data ?? [];
-  const selectedUnit = ready ? unitKey(multifamily ? "unit" : "single", unitLabel) : null;
-  const matchingHousehold = rows.find((row) => row.property_unit === selectedUnit);
+  const matchingHousehold = rows.find((row) => row.property_unit === unitKey("single", ""));
+  const visibleHouseholds = multifamily ? rows : rows.filter((row) => row.property_unit === unitKey("single", ""));
   const estimateInquiry =
     matchingHousehold?.is_prelead && matchingHousehold.status !== "lost"
       ? matchingHousehold.id
       : null;
-  const hasOwner = Boolean(matchingHousehold?.assigned_to);
+  const hasOwner = visibleHouseholds.some((row) => row.assigned_to);
   const alreadySelected = basket.some(
-    (item) => item.key === selection.key && item.unit === selection.unit,
+    (item) => item.key === selection.key && item.unit === unitLabel,
   );
   return (
-    <section aria-labelledby={headingId} className="space-y-3 rounded-xl border bg-muted/30 p-3.5">
-      <div>
+    <section aria-labelledby={headingId} className="space-y-2.5">
+      <div className="space-y-2">
         <h3 id={headingId} className="text-sm font-semibold">
-          Work on this property
+          CRM status and owner
         </h3>
         <div aria-live="polite" className="mt-1 space-y-1 text-xs text-muted-foreground">
           {assignments.isPending || (assignments.isFetching && assignments.isError) ? (
@@ -278,57 +300,37 @@ export function AssignExplorerHousehold({
                 Retry
               </button>
             </p>
-          ) : hasOwner ? (
-            rows
-              .filter((row) => row.assigned_to)
-              .map((row) => (
-                <p key={row.id} className="flex flex-wrap items-center gap-2">
-                  <ProfileAvatar
-                    name={row.owner.name}
-                    path={row.owner.avatarPath}
-                    className="size-5"
-                  />
-                  <span>
-                    Assigned to <strong className="text-foreground">{row.owner.name}</strong>
-                    {row.property_unit?.startsWith("unit:")
-                      ? ` · Unit ${row.property_unit.slice(5)}`
-                      : ""}
+          ) : visibleHouseholds.length ? (
+            visibleHouseholds.map((row) => (
+                <div key={row.id} className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full border bg-card px-2 py-1 font-medium text-foreground">
+                    {row.is_prelead ? "Pre-Lead" : "Lead"}
+                    {row.property_unit?.startsWith("unit:") && ` · Unit ${row.property_unit.slice(5)}`}
                   </span>
-                </p>
+                  {row.assigned_to ? (
+                    <AssigneeAvatars label="Owner" people={[{ ...row.owner, id: row.assigned_to }]} />
+                  ) : <span>Unassigned</span>}
+                </div>
               ))
           ) : (
-            <p>No owner assigned</p>
+            <p>No visible CRM record for this property.</p>
           )}
         </div>
       </div>
-      {isAdmin && multifamily && (
-        <label className="block text-xs font-medium">
-          Unit for assignment
-          <input
-            className="field mt-1"
-            value={unit}
-            maxLength={80}
-            onChange={(event) => setUnit(event.target.value)}
-            placeholder="For example, Unit 2"
-          />
-          <span className="mt-1 block font-normal text-muted-foreground">
-            Enter the apartment or unit to assign.
-          </span>
-        </label>
-      )}
       {hasOwner && canEstimate && (
         <p className="text-xs text-muted-foreground">
           The owner can find this household in My households. You can also prepare its estimate
           here.
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <AssignHouseholds
-          properties={ready ? [selection] : []}
+          {...(multifamily ? { reviewSelection: [selection] } : { properties: [selection] })}
           address={property.address}
-          label={hasOwner ? "Change owner" : "Assign owner"}
-          primary={isAdmin && !hasOwner && !assignments.isPending}
+          label={hasOwner && !multifamily ? "Change owner" : "Assign owner"}
+          primary={isAdmin}
         />
+        {saveAction}
         {canEstimate && (
           <Button
             size="sm"
@@ -351,68 +353,78 @@ export function AssignExplorerHousehold({
         )}
       </div>
       {isAdmin && (
-        <div className="space-y-2 border-t pt-2">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {property.street?.trim() && property.town?.trim() && property.townId && (
-              <AssignStreet objectId={property.objectId} expectedFootprint={property.footprint} />
+        <details className="border-t">
+          <summary className="min-h-11 cursor-pointer py-3 text-xs font-medium">More actions{basket.length > 0 && ` · ${basket.length} in batch`}</summary>
+          <div className="space-y-2 pb-2">
+            {multifamily && (
+              <label className="block text-xs font-medium">
+                Unit to add to batch
+                <Input className="mt-1" value={batchUnit} maxLength={80}
+                  onChange={(event) => setBatchUnit(event.target.value)} placeholder="Enter unit" />
+              </label>
             )}
-            <Button
-              size="sm"
-              variant="ghost"
-              className="min-h-11"
-              disabled={!ready || alreadySelected || basket.length >= 100}
-              onClick={() => setBasket((items) => [...items, selection])}
-            >
-              {alreadySelected ? "Added to batch" : "Add to assignment batch"}
-            </Button>
-            {rows.some((row) => row.assigned_to) && (
-              <Link
-                to="/inbox"
-                search={{ view: "assigned" }}
-                className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium underline-offset-4 hover:underline"
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {property.street?.trim() && property.town?.trim() && property.townId && (
+                <AssignStreet objectId={property.objectId} expectedFootprint={property.footprint} />
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                className="min-h-11"
+                disabled={(multifamily && !unitLabel) || alreadySelected || basket.length >= 100}
+                onClick={() => setBasket((items) => [...items, batchSelection])}
               >
-                View households <ArrowRight className="size-3.5" aria-hidden="true" />
-              </Link>
+                {alreadySelected ? "Added to batch" : "Add to assignment batch"}
+              </Button>
+              {rows.some((row) => row.assigned_to) && (
+                <Link
+                  to="/inbox"
+                  search={{ view: "assigned" }}
+                  className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium underline-offset-4 hover:underline"
+                >
+                  View households <ArrowRight className="size-3.5" aria-hidden="true" />
+                </Link>
+              )}
+            </div>
+            {!!basket.length && (
+              <details className="rounded-lg border bg-card px-3">
+                <summary className="min-h-11 cursor-pointer py-3 text-xs font-medium">
+                  Assignment batch · {basket.length} {countLabel(basket.length, "household")}
+                </summary>
+                <div className="space-y-2 pb-3">
+                  <ul className="space-y-1 text-xs">
+                    {basket.map((item, index) => (
+                      <li
+                        key={`${item.key}:${item.unit}`}
+                        className="flex items-center justify-between gap-2"
+                      >
+                        <span className="min-w-0 break-words">
+                          {item.address} {item.unit}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="min-h-11"
+                          aria-label={`Remove ${item.address}${item.unit ? ` ${item.unit}` : ""} from assignment batch`}
+                          onClick={() =>
+                            setBasket((items) => items.filter((_, position) => index !== position))
+                          }
+                        >
+                          Remove
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                  <AssignHouseholds
+                    properties={basket}
+                    label={`Assign batch (${basket.length})`}
+                    onDone={() => setBasket([])}
+                  />
+                </div>
+              </details>
             )}
           </div>
-          {!!basket.length && (
-            <details className="rounded-lg border bg-card px-3">
-              <summary className="min-h-11 cursor-pointer py-3 text-xs font-medium">
-                Assignment batch · {basket.length} {countLabel(basket.length, "household")}
-              </summary>
-              <div className="space-y-2 pb-3">
-                <ul className="space-y-1 text-xs">
-                  {basket.map((item, index) => (
-                    <li
-                      key={`${item.key}:${item.unit}`}
-                      className="flex items-center justify-between gap-2"
-                    >
-                      <span className="min-w-0 break-words">
-                        {item.address} {item.unit}
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="min-h-11"
-                        aria-label={`Remove ${item.address}${item.unit ? ` ${item.unit}` : ""} from assignment batch`}
-                        onClick={() =>
-                          setBasket((items) => items.filter((_, position) => index !== position))
-                        }
-                      >
-                        Remove
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-                <AssignHouseholds
-                  properties={basket}
-                  label={`Assign batch (${basket.length})`}
-                  onDone={() => setBasket([])}
-                />
-              </div>
-            </details>
-          )}
-        </div>
+        </details>
       )}
     </section>
   );
@@ -831,24 +843,28 @@ export function AssignedHouseholds({
                     />
                   )}
                   <div className="min-w-0">
-                    <h3 className="break-words font-semibold">{row.name}</h3>
+                    <h3 className="flex flex-wrap items-baseline gap-x-2 gap-y-1 break-words font-semibold">
+                      <span className="min-w-0">{row.name}</span>
+                      {row.property_unit?.startsWith("unit:") && row.property_unit.slice(5) && (
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">
+                          Unit {row.property_unit.slice(5)}
+                        </span>
+                      )}
+                    </h3>
                     <p className="break-words text-sm text-muted-foreground">{row.address}</p>
                     <p className="break-all text-xs text-muted-foreground">
                       {[row.email, row.phone].filter(Boolean).join(" · ")}
                     </p>
-                    <p className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                      <ProfileAvatar
-                        name={row.owner.name}
-                        path={row.owner.avatarPath}
-                        className="size-5"
-                      />
-                      {row.assigned_to ? row.owner.name : "Unassigned"}
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                      {row.assigned_to ? (
+                        <AssigneeAvatars label="Owner" people={[{ ...row.owner, id: row.assigned_to }]} />
+                      ) : <span>Unassigned</span>}
                       <span className="rounded-full bg-muted px-2 py-1">
                         {!row.is_prelead
                           ? "Converted"
                           : OUTREACH_LABELS[row.outreach_status as OutreachStatus]}
                       </span>
-                    </p>
+                    </div>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2 border-t pt-3 md:flex md:flex-wrap md:border-0 md:pt-0">

@@ -27,6 +27,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { countLabel } from "@/lib/count-label";
+import { AssigneeAvatars } from "@/components/app/assignee-avatars";
 import { getDashboardCalendar, type CalendarWorkItem } from "@/lib/dashboard-calendar.functions";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -148,10 +149,10 @@ export function DashboardCalendar({ attention, today }: { attention: ReactNode; 
     data?.canViewTeam ?? ["admin", "super_admin"].includes(activeOrg.custom_role ?? "");
   const selectedMember = canViewTeam ? member.id : "all";
   const byDate = new Map<string, CalendarWorkItem[]>();
-  const names = new Map(
-    [...(data?.people ?? []), ...(adjacentData?.people ?? [])].map(({ id, name }) => [id, name]),
+  const identities = new Map(
+    [...(data?.people ?? []), ...(adjacentData?.people ?? [])].map((person) => [person.id, person]),
   );
-  const people = [...names].sort(([, a], [, b]) => a.localeCompare(b));
+  const people = [...identities.values()].sort((a, b) => a.name.localeCompare(b.name));
   for (const item of [...(data?.items ?? []), ...(adjacentData?.items ?? [])]) {
     if (kind !== "all" && item.kind !== kind) continue;
     if (selectedMember !== "all" && !item.assigneeIds.includes(selectedMember)) continue;
@@ -238,20 +239,23 @@ export function DashboardCalendar({ attention, today }: { attention: ReactNode; 
                     </span>
                     <div className="min-w-0 break-words">
                       <p className="text-sm font-semibold">{item.title}</p>
-                      <p className="text-xs text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                         <span className={item.leadName || canViewTeam ? "sr-only" : undefined}>
                           {item.kind === "task" ? "Task" : "Workflow deadline"}
                           {(item.leadName || canViewTeam) && ". "}
                         </span>
-                        {[
-                          item.leadName,
-                          canViewTeam &&
-                            (item.assigneeIds.map((id) => names.get(id)).join(", ") ||
-                              "Unassigned"),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
+                        {item.leadName && <span>{item.leadName}</span>}
+                        {canViewTeam &&
+                          (item.assigneeIds.length ? (
+                            <AssigneeAvatars
+                              people={item.assigneeIds.map(
+                                (id) => identities.get(id) ?? { id, name: "Team member" },
+                              )}
+                            />
+                          ) : (
+                            <span>Unassigned</span>
+                          ))}
+                      </div>
                     </div>
                   </div>
                   <Button variant="ghost" size="icon" className="min-h-11 min-w-11" asChild>
@@ -326,10 +330,10 @@ export function DashboardCalendar({ attention, today }: { attention: ReactNode; 
                 }
               >
                 <option value="all">All team members</option>
-                {member.id !== "all" && !names.has(member.id) && (
+                {member.id !== "all" && !identities.has(member.id) && (
                   <option value={member.id}>{member.name}</option>
                 )}
-                {people.map(([id, name]) => (
+                {people.map(({ id, name }) => (
                   <option key={id} value={id}>
                     {name}
                   </option>

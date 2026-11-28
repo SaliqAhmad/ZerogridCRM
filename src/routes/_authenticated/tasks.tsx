@@ -17,7 +17,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { seesAllHouseholds } from "@/lib/household-sales";
-import { CreateTaskForm, TaskRow, TASKS_UNAVAILABLE, todayLocal } from "@/components/app/tasks-ui";
+import { CreateTaskForm, TaskRows, TASKS_UNAVAILABLE, todayLocal } from "@/components/app/tasks-ui";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { crmUuid } from "@/lib/validation";
@@ -97,7 +97,8 @@ function WorkspaceTasks({
         queryKey: ["workspace-notifications", orgId],
       });
     },
-    onError: (error) => toast.error(userErrorMessage(error, "We couldn’t save the task change. Try again.")),
+    onError: (error) =>
+      toast.error(userErrorMessage(error, "We couldn’t save the task change. Try again.")),
   });
 
   return (
@@ -206,9 +207,7 @@ function TaskGroup({
       <CardContent className="px-4 pb-4 md:px-6 md:pb-6">
         {tasks.length ? (
           <ul className="divide-y divide-border">
-            {tasks.map((t) => (
-              <TaskRow key={t.id} task={t} orgId={orgId} overdue={overdue ?? false} />
-            ))}
+            <TaskRows tasks={tasks} orgId={orgId} isOverdue={() => overdue ?? false} />
           </ul>
         ) : (
           <p className="text-sm text-muted-foreground">None.</p>

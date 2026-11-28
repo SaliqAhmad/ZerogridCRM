@@ -209,9 +209,10 @@ test("publishes only after every snapshot file is stored", async () => {
   await refreshTown(okay.admin, 347, massGis());
   assert.deepEqual(
     okay.operations.map(([operation]) => operation),
-    ["upload", "publish"],
+    ["upload", "upload", "publish"],
   );
-  assert.equal(okay.operations[1][1].record_count, 3);
+  assert.match(okay.operations[1][1], /^overview\/v1\/347\//);
+  assert.equal(okay.operations[2][1].record_count, 3);
 
   const existing = fakeStore({
     failUpload: true,

@@ -2,6 +2,16 @@ import { preLeadEstimateGenerationEnabled } from "@/lib/prelead-estimates";
 import { userErrorMessage } from "@/lib/user-error";
 import { PendingLabel, PreLeadLoading } from "@/components/app/prelead-feedback";
 import {
+  DEFAULT_TOWN_ID,
+  INITIAL_PARCEL_BOUNDS,
+  loadMapboxMap,
+  loadMapCanvas,
+  mapboxToken,
+  municipalityOptions,
+  nearbyParcelOptions,
+} from "@/components/app/property-explorer/startup";
+import { getParcelMunicipalities, queryParcels } from "@/lib/parcels.functions";
+import {
   SalesPerformance,
   AssignHouseholds,
   AssignedHouseholds,
@@ -15,6 +25,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Inbox as InboxIcon,
+  ChevronDown,
   CheckCircle2,
   XCircle,
   Clock,
@@ -58,12 +69,13 @@ import {
   ListSkeleton,
   StickyPageHeader,
 } from "@/components/app/workspace";
-import { useOrgMembers, memberName, StatusBadge } from "@/components/app/leads-ui";
+import { LeadOwnerAvatar, useOrgMembers, StatusBadge } from "@/components/app/leads-ui";
 import { ImportLeadsDialog, ExportLeadsButton } from "@/components/app/lead-csv";
 import { formatDate } from "@/lib/active-org";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -157,6 +169,9 @@ function PreLeadsPage() {
   const canViewEvaluations = hasPermission("proposals.view");
   const orgId = activeOrg.org_id;
   const navigationRef = useRef<HTMLElement>(null);
+  const queryClient = useQueryClient();
+  const readMunicipality = useServerFn(getParcelMunicipalities);
+  const readNearbyParcels = useServerFn(queryParcels);
   const loadEvaluations = useServerFn(getActiveEvaluationCount);
   const inquiries = useInboxCount(orgId, canView, true);
   const evaluations = useQuery({
@@ -166,6 +181,15 @@ function PreLeadsPage() {
     refetchInterval: 30_000,
     retry: false,
   });
+  useEffect(() => {
+    if (!canView || view !== "properties") return;
+    void (mapboxToken ? loadMapboxMap() : loadMapCanvas()).catch(() => {});
+    void queryClient.prefetchQuery(municipalityOptions(readMunicipality, orgId, DEFAULT_TOWN_ID));
+    if (!mapboxToken)
+      void queryClient.prefetchQuery(
+        nearbyParcelOptions(readNearbyParcels, orgId, DEFAULT_TOWN_ID, INITIAL_PARCEL_BOUNDS),
+      );
+  }, [canView, orgId, queryClient, readMunicipality, readNearbyParcels, view]);
   useEffect(() => {
     const navigation = navigationRef.current;
     const active = navigation?.querySelector('[aria-current="page"]');
@@ -181,20 +205,104 @@ function PreLeadsPage() {
         You do not have permission to view Pre-Leads.
       </p>
     );
+  const renderNavigationLinks = (presentation: PreLeadsNavPresentation) => (
+    <>
+      {!management && (
+        <PreLeadsNavLink
+          presentation={presentation}
+          view="assigned"
+          current={view}
+          label="My households"
+          icon={UserCheck}
+        />
+      )}
+      <PreLeadsNavLink
+        presentation={presentation}
+        view="properties"
+        current={view}
+        label="Property explorer"
+        icon={Map}
+      />
+      <PreLeadsNavLink
+        presentation={presentation}
+        view="inquiries"
+        current={view}
+        label="Incoming inquiries"
+        icon={InboxIcon}
+        count={inquiries.data?.count}
+        countLabel="Awaiting review"
+      />
+      {management && (
+        <PreLeadsNavLink
+          presentation={presentation}
+          view="assigned"
+          current={view}
+          label="Households"
+          icon={UserCheck}
+        />
+      )}
+      {canViewEvaluations && (
+        <PreLeadsNavLink
+          presentation={presentation}
+          view="evaluations"
+          current={view}
+          label="Estimates"
+          icon={ClipboardList}
+          count={evaluations.data?.count}
+          countLabel="Active estimates"
+        />
+      )}
+      {management && (
+        <PreLeadsNavLink
+          presentation={presentation}
+          view="performance"
+          current={view}
+          label="Performance"
+          icon={ClipboardList}
+        />
+      )}
+    </>
+  );
+  const mapNavigation = view === "properties" && (
+    <>
+      <nav
+        className="hidden shrink-0 items-center gap-1 overflow-x-auto border-b bg-card px-3 py-1 @min-[48rem]:flex"
+        aria-label="Pre-Leads workspace"
+      >
+        {renderNavigationLinks("map")}
+      </nav>
+      <div className="shrink-0 border-b bg-card px-3 @min-[48rem]:hidden">
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button
+              variant="ghost"
+              className="min-h-11 gap-1.5 px-2.5"
+            >
+              Property explorer <ChevronDown className="size-3.5" aria-hidden="true" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent
+            align="start"
+            className="rounded-xl p-1"
+            aria-label="Pre-Leads navigation"
+          >
+            <nav className="grid gap-0.5" aria-label="Pre-Leads workspace">
+              {renderNavigationLinks("menu")}
+            </nav>
+          </PopoverContent>
+        </Popover>
+      </div>
+    </>
+  );
   return (
-    <div
-      className={
-        view === "properties"
-          ? "flex h-[calc(var(--workspace-height,100dvh)-3.5rem)] min-h-[32rem] flex-col md:h-[calc(100dvh-4rem)] md:min-h-[620px]"
-          : ""
-      }
-    >
-      <StickyPageHeader className="shrink-0 px-3 pt-3 md:px-5">
-        <h1 className="text-xl font-semibold tracking-tight">Pre-Leads</h1>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {view === "properties"
-            ? "Find properties and assign them to an owner."
-            : view === "inquiries"
+    <div className={view === "properties" ? "flex h-full min-h-[26rem] flex-col" : ""}>
+      {view === "properties" ? (
+        <h1 className="sr-only">Pre-Leads</h1>
+      ) : (
+        <StickyPageHeader className="shrink-0 px-3 pt-3 md:px-5">
+          <h1 className="text-xl font-semibold tracking-tight">Pre-Leads</h1>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {view === "inquiries"
               ? "Review and assign incoming requests."
               : view === "assigned"
                 ? management
@@ -203,52 +311,16 @@ function PreLeadsPage() {
                 : view === "evaluations"
                   ? "Reopen or manage saved property estimates."
                   : "Review your team’s household outreach."}
-        </p>
-        <nav
-          ref={navigationRef}
-          className="mt-2 flex gap-x-2 border-b border-border max-sm:overflow-x-auto sm:flex-wrap sm:gap-x-5"
-          aria-label="Pre-Leads workspace"
-        >
-          {!management && (
-            <PreLeadsNavLink
-              view="assigned"
-              current={view}
-              label="My households"
-              icon={UserCheck}
-            />
-          )}
-          <PreLeadsNavLink view="properties" current={view} label="Property explorer" icon={Map} />
-          <PreLeadsNavLink
-            view="inquiries"
-            current={view}
-            label="Incoming inquiries"
-            icon={InboxIcon}
-            count={inquiries.data?.count}
-            countLabel="Awaiting review"
-          />
-          {management && (
-            <PreLeadsNavLink view="assigned" current={view} label="Households" icon={UserCheck} />
-          )}
-          {canViewEvaluations && (
-            <PreLeadsNavLink
-              view="evaluations"
-              current={view}
-              label="Estimates"
-              icon={ClipboardList}
-              count={evaluations.data?.count}
-              countLabel="Active estimates"
-            />
-          )}
-          {management && (
-            <PreLeadsNavLink
-              view="performance"
-              current={view}
-              label="Performance"
-              icon={ClipboardList}
-            />
-          )}
-        </nav>
-      </StickyPageHeader>
+          </p>
+          <nav
+            ref={navigationRef}
+            className="mt-2 flex gap-x-2 border-b border-border max-sm:overflow-x-auto sm:flex-wrap sm:gap-x-5"
+            aria-label="Pre-Leads workspace"
+          >
+            {renderNavigationLinks("tabs")}
+          </nav>
+        </StickyPageHeader>
+      )}
       {view === "performance" ? (
         <div className="p-4 md:p-5">
           <SalesPerformance full />
@@ -263,12 +335,15 @@ function PreLeadsPage() {
       ) : view === "properties" ? (
         <Suspense
           fallback={
-            <div className="p-4">
-              <PreLeadLoading title="Loading Property Explorer…" />
+            <div className="@container flex min-h-0 flex-1 flex-col bg-muted">
+              {mapNavigation}
+              <div className="grid flex-1 place-items-center p-4">
+                <PreLeadLoading title="Loading Property Explorer…" />
+              </div>
             </div>
           }
         >
-          <PropertyExplorer key={activeOrg.org_id} />
+          <PropertyExplorer key={activeOrg.org_id} navigation={mapNavigation} />
         </Suspense>
       ) : view === "evaluations" ? (
         hasPermission("proposals.view") && (
@@ -281,7 +356,10 @@ function PreLeadsPage() {
   );
 }
 
+type PreLeadsNavPresentation = "tabs" | "map" | "menu";
+
 function PreLeadsNavLink({
+  presentation,
   view,
   current,
   label,
@@ -289,6 +367,7 @@ function PreLeadsNavLink({
   count,
   countLabel: meaning,
 }: {
+  presentation: PreLeadsNavPresentation;
   view: "properties" | "inquiries" | "evaluations" | "assigned" | "performance";
   current: "properties" | "inquiries" | "evaluations" | "assigned" | "performance";
   label: string;
@@ -296,19 +375,31 @@ function PreLeadsNavLink({
   count?: number | null | undefined;
   countLabel?: string;
 }) {
-  return (
+  const link = (
     <Link
       to="/inbox"
       search={{ view }}
       aria-current={view === current ? "page" : undefined}
       className={cn(
-        "inline-flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 px-1.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring sm:gap-2 sm:px-2 sm:text-sm",
-        view === current
-          ? "border-brand text-foreground"
-          : "border-transparent text-muted-foreground hover:text-foreground",
+        "inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+        presentation === "tabs"
+          ? cn(
+              "border-b-2 px-1.5 sm:gap-2 sm:px-2 sm:text-sm",
+              view === current
+                ? "border-brand text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground",
+            )
+          : cn(
+              "rounded-lg px-2.5",
+              presentation === "menu" && "w-full gap-2 px-3 text-sm",
+              view === current ? "bg-brand-soft font-semibold text-foreground" : "hover:bg-muted",
+            ),
       )}
     >
-      <Icon className="hidden size-4 shrink-0 sm:block" aria-hidden="true" />
+      <Icon
+        className={cn("size-4 shrink-0", presentation === "tabs" && "hidden sm:block")}
+        aria-hidden="true"
+      />
       {label}
       {count != null && (
         <span
@@ -324,6 +415,7 @@ function PreLeadsNavLink({
       )}
     </Link>
   );
+  return presentation === "menu" ? <PopoverClose asChild>{link}</PopoverClose> : link;
 }
 
 function parseInquiryDetails(notes: string | null) {
@@ -738,19 +830,14 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                         </span>
                       </div>
 
-                      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <UserCheck className="size-4" aria-hidden="true" />
-                        {lead.assigned_to ? (
-                          <>
-                            Assigned to:{" "}
-                            <strong className="text-foreground">
-                              {memberName(members, lead.assigned_to) || "Assigned team member"}
-                            </strong>
-                          </>
-                        ) : (
-                          "No owner assigned"
-                        )}
-                      </p>
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        {lead.assigned_to && <span>Owner</span>}
+                        <LeadOwnerAvatar
+                          members={members}
+                          ownerId={lead.assigned_to}
+                          empty="No owner assigned"
+                        />
+                      </div>
 
                       {/* Direct Contacts */}
                       <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">

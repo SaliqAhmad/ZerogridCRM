@@ -27,6 +27,7 @@ export default defineConfig({
         "@radix-ui/react-tabs",
         "@radix-ui/react-select",
         "@radix-ui/react-dialog",
+        "@radix-ui/react-context-menu",
         "@radix-ui/react-dropdown-menu",
         "@radix-ui/react-popover",
         "@radix-ui/react-tooltip",

@@ -59,7 +59,12 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { leadUpdateSchema, type LeadUpdate } from "@/lib/schemas";
 import { useWorkspace, PageHeader, ListSkeleton } from "@/components/app/workspace";
-import { StatusBadge, OwnerSelect, useOrgMembers, memberName } from "@/components/app/leads-ui";
+import {
+  LeadOwnerAvatar,
+  StatusBadge,
+  OwnerSelect,
+  useOrgMembers,
+} from "@/components/app/leads-ui";
 import { LeadTasksCard } from "@/components/app/tasks-ui";
 import { ActivityLogForm } from "@/components/app/activity-log";
 import { AssignmentNavigator } from "@/components/app/assignment-navigator";
@@ -573,7 +578,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                   <Detail label="Address" value={lead.address ?? "—"} />
                   <Detail
                     label="Owner"
-                    value={memberName(members, lead.assigned_to) ?? "Unassigned"}
+                    value={<LeadOwnerAvatar members={members} ownerId={lead.assigned_to} />}
                   />
                   <Detail label="Source" value={lead.source} />
                   <Detail

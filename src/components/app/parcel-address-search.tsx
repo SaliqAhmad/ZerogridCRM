@@ -20,6 +20,7 @@ export function ParcelAddressSearch({
   inline = false,
   includeTowns = false,
   inputClassName,
+  placeholder,
 }: {
   orgId: string;
   town?: string;
@@ -32,6 +33,7 @@ export function ParcelAddressSearch({
   inline?: boolean;
   includeTowns?: boolean;
   inputClassName?: string | undefined;
+  placeholder?: string;
 }) {
   const fetchSuggestions = useServerFn(suggestParcelAddresses);
   const listId = useId();
@@ -95,13 +97,14 @@ export function ParcelAddressSearch({
         minLength={2}
         maxLength={160}
         placeholder={
-          includeTowns
+          placeholder ??
+          (includeTowns
             ? "Town, address, or street"
             : inline
               ? "Street address and town"
               : town
                 ? `Search in ${town}`
-                : "Address or street, town"
+                : "Address or street, town")
         }
         onFocus={() => setOpen(true)}
         onClick={() => setOpen(true)}

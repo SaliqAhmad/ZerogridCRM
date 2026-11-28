@@ -290,9 +290,31 @@ export async function fetchParcelsByKeys(keys: string[]): Promise<ParcelFeature[
   });
   if (!response.ok) throw new Error("Could not load assigned parcel geometry.");
   const requested = new Set(keys);
-  return normalizeParcelResponse(await response.json()).collection.features.filter(
+  const result = normalizeParcelResponse(await response.json());
+  if (result.truncated) throw new Error("Could not confirm the complete set of parcel assessments.");
+  return result.collection.features.filter(
     ({ properties }) => properties.key && requested.has(properties.key),
   );
+}
+
+/** A published ObjectID may move. Recover only an unambiguous permanent assessment key. */
+export async function fetchUniqueParcelsByKeys(keys: readonly string[]) {
+  const uniqueKeys = [...new Set(keys)];
+  const batches = Array.from({ length: Math.ceil(uniqueKeys.length / 25) }, (_, index) =>
+    fetchParcelsByKeys(uniqueKeys.slice(index * 25, (index + 1) * 25)),
+  );
+  const parcels = new Map<string, ParcelFeature>();
+  const ambiguous = new Set<string>();
+  for (const feature of (await Promise.all(batches)).flat()) {
+    const key = feature.properties.key!;
+    if (parcels.has(key)) {
+      ambiguous.add(key);
+      parcels.delete(key);
+    } else if (!ambiguous.has(key)) {
+      parcels.set(key, feature);
+    }
+  }
+  return parcels;
 }
 
 export async function fetchAddressSuggestions(input: { town: string; text: string }) {

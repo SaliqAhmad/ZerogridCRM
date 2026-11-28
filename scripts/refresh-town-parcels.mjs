@@ -7,6 +7,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { setTimeout as delay } from "node:timers/promises";
 import { createClient } from "@supabase/supabase-js";
 import { geometrySchema, PARCEL_SERVICE, normalizeParcelResponse } from "../src/lib/parcels.ts";
+import { townMapOverviewPath, townMapParcel } from "../src/lib/town-map-overview.ts";
 import {
   TOWN_PARCEL_BUCKET,
   TOWN_PARCEL_FIELDS,
@@ -269,19 +270,22 @@ export async function refreshTown(
   }
 
   const bucket = admin.storage.from(TOWN_PARCEL_BUCKET);
+  const overviewChunks = [];
   for (let offset = 0; offset < chunks.length; offset += parallelPages) {
     const results = await Promise.allSettled(
-      chunks.slice(offset, offset + parallelPages).map(async (chunk, index) =>
-        bucket.upload(
-          townParcelChunkPath(townId, version, offset + index),
-          typeof chunk === "string" ? await readFile(chunk) : chunk,
-          {
-            contentType: "application/gzip",
-            cacheControl: "86400",
-            upsert: true,
-          },
-        ),
-      ),
+      chunks.slice(offset, offset + parallelPages).map(async (chunk, index) => {
+        const bytes = typeof chunk === "string" ? await readFile(chunk) : chunk;
+        const page = normalizeParcelResponse(JSON.parse(gunzipSync(bytes).toString("utf8")));
+        overviewChunks[offset + index] = page.collection.features.flatMap((feature) => {
+          const point = townMapParcel(feature);
+          return point ? [point] : [];
+        });
+        return bucket.upload(townParcelChunkPath(townId, version, offset + index), bytes, {
+          contentType: "application/gzip",
+          cacheControl: "86400",
+          upsert: true,
+        });
+      }),
     );
     const failed = results.findIndex(
       (result) => result.status === "rejected" || result.value.error,
@@ -291,6 +295,14 @@ export async function refreshTown(
         `Could not store parcel file ${offset + failed + 1}. The previous town map is still active.`,
       );
   }
+  const overview = await bucket
+    .upload(townMapOverviewPath(townId, version), gzipSync(JSON.stringify(overviewChunks.flat())), {
+      contentType: "application/gzip",
+      cacheControl: "86400",
+      upsert: true,
+    })
+    .catch(() => ({ error: true }));
+  if (overview.error) console.warn(`Could not precompute the map overview for town ${townId}.`);
   const manifest = {
     ...metadata,
     version,

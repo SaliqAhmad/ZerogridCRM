@@ -1,5 +1,38 @@
 # Lead workflows and proposal creation
 
+## Manual J engineering drafts
+
+At the existing proposal stage, use **Generate from Manual J** on a new proposal
+for a Turnkey or General Rebates lead. Review the extracted loads and address,
+confirm that the report matches the lead, describe the proposed system, and
+generate an internal draft. Matching and sizing use the bundled equipment
+catalog and manufacturer data. Configure ducted stories with the same zone name
+when they share equipment. The intake includes thermostat and add-on choices.
+The builder uses the report's room layout for ductless sizing.
+
+Run the Python service from `services/proposal-engine` with Python 3.12.
+Install `requirements.txt`, set `PROPOSAL_ENGINE_SECRET` in the service
+environment, and start `python -m uvicorn app:app --host 127.0.0.1 --port 8090`.
+For staging, deploy the service separately behind HTTPS using the service's
+Dockerfile. Set the CRM's
+server-only `PROPOSAL_ENGINE_URL` to the service base URL and use the same
+long random secret in both environments. Allow at least 6 MB for the
+service-side JSON request and 45 seconds for the CRM's downstream request.
+Keep service request-body logging disabled. The CRM accepts PDFs up to 4 MB,
+and the service reads them in temporary storage for the current request.
+
+Apply `0053_engine_proposal_drafts.sql` in the target Supabase SQL Editor to
+retain the latest draft per lead and system option. Until then results remain
+available in the current builder session. The draft stores report identity,
+load summary, equipment, and engineering warnings. Quote, agreement, and
+customer export continue through the separate existing manual builder.
+
+The draft service keeps customer pricing, rebates, financing, and savings
+pending. The Module 3 pricing code uses a 45% target margin and the 35% point
+between Abode Low and Abode High, capped at Abode High. If the cap prevents the
+target margin, the internal pricing calculation flags the conflict. Keep live
+pricing gated until the approved price book, rates, and evidence are connected.
+
 Apply migrations through `0025_lead_handoff_and_workflow_saves.sql` with the matching app. See [the 0025 release guide](lead-handoff-workflow-release.md) for deployment order and verification. This migration is additive: it preserves lead IDs,
 proposals, estimate links, and existing workflow history.
 

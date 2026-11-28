@@ -23,7 +23,12 @@ import {
 } from "@/lib/workflow";
 import { cn } from "@/lib/utils";
 import { useWorkspace, PageHeader, EmptyState, ListSkeleton } from "@/components/app/workspace";
-import { NewLeadDialog, StatusBadge, useOrgMembers, memberName } from "@/components/app/leads-ui";
+import {
+  LeadOwnerAvatar,
+  NewLeadDialog,
+  StatusBadge,
+  useOrgMembers,
+} from "@/components/app/leads-ui";
 import { ExportLeadsButton, ImportLeadsDialog } from "@/components/app/lead-csv";
 import { userErrorMessage } from "@/lib/user-error";
 import { formatCurrency, formatDate } from "@/lib/active-org";
@@ -513,8 +518,13 @@ function LeadsPage() {
                                 <span className="text-xs text-muted-foreground">—</span>
                               )}
                             </TableCell>
-                            <TableCell className="text-muted-foreground text-xs">
-                              {memberName(members, lead.assigned_to) ?? "Unassigned"}
+                            <TableCell
+                              className="text-muted-foreground text-xs"
+                              onClick={
+                                lead.assigned_to ? (event) => event.stopPropagation() : undefined
+                              }
+                            >
+                              <LeadOwnerAvatar members={members} ownerId={lead.assigned_to} />
                             </TableCell>
 
                             <TableCell className="text-right text-muted-foreground text-xs">

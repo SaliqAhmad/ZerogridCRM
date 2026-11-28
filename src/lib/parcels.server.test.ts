@@ -10,6 +10,7 @@ import {
   fetchPropertyCardPage,
   fetchParcels,
   fetchParcelsByObjectIds,
+  fetchUniqueParcelsByKeys,
   fetchStreetForParcel,
   fetchStreetForAssignment,
   isProspectSchemaMissing,
@@ -57,6 +58,21 @@ const assignmentParcel = (id: number) => ({
     UNITS: 2,
     USE_CODE: "104",
   },
+});
+
+it("only recovers an exact assessment key when the live match is unique", async () => {
+  const parcel = assignmentParcel(26);
+  const key = '[347,"lot","26"]';
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ type: "FeatureCollection", features: [parcel] }))
+    .mockResolvedValueOnce(Response.json({
+      type: "FeatureCollection",
+      features: [parcel, { ...parcel, properties: { ...parcel.properties, OBJECTID: 27 } }],
+    }));
+  vi.stubGlobal("fetch", fetch);
+
+  expect((await fetchUniqueParcelsByKeys([key])).get(key)?.properties.objectId).toBe(26);
+  expect(await fetchUniqueParcelsByKeys([key])).toEqual(new Map());
 });
 
 it("loads 100 distinct assignment parcels in four MassGIS requests and indexes them by object ID", async () => {

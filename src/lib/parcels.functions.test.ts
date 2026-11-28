@@ -1,14 +1,22 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   linkPropertyLead,
+  getPropertyProspect,
   listPropertyProspects,
   removePropertyProspect,
   savePropertyProspect,
   suggestParcelAddresses,
   getParcelAssessorRecord,
+  queryParcels,
 } from "./parcels.functions";
+import { queryParcelPilot } from "./parcel-pilot.server";
 import { fetchAssessorRecord } from "./assessor.server";
-import { fetchAddressSuggestions, fetchParcels, requireParcelAccess } from "./parcels.server";
+import {
+  fetchAddressSuggestions,
+  fetchParcels,
+  fetchUniqueParcelsByKeys,
+  requireParcelAccess,
+} from "./parcels.server";
 import { requireOrgMembership } from "./org.server";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 
@@ -41,10 +49,15 @@ vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth:
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
 vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
 vi.mock("./assessor.server", () => ({ fetchAssessorRecord: vi.fn() }));
+vi.mock("./parcel-pilot.server", async (original) => ({
+  ...(await original<typeof import("./parcel-pilot.server")>()),
+  queryParcelPilot: vi.fn(),
+}));
 vi.mock("./parcels.server", async (original) => ({
   ...(await original<typeof import("./parcels.server")>()),
   requireParcelAccess: vi.fn(),
   fetchParcels: vi.fn(),
+  fetchUniqueParcelsByKeys: vi.fn().mockResolvedValue(new Map()),
   fetchAddressSuggestions: vi.fn(),
 }));
 const orgId = "11111111-1111-4111-8111-111111111111";
@@ -73,13 +86,84 @@ function query(result: unknown) {
   };
   for (const fn of [q.select, q.eq, q.order, q.delete, q.update, q.is]) fn.mockReturnValue(q);
   q.range.mockResolvedValue(result);
-  q.upsert.mockResolvedValue(result);
+  q.upsert.mockReturnValue(q);
   const client = { from: vi.fn().mockReturnValue(q) };
   return { q, client };
 }
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(requireParcelAccess).mockResolvedValue(undefined);
+});
+
+it("distinguishes an unsaved property from a workspace without saved prospects", async () => {
+  const missingTable = query({ error: { code: "42P01" }, data: null });
+  const emptyTable = query({ error: null, data: null });
+  vi.mocked(getSupabaseAdmin)
+    .mockReturnValueOnce(missingTable.client as unknown as ReturnType<typeof getSupabaseAdmin>)
+    .mockReturnValueOnce(emptyTable.client as unknown as ReturnType<typeof getSupabaseAdmin>);
+  const data = { orgId, key: "160:assessment" };
+  await expect(call(getPropertyProspect, data)).resolves.toEqual({ prospect: null, unavailable: true });
+  await expect(call(getPropertyProspect, data)).resolves.toEqual({ prospect: null, unavailable: false });
+});
+
+const lowellPoint = { mode: "point", longitude: -71.31, latitude: 42.63 } as const;
+const lowellInput = { orgId, query: lowellPoint, pointTownHint: 160 };
+const emptySnapshot = {
+  collection: { type: "FeatureCollection" as const, features: [] },
+  retrievedAt: "2026-11-20",
+  truncated: false,
+};
+
+it("returns a Lowell assessment from the snapshot without requesting live MassGIS", async () => {
+  const result = {
+    ...emptySnapshot,
+    collection: {
+      ...emptySnapshot.collection,
+      features: [{ properties: { townId: 160, objectId: 1 } }],
+    },
+  } as Awaited<ReturnType<typeof fetchParcels>>;
+  vi.mocked(queryParcelPilot).mockResolvedValueOnce(result);
+  await expect(call(queryParcels, lowellInput)).resolves.toEqual(result);
+  expect(queryParcelPilot).toHaveBeenCalledWith(160, lowellPoint);
+  expect(fetchParcels).not.toHaveBeenCalled();
+});
+
+it.each(["missing", "empty", "error"])(
+  "uses statewide MassGIS when Lowell's snapshot is %s",
+  async (scenario) => {
+    if (scenario === "error")
+      vi.mocked(queryParcelPilot).mockRejectedValueOnce(new Error("storage unavailable"));
+    else
+      vi.mocked(queryParcelPilot).mockResolvedValueOnce(
+        scenario === "empty" ? emptySnapshot : null,
+      );
+    vi.mocked(fetchParcels).mockResolvedValueOnce(emptySnapshot);
+    await expect(call(queryParcels, lowellInput)).resolves.toEqual(emptySnapshot);
+    expect(fetchParcels).toHaveBeenCalledExactlyOnceWith(lowellPoint, undefined);
+  },
+);
+
+it("authorizes the workspace before attempting a Lowell snapshot read", async () => {
+  vi.mocked(requireParcelAccess).mockRejectedValueOnce(new Error("denied"));
+  await expect(call(queryParcels, lowellInput)).rejects.toThrow("denied");
+  expect(queryParcelPilot).not.toHaveBeenCalled();
+  expect(fetchParcels).not.toHaveBeenCalled();
+});
+
+it("falls back when a Lowell snapshot read stalls", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(queryParcelPilot).mockImplementationOnce(() => new Promise(() => {}));
+    vi.mocked(fetchParcels).mockResolvedValueOnce(emptySnapshot);
+    const pending = call(queryParcels, lowellInput);
+    await vi.advanceTimersByTimeAsync(24);
+    expect(fetchParcels).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(pending).resolves.toEqual(emptySnapshot);
+    expect(fetchParcels).toHaveBeenCalledExactlyOnceWith(lowellPoint, undefined);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("checks access and rejects stale parcel IDs before consulting the assessor", async () => {
@@ -122,43 +206,64 @@ it("does not suppress real storage errors", async () => {
   await expect(call(listPropertyProspects, { orgId })).rejects.toThrow("Could not load");
 });
 it("rejects republished object IDs before writing a different assessment", async () => {
-  vi.mocked(fetchParcels).mockResolvedValueOnce({
-    collection: { type: "FeatureCollection", features: [{ properties: { key: "different" } }] },
-    retrievedAt: "today",
-    truncated: false,
-  } as unknown as Awaited<ReturnType<typeof fetchParcels>>);
   await expect(
     call(savePropertyProspect, { orgId, objectId: 1, expectedKey: "original" }),
   ).rejects.toThrow("source record changed");
-  // No storage mutation is issued.
+  expect(getSupabaseAdmin).not.toHaveBeenCalled();
+});
+it("saves the current assessment when MassGIS has reassigned the object ID", async () => {
+  const expectedKey = '[160,"location","assessment"]';
+  const current = { properties: { key: expectedKey, objectId: 2 } } as Awaited<
+    ReturnType<typeof fetchParcels>
+  >["collection"]["features"][number];
+  const prospect = { id, parcel_key: expectedKey, snapshot: current };
+  const storage = query({ error: null, data: prospect });
+  vi.mocked(getSupabaseAdmin).mockReturnValue(
+    storage.client as unknown as ReturnType<typeof getSupabaseAdmin>,
+  );
+  vi.mocked(fetchUniqueParcelsByKeys).mockResolvedValueOnce(new Map([[expectedKey, current]]));
+
+  await expect(call(savePropertyProspect, { orgId, objectId: 1, expectedKey })).resolves.toEqual({
+    ok: true, prospect,
+  });
+
+  expect(fetchUniqueParcelsByKeys).toHaveBeenCalledWith([expectedKey]);
+  expect(fetchParcels).not.toHaveBeenCalled();
+  expect(storage.q.upsert).toHaveBeenCalledWith(
+    expect.objectContaining({ parcel_key: expectedKey, snapshot: current }),
+    expect.anything(),
+  );
 });
 it("saves only fresh upstream data and does not overwrite a prior CRM link on repeated saves", async () => {
   const f = query({ error: null });
   vi.mocked(getSupabaseAdmin).mockReturnValue(
     f.client as unknown as ReturnType<typeof getSupabaseAdmin>,
   );
-  const feature = { properties: { key: "original" } };
-  vi.mocked(fetchParcels).mockResolvedValueOnce({
-    collection: { type: "FeatureCollection", features: [feature] },
-    retrievedAt: "today",
-    truncated: false,
-  } as unknown as Awaited<ReturnType<typeof fetchParcels>>);
-  await call(savePropertyProspect, {
+  const feature = { properties: { key: "original" } } as Awaited<
+    ReturnType<typeof fetchParcels>
+  >["collection"]["features"][number];
+  const existing = { id, parcel_key: "original", lead_id: id };
+  vi.mocked(fetchUniqueParcelsByKeys).mockResolvedValueOnce(new Map([["original", feature]]));
+  f.q.maybeSingle.mockResolvedValueOnce({ error: null, data: null })
+    .mockResolvedValueOnce({ error: null, data: existing });
+  await expect(call(savePropertyProspect, {
     orgId,
     objectId: 1,
     expectedKey: "original",
     snapshot: "forged",
-  });
+  })).resolves.toEqual({ ok: true, prospect: existing });
   expect(f.q.upsert).toHaveBeenCalledWith(
     {
       org_id: orgId,
       parcel_key: "original",
       snapshot: feature,
-      retrieved_at: "today",
+      retrieved_at: expect.any(String),
       created_by: "actor",
     },
     { onConflict: "org_id,parcel_key", ignoreDuplicates: true },
   );
+  expect(f.q.eq).toHaveBeenCalledWith("org_id", orgId);
+  expect(f.q.eq).toHaveBeenCalledWith("parcel_key", "original");
 });
 it("verifies actual removal with both organization and record scopes", async () => {
   const f = query({ data: null, error: null });

@@ -3,6 +3,7 @@ import { DashboardCalendar } from "@/components/app/dashboard-calendar";
 import { SalesPerformance } from "@/components/app/household-sales";
 import { DashboardOverviewMetrics } from "@/components/app/dashboard-overview-metrics";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
+import { AssigneeAvatars } from "@/components/app/assignee-avatars";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -40,7 +41,7 @@ import { formatActivityTime } from "@/lib/lead-activity";
 import { listMyTasks } from "@/lib/tasks.functions";
 import { useWorkspace, ListSkeleton, CircularLoader } from "@/components/app/workspace";
 import { NewLeadDialog, StatusBadge } from "@/components/app/leads-ui";
-import { TaskRow } from "@/components/app/tasks-ui";
+import { TaskRows } from "@/components/app/tasks-ui";
 import { formatCurrency, formatDate } from "@/lib/active-org";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -838,13 +839,12 @@ function ActionItemRow({
             <p className="text-sm font-semibold">{item.title}</p>
             <span className={compact ? "sr-only" : "text-xs text-muted-foreground"}>{kind}</span>
           </div>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
             <span className={compact ? undefined : "font-medium text-foreground"}>
               {item.leadName}
             </span>
-            {" · "}
-            {assignees.map(({ name }) => name).join(", ") || "Unassigned"}
-          </p>
+            {assignees.length ? <AssigneeAvatars people={assignees} /> : <span>Unassigned</span>}
+          </div>
           {compact && deadline}
         </div>
       </div>
@@ -1049,9 +1049,11 @@ function MyTasksCard({ orgId, today }: { orgId: string; today: string }) {
         ) : null}
         {due.length ? (
           <ul className="divide-y divide-border">
-            {due.slice(0, 6).map((task) => (
-              <TaskRow key={task.id} task={task} orgId={orgId} overdue={task.due_date < today} />
-            ))}
+            <TaskRows
+              tasks={due.slice(0, 6)}
+              orgId={orgId}
+              isOverdue={(task) => task.due_date < today}
+            />
           </ul>
         ) : (
           <p className="text-sm text-muted-foreground">Nothing due today.</p>

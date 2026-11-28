@@ -4,15 +4,21 @@ import { createClient } from "@supabase/supabase-js";
 import { PARCEL_SERVICE, parcelBounds, parcelCategory } from "../src/lib/parcels.ts";
 import {
   PARCEL_PILOT_TOWNS,
+  LOWELL_PARCEL_TOWN_ID,
+  PARCEL_POINT_CELL_DENSITY,
   PARCEL_PILOT_DETAIL_FIELDS,
   TOWN_PARCEL_BUCKET,
   parcelPilotCells,
   parcelPilotPath,
   townParcelChunkPath,
 } from "../src/lib/parcel-town-snapshot.ts";
-import { readSourceRevision, sourceRequest } from "./refresh-town-parcels.mjs";
+import { readSourceRevision, sourceRequest, townsForImport } from "./refresh-town-parcels.mjs";
 
-const townIds = Object.keys(PARCEL_PILOT_TOWNS).map(Number);
+const townIds = process.env.PARCEL_PILOT_TOWN_IDS
+  ? townsForImport(process.env.PARCEL_PILOT_TOWN_IDS)
+  : Object.keys(PARCEL_PILOT_TOWNS).map(Number);
+if (townIds.some((id) => !Object.hasOwn(PARCEL_PILOT_TOWNS, id)))
+  throw new Error("PARCEL_PILOT_TOWN_IDS must select supported parcel pilot towns.");
 const detailFields = PARCEL_PILOT_DETAIL_FIELDS.split(",").slice(4);
 const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env;
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY)
@@ -26,7 +32,7 @@ const { data: snapshots, error } = await db
   .select("town_id,version,source_revision,record_count,chunk_count")
   .in("town_id", townIds);
 if (error || snapshots?.length !== townIds.length)
-  throw new Error("Both town snapshots must exist.");
+  throw new Error("Every selected pilot town must have a base snapshot.");
 const revision = await readSourceRevision(fetch);
 const versionFor = (snapshot) =>
   createHash("sha256").update(`pilot-v1:${snapshot.version}:${revision}`).digest("hex");
@@ -35,7 +41,11 @@ for (const snapshot of snapshots) {
   const { data } = await bucket.download(parcelPilotPath(snapshot.town_id));
   const previous = data ? JSON.parse(await data.text()) : null;
   if (previous?.version === versionFor(snapshot)) {
-    if (!previous.displayCells) await addDisplayCells(snapshot.town_id, previous);
+    if (
+      !previous.displayCells ||
+      (snapshot.town_id === LOWELL_PARCEL_TOWN_ID && !previous.pointCells)
+    )
+      await addMapCells(snapshot.town_id, previous);
     continue;
   }
   if (snapshot.source_revision !== revision)
@@ -58,7 +68,7 @@ async function uploadFiles(townId, version, files) {
   }
 }
 
-async function addDisplayCells(townId, manifest) {
+async function addMapCells(townId, manifest) {
   const files = Object.entries(manifest.cells).flatMap(([cell, count]) =>
     Array.from({ length: count }, (_, index) => `${cell}-${index}`),
   );
@@ -80,6 +90,27 @@ async function addDisplayCells(townId, manifest) {
 }
 
 async function publishManifest(townId, manifest, rows) {
+  if (townId === LOWELL_PARCEL_TOWN_ID && !manifest.pointCells) {
+    const points = new Map();
+    for (const row of rows.values()) {
+      for (const cell of parcelPilotCells(parcelBounds(row), PARCEL_POINT_CELL_DENSITY)) {
+        if (!points.has(cell)) points.set(cell, []);
+        points.get(cell).push(row);
+      }
+    }
+    const pointCells = {};
+    const files = [];
+    for (const [cell, features] of points) {
+      pointCells[cell] = Math.ceil(features.length / 500);
+      for (let start = 0; start < features.length; start += 500)
+        files.push([
+          `point-${cell}-${start / 500}`,
+          { type: "FeatureCollection", features: features.slice(start, start + 500) },
+        ]);
+    }
+    await uploadFiles(townId, manifest.version, files);
+    manifest = { ...manifest, pointCells };
+  }
   const cells = new Map();
   const displayed = new Set();
   for (const row of rows.values()) {
@@ -100,7 +131,7 @@ async function publishManifest(townId, manifest, rows) {
       features: features.slice(index * 500, (index + 1) * 500),
     })),
   ]);
-  await uploadFiles(townId, manifest.version, files);
+  if (!manifest.displayCells) await uploadFiles(townId, manifest.version, files);
   const { error } = await bucket.upload(
     parcelPilotPath(townId),
     JSON.stringify({ ...manifest, displayCells: [...cells.keys()] }),
@@ -111,7 +142,7 @@ async function publishManifest(townId, manifest, rows) {
     `Published ${PARCEL_PILOT_TOWNS[townId]} with ${cells.size} display cells, ${rows.size} assessment records.`,
   );
 }
-if (!pending.length) console.log("Both parcel pilots are current.");
+if (!pending.length) console.log("The selected parcel pilots are current.");
 else await refresh(pending);
 
 async function refresh(pendingTowns) {
@@ -140,6 +171,7 @@ async function refresh(pendingTowns) {
   for (const { rows } of towns.values())
     for (const id of rows.keys()) starts.add(Math.floor((id - 1) / windowSize) * windowSize + 1);
   const windows = [...starts].sort((a, b) => a - b);
+  const townFilter = `TOWN_ID IN (${[...towns.keys()].join(",")})`;
   let matched = 0;
   for (let offset = 0; offset < windows.length; offset += 6) {
     const pages = await Promise.all(
@@ -148,7 +180,7 @@ async function refresh(pendingTowns) {
           `${PARCEL_SERVICE}/query`,
           {
             f: "json",
-            where: `OBJECTID BETWEEN ${start} AND ${start + windowSize - 1}`,
+            where: `${townFilter} AND OBJECTID BETWEEN ${start} AND ${start + windowSize - 1}`,
             outFields: PARCEL_PILOT_DETAIL_FIELDS,
             returnGeometry: "false",
             resultType: "standard",

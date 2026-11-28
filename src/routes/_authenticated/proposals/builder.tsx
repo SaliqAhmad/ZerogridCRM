@@ -45,6 +45,7 @@ import {
 } from "@/lib/proposals/store";
 import { Feedback, WizardBoundary, WizardLoading } from "@/components/proposals/Feedback";
 import { QuoteDocument } from "@/components/proposals/QuoteDocument";
+import { EngineeringDraft } from "@/components/proposals/EngineeringDraft";
 import { validateStep } from "@/lib/proposals/quote-validation";
 import { useBrandedPrint } from "@/hooks/use-branded-print";
 import {
@@ -110,6 +111,7 @@ function ProposalBuilderPage() {
   const persistProposal = useServerFn(saveProposal);
 
   const canCreate = hasPermission("proposals.create");
+  const [engineeringLead, setEngineeringLead] = useState<string | null>(null);
 
   // Load server-side proposal settings and catalog
   const { data: serverSettings, error: settingsError } = useQuery({
@@ -340,6 +342,19 @@ function ProposalBuilderPage() {
 
   const customer = quote.customer;
 
+  if (canCreate && !proposalId && leadId && engineeringLead === leadId && leadContext && !leadContext.proposalError) {
+    return (
+      <div>
+        <PageHeader title="Proposal Builder" description="Internal Manual J and equipment review"
+          action={<Button type="button" variant="outline" onClick={() => setEngineeringLead(null)}>Back to manual builder</Button>} />
+        <div className="p-4 md:p-6">
+          <EngineeringDraft key={`${activeOrg.org_id}:${leadId}`} orgId={activeOrg.org_id}
+            leadId={leadId} leadAddress={leadContext.address} />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={`wizard-print-${printKind}`}>
       {/* CRM PageHeader */}
@@ -352,6 +367,11 @@ function ProposalBuilderPage() {
         }
         action={
           <div className="no-print flex flex-wrap items-center gap-2">
+            {canCreate && !proposalId && leadId && leadContext && !leadContext.proposalError && (
+              <Button type="button" variant="outline" onClick={() => setEngineeringLead(leadId)}>
+                Generate from Manual J
+              </Button>
+            )}
             {saveSuccessMessage && (
               <span className="flex items-center gap-1.5 text-xs font-semibold text-success animate-in fade-in">
                 <Check className="size-4" />
