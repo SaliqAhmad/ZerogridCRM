@@ -285,5 +285,7 @@ export const getLeadProposalContext = createServerFn({ method: "GET" })
       getOrgWorkflowConfig(admin, data.orgId),
     ]);
     if (!lead) return null;
-    return { ...lead, proposalError: proposalStageError(config, workflow) };
+    const { proposalAutofill } = await import("./proposal-autofill.server");
+    const autofill = await proposalAutofill(supabase, data.orgId, data.leadId, lead.notes);
+    return { ...lead, autofill, proposalError: proposalStageError(config, workflow) };
   });

@@ -12,7 +12,9 @@ const optionLabels = { full_electric: "Full electric", dual_fuel: "Dual fuel" };
 const loadLabel = (value: number | null) => value === null ? "Unavailable" : `${value.toLocaleString()} BTU/h`;
 const selectClass = "field mt-1 w-full";
 
-export function EngineeringDraft({ orgId, leadId, leadAddress }: {
+export function EngineeringDraft({ orgId, leadId, leadAddress, autofill, onSingleQuote }: {
+  onSingleQuote: (draft: EngineDraft) => string | null;
+  autofill: { fuel: EngineIntake["existing_fuel"] | null; option: EngineIntake["option_type"] | null };
   orgId: string;
   leadId: string;
   leadAddress: string | null | undefined;
@@ -29,15 +31,14 @@ export function EngineeringDraft({ orgId, leadId, leadAddress }: {
   const [file, setFile] = useState<File | null>(null);
   const [report, setReport] = useState<EngineReport | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [transferError, setTransferError] = useState("");
   const [fileError, setFileError] = useState("");
   const [draft, setDraft] = useState<EngineDraft | null>(null);
   const [savedDraft, setSavedDraft] = useState<boolean | null>(null);
-  const [fuel, setFuel] = useState<EngineIntake["existing_fuel"] | "">("");
-  const [option, setOption] = useState<EngineIntake["option_type"]>("full_electric");
+  const [fuel, setFuel] = useState<EngineIntake["existing_fuel"] | "">(autofill.fuel ?? "");
+  const [option, setOption] = useState<EngineIntake["option_type"]>(autofill.option ?? "full_electric");
   const [brand, setBrand] = useState<EngineIntake["preferred_brand"]>(null);
   const [style, setStyle] = useState<EngineIntake["indoor_head_style"]>("wall_mount");
-  const [addons, setAddons] = useState<EngineIntake["addons"]>([]);
-  const [thermostat, setThermostat] = useState(false);
   const [zones, setZones] = useState<Record<string, { name: string; backup: Zone["backup_mode"]; width: string }>>({});
   const operation = useMutation({
     mutationFn: (action: "inspect" | "generate") => {
@@ -69,7 +70,7 @@ export function EngineeringDraft({ orgId, leadId, leadAddress }: {
         const intake: EngineIntake = {
           existing_fuel: fuel, option_type: option, preferred_brand: brand,
           ducted_zones: [...groups.values()], indoor_head_style: style,
-          want_24v_thermostat: thermostat, addons,
+          want_24v_thermostat: false, addons: [],
         };
         data.set("generation", JSON.stringify({ inspected_sha256: report.reportSha256, intake }));
       }
@@ -109,13 +110,13 @@ export function EngineeringDraft({ orgId, leadId, leadAddress }: {
         <div className="flex flex-wrap items-center gap-2" aria-label="Saved engineering drafts">
           {saved.data.drafts.map((item) => (
             <Button key={item.option} type="button" variant="outline" size="sm"
-              disabled={operation.isPending} onClick={() => { setDraft(item); setSavedDraft(true); }}>
+              disabled={operation.isPending} onClick={() => { setDraft(item); setSavedDraft(true); setTransferError(""); }}>
               Open saved {optionLabels[item.option].toLowerCase()} draft
             </Button>
           ))}
         </div>
       )}
-      <fieldset className="space-y-4" disabled={operation.isPending}>
+      <fieldset className="space-y-4" disabled={operation.isPending} onChange={() => { setDraft(null); setSavedDraft(null); setTransferError(""); }}>
         <div className="flex flex-wrap items-end gap-3">
           <label className="min-w-0 max-w-sm flex-1 text-sm font-medium">
             Conduit Tech Manual J PDF
@@ -125,11 +126,13 @@ export function EngineeringDraft({ orgId, leadId, leadAddress }: {
               setFileError(selected && selected.size > MANUAL_J_MAX_BYTES ? "Choose a PDF up to 4 MB." : "");
               setReport(null);
               setConfirmed(false);
+              setDraft(null);
+              setSavedDraft(null);
               operation.reset();
             }} />
           </label>
           <Button type="button" variant="outline" disabled={!file || saved.data?.engineReady === false}
-            onClick={() => { setReport(null); setConfirmed(false); operation.mutate("inspect"); }}>
+            onClick={() => { setDraft(null); setTransferError(""); setReport(null); setConfirmed(false); operation.mutate("inspect"); }}>
             Read load report
           </Button>
         </div>
@@ -198,28 +201,7 @@ export function EngineeringDraft({ orgId, leadId, leadAddress }: {
                 })}
               </div>
             )}
-            <details className="rounded-lg border p-3">
-              <summary className="cursor-pointer text-sm font-medium">Accessories and add-ons</summary>
-              <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-                <label className="flex min-h-9 items-center gap-2">
-                  <input type="checkbox" checked={thermostat} onChange={(event) => setThermostat(event.target.checked)} />
-                  24V thermostat
-                </label>
-                {([
-                  ["oil_tank_removal", "Oil tank removal"],
-                  ["heat_pump_water_heater", "Heat pump water heater"],
-                ] as const).map(([value, label]) => (
-                  <label className="flex min-h-9 items-center gap-2" key={value}>
-                    <input type="checkbox" checked={addons.includes(value)} onChange={(event) => {
-                      const checked = event.target.checked;
-                      setAddons((previous) => checked ? [...previous, value] : previous.filter((item) => item !== value));
-                    }} />
-                    {label}
-                  </label>
-                ))}
-              </div>
-            </details>
-            <Button type="button" disabled={!confirmed || !fuel} onClick={() => operation.mutate("generate")}>Generate internal draft</Button>
+            {!draft && <Button type="button" disabled={!confirmed || !fuel} onClick={() => operation.mutate("generate")}>Generate internal draft</Button>}
           </div>
         )}
       </fieldset>
@@ -227,6 +209,8 @@ export function EngineeringDraft({ orgId, leadId, leadAddress }: {
       {operation.isError && <p role="alert" className="text-sm text-destructive">{userErrorMessage(operation.error, "Could not complete the draft request. Check the inputs and try again.")}</p>}
       {draft && (
         <div className="space-y-3 border-t pt-4" aria-label="Draft result">
+          <Button type="button" disabled={!draft.equipment.length || operation.isPending} onClick={() => setTransferError(onSingleQuote(draft) ?? "")}>Use in single-system quote</Button>
+          {transferError && <p role="alert" className="text-sm text-destructive">{transferError}</p>}
           <h3 className="font-semibold">{optionLabels[draft.option]} · {draft.status === "incomplete" ? "Equipment review required" : "Preliminary equipment selection"}</h3>
           <p className="text-sm text-muted-foreground">{savedDraft ? "Saved to this lead." : "Available in this session."} {draft.report.address}</p>
           {!!draft.equipment.length && <ul className="grid gap-2 sm:grid-cols-2">

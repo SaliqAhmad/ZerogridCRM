@@ -45,6 +45,7 @@ import {
 } from "@/lib/proposals/store";
 import { Feedback, WizardBoundary, WizardLoading } from "@/components/proposals/Feedback";
 import { QuoteDocument } from "@/components/proposals/QuoteDocument";
+import { equipmentLine, uid } from "@/lib/proposals/catalog";
 import { EngineeringDraft } from "@/components/proposals/EngineeringDraft";
 import { validateStep } from "@/lib/proposals/quote-validation";
 import { useBrandedPrint } from "@/hooks/use-branded-print";
@@ -57,7 +58,7 @@ import {
 } from "@/lib/proposals.functions";
 import { useWorkspace, PageHeader } from "@/components/app/workspace";
 import { cn } from "@/lib/utils";
-import type { Quote } from "@/lib/proposals/types";
+import type { LineItem, Quote } from "@/lib/proposals/types";
 
 const searchSchema = z.object({
   leadId: z.string().optional(),
@@ -349,7 +350,30 @@ function ProposalBuilderPage() {
           action={<Button type="button" variant="outline" onClick={() => setEngineeringLead(null)}>Back to manual builder</Button>} />
         <div className="p-4 md:p-6">
           <EngineeringDraft key={`${activeOrg.org_id}:${leadId}`} orgId={activeOrg.org_id}
-            leadId={leadId} leadAddress={leadContext.address} />
+            leadId={leadId} leadAddress={leadContext.address} autofill={leadContext.autofill}
+            onSingleQuote={(draft) => {
+              if (!catalogData || !serverSettings || quote.leadId !== leadId)
+                return "The quote and equipment catalog are still loading. Try again.";
+              const items: LineItem[] = [];
+              for (const { model, quantity } of draft.equipment) {
+                const matches = catalogData.equipment.filter((item) => item.model === model);
+                if (matches.length !== 1) return `Cannot identify a unique catalog entry for ${model}. Check the equipment catalog.`;
+                items.push(equipmentLine(matches[0]!, catalogData.costOverrides, quantity));
+              }
+              const id = quote.tiers[0]?.id ?? uid();
+              const name = draft.option === "dual_fuel" ? "Dual fuel" : "Full electric";
+              const zones = draft.assemblies.flatMap((assembly) => assembly.zones.map((zone) => zone.name));
+              const status = draft.status === "incomplete" ? "Equipment review required" : "Preliminary selection";
+              const tagline = [status, ...zones].join(" ? ").slice(0, 500);
+              setQuote((q) => ({
+                ...q, mode: "single", selectedTierId: id, wizardStep: 1,
+                tiers: [{ id, name, tagline, items, massSave: "none", fed25c: false }, ...q.tiers.slice(1)],
+              }));
+              setActiveId(id);
+              setValidationStep(null);
+              setEngineeringLead(null);
+              return null;
+            }} />
         </div>
       </div>
     );
