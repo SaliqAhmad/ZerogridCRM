@@ -259,6 +259,8 @@ function ProposalBuilderPage() {
     },
     onSuccess: (saved: Quote) => {
       queryClient.invalidateQueries({ queryKey: ["org-proposals", activeOrg?.org_id] });
+      if (saved.leadId)
+        void queryClient.invalidateQueries({ queryKey: ["lead", activeOrg?.org_id, saved.leadId] });
       setSaveSuccessMessage(`Proposal ${saved.number} saved successfully!`);
       setTimeout(() => setSaveSuccessMessage(""), 5000);
       setQuote((q) => ({
@@ -342,14 +344,32 @@ function ProposalBuilderPage() {
 
   const customer = quote.customer;
 
-  if (canCreate && !proposalId && leadId && engineeringLead === leadId && leadContext && !leadContext.proposalError) {
+  if (
+    canCreate &&
+    !proposalId &&
+    leadId &&
+    engineeringLead === leadId &&
+    leadContext &&
+    !leadContext.proposalError
+  ) {
     return (
       <div>
-        <PageHeader title="Proposal Builder" description="Internal Manual J and equipment review"
-          action={<Button type="button" variant="outline" onClick={() => setEngineeringLead(null)}>Back to manual builder</Button>} />
+        <PageHeader
+          title="Proposal Builder"
+          description="Internal Manual J and equipment review"
+          action={
+            <Button type="button" variant="outline" onClick={() => setEngineeringLead(null)}>
+              Back to manual builder
+            </Button>
+          }
+        />
         <div className="p-4 md:p-6">
-          <EngineeringDraft key={`${activeOrg.org_id}:${leadId}`} orgId={activeOrg.org_id}
-            leadId={leadId} leadAddress={leadContext.address} />
+          <EngineeringDraft
+            key={`${activeOrg.org_id}:${leadId}`}
+            orgId={activeOrg.org_id}
+            leadId={leadId}
+            leadAddress={leadContext.address}
+          />
         </div>
       </div>
     );
@@ -519,7 +539,10 @@ function ProposalBuilderPage() {
               role="alert"
               className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
             >
-              {userErrorMessage(saveMutation.error, "We couldn’t save the proposal. Your edits are still here. Try again.")}
+              {userErrorMessage(
+                saveMutation.error,
+                "We couldn’t save the proposal. Your edits are still here. Try again.",
+              )}
             </p>
           )}
           {printError && (

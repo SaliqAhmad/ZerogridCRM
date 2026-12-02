@@ -1,4 +1,5 @@
 import { userErrorMessage } from "@/lib/user-error";
+import { PortalAccounts } from "@/components/app/portal-accounts";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { ContextualHelp } from "@/components/app/contextual-help";
 import { changeSupportAgent, readSupport } from "@/lib/support.functions";
@@ -102,6 +103,7 @@ const proposalToolHelp =
   "Controls whether a member can use the Proposal Tool to create customer proposals.";
 
 function TeamPage() {
+  const [accountTab, setAccountTab] = useState<"team" | "installers">("team");
   const { activeOrg, isAdmin, hasPermission, session, permissions } = useWorkspace();
   const canViewTeam = hasPermission("team.view");
   const queryClient = useQueryClient();
@@ -123,7 +125,8 @@ function TeamPage() {
       toast.success("Support access updated");
       void queryClient.invalidateQueries({ queryKey: ["support", activeOrg.org_id] });
     },
-    onError: (error) => toast.error(userErrorMessage(error, "We couldn’t update the team settings. Try again.")),
+    onError: (error) =>
+      toast.error(userErrorMessage(error, "We couldn’t update the team settings. Try again.")),
   });
   const canManageRoles = isAdmin || hasPermission("team.manage_roles");
   const canManageMember = (member: Member) =>
@@ -200,7 +203,8 @@ function TeamPage() {
       toast.success("Proposal generation permission updated");
       await queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] });
     },
-    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t update proposal access. Try again.")),
+    onError: (e: Error) =>
+      toast.error(userErrorMessage(e, "We couldn’t update proposal access. Try again.")),
   });
 
   const roleMutation = useMutation({
@@ -239,7 +243,8 @@ function TeamPage() {
         emailMessage: result.emailMessage,
       });
     },
-    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t resend invite. Try again.")),
+    onError: (e: Error) =>
+      toast.error(userErrorMessage(e, "We couldn’t resend invite. Try again.")),
   });
 
   const revokeMutation = useMutation({
@@ -260,7 +265,8 @@ function TeamPage() {
       queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] });
       queryClient.invalidateQueries({ queryKey: ["roles", activeOrg.org_id] });
     },
-    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t revoke invite. Try again.")),
+    onError: (e: Error) =>
+      toast.error(userErrorMessage(e, "We couldn’t revoke invite. Try again.")),
   });
 
   const removeMutation = useMutation({
@@ -321,7 +327,7 @@ function TeamPage() {
         title="Team"
         description={`Team members and access permissions for ${activeOrg.name}`}
         action={
-          canInvite && roles ? (
+          accountTab === "team" && canInvite && roles ? (
             <InviteDialog
               orgId={activeOrg.org_id}
               roles={roles.filter((role) =>
@@ -341,252 +347,281 @@ function TeamPage() {
         }
       />
       <div className="p-4 md:p-8 space-y-6">
-        {membersLoading || !members ? (
-          <ListSkeleton rows={4} />
-        ) : (
-          <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-            <div className="flex flex-wrap gap-x-3 border-b px-3 text-xs font-medium text-muted-foreground sm:hidden">
-              {isSuperAdmin && (
-                <span className="inline-flex items-center">
-                  Support access
-                  <ContextualHelp label="Support access" description={supportAccessHelp} />
-                </span>
-              )}
-              <span className="inline-flex items-center">
-                Proposal Tool
-                <ContextualHelp label="Proposal Tool" description={proposalToolHelp} />
-              </span>
-            </div>
-            <Table mobileLayout="cards">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Member</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Role</TableHead>
-                  {isSuperAdmin && (
-                    <TableHead>
-                      <span className="inline-flex items-center whitespace-nowrap">
-                        Support access
-                        <span className="hidden sm:inline-flex">
-                          <ContextualHelp label="Support access" description={supportAccessHelp} />
-                        </span>
-                      </span>
-                    </TableHead>
-                  )}
-                  <TableHead>
-                    <span className="inline-flex items-center whitespace-nowrap">
-                      Proposal Tool
-                      <span className="hidden sm:inline-flex">
-                        <ContextualHelp label="Proposal Tool" description={proposalToolHelp} />
-                      </span>
-                    </span>
-                  </TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Joined / Invited</TableHead>
-                  {canPerformActions ? <TableHead className="text-right">Actions</TableHead> : null}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {members.map((member) => (
-                  <TableRow key={member.id} className="hover:bg-muted/40">
-                    <TableCell className="font-medium">
-                      <div className="flex items-center gap-2">
-                        <ProfileAvatar
-                          name={member.full_name ?? member.email}
-                          path={member.avatar_path}
-                        />
-                        <span>{member.full_name ?? member.email.split("@")[0]}</span>
-                      </div>
-                    </TableCell>
-
-                    <TableCell className="text-muted-foreground">{member.email}</TableCell>
-
-                    <TableCell>
-                      {canManageMember(member) && roles && !member.invitation_id ? (
-                        <Select
-                          value={member.role}
-                          onValueChange={(newRole) =>
-                            roleMutation.mutate({
-                              memberUserId: member.user_id,
-                              role: newRole,
-                            })
-                          }
-                        >
-                          <SelectTrigger className="w-36 h-8 text-xs font-medium">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {roles
-                              .filter((r) => isSuperAdmin || r.baseRole !== "admin")
-                              .map((r) => (
-                                <SelectItem key={r.id} value={r.id} className="text-xs">
-                                  {r.name}
-                                </SelectItem>
-                              ))}
-                          </SelectContent>
-                        </Select>
-                      ) : (
-                        <Badge
-                          variant="outline"
-                          className={member.role_color ?? "text-xs font-normal capitalize"}
-                        >
-                          {member.role_name}
-                        </Badge>
-                      )}
-                    </TableCell>
-
-                    {isSuperAdmin && (
-                      <TableCell>
-                        {support.data?.unavailable ? (
-                          "Unavailable"
-                        ) : support.isError ? (
-                          "Could not load"
-                        ) : member.status === "active" && support.data ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={supportAgentMutation.isPending}
-                            onClick={() =>
-                              supportAgentMutation.mutate({
-                                userId: member.user_id,
-                                enabled: !support.data?.agentIds.includes(member.user_id),
-                              })
-                            }
-                          >
-                            {support.data.agentIds.includes(member.user_id)
-                              ? "Revoke Support"
-                              : "Grant Support"}
-                          </Button>
-                        ) : member.status === "pending" ? (
-                          "Pending invite"
-                        ) : (
-                          "Loading…"
-                        )}
-                      </TableCell>
-                    )}
-                    <TableCell>
-                      {canManageMember(member) &&
-                      member.role !== "super_admin" &&
-                      !member.invitation_id ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="min-h-9 gap-2 whitespace-nowrap bg-card shadow-xs"
-                          disabled={proposalAccessMutation.isPending}
-                          aria-label={`${member.can_generate_proposals ? "Disable" : "Enable"} Proposal Tool for ${member.full_name ?? member.email}`}
-                          onClick={() =>
-                            proposalAccessMutation.mutate({
-                              targetUserId: member.user_id,
-                              allowed: !member.can_generate_proposals,
-                            })
-                          }
-                        >
-                          <span
-                            className={
-                              member.can_generate_proposals
-                                ? "text-emerald-700 dark:text-emerald-400"
-                                : "text-muted-foreground"
-                            }
-                          >
-                            {member.can_generate_proposals ? "Enabled" : "Disabled"}
-                          </span>
-                          <span className="border-l pl-2 font-semibold">
-                            {proposalAccessMutation.isPending &&
-                            proposalAccessMutation.variables?.targetUserId === member.user_id
-                              ? "Saving…"
-                              : member.can_generate_proposals
-                                ? "Disable"
-                                : "Enable"}
-                          </span>
-                        </Button>
-                      ) : (
-                        <Badge variant="outline" className="text-xs text-muted-foreground">
-                          {member.can_generate_proposals ? "Enabled" : "Disabled"}
-                        </Badge>
-                      )}
-                    </TableCell>
-
-                    <TableCell>
-                      {member.status === "active" ? (
-                        <Badge
-                          variant="outline"
-                          className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20 text-xs gap-1"
-                        >
-                          <CheckCircle2 className="h-3 w-3" />
-                          Active
-                        </Badge>
-                      ) : (
-                        <Badge
-                          variant="outline"
-                          className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20 text-xs gap-1"
-                        >
-                          <Clock className="h-3 w-3" />
-                          Pending Invite
-                        </Badge>
-                      )}
-                    </TableCell>
-
-                    <TableCell className="text-muted-foreground text-xs">
-                      {member.joined_at
-                        ? formatDate(member.joined_at)
-                        : `Invited ${formatDate(member.invited_at)}`}
-                    </TableCell>
-
-                    {canPerformActions ? (
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          {member.status === "pending" && canInvite ? (
-                            <>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-8 text-xs gap-1"
-                                disabled={resendMutation.isPending}
-                                onClick={() => resendMutation.mutate(member)}
-                              >
-                                <Send className="h-3 w-3" />
-                                New link
-                              </Button>
-
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-8 text-xs text-destructive hover:text-destructive hover:bg-destructive/10 gap-1"
-                                disabled={revokeMutation.isPending}
-                                onClick={() => setPendingRemoval({ action: "revoke", member })}
-                              >
-                                <XCircle className="h-3 w-3" />
-                                Revoke
-                              </Button>
-                            </>
-                          ) : null}
-
-                          {member.invitation_id ||
-                          member.role === "super_admin" ||
-                          !canManageMember(member) ? null : (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-8 text-xs text-muted-foreground hover:text-destructive"
-                              disabled={removeMutation.isPending}
-                              onClick={() => {
-                                setReplacementUserId("");
-                                removeMutation.reset();
-                                setPendingRemoval({ action: "remove", member });
-                              }}
-                            >
-                              Remove
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    ) : null}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+        {isAdmin && (
+          <div className="flex gap-2" aria-label="Account type">
+            <Button
+              variant={accountTab === "team" ? "default" : "outline"}
+              aria-pressed={accountTab === "team"}
+              onClick={() => setAccountTab("team")}
+            >
+              Team members
+            </Button>
+            <Button
+              variant={accountTab === "installers" ? "default" : "outline"}
+              aria-pressed={accountTab === "installers"}
+              onClick={() => setAccountTab("installers")}
+            >
+              Installers
+            </Button>
           </div>
+        )}
+        {accountTab === "installers" && isAdmin ? (
+          <PortalAccounts key={activeOrg.org_id} orgId={activeOrg.org_id} />
+        ) : (
+          <>
+            {membersLoading || !members ? (
+              <ListSkeleton rows={4} />
+            ) : (
+              <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+                <div className="flex flex-wrap gap-x-3 border-b px-3 text-xs font-medium text-muted-foreground sm:hidden">
+                  {isSuperAdmin && (
+                    <span className="inline-flex items-center">
+                      Support access
+                      <ContextualHelp label="Support access" description={supportAccessHelp} />
+                    </span>
+                  )}
+                  <span className="inline-flex items-center">
+                    Proposal Tool
+                    <ContextualHelp label="Proposal Tool" description={proposalToolHelp} />
+                  </span>
+                </div>
+                <Table mobileLayout="cards">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Member</TableHead>
+                      <TableHead>Email</TableHead>
+                      <TableHead>Role</TableHead>
+                      {isSuperAdmin && (
+                        <TableHead>
+                          <span className="inline-flex items-center whitespace-nowrap">
+                            Support access
+                            <span className="hidden sm:inline-flex">
+                              <ContextualHelp
+                                label="Support access"
+                                description={supportAccessHelp}
+                              />
+                            </span>
+                          </span>
+                        </TableHead>
+                      )}
+                      <TableHead>
+                        <span className="inline-flex items-center whitespace-nowrap">
+                          Proposal Tool
+                          <span className="hidden sm:inline-flex">
+                            <ContextualHelp label="Proposal Tool" description={proposalToolHelp} />
+                          </span>
+                        </span>
+                      </TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Joined / Invited</TableHead>
+                      {canPerformActions ? (
+                        <TableHead className="text-right">Actions</TableHead>
+                      ) : null}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {members.map((member) => (
+                      <TableRow key={member.id} className="hover:bg-muted/40">
+                        <TableCell className="font-medium">
+                          <div className="flex items-center gap-2">
+                            <ProfileAvatar
+                              name={member.full_name ?? member.email}
+                              path={member.avatar_path}
+                            />
+                            <span>{member.full_name ?? member.email.split("@")[0]}</span>
+                          </div>
+                        </TableCell>
+
+                        <TableCell className="text-muted-foreground">{member.email}</TableCell>
+
+                        <TableCell>
+                          {canManageMember(member) && roles && !member.invitation_id ? (
+                            <Select
+                              value={member.role}
+                              onValueChange={(newRole) =>
+                                roleMutation.mutate({
+                                  memberUserId: member.user_id,
+                                  role: newRole,
+                                })
+                              }
+                            >
+                              <SelectTrigger className="w-36 h-8 text-xs font-medium">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {roles
+                                  .filter((r) => isSuperAdmin || r.baseRole !== "admin")
+                                  .map((r) => (
+                                    <SelectItem key={r.id} value={r.id} className="text-xs">
+                                      {r.name}
+                                    </SelectItem>
+                                  ))}
+                              </SelectContent>
+                            </Select>
+                          ) : (
+                            <Badge
+                              variant="outline"
+                              className={member.role_color ?? "text-xs font-normal capitalize"}
+                            >
+                              {member.role_name}
+                            </Badge>
+                          )}
+                        </TableCell>
+
+                        {isSuperAdmin && (
+                          <TableCell>
+                            {support.data?.unavailable ? (
+                              "Unavailable"
+                            ) : support.isError ? (
+                              "Could not load"
+                            ) : member.status === "active" && support.data ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={supportAgentMutation.isPending}
+                                onClick={() =>
+                                  supportAgentMutation.mutate({
+                                    userId: member.user_id,
+                                    enabled: !support.data?.agentIds.includes(member.user_id),
+                                  })
+                                }
+                              >
+                                {support.data.agentIds.includes(member.user_id)
+                                  ? "Revoke Support"
+                                  : "Grant Support"}
+                              </Button>
+                            ) : member.status === "pending" ? (
+                              "Pending invite"
+                            ) : (
+                              "Loading…"
+                            )}
+                          </TableCell>
+                        )}
+                        <TableCell>
+                          {canManageMember(member) &&
+                          member.role !== "super_admin" &&
+                          !member.invitation_id ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="min-h-9 gap-2 whitespace-nowrap bg-card shadow-xs"
+                              disabled={proposalAccessMutation.isPending}
+                              aria-label={`${member.can_generate_proposals ? "Disable" : "Enable"} Proposal Tool for ${member.full_name ?? member.email}`}
+                              onClick={() =>
+                                proposalAccessMutation.mutate({
+                                  targetUserId: member.user_id,
+                                  allowed: !member.can_generate_proposals,
+                                })
+                              }
+                            >
+                              <span
+                                className={
+                                  member.can_generate_proposals
+                                    ? "text-emerald-700 dark:text-emerald-400"
+                                    : "text-muted-foreground"
+                                }
+                              >
+                                {member.can_generate_proposals ? "Enabled" : "Disabled"}
+                              </span>
+                              <span className="border-l pl-2 font-semibold">
+                                {proposalAccessMutation.isPending &&
+                                proposalAccessMutation.variables?.targetUserId === member.user_id
+                                  ? "Saving…"
+                                  : member.can_generate_proposals
+                                    ? "Disable"
+                                    : "Enable"}
+                              </span>
+                            </Button>
+                          ) : (
+                            <Badge variant="outline" className="text-xs text-muted-foreground">
+                              {member.can_generate_proposals ? "Enabled" : "Disabled"}
+                            </Badge>
+                          )}
+                        </TableCell>
+
+                        <TableCell>
+                          {member.status === "active" ? (
+                            <Badge
+                              variant="outline"
+                              className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20 text-xs gap-1"
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              Active
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant="outline"
+                              className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20 text-xs gap-1"
+                            >
+                              <Clock className="h-3 w-3" />
+                              Pending Invite
+                            </Badge>
+                          )}
+                        </TableCell>
+
+                        <TableCell className="text-muted-foreground text-xs">
+                          {member.joined_at
+                            ? formatDate(member.joined_at)
+                            : `Invited ${formatDate(member.invited_at)}`}
+                        </TableCell>
+
+                        {canPerformActions ? (
+                          <TableCell className="text-right">
+                            <div className="flex items-center justify-end gap-1">
+                              {member.status === "pending" && canInvite ? (
+                                <>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-8 text-xs gap-1"
+                                    disabled={resendMutation.isPending}
+                                    onClick={() => resendMutation.mutate(member)}
+                                  >
+                                    <Send className="h-3 w-3" />
+                                    New link
+                                  </Button>
+
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-8 text-xs text-destructive hover:text-destructive hover:bg-destructive/10 gap-1"
+                                    disabled={revokeMutation.isPending}
+                                    onClick={() => setPendingRemoval({ action: "revoke", member })}
+                                  >
+                                    <XCircle className="h-3 w-3" />
+                                    Revoke
+                                  </Button>
+                                </>
+                              ) : null}
+
+                              {member.invitation_id ||
+                              member.role === "super_admin" ||
+                              !canManageMember(member) ? null : (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-8 text-xs text-muted-foreground hover:text-destructive"
+                                  disabled={removeMutation.isPending}
+                                  onClick={() => {
+                                    setReplacementUserId("");
+                                    removeMutation.reset();
+                                    setPendingRemoval({ action: "remove", member });
+                                  }}
+                                >
+                                  Remove
+                                </Button>
+                              )}
+                            </div>
+                          </TableCell>
+                        ) : null}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </>
         )}
       </div>
 
@@ -618,7 +653,10 @@ function TeamPage() {
               ) : removalPreview.isError ? (
                 <div className="space-y-2">
                   <p role="alert" className="text-sm text-destructive">
-                    {userErrorMessage(removalPreview.error, "We couldn’t load the member’s removal details. Try again.")}
+                    {userErrorMessage(
+                      removalPreview.error,
+                      "We couldn’t load the member’s removal details. Try again.",
+                    )}
                   </p>
                   <Button
                     variant="outline"
@@ -730,7 +768,10 @@ function TeamPage() {
                     )}
                     {removeMutation.error && (
                       <p role="alert" className="text-sm text-destructive">
-                        {userErrorMessage(removeMutation.error, "We couldn’t remove the team member. Try again.")}
+                        {userErrorMessage(
+                          removeMutation.error,
+                          "We couldn’t remove the team member. Try again.",
+                        )}
                       </p>
                     )}
                   </>
@@ -831,7 +872,8 @@ function InviteDialog({
       queryClient.invalidateQueries({ queryKey: ["roles", orgId] });
       onInviteSuccess(email, result.inviteLink ?? undefined, result.emailSent, result.emailMessage);
     },
-    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t send the invite. Try again.")),
+    onError: (e: Error) =>
+      toast.error(userErrorMessage(e, "We couldn’t send the invite. Try again.")),
   });
 
   return (

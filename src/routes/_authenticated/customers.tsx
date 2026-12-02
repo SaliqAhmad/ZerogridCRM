@@ -1,9 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { CustomerPortalAccess } from "@/components/app/portal-accounts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 
 import { listLeads } from "@/lib/leads.functions";
+import { listCustomerPortalStatuses } from "@/lib/portal-accounts.functions";
+import { Badge } from "@/components/ui/badge";
+import { LeadOwnerAvatar, useOrgMembers } from "@/components/app/leads-ui";
 import { countLabel } from "@/lib/count-label";
 import { LEADS_PAGE_SIZE } from "@/lib/schemas";
 import { useWorkspace, PageHeader, EmptyState, ListSkeleton } from "@/components/app/workspace";
@@ -34,26 +38,57 @@ export const Route = createFileRoute("/_authenticated/customers")({
 });
 
 function CustomersPage() {
-  const { activeOrg } = useWorkspace();
+  const { activeOrg, isAdmin } = useWorkspace();
   const fetchLeads = useServerFn(listLeads);
   const [page, setPage] = useState(1);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, isPlaceholderData, refetch } = useQuery({
     queryKey: ["customers", activeOrg.org_id, page],
     queryFn: () => fetchLeads({ data: { orgId: activeOrg.org_id, page, wonOnly: true } }),
     staleTime: 60_000,
     placeholderData: keepPreviousData,
   });
+  const { data: members } = useOrgMembers(activeOrg.org_id);
+  const loadPortalStatuses = useServerFn(listCustomerPortalStatuses);
+  const leadIds = data?.leads.map((lead) => lead.id) ?? [];
+  const portalStatuses = useQuery({
+    queryKey: ["portal-accounts", "customer-statuses", activeOrg.org_id, leadIds],
+    queryFn: () => loadPortalStatuses({ data: { orgId: activeOrg.org_id, leadIds } }),
+    enabled: isAdmin && !isPlaceholderData && leadIds.length > 0,
+  });
+  const statusByLead = new Map<string, string>();
+  for (const row of portalStatuses.data ?? []) {
+    const status =
+      row.status === "active"
+        ? "Active"
+        : row.status === "disabled"
+          ? "Disabled"
+          : row.status === "invited"
+            ? "Invited"
+            : "Sign-in pending";
+    const previous = statusByLead.get(row.leadId);
+    if (!previous || previous === "Disabled" || status === "Active")
+      statusByLead.set(row.leadId, status);
+  }
 
   const total = data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / LEADS_PAGE_SIZE));
 
   return (
     <>
-      <PageHeader title="Customers" description={`${total} won ${countLabel(total, "deal")}`} />
-      <div className="space-y-4 p-8">
+      <PageHeader
+        title="Customers"
+        description={data ? `${total} won ${countLabel(total, "deal")}` : ""}
+      />
+      <div className="space-y-4 p-4 md:p-8">
         {isLoading && !data ? (
           <ListSkeleton message="Loading customer records..." />
+        ) : isError && !data ? (
+          <EmptyState
+            title="Could not load customers"
+            description="Try loading the customer list again."
+            action={<Button onClick={() => void refetch()}>Try again</Button>}
+          />
         ) : total === 0 ? (
           <EmptyState
             title="No customers yet"
@@ -67,9 +102,10 @@ function CustomersPage() {
                   <TableRow>
                     <TableHead>Name</TableHead>
                     <TableHead>Contact</TableHead>
-                    <TableHead>Service</TableHead>
-                    <TableHead className="text-right">Value</TableHead>
+                    <TableHead>Owner</TableHead>
+                    <TableHead className="text-right">Est. value</TableHead>
                     <TableHead className="text-right">Won on</TableHead>
+                    {isAdmin && <TableHead className="text-right">Portal</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -87,13 +123,37 @@ function CustomersPage() {
                       <TableCell className="text-muted-foreground">
                         {lead.email ?? lead.phone ?? "—"}
                       </TableCell>
-                      <TableCell className="capitalize">{lead.service_type}</TableCell>
+                      <TableCell>
+                        <LeadOwnerAvatar members={members} ownerId={lead.assigned_to} />
+                      </TableCell>
                       <TableCell className="text-right">
-                        {lead.estimated_value ? formatCurrency(Number(lead.estimated_value)) : "—"}
+                        {lead.estimated_value != null
+                          ? formatCurrency(Number(lead.estimated_value))
+                          : "—"}
                       </TableCell>
                       <TableCell className="text-right text-muted-foreground">
                         {formatDate(lead.created_at)}
                       </TableCell>
+                      {isAdmin && (
+                        <TableCell className="text-right">
+                          {!isPlaceholderData && (
+                            <div className="flex flex-wrap items-center justify-end gap-1">
+                              <Badge
+                                variant={
+                                  statusByLead.get(lead.id) === "Active" ? "default" : "secondary"
+                                }
+                              >
+                                {portalStatuses.isError
+                                  ? "Unavailable"
+                                  : portalStatuses.isPending
+                                    ? "Checking…"
+                                    : (statusByLead.get(lead.id) ?? "No account")}
+                              </Badge>
+                              <CustomerPortalAccess orgId={activeOrg.org_id} customer={lead} />
+                            </div>
+                          )}
+                        </TableCell>
+                      )}
                     </TableRow>
                   ))}
                 </TableBody>

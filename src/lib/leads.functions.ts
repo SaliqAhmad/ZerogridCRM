@@ -51,6 +51,12 @@ import {
   updateLeadWorkflow,
   type LeadWorkflowRecord,
 } from "@/lib/workflow.server";
+import {
+  isManualJDriveEnabled,
+  isManualJTestLead,
+  manualJDriveSource,
+} from "@/lib/manual-j-drive.server";
+import { isInstallationTestLead } from "@/lib/installation-test.server";
 
 export type Lead = {
   id: string;
@@ -207,6 +213,27 @@ export const listLeads = createServerFn({ method: "GET" })
 
       if (error) throw new Error(`Could not load leads: ${error.message}`);
 
+      // Older won records can still have a linked estimate without a copied value.
+      const estimateValues = new Map<string, number>();
+      if (data.wonOnly) {
+        await Promise.all(
+          (rows ?? [])
+            .filter((row) => row.estimated_value == null)
+            .map(async (row) => {
+              try {
+                const { value } = await savedLeadEstimateValue(
+                  getSupabaseAdmin(),
+                  data.orgId,
+                  row.id,
+                );
+                if (value !== null) estimateValues.set(row.id, value);
+              } catch {
+                // An unavailable estimate should not prevent access to the customer list.
+              }
+            }),
+        );
+      }
+
       const leads: Lead[] = (rows ?? []).map((row: Lead) => {
         const wf = leadWorkflows[row.id];
         const stage = wf?.installation_stage ?? "not_started";
@@ -218,6 +245,7 @@ export const listLeads = createServerFn({ method: "GET" })
 
         return {
           ...(row as Lead),
+          estimated_value: row.estimated_value ?? estimateValues.get(row.id) ?? null,
           installation_stage: stage,
           ...(wf?.workflow_type ? { workflow_type: wf.workflow_type } : {}),
           stage_updated_at: stageStartedAt,
@@ -406,6 +434,9 @@ export const rejectWebsiteLead = createServerFn({ method: "POST" })
 
 export type LeadDetail = {
   isPrelead: boolean;
+  manualJDemo?: "google_drive" | "test_drive";
+  installationDemo?: true;
+  installerOptions?: string[];
   workflowOptions: ReturnType<typeof workflowOptions>;
   workflowConfig: OrgWorkflowConfig;
   proposalError: string | null;
@@ -436,7 +467,7 @@ export const getLead = createServerFn({ method: "GET" })
   .validator((input: unknown) => z.object({ orgId: crmUuid(), leadId: crmUuid() }).parse(input))
   .handler(async ({ data, context }): Promise<LeadDetail> => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
+    const access = await requireOrgMembership(supabase, userId, data.orgId);
 
     const { data: lead, error } = await supabase
       .from("leads")
@@ -467,7 +498,10 @@ export const getLead = createServerFn({ method: "GET" })
         .eq("org_id", data.orgId)
         .eq("lead_id", data.leadId)
         .order("created_at", { ascending: false }),
-      getLeadWorkflow(getSupabaseAdmin(), data.orgId, data.leadId),
+      getLeadWorkflow(getSupabaseAdmin(), data.orgId, data.leadId, {
+        withProposalCompletion: true,
+        withInstallers: access.role === "admin",
+      }),
       getOrgWorkflowConfig(getSupabaseAdmin(), data.orgId),
       lead.estimated_value == null
         ? savedLeadEstimateValue(getSupabaseAdmin(), data.orgId, data.leadId)
@@ -510,8 +544,14 @@ export const getLead = createServerFn({ method: "GET" })
       status_label: matchedStatus?.name ?? (lead as unknown as Lead).status,
     };
 
+    const manualJTest = isManualJTestLead(data.orgId, data.leadId);
+    const installationDemo = isInstallationTestLead(data.leadId) || manualJTest;
+    const manualJDemo = manualJTest && isManualJDriveEnabled() ? manualJDriveSource() : null;
     return {
       isPrelead: lead.is_prelead === true,
+      ...(manualJDemo ? { manualJDemo } : {}),
+      ...(installationDemo ? { installationDemo: true } : {}),
+      ...(leadWf.installerOptions ? { installerOptions: leadWf.installerOptions } : {}),
       lead: fullLead,
       workflowOptions: workflowOptions(workflowConfig),
       workflowConfig,

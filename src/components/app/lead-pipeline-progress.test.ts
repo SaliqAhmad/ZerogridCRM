@@ -22,13 +22,25 @@ const props = {
 };
 it("shows skipped milestones separately from completed work and exposes accessible stage progress", () => {
   const html = renderToStaticMarkup(createElement(LeadPipelineProgress, props));
-  expect(html).toContain("1 completed");
+  expect(html).toContain(`1 of ${stages.length} completed`);
   expect(html).toContain("1 skipped");
-  expect(html).toContain('role="progressbar"');
   expect(html).toContain('aria-current="step"');
+  expect(html.match(/<li[ >]/g)).toHaveLength(stages.length);
   expect(html).toContain("overflow-x-auto");
-  expect(html).not.toContain("xl:grid-cols-3");
+  expect(html).not.toContain("<details");
+  expect(html).toMatch(/role="progressbar"[^>]*aria-valuenow="1"/);
   expect(html).toContain("Only Admins and Super Admins can skip");
+});
+it("keeps the final stage current until installation completion is confirmed", () => {
+  const final = { ...props, currentId: stages.at(-1)!.id };
+  const pending = renderToStaticMarkup(createElement(LeadPipelineProgress, final));
+  expect(pending).toContain('aria-current="step"');
+  expect(pending.match(/<li[ >]/g)).toHaveLength(stages.length);
+  const complete = renderToStaticMarkup(
+    createElement(LeadPipelineProgress, { ...final, installationComplete: true }),
+  );
+  expect(complete.match(/<li[ >]/g)).toHaveLength(stages.length);
+  expect(complete).not.toContain('aria-current="step"');
 });
 it("keeps required-stage protection explicit for Admins and Super Admins", () => {
   const html = renderToStaticMarkup(

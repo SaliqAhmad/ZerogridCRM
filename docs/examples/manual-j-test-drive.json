@@ -1,0 +1,17 @@
+{
+  "rootId": "test-client-folders",
+  "files": [
+    {
+      "id": "alisha-folder",
+      "name": "Alisha Example",
+      "mimeType": "application/vnd.google-apps.folder",
+      "parents": ["test-client-folders"]
+    },
+    {
+      "id": "alisha-manual-j",
+      "name": "Alisha manual-j-report.pdf",
+      "mimeType": "application/pdf",
+      "parents": ["alisha-folder"]
+    }
+  ]
+}

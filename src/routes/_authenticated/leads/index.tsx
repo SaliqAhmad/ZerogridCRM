@@ -124,7 +124,9 @@ function LeadsPage() {
     <>
       <PageHeader
         title="Leads"
-        description={`${total} ${countLabel(total, "lead")} in ${activeOrg.name}`}
+        description={
+          data ? `${total} ${countLabel(total, "lead")} in ${activeOrg.name}` : activeOrg.name
+        }
         action={
           <div className="flex flex-wrap gap-2">
             <ExportLeadsButton

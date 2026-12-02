@@ -11,6 +11,9 @@ export default defineConfig({
     server: { entry: "server" },
   },
   vite: {
+    ssr: {
+      external: ["google-auth-library"],
+    },
     // Keep the application optimizer separate from standalone component previews.
     cacheDir: "node_modules/.vite/zerogrid-crm",
     // Pre-bundle UI primitives up front so the first page that uses one doesn't

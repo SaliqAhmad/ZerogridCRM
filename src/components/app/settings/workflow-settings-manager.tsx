@@ -13,13 +13,11 @@ import {
   Save,
   RefreshCw,
   Eye,
-  Layers,
   Palette,
   Tag,
 } from "lucide-react";
 import { getWorkflowSettings, updateWorkflowSettings } from "@/lib/workflow.functions";
 import {
-  DEFAULT_INSTALLATION_STAGES,
   stagesForWorkflow,
   workflowOptions,
   type WorkflowType,
@@ -29,8 +27,7 @@ import {
   getColorPreset,
   getDeadlineRowClasses,
   getDeadlineTextClasses,
-  type OrgWorkflowConfig,
-  type InstallationStageDefinition,
+  type WorkflowStagePreference,
   type CustomLeadStatusDefinition,
   type DeadlineRulesConfig,
 } from "@/lib/workflow";
@@ -63,16 +60,21 @@ function ColorPresetSelector({
   value,
   onChange,
   className,
+  id,
 }: {
   value: string;
   onChange: (val: string) => void;
   className?: string;
+  id?: string;
 }) {
   const current = getColorPreset(value);
 
   return (
     <Select value={current.id} onValueChange={onChange}>
-      <SelectTrigger className={cn("h-8 text-xs font-medium w-44 bg-background", className)}>
+      <SelectTrigger
+        id={id}
+        className={cn("h-8 text-xs font-medium w-44 bg-background", className)}
+      >
         <div className="flex items-center gap-2 truncate">
           <span className={cn("h-3 w-3 rounded-full shrink-0 shadow-xs", current.previewBg)} />
           <span className="truncate">{current.name}</span>
@@ -113,44 +115,38 @@ export function WorkflowSettingsManager({
     queryFn: () => fetchSettings({ data: { orgId } }),
   });
 
-  const [stages, setStages] = useState<InstallationStageDefinition[]>(DEFAULT_INSTALLATION_STAGES);
-  const [track, setTrack] = useState<WorkflowType | "legacy">("general_rebates");
-  const [trackDrafts, setTrackDrafts] = useState<OrgWorkflowConfig["tracks"]>({});
-  const [workflowNames, setWorkflowNames] = useState<OrgWorkflowConfig["workflowNames"]>({});
-  const [newWorkflowName, setNewWorkflowName] = useState("");
-  const choices = workflowOptions({
-    ...(config ?? DEFAULT_WORKFLOW_CONFIG),
-    tracks: { ...config?.tracks, ...trackDrafts },
-    workflowNames: { ...config?.workflowNames, ...workflowNames },
-  });
-  const selectedStages =
-    track === "legacy"
-      ? stages
-      : stagesForWorkflow(
-          {
-            ...(config ?? DEFAULT_WORKFLOW_CONFIG),
-            tracks: { ...config?.tracks, ...trackDrafts },
-          },
-          track,
-        );
-  function editStages(
-    change: (items: InstallationStageDefinition[]) => InstallationStageDefinition[],
+  const [track, setTrack] = useState<WorkflowType>("general_rebates");
+  const [stagePreferences, setStagePreferences] = useState<WorkflowStagePreference[]>([]);
+  const currentConfig = config ?? DEFAULT_WORKFLOW_CONFIG;
+  const choices = workflowOptions(currentConfig);
+  const selectedStages = stagesForWorkflow(currentConfig, track);
+  const selectedPreferences = new Map(
+    stagePreferences
+      .filter((item) => item.workflowId === track)
+      .map((item) => [item.stageId, item]),
+  );
+
+  function editStage(
+    stageId: string,
+    change: Pick<WorkflowStagePreference, "color" | "defaultDurationDays">,
   ) {
-    if (track === "legacy") setStages(change);
-    else
-      setTrackDrafts({
-        ...trackDrafts,
-        [track]: change(selectedStages).map((stage, order) => ({ ...stage, order })),
-      });
-  }
-  function moveStage(index: number, offset: number) {
-    editStages((items) => {
-      const next = [...items];
-      const [stage] = next.splice(index, 1);
-      if (stage) next.splice(index + offset, 0, stage);
-      return next;
+    setStagePreferences((previous) => {
+      const original = selectedStages.find((item) => item.id === stageId);
+      if (!original) return previous;
+      const draft = previous.find((item) => item.workflowId === track && item.stageId === stageId);
+      const next = { ...draft, ...change };
+      const color = next.color === original.color ? undefined : next.color;
+      const defaultDurationDays =
+        next.defaultDurationDays === original.defaultDurationDays
+          ? undefined
+          : next.defaultDurationDays;
+      const remaining = previous.filter((item) => item !== draft);
+      return color === undefined && defaultDurationDays === undefined
+        ? remaining
+        : [...remaining, { workflowId: track, stageId, color, defaultDurationDays }];
     });
   }
+
   const [leadStatuses, setLeadStatuses] =
     useState<CustomLeadStatusDefinition[]>(DEFAULT_LEAD_STATUSES);
   const [warningDays, setWarningDays] = useState(2);
@@ -167,21 +163,21 @@ export function WorkflowSettingsManager({
   const [newStatusDesc, setNewStatusDesc] = useState("");
   const [newStatusColor, setNewStatusColor] = useState("blue");
 
+  const savedStatuses = config?.leadStatuses;
+  const savedDeadlines = config?.deadlines;
   useEffect(() => {
-    if (config) {
-      if (config.stages?.length) setStages(config.stages);
-      if (config.leadStatuses?.length) setLeadStatuses(config.leadStatuses);
-      if (config.deadlines) {
-        setEnabled(config.deadlines.enabled ?? true);
-        setWarningDays(config.deadlines.warningThresholdDays ?? 2);
-        setSevereDays(config.deadlines.severeThresholdDays ?? 5);
-        setWarningColor(config.deadlines.warningColor ?? "yellow");
-        setOverdueColor(config.deadlines.overdueColor ?? "amber");
-        setSevereColor(config.deadlines.severeColor ?? "rose");
-        setNormalColor(config.deadlines.normalColor ?? "slate");
-      }
-    }
-  }, [config]);
+    if (savedStatuses?.length) setLeadStatuses(savedStatuses);
+  }, [savedStatuses]);
+  useEffect(() => {
+    if (!savedDeadlines) return;
+    setEnabled(savedDeadlines.enabled ?? true);
+    setWarningDays(savedDeadlines.warningThresholdDays ?? 2);
+    setSevereDays(savedDeadlines.severeThresholdDays ?? 5);
+    setWarningColor(savedDeadlines.warningColor ?? "yellow");
+    setOverdueColor(savedDeadlines.overdueColor ?? "amber");
+    setSevereColor(savedDeadlines.severeColor ?? "rose");
+    setNormalColor(savedDeadlines.normalColor ?? "slate");
+  }, [savedDeadlines]);
 
   const deadlineRules: DeadlineRulesConfig = {
     enabled,
@@ -194,42 +190,28 @@ export function WorkflowSettingsManager({
   };
 
   const saveMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (activeSection: "stages" | "statuses" | "deadlines") => {
       return saveSettings({
         data: {
           orgId,
-          config: {
-            stages,
-            tracks: trackDrafts,
-            workflowNames,
-            leadStatuses,
-            deadlines: deadlineRules,
-          },
+          config:
+            activeSection === "stages"
+              ? { stagePreferences }
+              : activeSection === "statuses"
+                ? { leadStatuses }
+                : { deadlines: deadlineRules },
         },
       });
     },
-    onSuccess: (saved) => {
+    onSuccess: (saved, savedSection) => {
       queryClient.setQueryData(["workflow-settings", orgId], saved);
-      setTrackDrafts({});
-      setWorkflowNames({});
+      if (savedSection === "stages") setStagePreferences([]);
       toast.success("Workflow settings saved");
       queryClient.invalidateQueries();
     },
-    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t save the workflow settings. Try again.")),
+    onError: (e: Error) =>
+      toast.error(userErrorMessage(e, "We couldn’t save the workflow settings. Try again.")),
   });
-
-  const handleStageDurationChange = (stageId: string, days: number) => {
-    editStages((prev) =>
-      prev.map((s) => (s.id === stageId ? { ...s, defaultDurationDays: Math.max(0, days) } : s)),
-    );
-  };
-
-  const handleStageColorChange = (stageId: string, colorPresetId: string) => {
-    const preset = getColorPreset(colorPresetId);
-    editStages((prev) =>
-      prev.map((s) => (s.id === stageId ? { ...s, color: preset.badgeClass } : s)),
-    );
-  };
 
   const handleStatusChange = (
     statusId: string,
@@ -278,15 +260,14 @@ export function WorkflowSettingsManager({
   };
 
   const handleResetToDefaults = () => {
-    if (track === "legacy") setStages(DEFAULT_INSTALLATION_STAGES);
-    else
-      editStages(() =>
-        stagesForWorkflow(
-          DEFAULT_WORKFLOW_CONFIG,
-          track.startsWith("custom_") ? "general_rebates" : track,
-        ),
-      );
-    setLeadStatuses(DEFAULT_LEAD_STATUSES);
+    if (section === "stages") {
+      setStagePreferences([]);
+      return;
+    }
+    if (section === "statuses") {
+      setLeadStatuses(DEFAULT_LEAD_STATUSES);
+      return;
+    }
     setWarningDays(DEFAULT_WORKFLOW_CONFIG.deadlines.warningThresholdDays);
     setSevereDays(DEFAULT_WORKFLOW_CONFIG.deadlines.severeThresholdDays);
     setWarningColor(DEFAULT_WORKFLOW_CONFIG.deadlines.warningColor);
@@ -325,7 +306,9 @@ export function WorkflowSettingsManager({
             </h3>
           </div>
           <p className="text-xs text-muted-foreground">
-            Changes to stages, statuses and deadline rules are saved together.
+            {section === "stages"
+              ? "View the existing stages and adjust their colors and target durations."
+              : "Changes apply to this section."}
           </p>
         </div>
 
@@ -334,14 +317,19 @@ export function WorkflowSettingsManager({
             variant="outline"
             size="sm"
             onClick={handleResetToDefaults}
-            disabled={saveMutation.isPending}
+            disabled={
+              saveMutation.isPending || (section === "stages" && stagePreferences.length === 0)
+            }
           >
-            <RefreshCw className="mr-2 h-3.5 w-3.5" /> Reset pipeline defaults
+            <RefreshCw className="mr-2 h-3.5 w-3.5" />{" "}
+            {section === "stages" ? "Discard changes" : "Reset defaults"}
           </Button>
           <Button
             size="sm"
-            onClick={() => saveMutation.mutate()}
-            disabled={saveMutation.isPending}
+            onClick={() => saveMutation.mutate(section)}
+            disabled={
+              saveMutation.isPending || (section === "stages" && stagePreferences.length === 0)
+            }
             className="bg-primary text-primary-foreground font-semibold hover:bg-primary/90"
           >
             <Save className="mr-2 h-4 w-4" />
@@ -605,268 +593,108 @@ export function WorkflowSettingsManager({
         </CardContent>
       </Card>
 
-      {/* 3. Whole-Home Installation Stage Durations & Colors */}
       <Card hidden={section !== "stages"}>
-        <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            <Layers className="h-4 w-4 text-primary" />
-            Installation workflows
-          </CardTitle>
-          <CardDescription>
-            Choose a workflow to manage its stages. New workflows start with General Rebates stages
-            and can be edited independently. The last stage marks completion. Move any leads in a
-            stage before deleting it.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-            <div className="space-y-1">
-              <Label htmlFor="installation-workflow">Workflow</Label>
-              <Select value={track} onValueChange={(value) => setTrack(value as typeof track)}>
-                <SelectTrigger id="installation-workflow" className="w-full sm:w-56">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {choices.map((option) => (
-                    <SelectItem key={option.id} value={option.id}>
-                      {option.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Input
-                aria-label="New workflow name"
-                placeholder="New workflow name"
-                maxLength={100}
-                value={newWorkflowName}
-                onChange={(event) => setNewWorkflowName(event.target.value)}
-                className="w-full sm:w-52"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={newWorkflowName.trim().length < 2 || choices.length >= 22}
-                onClick={() => {
-                  const id = `custom_${crypto.randomUUID().replaceAll("-", "_")}` as WorkflowType;
-                  setTrackDrafts({
-                    ...trackDrafts,
-                    [id]: stagesForWorkflow(DEFAULT_WORKFLOW_CONFIG, "general_rebates"),
-                  });
-                  setWorkflowNames({ ...workflowNames, [id]: newWorkflowName.trim() });
-                  setTrack(id);
-                  setNewWorkflowName("");
-                }}
-              >
-                <Plus /> Add workflow
-              </Button>
-            </div>
-            {track !== "legacy" && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={selectedStages.length >= 40}
-                onClick={() =>
-                  editStages((items) => [
-                    ...items,
-                    {
-                      id: "stage_" + crypto.randomUUID().replaceAll("-", "_"),
-                      name: "New stage",
-                      description: "",
-                      order: items.length,
-                      color: getColorPreset("blue").badgeClass,
-                      defaultDurationDays: 0,
-                    },
-                  ])
-                }
-              >
-                <Plus /> Add stage
-              </Button>
-            )}
-          </div>
-          {track !== "legacy" && (
-            <div className="mb-4 rounded-lg border bg-muted/30 p-4">
-              <Label htmlFor="proposal-creation-stage">Proposal creation stage</Label>
-              <select
-                id="proposal-creation-stage"
-                className="field mt-2 max-w-md"
-                value={selectedStages.find((stage) => stage.proposalStage)?.id ?? ""}
-                onChange={(event) =>
-                  editStages((items) =>
-                    items.map((stage) => ({
-                      ...stage,
-                      proposalStage: stage.id === event.target.value,
-                    })),
-                  )
-                }
-              >
-                <option value="" disabled>
-                  Select a stage
-                </option>
-                {selectedStages.map((stage) => (
-                  <option key={stage.id} value={stage.id}>
-                    {stage.name}
-                  </option>
+        <CardContent className="space-y-4 pt-5">
+          <div className="space-y-1.5">
+            <Label htmlFor="installation-workflow">Workflow</Label>
+            <Select value={track} onValueChange={(value) => setTrack(value as typeof track)}>
+              <SelectTrigger id="installation-workflow" className="w-full sm:w-64">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {choices.map((option) => (
+                  <SelectItem key={option.id} value={option.id}>
+                    {option.name}
+                  </SelectItem>
                 ))}
-              </select>
-              <p className="mt-2 text-xs text-muted-foreground">
-                Users with proposal creation permission can create a proposal at this stage.
-                Renaming or reordering a stage keeps this setting intact. Existing proposals remain
-                accessible afterward.
-              </p>
-            </div>
-          )}
-          <div className="divide-y divide-border rounded-lg border overflow-hidden">
-            {selectedStages.map((stage, index) => {
-              const isTerminal = stage.isTerminal || stage.id === "not_started";
-              const stagePreset = getColorPreset(stage.color);
-              return (
-                <div
-                  key={stage.id}
-                  className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-muted/30 transition-colors"
-                >
-                  <div className="space-y-1 flex-1">
-                    <div className="flex items-center gap-2.5">
-                      {track === "legacy" ? (
-                        <span className="font-semibold text-sm">{stage.name}</span>
-                      ) : (
-                        <Input
-                          aria-label={"Stage " + (index + 1) + " name"}
-                          value={stage.name}
-                          maxLength={120}
-                          onChange={(event) =>
-                            editStages((items) =>
-                              items.map((item) =>
-                                item.id === stage.id ? { ...item, name: event.target.value } : item,
-                              ),
-                            )
-                          }
-                        />
-                      )}
-                      <Badge
-                        variant="outline"
-                        className={cn("text-[10px] py-0 border", stage.color)}
+              </SelectContent>
+            </Select>
+          </div>
+          <fieldset disabled={saveMutation.isPending} className="min-w-0">
+            <ol className="divide-y divide-border rounded-lg border">
+              {selectedStages.map((stage, index) => {
+                const draft = selectedPreferences.get(stage.id);
+                const color = draft?.color ?? stage.color;
+                const fixedDuration = stage.isTerminal || stage.id === "not_started";
+                return (
+                  <li
+                    key={stage.id}
+                    className="flex flex-wrap items-center justify-between gap-4 p-4"
+                  >
+                    <div className="flex min-w-0 flex-1 basis-52 items-start gap-2.5">
+                      <span
+                        aria-hidden="true"
+                        className="w-5 shrink-0 text-right text-xs leading-5 text-muted-foreground tabular-nums"
                       >
-                        {stage.name}
-                      </Badge>
-                      {stage.isTerminal ? (
-                        <Badge variant="secondary" className="text-[10px] py-0">
-                          Final Stage
-                        </Badge>
-                      ) : null}
-                    </div>
-                    {track === "legacy" ? (
-                      <p className="text-xs text-muted-foreground">{stage.description}</p>
-                    ) : (
-                      <>
-                        <Input
-                          aria-label={"Stage " + (index + 1) + " description"}
-                          placeholder="Stage description"
-                          value={stage.description}
-                          maxLength={500}
-                          onChange={(event) =>
-                            editStages((items) =>
-                              items.map((item) =>
-                                item.id === stage.id
-                                  ? { ...item, description: event.target.value }
-                                  : item,
-                              ),
-                            )
-                          }
-                        />
-                        <div className="flex flex-wrap items-center gap-1">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={index === 0 || (index === 1 && stage.adminOnly)}
-                            onClick={() => moveStage(index, -1)}
-                          >
-                            Move up
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={
-                              index === selectedStages.length - 1 ||
-                              (index === 0 && selectedStages[1]?.adminOnly)
-                            }
-                            onClick={() => moveStage(index, 1)}
-                          >
-                            Move down
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="text-destructive"
-                            disabled={
-                              selectedStages.length === 1 ||
-                              stage.required ||
-                              stage.proposalStage ||
-                              (index === 0 && selectedStages[1]?.adminOnly)
-                            }
-                            onClick={() =>
-                              editStages((items) => items.filter((item) => item.id !== stage.id))
-                            }
-                          >
-                            Remove stage
-                          </Button>
-                          {stage.adminOnly && <Badge variant="secondary">Admins only</Badge>}
-                          {stage.required && <Badge variant="secondary">Required</Badge>}
-                          {stage.proposalStage && (
-                            <Badge variant="secondary">Proposal creation</Badge>
-                          )}
-                        </div>
-                      </>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-4 shrink-0">
-                    <div className="space-y-1">
-                      <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
-                        <Palette className="h-3 w-3" /> Stage Color:
-                      </Label>
-                      <ColorPresetSelector
-                        value={stagePreset.id}
-                        onChange={(colId) => handleStageColorChange(stage.id, colId)}
+                        {index + 1}.
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "mt-1.5 size-2 shrink-0 rounded-full",
+                          getColorPreset(color).previewBg,
+                        )}
                       />
+                      <span className="min-w-0 text-sm leading-5 font-semibold [overflow-wrap:anywhere]">
+                        {stage.name}
+                      </span>
                     </div>
-
-                    <div className="space-y-1">
-                      <Label
-                        htmlFor={`duration-${stage.id}`}
-                        className="text-[11px] text-muted-foreground"
-                      >
-                        Target Duration:
-                      </Label>
-                      <div className="flex items-center gap-1.5">
-                        <Input
-                          id={`duration-${stage.id}`}
-                          type="number"
-                          min={0}
-                          max={180}
-                          disabled={isTerminal}
-                          value={stage.defaultDurationDays}
-                          onChange={(e) =>
-                            handleStageDurationChange(stage.id, Number(e.target.value))
+                    <div className="flex flex-wrap items-start gap-4">
+                      <div className="space-y-1">
+                        <Label
+                          className="text-xs text-muted-foreground"
+                          htmlFor={`color-${stage.id}`}
+                        >
+                          Stage color
+                        </Label>
+                        <ColorPresetSelector
+                          id={`color-${stage.id}`}
+                          value={color}
+                          onChange={(value) =>
+                            editStage(stage.id, { color: getColorPreset(value).badgeClass })
                           }
-                          className="w-20 font-bold text-center h-8"
                         />
-                        <span className="text-xs text-muted-foreground w-10">
-                          {isTerminal ? "—" : "days"}
-                        </span>
+                      </div>
+                      <div className="space-y-1">
+                        <Label
+                          className="text-xs text-muted-foreground"
+                          htmlFor={fixedDuration ? undefined : `duration-${stage.id}`}
+                        >
+                          Target duration
+                        </Label>
+                        {fixedDuration ? (
+                          <p className="flex h-8 items-center text-xs text-muted-foreground">
+                            No target duration
+                          </p>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <Input
+                              id={`duration-${stage.id}`}
+                              type="number"
+                              min={0}
+                              max={365}
+                              step={1}
+                              value={draft?.defaultDurationDays ?? stage.defaultDurationDays}
+                              onChange={(event) =>
+                                editStage(stage.id, {
+                                  defaultDurationDays: Math.min(
+                                    365,
+                                    Math.max(0, Math.trunc(Number(event.target.value))),
+                                  ),
+                                })
+                              }
+                              className="h-8 w-20"
+                            />
+                            <span className="text-xs text-muted-foreground">days</span>
+                          </div>
+                        )}
                       </div>
                     </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </fieldset>
         </CardContent>
       </Card>
 
