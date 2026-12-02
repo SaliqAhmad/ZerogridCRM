@@ -259,7 +259,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
     null,
   );
   const filterFocusRequested = useRef(false);
-  const [searchScope, setSearchScope] = useState<"area" | "town">("town");
+  const [searchScope, setSearchScope] = useState<"area" | "town">("area");
   const [showWholeTown, setShowWholeTown] = useState(false);
   const startingNeighborhood =
     townId === DEFAULT_TOWN_ID && mapTownFocus === DEFAULT_NEIGHBORHOOD && !showWholeTown;
