@@ -447,7 +447,7 @@ export function stagesForWorkflow(config: OrgWorkflowConfig, type?: WorkflowType
     );
   const stages =
     type === "general_rebates" &&
-    !configuredStages.some((stage) => stage.id === "coral_photo_submission")
+    !configuredStages.some((stage) => installationStageKind(stage) === "coral_photo_submission")
       ? configuredStages.flatMap((stage) =>
           stage.id === "install_commission"
             ? [

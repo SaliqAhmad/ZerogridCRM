@@ -1,5 +1,15 @@
-import { Check, Clock, LockKeyhole, SkipForward } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { Check, ChevronRight, Clock, List, SkipForward } from "lucide-react";
+import { useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import {
   ASSESSMENT_STAGE_ID,
   workflowTransitionError,
@@ -28,24 +38,47 @@ export function LeadPipelineProgress({
   advanceBlockedReason?: string | undefined;
   onSelect: (id: string) => void;
 }) {
-  const track = useRef<HTMLOListElement>(null);
-  useEffect(() => {
-    // Scroll only the stage track; do not move the user's page position.
-    const container = track.current;
-    const current = container?.querySelector<HTMLElement>("[data-stage-position]");
-    const item = current?.closest("li");
-    if (container && item)
-      container.scrollLeft = Math.max(
-        0,
-        item.offsetLeft - (container.clientWidth - item.offsetWidth) / 2,
-      );
-  }, [currentId]);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const selectedFromPreview = useRef<string>(null);
+  const previewList = useRef<HTMLOListElement>(null);
   const current = stages.findIndex((s) => s.id === currentId);
   const done = new Set(history.filter((h) => h.completedAt).map((h) => h.stageId));
   if (installationComplete) done.add(currentId);
   const skipped = stages.filter((s, i) => i < current && !done.has(s.id)).length;
   const completedCount = stages.filter((stage) => done.has(stage.id)).length;
-  const percentage = stages.length ? Math.round((completedCount / stages.length) * 100) : 0;
+  const resolvedCount = completedCount + skipped;
+  const percentage = stages.length ? Math.round((resolvedCount / stages.length) * 100) : 0;
+  const firstVisible = Math.max(0, Math.min(current - 1, stages.length - 4));
+  const steps = stages.map((stage, index) => {
+    const active = index === current && !installationComplete;
+    const completed = done.has(stage.id);
+    const showCompleted =
+      completed && (!active || stage.id === ASSESSMENT_STAGE_ID || stage.proposalStage);
+    const wasSkipped = index < current && !completed;
+    const restriction =
+      (index > current ? advanceBlockedReason : undefined) ??
+      workflowTransitionError(stages, currentId, stage.id, isAdmin);
+    const status = showCompleted
+      ? "Completed"
+      : active
+        ? "Current"
+        : wasSkipped
+          ? "Skipped"
+          : current >= 0 && index === current + 1 && !installationComplete
+            ? "Next"
+            : "Upcoming";
+    return {
+      stage,
+      index,
+      active,
+      showCompleted,
+      wasSkipped,
+      restriction,
+      status,
+      disabled: !canEdit || (Boolean(restriction) && !canReviewForReset),
+    };
+  });
+  const visibleSteps = steps.slice(firstVisible, firstVisible + 4);
   return (
     <section aria-label="Pipeline progress" className="overflow-hidden rounded-xl border">
       <div className="space-y-3 bg-muted/30 p-4 sm:p-5">
@@ -57,14 +90,141 @@ export function LeadPipelineProgress({
               {current >= 0 ? ` · ${stages[current]?.name}` : ""}
             </p>
           </div>
-          <span className="rounded-full border bg-card px-3 py-1 text-xs font-medium">
-            {installationComplete ? "Workflow complete" : "Completed"} · {percentage}%
-          </span>
+          {stages.length > 0 && (
+            <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+              <DialogTrigger asChild>
+                <Button variant="outline" size="sm">
+                  <List aria-hidden="true" />
+                  View all stages
+                </Button>
+              </DialogTrigger>
+              <DialogContent
+                className="flex max-h-[min(44rem,calc(100dvh-1.5rem))] max-w-xl flex-col gap-0 overflow-hidden bg-card p-0 sm:p-0"
+                onOpenAutoFocus={(event) => {
+                  const list = previewList.current;
+                  if (!list) return;
+                  event.preventDefault();
+                  const currentRow = list.querySelector<HTMLElement>('[aria-current="step"]');
+                  if (currentRow) {
+                    const row = currentRow.closest("li");
+                    if (row) list.scrollTop = Math.max(0, row.offsetTop - list.clientHeight / 3);
+                  }
+                  (currentRow instanceof HTMLButtonElement && !currentRow.disabled
+                    ? currentRow
+                    : list
+                  ).focus({ preventScroll: true });
+                }}
+                onCloseAutoFocus={() => {
+                  const selected = selectedFromPreview.current;
+                  if (!selected) return;
+                  selectedFromPreview.current = null;
+                  onSelect(selected);
+                }}
+              >
+                <DialogHeader className="shrink-0 border-b bg-muted/30 px-4 py-4 pr-14 sm:px-6 sm:pr-14">
+                  <DialogTitle>All workflow stages</DialogTitle>
+                  <DialogDescription>
+                    {installationComplete
+                      ? "Workflow complete"
+                      : current >= 0
+                        ? `Stage ${current + 1} of ${stages.length}`
+                        : `${stages.length} stages`}{" "}
+                    · {completedCount} completed{skipped > 0 ? ` · ${skipped} skipped` : ""}
+                  </DialogDescription>
+                </DialogHeader>
+                <ol
+                  ref={previewList}
+                  tabIndex={0}
+                  className="relative min-h-0 overflow-y-auto overscroll-contain px-2 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-4"
+                  aria-label="All workflow stages"
+                >
+                  {steps.map(({ stage, index, status, active, disabled, restriction }) => {
+                    const Row = disabled ? "div" : "button";
+                    return (
+                      <li key={stage.id} className="group/step relative">
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -bottom-4 left-[1.75rem] top-6 z-10 w-px bg-border group-last/step:hidden"
+                        />
+                        <Row
+                          type={disabled ? undefined : "button"}
+                          aria-current={active ? "step" : undefined}
+                          className={cn(
+                            "relative flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                            active ? "bg-primary/10" : !disabled && "hover:bg-muted",
+                          )}
+                          onClick={
+                            disabled
+                              ? undefined
+                              : () => {
+                                  selectedFromPreview.current = stage.id;
+                                  setPreviewOpen(false);
+                                }
+                          }
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "relative z-20 grid size-8 shrink-0 place-items-center rounded-full border bg-card text-xs font-semibold tabular-nums text-muted-foreground",
+                              active
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : status === "Completed"
+                                  ? "border-emerald-600/30 bg-card text-emerald-700 dark:text-emerald-400"
+                                  : status === "Skipped" &&
+                                    "border-amber-600/30 text-amber-800 dark:text-amber-400",
+                            )}
+                          >
+                            {status === "Completed" && !active ? (
+                              <Check className="size-4" />
+                            ) : status === "Skipped" ? (
+                              <SkipForward className="size-3.5" />
+                            ) : (
+                              index + 1
+                            )}
+                          </span>
+                          <span className="min-w-0 flex-1 break-words font-medium leading-snug">
+                            {stage.name}
+                            {restriction && disabled && (
+                              <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                                {restriction}
+                              </span>
+                            )}
+                          </span>
+                          <span
+                            className={cn(
+                              "shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
+                              active
+                                ? "bg-card text-primary"
+                                : status === "Completed"
+                                  ? "bg-emerald-600/10 text-emerald-800 dark:text-emerald-300"
+                                  : status === "Skipped"
+                                    ? "bg-amber-500/15 text-amber-900 dark:text-amber-300"
+                                    : "bg-muted text-muted-foreground",
+                            )}
+                          >
+                            {active ? "Current" : status}
+                          </span>
+                          <ChevronRight
+                            aria-hidden="true"
+                            className={cn(
+                              "hidden size-4 shrink-0 text-muted-foreground sm:block",
+                              disabled && "invisible",
+                            )}
+                          />
+                        </Row>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </DialogContent>
+            </Dialog>
+          )}
         </div>
         <div
           role="progressbar"
-          aria-label="Completed workflow stages"
-          aria-valuenow={completedCount}
+          aria-label="Workflow progress"
+          aria-valuenow={resolvedCount}
+          aria-valuetext={`${completedCount} completed, ${skipped} skipped, ${stages.length} total`}
           aria-valuemin={0}
           aria-valuemax={stages.length || 1}
           className="h-2 overflow-hidden rounded-full bg-border"
@@ -76,92 +236,71 @@ export function LeadPipelineProgress({
         </div>
         <p className="text-xs text-muted-foreground">
           {completedCount} of {stages.length} completed · {skipped} skipped ·{" "}
-          {Math.max(0, stages.length - current - 1)} upcoming
+          {steps.filter((step) => step.status === "Next" || step.status === "Upcoming").length}{" "}
+          upcoming
+          {installationComplete ? " · Workflow complete" : ` · ${percentage}% progressed`}
         </p>
       </div>
       <ol
-        ref={track}
-        className="relative flex overflow-x-auto px-3 py-6 sm:px-5"
-        aria-label="Workflow stages"
-        tabIndex={0}
+        className="grid grid-cols-2 gap-y-4 px-3 py-5 sm:grid-cols-4 sm:px-5"
+        aria-label="Nearby workflow stages"
       >
-        {stages.map((stage, index) => {
-          const active = index === current && !installationComplete;
-          const completed = done.has(stage.id);
-          const showCompleted =
-            completed && (!active || stage.id === ASSESSMENT_STAGE_ID || stage.proposalStage);
-          const wasSkipped = index < current && !completed;
-          const restriction =
-            (index > current ? advanceBlockedReason : undefined) ??
-            workflowTransitionError(stages, currentId, stage.id, isAdmin);
-          const status = showCompleted
-            ? "Completed"
-            : active
-              ? "Current"
-              : wasSkipped
-                ? "Skipped"
-                : index === current + 1 && !installationComplete
-                  ? "Next"
-                  : "Upcoming";
-          const restricted =
-            stage.adminOnly || stage.id === "material_order" || stage.id === "scheduling";
-          return (
-            <li key={stage.id} className="relative min-w-36 flex-1 basis-36">
-              {index < stages.length - 1 && (
-                <span
-                  aria-hidden="true"
-                  className={`absolute left-1/2 top-6 h-1 w-full ${completed ? "bg-emerald-600/60" : "bg-border"}`}
-                />
-              )}
-              <button
-                type="button"
-                aria-current={active ? "step" : undefined}
-                data-stage-position={index === current ? "" : undefined}
-                aria-label={`${stage.name} · ${status}${restriction ? ` · ${restriction}` : ""}`}
-                disabled={!canEdit || (Boolean(restriction) && !canReviewForReset)}
-                title={restriction ?? stage.description ?? stage.name}
-                onClick={() => onSelect(stage.id)}
-                className="relative flex h-full w-full flex-col items-center gap-2 rounded-lg px-2 pb-2 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring enabled:hover:bg-muted/40 disabled:cursor-default"
-              >
-                <span
-                  className={`grid size-12 shrink-0 place-items-center rounded-full border-4 border-card text-sm font-semibold ring-2 ${showCompleted ? "bg-emerald-600 text-white ring-emerald-600/20" : active ? "bg-primary text-primary-foreground ring-primary/30" : wasSkipped ? "bg-amber-50 text-amber-800 ring-amber-300" : "bg-muted text-muted-foreground ring-border"}`}
-                >
-                  {showCompleted ? (
-                    <Check className="size-5" aria-hidden="true" />
-                  ) : wasSkipped ? (
-                    <SkipForward className="size-4" aria-hidden="true" />
-                  ) : (
-                    index + 1
-                  )}
-                </span>
-                <span className="min-w-0">
+        {visibleSteps.map(
+          (
+            { stage, index, active, showCompleted, wasSkipped, restriction, status, disabled },
+            slot,
+          ) => {
+            return (
+              <li key={stage.id} className="relative min-w-0">
+                {slot < visibleSteps.length - 1 && (
                   <span
-                    className={`flex flex-wrap items-center justify-center gap-1 text-[10px] font-semibold uppercase tracking-wide ${active ? "text-primary" : "text-muted-foreground"}`}
+                    aria-hidden="true"
+                    className={`absolute left-1/2 top-6 h-1 w-full ${slot % 2 === 1 ? "hidden sm:block" : ""} ${showCompleted ? "bg-emerald-600/60" : "bg-border"}`}
+                  />
+                )}
+                <button
+                  type="button"
+                  aria-current={active ? "step" : undefined}
+                  aria-label={`${stage.name} · ${status}${restriction ? ` · ${restriction}` : ""}`}
+                  disabled={disabled}
+                  title={restriction ?? stage.description ?? stage.name}
+                  onClick={() => onSelect(stage.id)}
+                  className="relative flex h-full w-full flex-col items-center gap-2 rounded-lg px-2 pb-2 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring enabled:hover:bg-muted/40 disabled:cursor-default"
+                >
+                  <span
+                    className={`grid size-12 shrink-0 place-items-center rounded-full border-4 border-card text-sm font-semibold ring-2 ${showCompleted ? "bg-emerald-600 text-white ring-emerald-600/20" : active ? "bg-primary text-primary-foreground ring-primary/30" : wasSkipped ? "bg-amber-50 text-amber-800 ring-amber-300" : "bg-muted text-muted-foreground ring-border"}`}
                   >
-                    <span>{status}</span>
+                    {showCompleted ? (
+                      <Check className="size-5" aria-hidden="true" />
+                    ) : wasSkipped ? (
+                      <SkipForward className="size-4" aria-hidden="true" />
+                    ) : (
+                      index + 1
+                    )}
                   </span>
-                  <span className="mt-1 block text-sm font-medium leading-snug">{stage.name}</span>
-                  <span className="mt-1.5 flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground">
-                    <span className="inline-flex items-center gap-1">
-                      <Clock className="size-3" />
-                      {stage.defaultDurationDays > 0
-                        ? `Target ${stage.defaultDurationDays}d`
-                        : stage.isTerminal
-                          ? "Final milestone"
-                          : "No target duration"}
+                  <span className="min-w-0">
+                    <span
+                      className={`flex flex-wrap items-center justify-center gap-1 text-[10px] font-semibold uppercase tracking-wide ${active ? "text-primary" : "text-muted-foreground"}`}
+                    >
+                      <span>{status}</span>
                     </span>
-                    {stage.required && <span className="font-medium">Required</span>}
-                    {restricted && (
-                      <span className="inline-flex items-center gap-1">
-                        <LockKeyhole className="size-3" /> Admins
+                    <span className="mt-1 block text-sm font-medium leading-snug">
+                      {stage.name}
+                    </span>
+                    {stage.defaultDurationDays > 0 && (
+                      <span className="mt-1.5 flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="size-3" />
+                          Target {stage.defaultDurationDays}d
+                        </span>
                       </span>
                     )}
                   </span>
-                </span>
-              </button>
-            </li>
-          );
-        })}
+                </button>
+              </li>
+            );
+          },
+        )}
       </ol>
       <p className="border-t px-4 py-3 text-xs text-muted-foreground">
         {isAdmin
