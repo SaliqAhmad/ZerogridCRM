@@ -8,13 +8,21 @@ import { isMultifamily, unitKey } from "@/lib/properties/household";
 import { ArchivedLeads } from "./archived-leads";
 import { BulkActions } from "./bulk-actions";
 import { useId, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, Calculator, UserRoundPlus } from "lucide-react";
+import {
+  ArrowRight,
+  Calculator,
+  CheckCircle2,
+  Eye,
+  GraduationCap,
+  UserRoundPlus,
+} from "lucide-react";
 import { countLabel } from "@/lib/count-label";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { AssignmentNavigation } from "@/lib/assignment-navigation";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -42,6 +50,13 @@ import { logLeadActivity } from "@/lib/leads.functions";
 import { OUTREACH_STATUSES, OUTREACH_LABELS, type OutreachStatus } from "@/lib/household-sales";
 import { ACTIVITY_TYPES, ACTIVITY_OUTCOMES, type ActivityInput } from "@/lib/lead-activity";
 import type { ParcelProperties } from "@/lib/parcels";
+import { TRAINING_COURSES } from "@/lib/training-courses";
+import type { MemberTrainingSummary } from "@/lib/training-types";
+import { formatDate } from "@/lib/active-org";
+import {
+  TrainingInspectDialog,
+  type InspectableTrainingMember,
+} from "@/components/app/training/training-inspect-dialog";
 
 export function AssignHouseholds({
   leadIds = [],
@@ -144,13 +159,22 @@ export function AssignHouseholds({
         </DialogHeader>
         {singleRequiredUnit && (
           <div className="space-y-1.5">
-            <label htmlFor={unitId} className="text-sm font-medium">Unit number</label>
-            <Input id={unitId} ref={unitInput} required maxLength={80} disabled={mutation.isPending}
-              value={review[0]?.unit ?? ""} aria-describedby={`${unitId}-hint`}
+            <label htmlFor={unitId} className="text-sm font-medium">
+              Unit number
+            </label>
+            <Input
+              id={unitId}
+              ref={unitInput}
+              required
+              maxLength={80}
+              disabled={mutation.isPending}
+              value={review[0]?.unit ?? ""}
+              aria-describedby={`${unitId}-hint`}
               onChange={(event) => {
                 const unit = event.target.value;
                 setReview((items) => items.map((item) => ({ ...item, unit })));
-              }} />
+              }}
+            />
             <p id={`${unitId}-hint`} className="text-xs text-muted-foreground">
               Enter the apartment or unit you want to assign.
             </p>
@@ -162,8 +186,13 @@ export function AssignHouseholds({
             className="max-h-52 divide-y overflow-y-auto rounded-lg border"
           >
             {review.map((item, index) => (
-              <li key={`${item.key}:${index}`} className="flex flex-wrap items-center justify-between gap-2 p-2.5">
-                <span className="min-w-0 flex-1 break-words text-sm font-medium">{item.address}</span>
+              <li
+                key={`${item.key}:${index}`}
+                className="flex flex-wrap items-center justify-between gap-2 p-2.5"
+              >
+                <span className="min-w-0 flex-1 break-words text-sm font-medium">
+                  {item.address}
+                </span>
                 <Input
                   aria-label={`Unit for ${item.address}`}
                   placeholder={item.requiresUnit ? "Enter unit" : "Unit (if applicable)"}
@@ -267,7 +296,9 @@ export function AssignExplorerHousehold({
     hasPermission("proposals.create");
   const rows = assignments.data ?? [];
   const matchingHousehold = rows.find((row) => row.property_unit === unitKey("single", ""));
-  const visibleHouseholds = multifamily ? rows : rows.filter((row) => row.property_unit === unitKey("single", ""));
+  const visibleHouseholds = multifamily
+    ? rows
+    : rows.filter((row) => row.property_unit === unitKey("single", ""));
   const estimateInquiry =
     matchingHousehold?.is_prelead && matchingHousehold.status !== "lost"
       ? matchingHousehold.id
@@ -302,16 +333,19 @@ export function AssignExplorerHousehold({
             </p>
           ) : visibleHouseholds.length ? (
             visibleHouseholds.map((row) => (
-                <div key={row.id} className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full border bg-card px-2 py-1 font-medium text-foreground">
-                    {row.is_prelead ? "Pre-Lead" : "Lead"}
-                    {row.property_unit?.startsWith("unit:") && ` · Unit ${row.property_unit.slice(5)}`}
-                  </span>
-                  {row.assigned_to ? (
-                    <AssigneeAvatars label="Owner" people={[{ ...row.owner, id: row.assigned_to }]} />
-                  ) : <span>Unassigned</span>}
-                </div>
-              ))
+              <div key={row.id} className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full border bg-card px-2 py-1 font-medium text-foreground">
+                  {row.is_prelead ? "Pre-Lead" : "Lead"}
+                  {row.property_unit?.startsWith("unit:") &&
+                    ` · Unit ${row.property_unit.slice(5)}`}
+                </span>
+                {row.assigned_to ? (
+                  <AssigneeAvatars label="Owner" people={[{ ...row.owner, id: row.assigned_to }]} />
+                ) : (
+                  <span>Unassigned</span>
+                )}
+              </div>
+            ))
           ) : (
             <p>No visible CRM record for this property.</p>
           )}
@@ -354,13 +388,20 @@ export function AssignExplorerHousehold({
       </div>
       {isAdmin && (
         <details className="border-t">
-          <summary className="min-h-11 cursor-pointer py-3 text-xs font-medium">More actions{basket.length > 0 && ` · ${basket.length} in batch`}</summary>
+          <summary className="min-h-11 cursor-pointer py-3 text-xs font-medium">
+            More actions{basket.length > 0 && ` · ${basket.length} in batch`}
+          </summary>
           <div className="space-y-2 pb-2">
             {multifamily && (
               <label className="block text-xs font-medium">
                 Unit to add to batch
-                <Input className="mt-1" value={batchUnit} maxLength={80}
-                  onChange={(event) => setBatchUnit(event.target.value)} placeholder="Enter unit" />
+                <Input
+                  className="mt-1"
+                  value={batchUnit}
+                  maxLength={80}
+                  onChange={(event) => setBatchUnit(event.target.value)}
+                  placeholder="Enter unit"
+                />
               </label>
             )}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -430,9 +471,49 @@ export function AssignExplorerHousehold({
   );
 }
 
+function compactTrainingLabel(training: MemberTrainingSummary | null | undefined) {
+  if (!training) return null;
+  if (training.certifiedCourses === training.totalCourses && training.totalCourses > 0) {
+    return {
+      label: `${training.certifiedCourses}/${training.totalCourses} Certified`,
+      tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+    };
+  }
+  if (training.certifiedCourses > 0) {
+    return {
+      label: `${training.certifiedCourses}/${training.totalCourses} Certified`,
+      tone: "bg-primary/15 text-primary",
+    };
+  }
+  if (training.totalAttempts > 0) {
+    const latest = training.recentAttempts[0];
+    return {
+      label: latest ? `Last ${latest.scorePercent}%` : `${training.totalAttempts} attempts`,
+      tone: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+    };
+  }
+  const anyModules = Object.values(training.courses).some((c) => c.modulesCompleted > 0);
+  if (anyModules) {
+    const completed = Object.values(training.courses).reduce(
+      (sum, c) => sum + c.modulesCompleted,
+      0,
+    );
+    const total = Object.values(training.courses).reduce((sum, c) => sum + c.modulesTotal, 0);
+    return {
+      label: `${completed}/${total} modules`,
+      tone: "bg-muted text-foreground",
+    };
+  }
+  return {
+    label: "Not started",
+    tone: "bg-muted text-muted-foreground",
+  };
+}
+
 export function SalesPerformance({ full = false }: { full?: boolean }) {
   const [page, setPage] = useState(1),
-    [search, setSearch] = useState("");
+    [search, setSearch] = useState(""),
+    [inspectMember, setInspectMember] = useState<InspectableTrainingMember | null>(null);
   const { activeOrg } = useWorkspace();
   const fetch = useServerFn(getSalesPerformance);
   const report = useQuery({
@@ -448,7 +529,9 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
   if (report.isError)
     return (
       <div className="space-y-3 rounded-xl border bg-card p-4 text-sm">
-        <p role="alert">{userErrorMessage(report.error, "We couldn’t load sales performance. Try again.")}</p>
+        <p role="alert">
+          {userErrorMessage(report.error, "We couldn’t load sales performance. Try again.")}
+        </p>
         <Button size="sm" variant="outline" onClick={() => void report.refetch()}>
           Try again
         </Button>
@@ -460,122 +543,286 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
         Apply migration 0027 to enable the paginated performance view.
       </p>
     );
+  const trainingUnavailable = report.data.trainingUnavailable;
   return (
-    <section className="min-w-0 space-y-3 rounded-xl border bg-card p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">Household outreach</h2>
-        {!full && (
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/inbox" search={{ view: "performance" }}>
-              View all performance
-            </Link>
-          </Button>
+    <div className="space-y-5">
+      <section className="min-w-0 space-y-3 rounded-xl border bg-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">Household outreach</h2>
+          {!full && (
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/inbox" search={{ view: "performance" }}>
+                View all performance
+              </Link>
+            </Button>
+          )}
+        </div>
+        {full && (
+          <input
+            className="field max-w-sm"
+            aria-label="Search salespeople"
+            placeholder="Search salesperson"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+          />
         )}
-      </div>
-      {full && (
-        <input
-          className="field max-w-sm"
-          aria-label="Search salespeople"
-          placeholder="Search salesperson"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setPage(1);
-          }}
-        />
-      )}
-      <p className="text-xs text-muted-foreground">
-        {report.data.total} salesperson(s) · Current assignments and recorded outreach. Counts
-        reflect logged activity; conversion credit starts at rollout.
-      </p>
-      <div className="max-h-[30rem] overflow-auto">
-        <table className="mobile-record-cards w-full text-left text-sm">
-          <thead className="sticky top-0 bg-card">
-            <tr>
-              {[
-                "Salesperson",
-                "Assigned",
-                "Contacted",
-                "Visited",
-                "Reached",
-                "Follow-ups",
-                "Interested",
-                "Converted",
-              ].map((x) => (
-                <th key={x} className="whitespace-nowrap border-b p-2 font-medium">
-                  {x}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {report.data.rows.map((r) => (
-              <tr key={r.user_id}>
-                <td data-label="Salesperson" className="p-2">
-                  <Link
-                    to="/inbox"
-                    search={{ view: "assigned", owner: r.user_id }}
-                    className="flex items-center gap-2 underline-offset-4 hover:underline"
-                  >
-                    <ProfileAvatar
-                      name={r.profile.name}
-                      path={r.profile.avatarPath}
-                      className="size-7"
-                    />
-                    {r.profile.name}
-                  </Link>
-                </td>
+        <p className="text-xs text-muted-foreground">
+          {report.data.total} salesperson(s) · Current assignments and recorded outreach. Counts
+          reflect logged activity; conversion credit starts at rollout.
+        </p>
+        <div className="max-h-[30rem] overflow-auto">
+          <table className="mobile-record-cards w-full text-left text-sm">
+            <thead className="sticky top-0 bg-card">
+              <tr>
                 {[
-                  r.assigned,
-                  r.contacted,
-                  r.visited,
-                  r.hits,
-                  r.followups,
-                  r.interested,
-                  r.converted,
-                ].map((v, i) => (
-                  <td
-                    key={i}
-                    data-label={
-                      [
-                        "Assigned",
-                        "Contacted",
-                        "Visited",
-                        "Reached",
-                        "Follow-ups",
-                        "Interested",
-                        "Converted",
-                      ][i]
-                    }
-                    className="p-2 tabular-nums"
-                  >
-                    {v}
-                  </td>
+                  "Salesperson",
+                  "Assigned",
+                  "Contacted",
+                  "Visited",
+                  "Reached",
+                  "Follow-ups",
+                  "Interested",
+                  "Converted",
+                  "Training",
+                ].map((x) => (
+                  <th key={x} className="whitespace-nowrap border-b p-2 font-medium">
+                    {x}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {full && (
-        <div className="flex items-center justify-between gap-2">
-          <Button variant="outline" disabled={page === 1} onClick={() => setPage((p) => p - 1)}>
-            Previous
-          </Button>
-          <span className="text-xs">Page {page}</span>
-          <Button
-            variant="outline"
-            disabled={page * 25 >= report.data.total}
-            onClick={() => setPage((p) => p + 1)}
-          >
-            Next
-          </Button>
+            </thead>
+            <tbody>
+              {report.data.rows.map((r) => {
+                const trainingBadge = compactTrainingLabel(r.training);
+                return (
+                  <tr key={r.user_id}>
+                    <td data-label="Salesperson" className="p-2">
+                      <Link
+                        to="/inbox"
+                        search={{ view: "assigned", owner: r.user_id }}
+                        className="flex items-center gap-2 underline-offset-4 hover:underline"
+                      >
+                        <ProfileAvatar
+                          name={r.profile.name}
+                          path={r.profile.avatarPath}
+                          className="size-7"
+                        />
+                        {r.profile.name}
+                      </Link>
+                    </td>
+                    {[
+                      r.assigned,
+                      r.contacted,
+                      r.visited,
+                      r.hits,
+                      r.followups,
+                      r.interested,
+                      r.converted,
+                    ].map((v, i) => (
+                      <td
+                        key={i}
+                        data-label={
+                          [
+                            "Assigned",
+                            "Contacted",
+                            "Visited",
+                            "Reached",
+                            "Follow-ups",
+                            "Interested",
+                            "Converted",
+                          ][i]
+                        }
+                        className="p-2 tabular-nums"
+                      >
+                        {v}
+                      </td>
+                    ))}
+                    <td data-label="Training" className="p-2">
+                      {trainingUnavailable || !r.training || !trainingBadge ? (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setInspectMember({
+                              name: r.profile.name,
+                              subtitle: "Salesperson training progress",
+                              summary: r.training!,
+                            })
+                          }
+                          className="inline-flex items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        >
+                          <Badge
+                            variant="secondary"
+                            className={`cursor-pointer whitespace-nowrap hover:opacity-85 ${trainingBadge.tone}`}
+                          >
+                            {trainingBadge.label}
+                          </Badge>
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
+        {full && (
+          <div className="flex items-center justify-between gap-2">
+            <Button variant="outline" disabled={page === 1} onClick={() => setPage((p) => p - 1)}>
+              Previous
+            </Button>
+            <span className="text-xs">Page {page}</span>
+            <Button
+              variant="outline"
+              disabled={page * 25 >= report.data.total}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Next
+            </Button>
+          </div>
+        )}
+        {!report.data.rows.length && (
+          <p className="text-sm text-muted-foreground">No joined salespersons to report yet.</p>
+        )}
+      </section>
+
+      {full && (
+        <section className="min-w-0 space-y-3 rounded-xl border bg-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <GraduationCap className="size-5 text-primary" aria-hidden="true" />
+              <h2 className="text-lg font-semibold">Sales training &amp; certifications</h2>
+            </div>
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/training">Open Training</Link>
+            </Button>
+          </div>
+          {trainingUnavailable ? (
+            <p className="text-xs text-muted-foreground">
+              Apply migration{" "}
+              <code className="rounded bg-muted px-1.5 py-0.5">0055_training.sql</code> to track
+              course modules and quiz scores here.
+            </p>
+          ) : (
+            <>
+              <p className="text-xs text-muted-foreground">
+                Live module completion and quiz results per salesperson across Mass Save courses.
+              </p>
+              <div className="max-h-[30rem] overflow-auto">
+                <table className="mobile-record-cards w-full text-left text-sm">
+                  <thead className="sticky top-0 bg-card">
+                    <tr>
+                      <th className="whitespace-nowrap border-b p-2 font-medium">Salesperson</th>
+                      {TRAINING_COURSES.map((course) => (
+                        <th key={course.id} className="whitespace-nowrap border-b p-2 font-medium">
+                          {course.shortTitle}
+                        </th>
+                      ))}
+                      <th className="whitespace-nowrap border-b p-2 text-right font-medium">
+                        Attempts
+                      </th>
+                      <th className="whitespace-nowrap border-b p-2 text-right font-medium">
+                        Details
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.data.rows.map((r) => {
+                      const training = r.training;
+                      return (
+                        <tr key={r.user_id}>
+                          <td data-label="Salesperson" className="p-2">
+                            <div className="flex items-center gap-2">
+                              <ProfileAvatar
+                                name={r.profile.name}
+                                path={r.profile.avatarPath}
+                                className="size-7"
+                              />
+                              <span>{r.profile.name}</span>
+                            </div>
+                          </td>
+                          {TRAINING_COURSES.map((course) => {
+                            const st = training?.courses[course.id];
+                            return (
+                              <td key={course.id} data-label={course.shortTitle} className="p-2">
+                                {!st ? (
+                                  <span className="text-xs text-muted-foreground">—</span>
+                                ) : st.passed ? (
+                                  <div className="space-y-0.5">
+                                    <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">
+                                      <CheckCircle2 className="mr-1 size-3" /> Passed (
+                                      {st.bestScorePercent}%)
+                                    </Badge>
+                                    {st.lastSubmittedAt && (
+                                      <p className="text-[11px] text-muted-foreground">
+                                        {formatDate(st.lastSubmittedAt)}
+                                      </p>
+                                    )}
+                                  </div>
+                                ) : st.attemptsCount > 0 ? (
+                                  <div className="space-y-0.5">
+                                    <Badge
+                                      variant="secondary"
+                                      className="bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                                    >
+                                      Last: {st.latestScorePercent}%
+                                    </Badge>
+                                    <p className="text-[11px] text-muted-foreground">
+                                      {st.modulesCompleted}/{st.modulesTotal} modules
+                                    </p>
+                                  </div>
+                                ) : st.modulesCompleted > 0 ? (
+                                  <Badge variant="secondary">
+                                    {st.modulesCompleted}/{st.modulesTotal} modules
+                                  </Badge>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">Not started</span>
+                                )}
+                              </td>
+                            );
+                          })}
+                          <td data-label="Attempts" className="p-2 text-right tabular-nums">
+                            {training?.totalAttempts ?? 0}
+                          </td>
+                          <td data-label="Details" className="p-2 text-right">
+                            {training && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() =>
+                                  setInspectMember({
+                                    name: r.profile.name,
+                                    subtitle: "Salesperson training progress",
+                                    summary: training,
+                                  })
+                                }
+                              >
+                                <Eye className="size-4" /> Inspect
+                              </Button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {!report.data.rows.length && (
+                <p className="text-sm text-muted-foreground">
+                  No joined salespersons to report yet.
+                </p>
+              )}
+            </>
+          )}
+        </section>
       )}
-      {!report.data.rows.length && (
-        <p className="text-sm text-muted-foreground">No joined salespersons to report yet.</p>
-      )}
-    </section>
+
+      <TrainingInspectDialog member={inspectMember} onClose={() => setInspectMember(null)} />
+    </div>
   );
 }
 export function AssignedHouseholds({
@@ -633,7 +880,8 @@ export function AssignedHouseholds({
         search: { assignment },
       });
     },
-    onError: (error) => toast.error(userErrorMessage(error, "We couldn’t save the household change. Try again.")),
+    onError: (error) =>
+      toast.error(userErrorMessage(error, "We couldn’t save the household change. Try again.")),
   });
   const { data: members } = useOrgMembers(orgId);
   const query = useQuery({
@@ -662,7 +910,8 @@ export function AssignedHouseholds({
       refresh();
       toast.success("Outreach updated.");
     },
-    onError: (e) => toast.error(userErrorMessage(e, "We couldn’t save the household change. Try again.")),
+    onError: (e) =>
+      toast.error(userErrorMessage(e, "We couldn’t save the household change. Try again.")),
   });
   const contact = useMutation({
     mutationFn: () =>
@@ -671,7 +920,8 @@ export function AssignedHouseholds({
       refresh();
       toast.success("Activity recorded.");
     },
-    onError: (e) => toast.error(userErrorMessage(e, "We couldn’t save the household change. Try again.")),
+    onError: (e) =>
+      toast.error(userErrorMessage(e, "We couldn’t save the household change. Try again.")),
   });
   if (archived)
     return (
@@ -792,7 +1042,9 @@ export function AssignedHouseholds({
         <PreLeadLoading title="Loading households…" paused={query.fetchStatus === "paused"} />
       ) : query.isError ? (
         <div className="space-y-3 rounded-xl border bg-card p-4 text-sm">
-          <p role="alert">{userErrorMessage(query.error, "We couldn’t load the household list. Try again.")}</p>
+          <p role="alert">
+            {userErrorMessage(query.error, "We couldn’t load the household list. Try again.")}
+          </p>
           <Button size="sm" variant="outline" onClick={() => void query.refetch()}>
             Try again
           </Button>
@@ -857,8 +1109,13 @@ export function AssignedHouseholds({
                     </p>
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                       {row.assigned_to ? (
-                        <AssigneeAvatars label="Owner" people={[{ ...row.owner, id: row.assigned_to }]} />
-                      ) : <span>Unassigned</span>}
+                        <AssigneeAvatars
+                          label="Owner"
+                          people={[{ ...row.owner, id: row.assigned_to }]}
+                        />
+                      ) : (
+                        <span>Unassigned</span>
+                      )}
                       <span className="rounded-full bg-muted px-2 py-1">
                         {!row.is_prelead
                           ? "Converted"
