@@ -1,0 +1,151 @@
+# ZeroGrid CRM project context
+
+Read this file and [AGENTS.md](AGENTS.md) before changing the project. This guide covers the current local checkout, reviewed December 4, 2026. Source code, migrations, and package manifests take precedence over historical chats and older documentation. Verify the target branch, deployment, and Supabase schema separately.
+
+## 1. Project overview
+
+ZeroGrid CRM serves Massachusetts home-energy contractors. Sales staff find properties, assign households, log outreach, and qualify them into Leads. The operations team creates proposals and follows General Rebates or Turnkey installation workflows. Won leads appear in Customers. Users, Tasks, Chat, Support, Training, and Resources support those workflows.
+
+This repository contains the CRM UI, the CRM server, schema migrations, and a Python engineering-draft service. Customer and Installer Portals are sibling projects that use the same Supabase project.
+
+## 2. Overall architecture
+
+- **Browser → CRM server.** File routes under `src/routes/` render the React UI. TanStack Query calls typed TanStack Start server functions through `useServerFn`. Each handler validates input and applies its access rules. `src/start.ts` registers middleware. `auth-attacher.ts` attaches the Supabase session bearer, and `auth-middleware.ts` verifies it and creates a user-scoped client.
+- **CRM server → data.** `org.server.ts`, `permissions.ts`, `roles.server.ts`, and `record-access.server.ts` resolve workspace membership and record visibility. Supabase PostgreSQL stores CRM records and enforces RLS. Explicitly authorized server paths use the service-role client. Organization JSON in `organizations.theme` holds workflow configuration and per-lead progress. Storage holds published parcel snapshots. Chat and notifications use query polling, and `workspace.tsx` subscribes to profile changes.
+- **Property Explorer → assessor data.** `parcels.functions.ts` uses stored catalogs, chunks, and overviews where available. MassGIS supplies live parcel fallback, and municipal assessor lookups enrich details. `household-sales.functions.ts` joins visible CRM assignments and outreach outcomes to parcel identities. Mapbox and the fallback renderer share those outcomes.
+- **CRM → proposal engine.** `runEngineProposal` validates access, proposal stage, and PDF before calling FastAPI server-to-server. Python extracts Manual J loads and selects equipment. The CRM validates the response and stores engineering drafts in `engine_proposal_drafts` when enabled by schema.
+- **Portals.** CRM admins provision accounts and grants through `portal-accounts.functions.ts`. Portal servers authenticate against shared Supabase Auth and check account kind and active status. Customer project access requires a lead grant. The installer sign-in path exists, but live job delivery is a separate dependency.
+
+## 3. Tech stack
+
+CRM manifest ranges and pins are in `package.json`. Use `bun.lock` for resolved versions.
+
+| Area | Stack |
+| --- | --- |
+| CRM frontend | React 19.2, TypeScript 5.8, TanStack Router 1.170.41, Query 5.101, Tailwind 4.2, Radix, Lucide, Recharts |
+| CRM server and build | Node 24.x, Bun 1.4.4, TanStack Start 1.168.60, Vite 8.2, Nitro 3.0 beta, Zod 4.6, Vercel |
+| Data and maps | Supabase JS 2.112, PostgreSQL/RLS, Supabase Auth/Storage/Realtime, Mapbox GL JS 3.32.0, MapLibre GL 6.4.1 with OpenFreeMap fallback |
+| Engineering service | Python 3.12 container, FastAPI 0.115+, Uvicorn 0.34+, Pydantic 2, pdfplumber 0.11, OR-Tools 9.15.6755 |
+| Verification | Vitest 5, ESLint 9, TypeScript, optional Playwright/Chromium fixture and staging runners |
+| Sibling portals | Customer uses TanStack Start 1.168.60, React 19.2.8, Bun. Installer uses Next.js App Router 16.4.6 (lockfile) and React 19.2 |
+
+The CRM display version is `3.2.0` in `src/lib/app-version.ts`.
+
+## 4. Folder structure
+
+| Path | Responsibility |
+| --- | --- |
+| `src/routes/_authenticated/`, `src/routes/auth/` | CRM file routes and authenticated layout. Users currently lives in `team.tsx` |
+| `src/components/app/`, `src/components/ui/`, `src/components/proposals/`, `src/styles.css` | Feature UI, shared primitives, proposal documents, and styles |
+| `src/lib/*.functions.ts`, `src/lib/*.server.ts`, `src/integrations/supabase/` | Server functions, server integrations, client/session boundary. Pure domain helpers and colocated tests also live in `src/lib/` |
+| `src/routes/api/`, `src/start.ts`, `src/server.ts` | Explicit HTTP API, Start middleware, server entry |
+| `db/migrations/`, `db/recovery/`, `supabase/config.toml` | Additive SQL, recovery guidance, Supabase CLI config |
+| `services/proposal-engine/` | FastAPI entry, PDF extraction, equipment selection and catalogs, savings and pricing modules |
+| `scripts/`, `.github/workflows/`, `docs/`, `public/` | Checks, refresh jobs, runbooks, and static assets |
+| `../zerogrid-client-portal/src/`, `../zerogrid-installer-portal/{app,lib,components}/` | Separate portals. Read their own project instructions before edits |
+
+## 5. How to run everything
+
+**CRM.** Use Node 24 and Bun 1.4.4. Copy `.env.example` to an ignored local env file. Run `bun install --frozen-lockfile` and `bun run dev` from the root. Default dev origin is `http://localhost:8080`. Use `bun run test`, `bun run typecheck`, `bun run lint`, `bun run check:security`, and `bun run build`. The build runs `scripts/check-public-assets.mjs` through the postbuild script. Follow [staging browser checks](docs/staging-browser-checks.md) for a disposable workspace and signed-in checks.
+
+**CRM deployment.** `vercel.json` uses the frozen Bun lockfile and declares authenticated refresh crons. `vite.config.ts` selects the Nitro Vercel preset by default. Configure environment per deployment and redeploy after changing build-time frontend variables. Apply required additive SQL to the intended Supabase project before enabling dependent features. Some migration prefixes repeat. Track the full filename and involved objects.
+
+**Python service.** From `services/proposal-engine/`, create a Python 3.12 virtual environment, install `python -m pip install -r requirements.txt`, and run `python -m uvicorn app:app --host 127.0.0.1 --port 8090`. For tests, install `pytest` and `httpx` in the virtual environment and run `python -m pytest test_drafts.py`. Set the engine URL and matching secret on the CRM server, and the secret in the Python process. Deploy the included Dockerfile as a separate service with an HTTPS origin reachable by the CRM. No specific live host was verified.
+
+**Portals.** In the Customer Portal, use `bun install --frozen-lockfile`, `bun run dev` (3012), and `bun run test`, `bun run typecheck`, `bun run build`. In the Installer Portal, use `npm ci`, `npm run dev` (Next’s default port 3000), and `npm test`, `npm run typecheck`, `npm run build`. Deploy separately with server-side access to the same Supabase project. Register the correct portal URLs on the CRM server.
+
+| Scope | Environment variable names |
+| --- | --- |
+| CRM browser | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` or `VITE_SUPABASE_ANON_KEY`, `VITE_MAPBOX_PUBLIC_TOKEN` |
+| CRM server | `APP_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` or `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
+| Proposal and portal integration | `PROPOSAL_ENGINE_URL`, `PROPOSAL_ENGINE_SECRET`, `CUSTOMER_PORTAL_URL`, `INSTALLER_PORTAL_URL` |
+| Optional Manual J/test settings | `MANUAL_J_DRIVE_AUTOMATION_ENABLED`, `MANUAL_J_GOOGLE_DRIVE_ROOT_ID`, `MANUAL_J_GOOGLE_SERVICE_ACCOUNT_JSON`, `MANUAL_J_TEST_ORG_ID`, `MANUAL_J_TEST_LEAD_ID`, `MANUAL_J_TEST_DRIVE_FIXTURE`, `INSTALLATION_TEST_LEAD_ID` |
+| Refresh and Resources | `CRON_SECRET`, `PARCEL_PILOT_TOWN_IDS`, `PARCEL_SNAPSHOT_TOWNS`, `PARCEL_SNAPSHOT_CACHE_DIR`, `CRM_RESOURCES_TOKEN`, `CRM_RESOURCES_WEBSITE_URL`, `CRM_RESOURCES_WORKSPACE_SLUG` |
+| Portal servers | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`. Installer only: optional `INSTALLER_PORTAL_MODE` for explicit demo mode |
+
+## 6. API contract
+
+The CRM UI calls exported Start functions, so use the function and its validator as the contract. Never hardcode generated Start RPC URLs. Common input is `orgId`, plus the relevant entity ID or filters. The table covers main UI entry points. Read the linked file’s validators and return types for field-level changes.
+
+| UI caller | Server contract and data boundary |
+| --- | --- |
+| Workspace, Dashboard | `getSessionSummary`, `getDashboard` in `orgs.functions.ts`. Calendar operations in `dashboard-calendar.functions.ts`. Responses include workspace access or scoped aggregates and work items |
+| Property Explorer | `queryParcels`, `getSavedAssessmentParcel`, `getParcelAssessorRecord`, `listPropertyProspects`, `savePropertyProspect` in `parcels.functions.ts`. Search uses a validated query mode. Save uses `objectId` and `expectedKey`, resolves the server-side feature and returns a prospect |
+| Map, My households, assignments | `getPropertyAssignments`, `getTownMapMatches`, `getTownHouseholdStatuses`, `listAssignedMapProperties`, `listSalesHouseholds` in `household-sales.functions.ts`. `assignSalesHouseholds` takes owner(s) and lead IDs or parcel selections with `objectId`, `key`, and optional `unit`. Admin/stage/scope rules are enforced server-side. `updateHouseholdOutreach` takes lead ID, status, note, and follow-up date when required |
+| Leads, inquiries, CSV | `listLeads`, `getLead`, `qualifyWebsiteLead`, `getLeadConversionPreview`, `updateLead`, `logLeadActivity`, `addLeadNote`, `previewCsvImport`, `importLeads`, `exportLeads` in `leads.functions.ts`. Household conversion sends `household: true`, a workflow, and contact fields when needed. It qualifies the same record. CSV export honors list filters including installation stage |
+| Installation | `getWorkflowSettings`, `updateWorkflowSettings`, `updateLeadInstallationStage`, `getLeadWorkflowDetails` in `workflow.functions.ts`. Stage fields and rules live in `installation-stage-fields.ts` and `workflow.server.ts`. Demo reset and Manual J Drive checks are separately gated |
+| Proposals and engineering drafts | `listProposals`, `getProposal`, `saveProposal`, `getProposalCatalog` in `proposals.functions.ts`. `listEngineProposalDrafts` returns drafts, `engineReady`, and `storageReady`. `runEngineProposal` accepts multipart `orgId`, `leadId`, `file`, `action`, and generation JSON when generating. It returns the inspected report or generated draft and save status |
+| Users, Customers | `listMembers`, `listAssignableMembers`, `inviteMember`, `resendInvite`, `removeMember` in `team.functions.ts`. `listPortalAccounts`, `listCustomerPortalStatuses`, `createPortalAccount`, `getPortalLoginUrl`, `generatePortalPassword`, `revokePortalAccess` in `portal-accounts.functions.ts`. Portal access uses account IDs and customer lead IDs, with grant checks server-side |
+| Tasks, Chat, Support | `listMyTasks`, `createTask`, `setTaskDone`, `updateTask` in `tasks.functions.ts`. `loadChatWorkspace`, `listChatMessages`, `sendChatMessage`, `editChatMessage`, `deleteChatMessage`, `createChatRoom`, `addChatRoomMembers` in `chat.functions.ts`. `readSupport` and `writeSupport` in `support.functions.ts` |
+
+**Explicit HTTP endpoints**
+
+- CRM `POST /api/public/v1/leads` and `OPTIONS`, in `src/routes/api/public/v1/leads.ts`. External website intake uses `x-api-key`, optional `x-idempotency-key` or `idempotency-key`, and JSON validated by `publicLeadSchema`. Success is 201 for creation or 200 for duplicate/replay. The write uses `save_website_inquiry`; request limits and validation errors have distinct HTTP statuses.
+- CRM `GET /api/internal/household-refresh`, `GET /api/internal/parcel-fuel-refresh`, and `GET /api/internal/monthly-household-refresh/:slot` are cron endpoints. They require the `CRON_SECRET` bearer. UI does not call them.
+- Python `POST /draft` in `services/proposal-engine/app.py` accepts the engine bearer and JSON `action`, base64 `pdf`, and `inspected_sha256` plus `intake` for generation. CRM accepts PDFs up to 4 MB and verifies response schema, reviewed PDF hash, and selected option. `inspect` returns a load report. `generate` returns an engineering draft.
+- Customer Portal `POST /api/auth` signs in, `DELETE /api/auth` clears the session, and `GET /api/portal` loads granted projects via a server-read session cookie. Installer Portal uses Next server actions for sign-in/out and checks its session and linked account through `lib/portal-auth.ts`.
+
+## 7. Decisions and reasoning
+
+- **Snapshot-first over hardcoded parcels or immediate PostGIS.** Start with Lowell, preserve the live fallback, and measure before committing to a new geospatial database. Keep parcel identity independent of mutable source ObjectIDs. Assignment resolves saved exact assessments first when available.
+- **Outlined parcel outcomes over dots alone.** Status colors now tint the parcel polygon in both renderers. Keep dots for town zoom and use mixed status for buildings with different unit outcomes. Fuel view keeps its own palette.
+- **Sales follow-up first.** Show the salesperson’s assignments by default in Explorer, prioritize due follow-ups, and keep actions available for records without geometry. `Interested` unlocks household conversion with an email or phone and a selected workflow. No new estimate needed while generation is paused.
+- **Fixed workflow with stage-specific forms.** Settings editing focuses on colors and target durations. Keep the horizontal stepper with a full-stage preview. Manual J, field work, permits, and partner handoffs generally remain manual pending reliable integrations. Use stage-specific fields and validate transitions on the server.
+- **Python stays Python.** Keep PDF processing, engineering catalogs, and optimization in the service. Keep customer pricing pending. The 45% gross-margin target and the Abode ceiling are separate pricing rules in `saving_engine/pricing.py`.
+- **Shared identity with explicit grants.** Portal account status and per-customer project grants are stored in Supabase. Use controlled temporary credentials and a copyable login URL. Current portal code does not use `PORTAL_ACCESS_GRANTS` as its grant source.
+
+## 8. Conventions and things to avoid
+
+- Follow [AGENTS.md](AGENTS.md). Keep CSV parsing pure in `lead-import.ts`, and preserve the same-org case-insensitive email or phone duplicate rule through `lead-dedupe.ts` and database RPCs.
+- Add membership and record checks before privileged reads/writes. Keep service keys, proposal costs, the engine secret, and Google credentials server-side. Use named variables in docs and fixture data for tests.
+- Before dependent UI changes, check schema rollout behavior and RLS. Ship new SQL additively and report what needs applying. Keep numeric migrations with duplicate prefixes distinct by filename.
+- Use stable query keys and scope invalidation to affected data when possible. Keep useful cached records visible during refetch, and label incomplete data distinctly from empty results.
+- Keep outreach outcomes in activity metadata with happened-at time and preserve `created_at` as the recording timestamp. Resolve actor profiles by server-side user lookup.
+- Use shared components, count labels, and semantic colors. Keep CRM theme scoped to `WorkspaceShell`. Maintain touch targets and keyboard behavior. Do not invent chart trends from aggregate counts.
+
+## 9. Current status
+
+| Area | Status in checkout |
+| --- | --- |
+| Property Explorer and sales | Implemented compact toolbar, saved parcel assignment fallback, outreach polygon tint, due-first queue, unit-aware assignment, and direct conversion. Main files: `property-explorer.tsx`, `household-sales.tsx`, `household-sales.functions.ts`, `parcels.server.ts`. Synthetic browser checks passed. Live 619 Gorham St assignment and Mapbox rendering remain unverified |
+| Leads and installation | Implemented shared list/export filters, shared CSV row validation, scoped note refresh, stage-specific workflow handling and won-after-signing behavior. Main files: `leads.functions.ts`, `workflow.functions.ts`, `workflow.server.ts`, `leads/$leadId.tsx`. Real Drive automation is optional and rollout remains unverified |
+| Proposals | Standard builder exists. Saved agreements render and print only after the proposal and settings load for the current workspace. Python engineering drafts were locally exercised. Live draft persistence and ductless verification remain open |
+| Customers and Users | Portal controls and mobile list layouts exist in `customers.tsx`, `team.tsx`, and `portal-accounts.tsx`. Customer Portal can read granted projects. Installer authentication exists, and live installer job assignments are missing |
+| Verification | Latest recorded CRM run before this context update passed 558 tests, TypeScript, and production build. Prior synthetic checks covered 320, 390, and 1440 px. This document does not establish live deployment or database status |
+
+## 10. Next tasks and dependencies
+
+1. **P1 · Verify live map assignment and outreach.** In a disposable workspace, use a real assessor record and admin/sales sessions. Confirm a valid unit assignment, marker and polygon updates, and estimate-free qualification. Requires current parcel snapshot and assignment RPCs, Mapbox configuration, and authenticated browser access.
+2. **P1 · Verify portal access end to end.** Confirm migration `0056_portal_access.sql` in the shared project, correct portal URLs, temporary password activation, and revoke behavior. Installer job display requires a scoped job contract before replacing demo data.
+3. **P2 · Validate engineering drafts in the target runtime.** Set up the Python service and `0053_engine_proposal_drafts.sql`, then test signed-in inspect/generate/save and ductless optimizer behavior. Keep live customer amounts gated on approved pricing inputs.
+4. **P2 · Resume Manual J Drive automation after client setup.** Confirm folder ownership, file naming, shared test folder scope, and matching behavior before enabling real completion.
+
+## 11. Known bugs and gotchas
+
+- A working app shell does not establish that parcel services work. MassGIS may time out while cached parcels render. `resolveHouseholdAssignmentParcels` uses unique stored assessments when available and reports assessment verification failure if fallback fails.
+- Mapbox is optional at runtime. Missing build-time token or map initialization/auth failure can show the OpenFreeMap fallback. Verify which bundle and target environment are actually running.
+- Missing migrations can present unavailable or disabled UI. Key examples: assignment `0026`, parcel assignment fix `0028`, street/team assignment `0030` and admin-owner eligibility `0052`, engineering drafts `0053`, portal access `0056`.
+- The engine checks a 4 MB PDF limit, proposal stage, and PDF hash. Missing engine configuration disables the UI. The integration audit records a Windows native OR-Tools issue for ductless verification.
+
+## 12. Frontend and backend mismatches
+
+| Mismatch | Current evidence |
+| --- | --- |
+| Installer access vs. live jobs | CRM can create and revoke installer accounts. Installer `app/page.tsx` explicitly reports that CRM job assignments are unavailable after successful sign-in |
+| Engineering draft vs. customer proposal | Python returns an internal report/draft. The builder’s normal proposal path remains separate. Draft output does not supply final customer pricing, rebates, financing, or savings |
+| Setup docs vs. project runtime | README lists older acceptable Node versions for scripts. CRM manifest and deployment target Node 24.x. The CRM’s account tables are the current portal grant contract |
+
+## 13. Open questions
+
+- Which deployment and Supabase project should act as staging, and which migrations, versions, and snapshots are already live there?
+- What verified assessment does 619 Gorham St resolve to in the target environment, and which disposable sales account should verify the unit flow?
+- How should Scheduling’s installer selection map to portal account identity and concrete job visibility?
+- What Drive folder and naming rules will the client maintain, and who owns production OAuth/service-account setup?
+- Which approved data and acceptance checks must be present before turning estimates or customer pricing back on?
+
+## Sources read and limits
+
+- **This conversation:** decisions and verification reports for Property Explorer, sales outreach, Leads, workflows, portal accounts, and proposal drafts.
+- **Saved Codex sessions:** accessible under `~/.codex/sessions`. Identified matching work by recorded cwd and opening user messages. Streamed bounded user/assistant excerpts from the parallel CRM UI chat beginning December 3 at 14:41:46 and its December 4 continuation at 12:45:41. Also sampled matching November 24 and 27 and December 2 CRM sessions for rollout, parcel, and portal context. No whole session files were loaded. No JSONL files were found in `~/.codex/archived_sessions`.
+- **Code:** inspected CRM UI, authenticated and API routes, Start/Supabase middleware, domain libraries, relevant SQL migrations, scripts/config, and the Python service. Inspected the sibling Customer Portal’s auth/project reader and the Installer Portal’s sign-in and job placeholder. Read existing runbooks and product context as background.
+- **Outside this review:** live deployment data, authenticated browser sessions, and actual migration state. The original client guide, external Manual S delivery, and attached PDFs were not reread for this document. Use the integrated source and proposal audit for current implementation details.

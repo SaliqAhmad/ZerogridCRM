@@ -1,12 +1,14 @@
 import { ContextualHelp } from "@/components/app/contextual-help";
-import { DashboardCalendar } from "@/components/app/dashboard-calendar";
+import { DashboardCalendar, type DashboardScheduleSearch } from "@/components/app/dashboard-calendar";
 import { SalesPerformance } from "@/components/app/household-sales";
 import { DashboardOverviewMetrics } from "@/components/app/dashboard-overview-metrics";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
+import { AssigneeAvatars } from "@/components/app/assignee-avatars";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState, type ReactNode } from "react";
+import { z } from "zod";
 import {
   getDeadlineBadgeClasses,
   getDeadlineRowClasses,
@@ -36,16 +38,18 @@ import {
 } from "@/lib/orgs.functions";
 import { countLabel } from "@/lib/count-label";
 import { dashboardDay } from "@/lib/dashboard-date";
+import { crmUuid } from "@/lib/validation";
 import { formatActivityTime } from "@/lib/lead-activity";
 import { listMyTasks } from "@/lib/tasks.functions";
 import { useWorkspace, ListSkeleton, CircularLoader } from "@/components/app/workspace";
 import { NewLeadDialog, StatusBadge } from "@/components/app/leads-ui";
-import { TaskRow } from "@/components/app/tasks-ui";
+import { TaskRows } from "@/components/app/tasks-ui";
 import { formatCurrency, formatDate } from "@/lib/active-org";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SectionSelect } from "@/components/ui/section-select";
 import {
   Dialog,
   DialogContent,
@@ -74,10 +78,20 @@ const dashboardDate = new Intl.DateTimeFormat("en-US", {
 });
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
-  validateSearch: (search: Record<string, unknown>): { tab?: DashboardTab } => {
-    const raw = String(search["tab"] || "");
-    const tab = validTabs.includes(raw as DashboardTab) ? (raw as DashboardTab) : undefined;
-    return tab ? { tab } : {};
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): DashboardScheduleSearch & { tab?: DashboardTab } => {
+    const { tab: rawTab, calendarDay, calendarMember, calendarView, calendarWork } = search;
+    const tab = z.enum(validTabs).safeParse(rawTab);
+    const day = z.iso.date().safeParse(calendarDay);
+    const member = crmUuid().safeParse(calendarMember);
+    return {
+      ...(tab.success && { tab: tab.data }),
+      ...(day.success && /^[1-9]/.test(day.data) && { calendarDay: day.data }),
+      ...(member.success && { calendarMember: member.data }),
+      ...(calendarView === "month" && { calendarView }),
+      ...((calendarWork === "task" || calendarWork === "workflow") && { calendarWork }),
+    };
   },
   head: () => ({
     meta: [
@@ -139,13 +153,24 @@ function DashboardPage() {
     navigate({ search: (prev) => ({ ...prev, tab }), replace: true });
   };
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["dashboard", activeOrg.org_id, today, session.userId, activeOrg.custom_role],
     queryFn: () => fetchDashboard({ data: { orgId: activeOrg.org_id, today } }),
     staleTime: 60_000,
   });
 
   const operations = data?.operations;
+  const tasksIncomplete = operations?.tasksIncomplete === true;
+  const taskCoverageNotice = tasksIncomplete ? (
+    <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
+      <p role="alert" className="text-sm text-destructive">
+        Some tasks could not be loaded. Counts and lists may be incomplete.
+      </p>
+      <Button variant="outline" size="sm" disabled={isFetching} onClick={() => void refetch()}>
+        {isFetching ? "Retrying…" : "Retry tasks"}
+      </Button>
+    </div>
+  ) : null;
 
   const dashboardStatus = isError ? (
     <div
@@ -178,25 +203,36 @@ function DashboardPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" className="h-9 bg-card" asChild>
+            <Button variant="outline" size="sm" className="min-h-11 bg-card sm:min-h-9" asChild>
               <Link to="/tasks">
                 <ListChecks className="size-4" aria-hidden="true" />
-                Manage tasks
+                My tasks
               </Link>
             </Button>
             <NewLeadDialog orgId={activeOrg.org_id} />
           </div>
         </header>
-        <div className="mb-4 rounded-xl border bg-card p-1 shadow-xs">
+        <SectionSelect
+          label="Dashboard sections"
+          value={activeTab}
+          onChange={(value) => setActiveTab(value as DashboardTab)}
+          className="mb-4 min-[400px]:hidden"
+        >
+          {dashboardTabs.map(({ value, label }) => (
+            <option key={value} value={value}>{label}</option>
+          ))}
+        </SectionSelect>
+        <div className="mb-4 hidden rounded-xl border bg-card p-1 min-[400px]:block">
           <TabsList
+            mobileRail
             aria-label="Dashboard sections"
-            className="grid h-auto w-full max-w-none grid-cols-6 justify-stretch gap-1 bg-transparent p-0 sm:grid-cols-5 md:h-auto"
+            className="flex h-auto w-full gap-0.5 border-0 bg-transparent p-0 md:grid md:grid-cols-5 md:gap-1"
           >
             {dashboardTabs.map(({ value, label, icon: Icon }) => (
               <TabsTrigger
                 key={value}
                 value={value}
-                className="col-span-2 min-h-11 min-w-0 gap-2 px-1.5 text-xs hover:bg-muted/60 sm:col-span-1 sm:px-3 sm:text-sm data-[state=active]:bg-brand-soft data-[state=active]:shadow-none max-sm:nth-last-[-n+2]:col-span-3"
+                className="min-h-11 min-w-0 flex-1 gap-2 px-2.5 text-xs hover:bg-muted/60 active:bg-muted sm:px-3 sm:text-sm data-[state=active]:bg-brand-soft data-[state=active]:font-semibold data-[state=active]:shadow-none"
               >
                 <Icon className="hidden size-4 shrink-0 lg:block" aria-hidden="true" />
                 {label}
@@ -208,8 +244,20 @@ function DashboardPage() {
           <DashboardCalendar
             key={`${activeOrg.org_id}:${session.userId}:${activeOrg.custom_role}`}
             today={today}
+            selection={search}
+            onSelectionChange={(change) =>
+              void navigate({
+                search: (prev) => ({ ...prev, ...change }),
+                replace: true,
+                resetScroll: false,
+              })
+            }
             attention={
-              <DashboardAttention items={operations?.overdueItems ?? []} status={dashboardStatus} />
+              <DashboardAttention
+                items={operations?.overdueItems ?? []}
+                status={dashboardStatus}
+                taskCoverageNotice={taskCoverageNotice}
+              />
             }
           />
         </TabsContent>
@@ -219,24 +267,28 @@ function DashboardPage() {
             (data && operations && (
               <>
                 {/* TAB 2: DUE TODAY */}
-                <TabsContent value="today" className="mt-4 focus-visible:outline-none">
+                <TabsContent value="today" className="mt-4 space-y-4 focus-visible:outline-none">
+                  <MyTasksCard orgId={activeOrg.org_id} today={today} />
                   <Card className="dashboard-panel overflow-hidden border-border shadow-xs">
                     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border bg-card/60 px-5 py-3.5">
                       <div className="flex items-center gap-2">
                         <p className="text-sm font-semibold text-foreground">
-                          {operations.counts.dueToday}{" "}
-                          {countLabel(operations.counts.dueToday, "action")} scheduled for
-                          completion today
+                          {tasksIncomplete
+                            ? "Available work due today"
+                            : `${operations.counts.dueToday} ${countLabel(operations.counts.dueToday, "action")} scheduled for completion today`}
                         </p>
                       </div>
                     </CardHeader>
+                    {taskCoverageNotice}
                     <CardContent className="p-0">
                       {operations.dueTodayItems.length === 0 ? (
-                        <EmptyState
-                          icon={CheckCircle2}
-                          title="Nothing Due Today"
-                          description="No tasks or installation milestones scheduled for completion today."
-                        />
+                        !tasksIncomplete && (
+                          <EmptyState
+                            icon={CheckCircle2}
+                            title="Nothing Due Today"
+                            description="No tasks or installation milestones scheduled for completion today."
+                          />
+                        )
                       ) : (
                         <ul className="divide-y divide-border">
                           {operations.dueTodayItems.map((item) => (
@@ -254,21 +306,25 @@ function DashboardPage() {
                     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border bg-card/60 px-5 py-3.5">
                       <div className="flex items-center gap-2">
                         <p className="text-sm font-semibold text-foreground">
-                          {operations.counts.upcoming} upcoming{" "}
-                          {countLabel(operations.counts.upcoming, "deadline")} in the next 7–14 days
+                          {tasksIncomplete
+                            ? "Available deadlines in the next 7 days"
+                            : `${operations.counts.upcoming} upcoming ${countLabel(operations.counts.upcoming, "deadline")} in the next 7 days`}
                         </p>
                         <span className="text-xs text-muted-foreground hidden sm:inline">
                           · Chronologically ordered
                         </span>
                       </div>
                     </CardHeader>
+                    {taskCoverageNotice}
                     <CardContent className="p-0">
                       {operations.upcomingItems.length === 0 ? (
-                        <EmptyState
-                          icon={Calendar}
-                          title="No Upcoming Deadlines"
-                          description="You are caught up on all near-term milestone dates."
-                        />
+                        !tasksIncomplete && (
+                          <EmptyState
+                            icon={Calendar}
+                            title="No Upcoming Deadlines"
+                            description="No tasks or installation milestones are due in the next 7 days."
+                          />
+                        )
                       ) : (
                         <ul className="divide-y divide-border">
                           {operations.upcomingItems.map((item) => (
@@ -290,23 +346,17 @@ function DashboardPage() {
 
                   {/* Active Installation Workflows List */}
                   <Card className="dashboard-panel overflow-hidden border-border shadow-xs">
-                    <CardHeader className="flex flex-row items-center justify-between border-b border-border bg-card/60 p-4">
-                      <div>
-                        <CardTitle className="text-base font-bold flex items-center gap-2 text-foreground">
-                          <Wrench className="h-4 w-4 text-primary" />
+                    <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border bg-card/60 p-4">
+                      <div className="min-w-0">
+                        <h2 className="flex items-center gap-2 text-base leading-none font-bold tracking-tight text-foreground">
+                          <Wrench className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
                           Active Installation Pipelines ({operations.counts.activeInstallations})
-                        </CardTitle>
+                        </h2>
                         <p className="mt-0.5 text-xs text-muted-foreground">
                           All leads currently progressing through heat pump electrification
                           workflows.
                         </p>
                       </div>
-                      <Button variant="ghost" size="sm" asChild>
-                        <Link to="/leads">
-                          View All Leads
-                          <ArrowUpRight className="h-4 w-4 ml-1" />
-                        </Link>
-                      </Button>
                     </CardHeader>
                     <CardContent className="p-0">
                       {operations.activeInstallations.length === 0 ? (
@@ -337,9 +387,9 @@ function DashboardPage() {
                     <Card className="dashboard-panel min-w-0">
                       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0 p-5">
                         <div>
-                          <CardTitle className="text-base font-semibold">
+                          <h2 className="text-base leading-none font-semibold tracking-tight">
                             Pipeline distribution
-                          </CardTitle>
+                          </h2>
                           <p className="mt-1 text-xs text-muted-foreground">
                             All leads by current status
                           </p>
@@ -443,7 +493,9 @@ function DashboardPage() {
                     {/* Leads by source */}
                     <Card className="dashboard-panel min-w-0">
                       <CardHeader className="p-5">
-                        <CardTitle className="text-base font-semibold">Leads by source</CardTitle>
+                        <h2 className="text-base leading-none font-semibold tracking-tight">
+                          Leads by source
+                        </h2>
                         <p className="text-xs text-muted-foreground">
                           Where customer acquisition originates
                         </p>
@@ -483,9 +535,9 @@ function DashboardPage() {
                       {/* Top open opportunities */}
                       <Card className="dashboard-panel flex h-96 min-w-0 flex-col overflow-hidden">
                         <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 p-4">
-                          <CardTitle className="text-base font-semibold">
+                          <h2 className="text-base leading-none font-semibold tracking-tight">
                             Top open opportunities
-                          </CardTitle>
+                          </h2>
                           <Button asChild variant="ghost" size="sm">
                             <Link to="/leads" aria-label="View all leads">
                               View all
@@ -542,7 +594,9 @@ function DashboardPage() {
                       {/* Recent Activity */}
                       <Card className="dashboard-panel flex h-96 min-w-0 flex-col overflow-hidden">
                         <CardHeader className="flex flex-row items-center justify-between space-y-0 p-4">
-                          <CardTitle className="text-base font-semibold">Recent activity</CardTitle>
+                          <h2 className="text-base leading-none font-semibold tracking-tight">
+                            Recent activity
+                          </h2>
                           <span className="h-2 w-2 rounded-full bg-stage-won" />
                         </CardHeader>
                         <CardContent
@@ -610,8 +664,6 @@ function DashboardPage() {
                         </CardContent>
                       </Card>
 
-                      {/* My Tasks Card */}
-                      <MyTasksCard orgId={activeOrg.org_id} today={today} />
                     </div>
                   </div>
                 </TabsContent>
@@ -625,13 +677,15 @@ function DashboardPage() {
 function DashboardAttention({
   items,
   status,
+  taskCoverageNotice,
 }: {
   items: DashboardActionItem[];
   status: ReactNode;
+  taskCoverageNotice: ReactNode;
 }) {
   const [filter, setFilter] = useState<"all" | "task" | "workflow">("all");
   const filtered = filter === "all" ? items : items.filter((item) => item.type === filter);
-  const overdueCount = `${items.length} overdue ${countLabel(items.length, "item")}`;
+  const overdueCount = `${items.length} ${taskCoverageNotice ? "known " : ""}overdue ${countLabel(items.length, "item")}`;
   const filters = [
     { value: "all", label: "All", count: items.length },
     { value: "task", label: "Tasks", count: items.filter((item) => item.type === "task").length },
@@ -728,23 +782,24 @@ function DashboardAttention({
           </Dialog>
         )}
       </div>
+      {!status && taskCoverageNotice}
       {status ??
         (items.length ? (
           <ul
             tabIndex={0}
             aria-label="Overdue items"
-            className="min-h-0 max-h-[clamp(12rem,36dvh,23rem)] divide-y divide-border overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring @min-[54rem]:max-h-none"
+            className="min-h-0 divide-y divide-border focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-md:[&>li:nth-child(n+3)]:hidden md:max-h-[clamp(12rem,36dvh,23rem)] md:overflow-y-auto md:overscroll-contain @min-[54rem]:max-h-none"
           >
             {items.map((item) => (
               <ActionItemRow key={item.id} item={item} compact />
             ))}
           </ul>
-        ) : (
+        ) : !taskCoverageNotice ? (
           <p className="flex items-center gap-2 px-4 py-4 text-sm text-muted-foreground">
             <CheckCircle2 className="size-4 shrink-0 text-positive" aria-hidden="true" />
             Nothing overdue.
           </p>
-        ))}
+        ) : null)}
     </section>
   );
 }
@@ -838,13 +893,12 @@ function ActionItemRow({
             <p className="text-sm font-semibold">{item.title}</p>
             <span className={compact ? "sr-only" : "text-xs text-muted-foreground"}>{kind}</span>
           </div>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
             <span className={compact ? undefined : "font-medium text-foreground"}>
               {item.leadName}
             </span>
-            {" · "}
-            {assignees.map(({ name }) => name).join(", ") || "Unassigned"}
-          </p>
+            {assignees.length ? <AssigneeAvatars people={assignees} /> : <span>Unassigned</span>}
+          </div>
           {compact && deadline}
         </div>
       </div>
@@ -902,11 +956,11 @@ function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }
     <Card className="dashboard-panel">
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0 p-4">
         <div>
-          <div className="flex items-center gap-2">
-            <CardTitle className="text-base font-bold flex items-center gap-2">
-              <Layers className="h-4 w-4 text-primary" />
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="flex items-center gap-2 text-base leading-none font-bold tracking-tight">
+              <Layers className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
               Installation Workflow Progression
-            </CardTitle>
+            </h2>
             <Badge
               variant="outline"
               className="text-xs font-semibold border-primary/30 bg-brand-soft text-primary"
@@ -934,7 +988,7 @@ function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }
             onValueChange={(value) => setSelected(value as typeof selected)}
             className="mb-3"
           >
-            <TabsList className="h-auto flex-wrap">
+            <TabsList mobileRail aria-label="Installation workflow" className="h-auto flex-wrap">
               {types.map((type) => (
                 <TabsTrigger key={type} value={type}>
                   {stages.find((s) => s.workflowType === type)?.workflowLabel ??
@@ -979,7 +1033,7 @@ function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }
                       <span className="text-muted-foreground/60">0</span>
                     )}
                   </div>
-                  <p className="mt-1.5 text-xs font-bold leading-tight line-clamp-2">
+                  <p className="mt-1.5 break-words text-xs font-bold leading-tight sm:line-clamp-2">
                     {stage.name}
                   </p>
                 </div>
@@ -1022,19 +1076,19 @@ function EmptyState({
 
 function MyTasksCard({ orgId, today }: { orgId: string; today: string }) {
   const fetchTasks = useServerFn(listMyTasks);
-  const { data } = useQuery({
+  const { data, isPending, isError, isFetching, refetch } = useQuery({
     queryKey: ["tasks", orgId, "mine", today],
     queryFn: () => fetchTasks({ data: { orgId, scope: "mine", today } }),
   });
-  if (!data || data.unavailable) return null;
-  const due = [...data.overdue, ...data.today];
+  const overdue = data?.overdue ?? [];
+  const due = [...overdue, ...(data?.today ?? [])];
   return (
     <Card className="dashboard-panel">
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 p-4">
-        <CardTitle className="flex items-center gap-2 text-base font-semibold">
+        <h2 className="flex items-center gap-2 text-base leading-none font-semibold tracking-tight">
           <ListChecks className="h-4 w-4 text-primary" />
           My assigned tasks
-        </CardTitle>
+        </h2>
         <Button asChild variant="ghost" size="sm">
           <Link to="/tasks" aria-label="View all tasks">
             <ArrowUpRight className="h-4 w-4" />
@@ -1042,17 +1096,43 @@ function MyTasksCard({ orgId, today }: { orgId: string; today: string }) {
         </Button>
       </CardHeader>
       <CardContent className="max-h-60 overflow-y-auto p-4 pt-0">
-        {data.overdue.length ? (
-          <p className="mb-2.5 text-xs font-semibold text-destructive">
-            {data.overdue.length} overdue {countLabel(data.overdue.length, "task")}
+        {isError ? (
+          <div className="space-y-2">
+            <p role="alert" className="text-sm text-destructive">
+              Could not load your assigned tasks.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isFetching}
+              onClick={() => void refetch()}
+            >
+              {isFetching ? "Retrying…" : "Try again"}
+            </Button>
+          </div>
+        ) : isPending ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Loading assigned tasks…
           </p>
-        ) : null}
-        {due.length ? (
-          <ul className="divide-y divide-border">
-            {due.slice(0, 6).map((task) => (
-              <TaskRow key={task.id} task={task} orgId={orgId} overdue={task.due_date < today} />
-            ))}
-          </ul>
+        ) : data?.unavailable ? (
+          <p className="text-sm text-muted-foreground">
+            Assigned tasks are unavailable in this workspace.
+          </p>
+        ) : due.length ? (
+          <>
+            {overdue.length > 0 && (
+              <p className="mb-2.5 text-xs font-semibold text-destructive">
+                {overdue.length} overdue {countLabel(overdue.length, "task")}
+              </p>
+            )}
+            <ul className="divide-y divide-border">
+              <TaskRows
+                tasks={due.slice(0, 6)}
+                orgId={orgId}
+                isOverdue={(task) => task.due_date < today}
+              />
+            </ul>
+          </>
         ) : (
           <p className="text-sm text-muted-foreground">Nothing due today.</p>
         )}

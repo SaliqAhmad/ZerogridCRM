@@ -3,7 +3,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { CalendarIcon, MapPin, MessageSquare, Phone } from "lucide-react";
 import { format } from "date-fns";
-import { toast } from "sonner";
+import { LeadSaveFeedback } from "./lead-save-feedback";
+import { PendingLabel } from "./prelead-feedback";
+import { userErrorMessage } from "@/lib/user-error";
 import { ACTIVITY_OUTCOMES, activityInputSchema, type ActivityInput } from "@/lib/lead-activity";
 import { logLeadActivity } from "@/lib/leads.functions";
 import { Button } from "@/components/ui/button";
@@ -18,6 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
+  DialogTrigger,
 } from "@/components/ui/dialog";
 import {
   Select,
@@ -45,51 +48,50 @@ export function ActivityLogForm({ orgId, leadId }: { orgId: string; leadId: stri
   const save = useServerFn(logLeadActivity);
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: (activity: ActivityInput) => save({ data: { orgId, leadId, activity } }),
-    onSuccess: (result) => {
-      if (!result?.ok) {
-        setError("Could not save activity. Please try again.");
-        return;
-      }
+    mutationFn: async (activity: ActivityInput) => {
+      const result = await save({ data: { orgId, leadId, activity } });
+      if (!result?.ok) throw new Error("Could not save activity");
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["lead", orgId, leadId] });
       setNote("");
       setOutcome("none");
       setWhenMode("now");
       setOpen(false);
       setError("");
-      toast.success("Activity logged");
-      queryClient.invalidateQueries({ queryKey: ["lead", orgId, leadId] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard", orgId] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard", orgId] });
     },
-    onError: () => setError("Could not save activity. Please try again."),
   });
 
   return (
     <>
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => {
-          setError("");
-          setOpen(true);
-        }}
-      >
-        Log activity
-      </Button>
       <Dialog
         open={open}
         onOpenChange={(value) => {
-          if (!mutation.isPending) setOpen(value);
+          if (mutation.isPending) return;
+          if (value) {
+            setError("");
+            mutation.reset();
+          }
+          setOpen(value);
         }}
       >
-        <DialogContent className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto sm:max-w-md">
+        <DialogTrigger asChild>
+          <Button size="sm" variant="outline" className="min-h-11">
+            Log activity
+          </Button>
+        </DialogTrigger>
+        <DialogContent className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto motion-reduce:animate-none sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Log activity</DialogTitle>
             <DialogDescription>Record a call, text, or visit.</DialogDescription>
           </DialogHeader>
           <form
             className="space-y-3"
+            aria-busy={mutation.isPending}
             onSubmit={(event) => {
               event.preventDefault();
+              if (mutation.isPending) return;
               let occurredAt: string | undefined;
               if (whenMode === "past") {
                 if (!date || !/^\d{2}:\d{2}$/.test(time)) {
@@ -224,14 +226,25 @@ export function ActivityLogForm({ orgId, leadId }: { orgId: string; leadId: stri
                 {error}
               </p>
             ) : null}
+            <LeadSaveFeedback
+              error
+              message={
+                mutation.isError
+                  ? userErrorMessage(mutation.error, "Couldn’t save activity. Try again.")
+                  : undefined
+              }
+            />
             <div className="flex justify-end">
-              <Button type="submit" size="sm" disabled={mutation.isPending}>
-                {mutation.isPending ? "Saving…" : "Save activity"}
+              <Button type="submit" size="sm" className="min-h-11" disabled={mutation.isPending}>
+                <PendingLabel pending={mutation.isPending} label="Saving…">
+                  {mutation.isError ? "Try again" : "Save activity"}
+                </PendingLabel>
               </Button>
             </div>
           </form>
         </DialogContent>
       </Dialog>
+      <LeadSaveFeedback message={mutation.isSuccess ? "Activity logged" : undefined} />
     </>
   );
 }

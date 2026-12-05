@@ -24,7 +24,6 @@ import {
 import type { ParcelFeature } from "@/lib/parcels";
 import type { Settings } from "@/lib/proposals/types";
 import { usd } from "@/lib/proposals/pricing";
-import { downloadEvaluationPdf } from "@/lib/evaluation-pdf";
 import {
   loadEstimateHistory,
   requireSavedEstimateVersion,
@@ -604,6 +603,7 @@ export function AutomaticResult({
     setPrinting(true);
     setPrintError("");
     try {
+      const { downloadEvaluationPdf } = await import("@/lib/evaluation-pdf");
       await downloadEvaluationPdf(version, payload, company, selectedOption);
       setReview(false);
     } catch {

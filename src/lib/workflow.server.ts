@@ -1,6 +1,16 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { LeadStatus } from "./schemas";
-import { workflowCompletionStages } from "./workflow";
+import {
+  isManualJTestLead,
+  isManualJDriveEnabled,
+  type ManualJReport,
+} from "./manual-j-drive.server";
+import {
+  fieldsForInstallationStage,
+  validateInstallationStageFields,
+} from "./installation-stage-fields";
+import type { Quote } from "./proposals/types";
+import { isInstallationTestLead } from "./installation-test.server";
 import {
   partnerStageLabels,
   installationAssignmentSchema,
@@ -10,11 +20,19 @@ import {
 } from "./lead-installation";
 import {
   DEFAULT_WORKFLOW_CONFIG,
+  ASSESSMENT_STAGE_ID,
+  MANUAL_J_STAGE_ID,
+  MANUAL_J_WAIT_MESSAGE,
+  SKIPPED_INSTALLATION_STAGE,
+  nextInstallationStage,
   isPastContractSigning,
   resolveWorkflowConfig,
   stagesForWorkflow,
   workflowTransitionError,
-  workflowOptions,
+  workflowCompletionStages,
+  configuredWorkflow,
+  type WorkflowStagePreference,
+  type InstallationStageDefinition,
   type WorkflowType,
   type OrgWorkflowConfig,
   type StageHistoryItem,
@@ -28,7 +46,17 @@ export type LeadWorkflowRecord = {
   stage_updated_at: string;
   stage_due_date: string | null;
   stage_history: StageHistoryItem[];
-  stage_evidence?: Record<string, { reference: string; recordedAt: string }>;
+  stage_evidence?: Record<
+    string,
+    {
+      reference: string;
+      recordedAt: string;
+      assessmentDate?: string;
+      manualJReport?: ManualJReport;
+      details?: Record<string, string>;
+      proposalId?: string;
+    }
+  >;
   completed_at?: string;
 };
 
@@ -114,7 +142,11 @@ export async function getOrgWorkflowConfig(
 export async function saveOrgWorkflowConfig(
   admin: SupabaseClient,
   orgId: string,
-  config: Partial<OrgWorkflowConfig>,
+  config: {
+    leadStatuses?: OrgWorkflowConfig["leadStatuses"] | undefined;
+    deadlines?: OrgWorkflowConfig["deadlines"] | undefined;
+    stagePreferences?: WorkflowStagePreference[] | undefined;
+  },
 ): Promise<OrgWorkflowConfig> {
   const { data: org, error } = await admin
     .from("organizations")
@@ -130,66 +162,67 @@ export async function saveOrgWorkflowConfig(
   );
 
   const nextConfig: OrgWorkflowConfig = {
-    stages: config.stages ?? currentConfig.stages,
+    ...currentConfig,
     leadStatuses: config.leadStatuses ?? currentConfig.leadStatuses,
     deadlines: config.deadlines ?? currentConfig.deadlines,
-    tracks: { ...currentConfig.tracks, ...config.tracks },
-    workflowNames: { ...currentConfig.workflowNames, ...config.workflowNames },
   };
-  if (workflowOptions(nextConfig).length > 22)
-    throw new Error("A workspace supports up to 20 custom workflows.");
-  for (const option of workflowOptions(nextConfig)) {
-    const stages = stagesForWorkflow(nextConfig, option.id);
-    if (stages.filter((s) => s.proposalStage).length !== 1)
-      throw new Error("Each workflow must have exactly one proposal creation stage.");
-    if (option.id === "turnkey" && !stages.some((s) => s.id === "manual_j" && s.required))
-      throw new Error("Turnkey must retain its required Manual J stage.");
-    if (option.id.startsWith("custom_") && !nextConfig.workflowNames?.[option.id]?.trim())
-      throw new Error("Name each custom workflow before saving.");
-  }
-  const workflows = (currentTheme["lead_workflows"] ?? {}) as Record<string, LeadWorkflowRecord>;
-  for (const current of Object.values(workflows)) {
-    const stages = stagesForWorkflow(nextConfig, current.workflow_type);
-    const previous = stagesForWorkflow(currentConfig, current.workflow_type);
-    if (
-      previous.some((stage) => stage.id === current.installation_stage) &&
-      !stages.some((stage) => stage.id === current.installation_stage)
-    ) {
-      throw new Error(
-        "A lead is currently in a stage you removed. Move those leads before deleting that stage.",
-      );
-    }
+  const updatedTracks = new Map<WorkflowType, InstallationStageDefinition[]>();
+  for (const { workflowId, stageId, color, defaultDurationDays } of config.stagePreferences ?? []) {
+    if (!configuredWorkflow(currentConfig, workflowId))
+      throw new Error("Choose an existing installation workflow.");
+
+    const stages =
+      updatedTracks.get(workflowId) ??
+      currentConfig.tracks?.[workflowId] ??
+      stagesForWorkflow(currentConfig, workflowId);
+    const index = stages.findIndex((stage) => stage.id === stageId);
+    const stage = stages[index];
+    if (!stage) throw new Error("This installation stage no longer exists.");
+    const fixedDuration = index === stages.length - 1;
+    if (fixedDuration && defaultDurationDays !== undefined)
+      throw new Error("This stage does not use a target duration.");
+
+    const next = stages.slice();
+    next[index] = {
+      ...stage,
+      ...(color !== undefined ? { color } : {}),
+      ...(defaultDurationDays !== undefined ? { defaultDurationDays } : {}),
+    };
+    updatedTracks.set(workflowId, next);
   }
 
-  await saveWorkflowSection(
-    admin,
-    orgId,
-    ["workflow_config"],
-    currentTheme["workflow_config"],
-    nextConfig,
-    {
-      lead_workflows: currentTheme["lead_workflows"] ?? null,
-    },
-  );
+  if (updatedTracks.size)
+    nextConfig.tracks = { ...nextConfig.tracks, ...Object.fromEntries(updatedTracks) };
+
+  await saveWorkflowSection(admin, orgId, ["workflow_config"], currentTheme["workflow_config"], {
+    ...(currentTheme["workflow_config"] as Partial<OrgWorkflowConfig> | undefined),
+    ...nextConfig,
+  });
 
   return nextConfig;
 }
 
 /**
- * Returns a map of leadId -> LeadWorkflowRecord for all leads in the organization.
+ * Loads workflow configuration and lead workflow state from the same organization theme.
  */
-export async function getOrgLeadWorkflows(
+export async function getOrgWorkflowSnapshot(
   supabase: SupabaseClient,
   orgId: string,
-): Promise<Record<string, LeadWorkflowRecord>> {
-  const { data: org } = await supabase
+) {
+  const { data: org, error } = await supabase
     .from("organizations")
     .select("theme")
     .eq("id", orgId)
     .maybeSingle();
 
   const theme = (org?.["theme"] as Record<string, unknown> | null) ?? {};
-  return (theme["lead_workflows"] as Record<string, LeadWorkflowRecord> | undefined) ?? {};
+  return {
+    workflowConfig:
+      error || !org
+        ? DEFAULT_WORKFLOW_CONFIG
+        : resolveWorkflowConfig(theme["workflow_config"] as OrgWorkflowConfig | undefined),
+    leadWorkflows: (theme["lead_workflows"] as Record<string, LeadWorkflowRecord> | undefined) ?? {},
+  };
 }
 
 /**
@@ -199,16 +232,143 @@ export async function getLeadWorkflow(
   supabase: SupabaseClient,
   orgId: string,
   leadId: string,
-): Promise<LeadWorkflowRecord> {
-  const workflows = await getOrgLeadWorkflows(supabase, orgId);
-  return (
-    workflows[leadId] ?? {
+  options: { withProposalCompletion?: boolean; withInstallers?: boolean } = {},
+): Promise<LeadWorkflowRecord & { installerOptions?: string[] }> {
+  const { data: org } = await supabase
+    .from("organizations")
+    .select("theme")
+    .eq("id", orgId)
+    .maybeSingle();
+  const theme = (org?.theme ?? {}) as Record<string, unknown>;
+  const workflows = (theme["lead_workflows"] ?? {}) as Record<string, LeadWorkflowRecord>;
+  const workflow: LeadWorkflowRecord & { installerOptions?: string[] } = {
+    ...(workflows[leadId] ?? {
       installation_stage: "not_started",
       stage_updated_at: new Date().toISOString(),
       stage_due_date: null,
       stage_history: [],
-    }
+    }),
+  };
+  if (options.withInstallers) {
+    workflow.installerOptions = [
+      ...new Set(
+        Object.values(workflows)
+          .map((item) => item?.installer?.name?.trim())
+          .filter((name): name is string => !!name),
+      ),
+    ].sort((a, b) => a.localeCompare(b));
+  }
+  if (!options.withProposalCompletion || !workflow.workflow_type) return workflow;
+  const stages = stagesForWorkflow(
+    resolveWorkflowConfig(theme["workflow_config"] as OrgWorkflowConfig | undefined),
+    workflow.workflow_type,
   );
+  const stage = stages.find((item) => item.id === workflow.installation_stage);
+  const proposal = stage?.proposalStage ? savedProposalForLead(theme, leadId, workflow) : undefined;
+  if (!stage || !proposal) return workflow;
+  const entry = workflow.stage_history.at(-1);
+  return {
+    ...workflow,
+    stage_evidence: {
+      ...workflow.stage_evidence,
+      [stage.id]: proposal,
+    },
+    stage_history: [
+      ...(entry?.stageId === stage.id
+        ? workflow.stage_history.slice(0, -1)
+        : workflow.stage_history),
+      {
+        stageId: stage.id,
+        stageName: stage.name,
+        enteredAt: workflow.stage_updated_at,
+        ...(entry?.stageId === stage.id ? entry : {}),
+        completedAt:
+          (entry?.stageId === stage.id ? entry.completedAt : undefined) ?? proposal.recordedAt,
+      },
+    ],
+  };
+}
+
+function savedProposalForLead(
+  theme: Record<string, unknown>,
+  leadId: string,
+  workflow: LeadWorkflowRecord,
+) {
+  const resetAt = workflow.stage_history.filter((entry) => entry.resetForTesting).at(-1)?.enteredAt;
+  const proposal = Object.values((theme["proposals"] ?? {}) as Record<string, Quote>).find(
+    (item) =>
+      item?.leadId === leadId &&
+      item.id &&
+      (!resetAt || (!!item.createdAt && Date.parse(item.createdAt) >= Date.parse(resetAt))),
+  );
+  if (!proposal?.id) return undefined;
+  return {
+    reference: proposal.number || proposal.id,
+    recordedAt: proposal.createdAt ?? workflow.stage_updated_at,
+    proposalId: proposal.id,
+  };
+}
+
+export async function resetDemoLeadStage(
+  admin: SupabaseClient,
+  orgId: string,
+  leadId: string,
+  stageId: string,
+  expectedUpdatedAt: string,
+) {
+  if (!isInstallationTestLead(leadId) && !isManualJTestLead(orgId, leadId))
+    throw new Error("Stage resets are available only on the configured demo lead.");
+
+  const { data: org, error } = await admin
+    .from("organizations")
+    .select("theme")
+    .eq("id", orgId)
+    .single();
+  if (error || !org) throw new Error("Organization not found");
+
+  const theme = (org.theme ?? {}) as Record<string, unknown>;
+  const current = (theme["lead_workflows"] as Record<string, LeadWorkflowRecord> | undefined)?.[
+    leadId
+  ];
+  if (!current?.workflow_type || current.stage_updated_at !== expectedUpdatedAt)
+    throw new Error("The workflow changed. Refresh before resetting.");
+  const stages = partnerStageLabels(
+    stagesForWorkflow(
+      resolveWorkflowConfig(theme["workflow_config"] as OrgWorkflowConfig | undefined),
+      current.workflow_type,
+    ),
+    current,
+  );
+  const index = stages.findIndex((stage) => stage.id === stageId);
+  const selected = stages[index];
+  if (!selected || stageId === "not_started")
+    throw new Error("Choose an installation stage in this lead’s workflow.");
+
+  const resetStages = new Set(stages.slice(index).map((stage) => stage.id));
+  const now = new Date().toISOString();
+  const updated: LeadWorkflowRecord = {
+    ...current,
+    installation_stage: stageId,
+    stage_updated_at: now,
+    stage_due_date: null,
+    stage_history: [
+      ...current.stage_history.filter((entry) => !resetStages.has(entry.stageId)),
+      {
+        stageId,
+        stageName: selected.name,
+        enteredAt: now,
+        notes: "Reset for testing",
+        resetForTesting: true,
+      },
+    ],
+    stage_evidence: Object.fromEntries(
+      Object.entries(current.stage_evidence ?? {}).filter(([id]) => !resetStages.has(id)),
+    ),
+  };
+  delete updated.completed_at;
+  await saveWorkflowSection(admin, orgId, ["lead_workflows", leadId], current, updated, {
+    workflow_config: theme["workflow_config"] ?? null,
+  });
 }
 
 /**
@@ -226,8 +386,18 @@ export async function updateLeadWorkflow(params: {
   leadStatus?: LeadStatus;
   evidence?: Record<string, string>;
   complete?: boolean;
+  assessmentDate?: string;
+  stageCompletion?: {
+    stageId: string;
+    stageUpdatedAt: string;
+    fields: Record<string, string>;
+    skip?: boolean | undefined;
+  };
+  manualJ?: { stageUpdatedAt: string } & (
+    { report: ManualJReport; reference?: never } | { reference: string; report?: never }
+  );
 }): Promise<LeadWorkflowRecord> {
-  const { admin, orgId, leadId, stageId, stageName, stageDueDate, notes } = params;
+  const { admin, orgId, leadId, stageName, stageDueDate, notes, manualJ } = params;
 
   const { data: org, error } = await admin
     .from("organizations")
@@ -253,7 +423,18 @@ export async function updateLeadWorkflow(params: {
     ),
     current,
   );
-  const definition = stages.find((stage) => stage.id === stageId);
+  const currentIndex = stages.findIndex((stage) => stage.id === current.installation_stage);
+  const currentDefinition = stages[currentIndex];
+  const stageCompletion = params.stageCompletion;
+  const nextStage = nextInstallationStage(stages, current.installation_stage);
+  const stageId =
+    manualJ || stageCompletion ? (nextStage?.id ?? current.installation_stage) : params.stageId;
+  const completesInstallation = Boolean(
+    params.complete || (stageCompletion && !nextStage && currentDefinition?.isTerminal),
+  );
+  const targetIndex = stages.findIndex((stage) => stage.id === stageId);
+  const definition = stages[targetIndex];
+  const changesStage = stageId !== undefined && stageId !== current.installation_stage;
   if (params.canManageRestricted !== undefined && !current.workflow_type)
     throw new Error("Assign a workflow to this lead before updating its stages.");
   if (stageId && params.canManageRestricted !== undefined) {
@@ -268,19 +449,119 @@ export async function updateLeadWorkflow(params: {
 
   const now = new Date().toISOString();
   const evidence = { ...current.stage_evidence };
+  const assessmentDate = params.assessmentDate;
+  if (
+    manualJ &&
+    (current.installation_stage !== MANUAL_J_STAGE_ID ||
+      manualJ.stageUpdatedAt !== current.stage_updated_at ||
+      current.completed_at ||
+      targetIndex <= currentIndex ||
+      !definition)
+  ) {
+    throw new Error("The Manual J stage changed. Refresh and try again.");
+  }
+  if (
+    current.installation_stage === MANUAL_J_STAGE_ID &&
+    params.canManageRestricted !== undefined &&
+    (targetIndex >= currentIndex || manualJ)
+  ) {
+    const demo = isManualJDriveEnabled() && isManualJTestLead(orgId, leadId);
+    if (demo && !manualJ?.report) throw new Error(MANUAL_J_WAIT_MESSAGE);
+    if (!manualJ) throw new Error("Record the Manual J report to complete this stage.");
+  }
+  if (manualJ) {
+    evidence[MANUAL_J_STAGE_ID] = {
+      reference: manualJ.report ? manualJ.report.fileName : manualJ.reference,
+      recordedAt: now,
+      ...(manualJ.report ? { manualJReport: manualJ.report } : {}),
+    };
+  }
+  let installer = current.installer;
+  const proposal = currentDefinition?.proposalStage
+    ? savedProposalForLead(theme, leadId, current)
+    : undefined;
+  const skipCurrent = Boolean(stageCompletion?.skip);
+  if (stageCompletion) {
+    if (
+      !currentDefinition ||
+      stageCompletion.stageId !== current.installation_stage ||
+      stageCompletion.stageUpdatedAt !== current.stage_updated_at ||
+      current.completed_at ||
+      (!nextStage && !currentDefinition.isTerminal)
+    )
+      throw new Error("The stage changed. Refresh before continuing.");
+    const id = currentDefinition.id;
+    if (skipCurrent) {
+      if (!(
+        id === SKIPPED_INSTALLATION_STAGE ||
+        (currentDefinition.proposalStage && params.canManageRestricted)
+      ))
+        throw new Error("Only admins can skip proposal creation.");
+    } else if (currentDefinition.proposalStage) {
+      if (!proposal) throw new Error("Save a proposal for this lead before continuing.");
+      evidence[id] = proposal;
+    } else {
+      const fields = fieldsForInstallationStage(currentDefinition);
+      if (!fields) throw new Error("This stage does not accept these completion details.");
+      const details = validateInstallationStageFields(fields, stageCompletion.fields);
+      evidence[id] = {
+        reference: fields
+          .flatMap((field) => (details[field.id] ? [`${field.label}: ${details[field.id]}`] : []))
+          .join("\n"),
+        recordedAt: now,
+        details,
+      };
+      if (id === "scheduling") {
+        installer = {
+          company: "",
+          email: "",
+          phone: "",
+          license: "",
+          scope: "",
+          ...(current.installer?.name === details["installer"] ? current.installer : {}),
+          name: details["installer"]!,
+        };
+      }
+    }
+  } else if (
+    params.canManageRestricted !== undefined &&
+    stageId &&
+    (targetIndex > currentIndex || params.complete) &&
+    (currentDefinition?.proposalStage ||
+      fieldsForInstallationStage(currentDefinition) ||
+      current.installation_stage === SKIPPED_INSTALLATION_STAGE)
+  ) {
+    throw new Error("Open the current step to complete it before advancing.");
+  }
   if (params.canManageRestricted !== undefined && stageId) {
-    if (params.complete && (!definition?.isTerminal || stageId !== current.installation_stage))
+    if (
+      completesInstallation &&
+      (!definition?.isTerminal || stageId !== current.installation_stage)
+    )
       throw new Error("Reach the final stage before completing the workflow.");
-    const currentIndex = stages.findIndex((stage) => stage.id === current.installation_stage);
-    const targetIndex = stages.findIndex((stage) => stage.id === stageId);
-    if (targetIndex > currentIndex + 1 && !notes?.trim())
+    if (
+      assessmentDate &&
+      (stageId !== ASSESSMENT_STAGE_ID || targetIndex < currentIndex || current.completed_at)
+    )
+      throw new Error("The lead is no longer at Assessment. Refresh and try again.");
+    if (stageId === ASSESSMENT_STAGE_ID) {
+      if (!assessmentDate) throw new Error("Enter the assessment date.");
+      evidence[stageId] = { reference: assessmentDate, assessmentDate, recordedAt: now };
+    }
+    if (targetIndex > currentIndex + 1 && nextStage?.id !== stageId && !notes?.trim())
       throw new Error("Record why you are skipping stages.");
     for (const stage of workflowCompletionStages(
       stages,
       current.installation_stage,
       stageId,
-      Boolean(params.complete),
+      completesInstallation,
     )) {
+      if (stage.id === MANUAL_J_STAGE_ID && manualJ) continue;
+      if (stageCompletion && stage.id === current.installation_stage) continue;
+      if (stage.id === ASSESSMENT_STAGE_ID) {
+        if (!evidence[stage.id]) throw new Error("Save the assessment date before advancing.");
+        continue;
+      }
       if (params.evidence?.[stage.id])
         evidence[stage.id] = { reference: params.evidence[stage.id]!, recordedAt: now };
       if (!evidence[stage.id]) throw new Error(`Record completion details for ${stage.name}.`);
@@ -289,18 +570,54 @@ export async function updateLeadWorkflow(params: {
     }
   }
   const nextHistory = [...current.stage_history];
+  const completedHistoryEntry = (id: string, name: string): StageHistoryItem => ({
+    stageId: id,
+    stageName: name,
+    enteredAt: current.stage_updated_at,
+    completedAt: now,
+  });
 
-  if (stageId && stageId !== current.installation_stage) {
+  if (stageId && changesStage) {
     // Complete previous stage if applicable
     if (nextHistory.length > 0) {
       const lastIndex = nextHistory.length - 1;
       const last = nextHistory[lastIndex];
-      if (last && !last.completedAt) {
+      if (
+        !skipCurrent &&
+        last &&
+        !last.completedAt &&
+        (!(manualJ || stageCompletion) || last.stageId === current.installation_stage)
+      ) {
         nextHistory[lastIndex] = {
           ...last,
           completedAt: now,
         };
       }
+    }
+    if (
+      stageCompletion &&
+      !skipCurrent &&
+      nextHistory.at(-1)?.stageId !== current.installation_stage
+    ) {
+      nextHistory.push(completedHistoryEntry(current.installation_stage, currentDefinition!.name));
+    }
+    if (manualJ && nextHistory.at(-1)?.stageId !== MANUAL_J_STAGE_ID) {
+      nextHistory.push(
+        completedHistoryEntry(MANUAL_J_STAGE_ID, currentDefinition?.name ?? "Manual J"),
+      );
+    }
+    if (manualJ?.report) {
+      const index = nextHistory.length - 1;
+      const entry = nextHistory[index]!;
+      nextHistory[index] = {
+        ...entry,
+        notes: [
+          entry.notes,
+          `Report matched in ${manualJ.report.source === "google_drive" ? "Google Drive" : "test Drive"}: ${manualJ.report.fileName}`,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      };
     }
 
     // Add new stage to history
@@ -314,32 +631,48 @@ export async function updateLeadWorkflow(params: {
       ...(notes ? { notes } : {}),
     });
   }
-  if (params.complete) {
+  if (completesInstallation) {
     const index = nextHistory.length - 1;
     const entry = nextHistory[index];
     if (entry?.stageId === current.installation_stage && !entry.completedAt)
       nextHistory[index] = { ...entry, completedAt: now };
+    else if (stageCompletion && entry?.stageId !== current.installation_stage)
+      nextHistory.push(completedHistoryEntry(current.installation_stage, currentDefinition!.name));
+  }
+  if (assessmentDate && params.canManageRestricted !== undefined && definition) {
+    const last = nextHistory.at(-1);
+    if (last?.stageId === ASSESSMENT_STAGE_ID) {
+      nextHistory[nextHistory.length - 1] = {
+        ...last,
+        completedAt: last.completedAt ?? now,
+        ...(notes ? { notes } : {}),
+      };
+    } else {
+      nextHistory.push({
+        ...completedHistoryEntry(ASSESSMENT_STAGE_ID, definition.name),
+        ...(notes ? { notes } : {}),
+      });
+    }
   }
 
   const updatedRecord: LeadWorkflowRecord = {
     ...current,
+    ...(installer !== undefined ? { installer } : {}),
     installation_stage: stageId ?? current.installation_stage,
-    stage_updated_at:
-      stageId && stageId !== current.installation_stage ? now : current.stage_updated_at,
+    stage_updated_at: stageId && changesStage ? now : current.stage_updated_at,
     stage_due_date: stageDueDate !== undefined ? stageDueDate : current.stage_due_date,
     stage_history: nextHistory,
     ...(Object.keys(evidence).length ? { stage_evidence: evidence } : {}),
-    ...(params.complete && !current.completed_at ? { completed_at: now } : {}),
+    ...(completesInstallation && !current.completed_at ? { completed_at: now } : {}),
   };
 
   const markWon =
     params.leadStatus !== "won" &&
     params.leadStatus !== "lost" &&
-    stageId !== undefined &&
-    stageId !== current.installation_stage &&
+    changesStage &&
     isPastContractSigning(stages, stageId);
 
-  if (params.complete || markWon) {
+  if (completesInstallation || markWon) {
     // The existing RPC saves the workflow and Won status together. Completion is
     // recorded in the workflow only when the final stage is explicitly completed.
     const { error } = await admin.rpc("complete_workspace_installation", {

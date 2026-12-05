@@ -11,6 +11,9 @@ export default defineConfig({
     server: { entry: "server" },
   },
   vite: {
+    ssr: {
+      external: ["google-auth-library"],
+    },
     // Keep the application optimizer separate from standalone component previews.
     cacheDir: "node_modules/.vite/zerogrid-crm",
     // Pre-bundle UI primitives up front so the first page that uses one doesn't
@@ -27,6 +30,7 @@ export default defineConfig({
         "@radix-ui/react-tabs",
         "@radix-ui/react-select",
         "@radix-ui/react-dialog",
+        "@radix-ui/react-context-menu",
         "@radix-ui/react-dropdown-menu",
         "@radix-ui/react-popover",
         "@radix-ui/react-tooltip",

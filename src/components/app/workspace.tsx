@@ -62,6 +62,18 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const changingPage = useRouterState({
+    select: (s) => s.isLoading && s.resolvedLocation?.pathname !== s.location.pathname,
+  });
+  const [showPageLoading, setShowPageLoading] = useState(false);
+  useEffect(() => {
+    if (!changingPage) return;
+    const timer = window.setTimeout(() => setShowPageLoading(true), 160);
+    return () => {
+      window.clearTimeout(timer);
+      setShowPageLoading(false);
+    };
+  }, [changingPage]);
 
   const {
     data: session,
@@ -352,7 +364,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           >
             Skip to page content
           </a>
-          <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-2 sm:px-4 md:px-8">
+          <header className="relative flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-2 sm:px-4 md:px-8">
             <div className="flex min-w-0 items-center gap-2 sm:gap-3">
               <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
                 <SheetTrigger asChild>
@@ -367,7 +379,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                 </SheetTrigger>
                 <SheetContent
                   side="left"
-                  className="workspace-light w-[min(20rem,90vw)] border-0 p-0 [&>button]:text-sidebar-foreground"
+                  className="workspace-light w-[min(20rem,90vw)] border-0 p-0 data-[state=closed]:duration-150 data-[state=open]:duration-200 [&>button]:text-sidebar-foreground"
                   style={getThemeInlineStyles(effectiveTheme)}
                 >
                   <SheetTitle className="sr-only">Workspace navigation</SheetTitle>
@@ -414,10 +426,16 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                 panelHost={supportPanelHost}
               />
             </div>
+            {showPageLoading && (
+              <span role="status" className="absolute bottom-0 left-0 h-0.5 w-full bg-primary/55">
+                <span className="sr-only">Loading page…</span>
+              </span>
+            )}
           </header>
           <div className="relative flex min-h-0 flex-1">
             <main
               id="workspace-content"
+              data-scroll-restoration-id="workspace-content"
               tabIndex={-1}
               className="workspace-content min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto focus:outline-none"
             >

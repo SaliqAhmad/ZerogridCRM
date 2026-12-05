@@ -1,4 +1,15 @@
 import { leadListInputSchema as listInput } from "./lead-list-input";
+import { canMoveHouseholdToLeads } from "./household-sales";
+import { preLeadEstimateGenerationEnabled } from "./prelead-estimates";
+import { findDuplicateLead } from "./lead-dedupe";
+import {
+  csvImportSource,
+  leadImportIssue,
+  normalizeEmail,
+  normalizePhone,
+  parseLeadImportRow,
+  readLeadImportCsv,
+} from "./lead-import";
 import { crmUuid } from "@/lib/validation";
 import { crmReadClient, requireConversionContact, requireLeadRecord } from "./record-access.server";
 import { fetchParcels, requireParcelAccess } from "./parcels.server";
@@ -11,6 +22,7 @@ import { conversionOwner, requireActiveLeadOwner } from "./lead-ownership.server
 import { partnerStageLabels } from "./lead-installation";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { createServerFn } from "@tanstack/react-start";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { requireOrgMembership } from "@/lib/org.server";
@@ -28,6 +40,7 @@ import {
   manualLeadInputSchema,
   leadNoteSchema,
   leadUpdateSchema,
+  leadContactFields,
   type LeadStatus,
   type ServiceType,
 } from "@/lib/schemas";
@@ -46,11 +59,17 @@ import {
 } from "@/lib/workflow";
 import {
   getOrgWorkflowConfig,
-  getOrgLeadWorkflows,
+  getOrgWorkflowSnapshot,
   getLeadWorkflow,
   updateLeadWorkflow,
   type LeadWorkflowRecord,
 } from "@/lib/workflow.server";
+import {
+  isManualJDriveEnabled,
+  isManualJTestLead,
+  manualJDriveSource,
+} from "@/lib/manual-j-drive.server";
+import { isInstallationTestLead } from "@/lib/installation-test.server";
 
 export type Lead = {
   id: string;
@@ -79,6 +98,59 @@ export type Lead = {
 const LEAD_COLUMNS =
   "id, org_id, name, email, phone, address, service_type, status, source, estimated_value, notes, lost_reason, assigned_to, created_at";
 
+const filterInput = listInput.omit({ page: true });
+
+function buildLeadQuery(
+  supabase: SupabaseClient,
+  data: z.output<typeof filterInput>,
+  legacy: boolean,
+  columns = LEAD_COLUMNS,
+  count?: "exact",
+) {
+  let query = supabase
+    .from("leads")
+    .select(columns, count ? { count } : undefined)
+    .eq("org_id", data.orgId)
+    .is("deleted_at", null);
+  if (data.mode !== "all")
+    query = query.or(leadPlacementFilter(data.mode, data.inboxTab, legacy));
+  if (data.wonOnly) query = query.eq("status", "won");
+  else if (data.status) query = query.eq("status", data.status);
+  if (data.serviceType) query = query.eq("service_type", data.serviceType);
+  if (data.owner === "unassigned") query = query.is("assigned_to", null);
+  else if (data.owner) query = query.eq("assigned_to", data.owner);
+  if (data.search) {
+    const term = `%${data.search}%`;
+    query = query.or(`name.ilike.${term},email.ilike.${term},phone.ilike.${term}`);
+  }
+  return query;
+}
+
+function filterLeadStage(
+  query: ReturnType<typeof buildLeadQuery>,
+  stageFilter: string,
+  leadWorkflows: Record<string, LeadWorkflowRecord>,
+) {
+  const workflows = Object.entries(leadWorkflows);
+  if (stageFilter === "unassigned" || stageFilter === "not_started") {
+    const excludedIds = workflows
+      .filter(
+        ([, workflow]) =>
+          workflow?.workflow_type ||
+          (stageFilter === "not_started" && workflow?.installation_stage !== "not_started"),
+      )
+      .map(([id]) => id);
+    return excludedIds.length ? query.not("id", "in", `(${excludedIds.join(",")})`) : query;
+  }
+  const matchingIds = workflows
+    .filter(([, workflow]) => {
+      const stage = workflow.installation_stage ?? "not_started";
+      return (workflow.workflow_type ? `${workflow.workflow_type}:${stage}` : stage) === stageFilter;
+    })
+    .map(([id]) => id);
+  return matchingIds.length ? query.in("id", matchingIds) : null;
+}
+
 export const listLeads = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) => listInput.parse(input))
@@ -97,30 +169,13 @@ export const listLeads = createServerFn({ method: "GET" })
 
       const from = (data.page - 1) * LEADS_PAGE_SIZE;
       const buildQuery = (legacy: boolean, columns: string = LEAD_COLUMNS) => {
-        let query = supabase
-          .from("leads")
-          .select(columns, { count: "exact" })
-          .eq("org_id", data.orgId)
-          .is("deleted_at", null);
-        if (data.record) query = query.eq("id", data.record);
-        if (data.mode !== "all")
-          query = query.or(leadPlacementFilter(data.mode, data.inboxTab, legacy));
-        if (data.wonOnly) query = query.eq("status", "won");
-        else if (data.status) query = query.eq("status", data.status);
-        if (data.serviceType) query = query.eq("service_type", data.serviceType);
-        if (data.owner === "unassigned") query = query.is("assigned_to", null);
-        else if (data.owner) query = query.eq("assigned_to", data.owner);
-        if (data.search) {
-          const term = `%${data.search}%`;
-          query = query.or(`name.ilike.${term},email.ilike.${term},phone.ilike.${term}`);
-        }
-
-        return query;
+        const query = buildLeadQuery(supabase, data, legacy, columns, "exact");
+        return data.record ? query.eq("id", data.record) : query;
       };
-      const [workflowConfig, leadWorkflows] = await Promise.all([
-        getOrgWorkflowConfig(getSupabaseAdmin(), data.orgId),
-        getOrgLeadWorkflows(getSupabaseAdmin(), data.orgId),
-      ]);
+      const { workflowConfig, leadWorkflows } = await getOrgWorkflowSnapshot(
+        getSupabaseAdmin(),
+        data.orgId,
+      );
       const deadlineFor = (row: Pick<Lead, "id" | "created_at">) => {
         const wf = leadWorkflows[row.id];
         return calculateStageDeadline({
@@ -144,33 +199,9 @@ export const listLeads = createServerFn({ method: "GET" })
         const priority = data.mode === "pipeline" && data.sort === "priority";
         let query = buildQuery(legacy, priority ? "id,status,created_at" : LEAD_COLUMNS);
         if (data.installationStage && data.installationStage !== "all") {
-          const stageFilter = data.installationStage;
-          const matchingIds = Object.entries(leadWorkflows)
-            .filter(([, workflow]) => {
-              const stage = workflow.installation_stage ?? "not_started";
-              return (
-                (workflow.workflow_type ? workflow.workflow_type + ":" + stage : stage) ===
-                stageFilter
-              );
-            })
-            .map(([id]) => id);
-          if (stageFilter === "unassigned") {
-            const assigned = Object.keys(leadWorkflows).filter((id) =>
-              Boolean(leadWorkflows[id]?.workflow_type),
-            );
-            if (assigned.length) query = query.not("id", "in", "(" + assigned.join(",") + ")");
-          } else if (stageFilter === "not_started") {
-            const startedIds = Object.keys(leadWorkflows).filter(
-              (id) =>
-                leadWorkflows[id]?.workflow_type ||
-                leadWorkflows[id]?.installation_stage !== "not_started",
-            );
-            if (startedIds.length) query = query.not("id", "in", "(" + startedIds.join(",") + ")");
-          } else {
-            if (!matchingIds.length)
-              return Promise.resolve({ data: [] as Lead[], count: 0, error: null });
-            query = query.in("id", matchingIds);
-          }
+          const filtered = filterLeadStage(query, data.installationStage, leadWorkflows);
+          if (!filtered) return { data: [], count: 0, error: null };
+          query = filtered;
         }
         query = query.order("created_at", { ascending: false }).order("id");
         if (!priority) return query.range(from, from + LEADS_PAGE_SIZE - 1).returns<Lead[]>();
@@ -207,6 +238,27 @@ export const listLeads = createServerFn({ method: "GET" })
 
       if (error) throw new Error(`Could not load leads: ${error.message}`);
 
+      // Older won records can still have a linked estimate without a copied value.
+      const estimateValues = new Map<string, number>();
+      if (data.wonOnly) {
+        await Promise.all(
+          (rows ?? [])
+            .filter((row) => row.estimated_value == null)
+            .map(async (row) => {
+              try {
+                const { value } = await savedLeadEstimateValue(
+                  getSupabaseAdmin(),
+                  data.orgId,
+                  row.id,
+                );
+                if (value !== null) estimateValues.set(row.id, value);
+              } catch {
+                // An unavailable estimate should not prevent access to the customer list.
+              }
+            }),
+        );
+      }
+
       const leads: Lead[] = (rows ?? []).map((row: Lead) => {
         const wf = leadWorkflows[row.id];
         const stage = wf?.installation_stage ?? "not_started";
@@ -218,6 +270,7 @@ export const listLeads = createServerFn({ method: "GET" })
 
         return {
           ...(row as Lead),
+          estimated_value: row.estimated_value ?? estimateValues.get(row.id) ?? null,
           installation_stage: stage,
           ...(wf?.workflow_type ? { workflow_type: wf.workflow_type } : {}),
           stage_updated_at: stageStartedAt,
@@ -254,19 +307,33 @@ export const getInboxCount = createServerFn({ method: "GET" })
 
 export const getLeadConversionPreview = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .validator((raw: unknown) => z.object({ orgId: crmUuid(), leadId: crmUuid() }).parse(raw))
+  .validator((raw: unknown) =>
+    z.object({ orgId: crmUuid(), leadId: crmUuid(), household: z.boolean().optional() }).parse(raw),
+  )
   .handler(async ({ data, context }) => {
     await requireOrgMembership(context.supabase, context.userId, data.orgId, "inbox.qualify");
+    if (data.household)
+      await requireLeadRecord(context.supabase, context.userId, data.orgId, data.leadId);
     const lead = await context.supabase
       .from("leads")
-      .select("estimated_value,assigned_to")
+      .select(data.household ? "estimated_value,assigned_to,email,phone" : "estimated_value,assigned_to")
       .eq("org_id", data.orgId)
       .eq("id", data.leadId)
       .eq("is_prelead", true)
       .is("deleted_at", null)
-      .maybeSingle();
+      .maybeSingle()
+      .overrideTypes<{ estimated_value: number | null; email?: string | null; phone?: string | null }, { merge: false }>();
     if (lead.error || !lead.data)
       throw new Error("This inquiry is no longer available for conversion.");
+    if (data.household) {
+      const config = await getOrgWorkflowConfig(getSupabaseAdmin(), data.orgId);
+      return {
+        estimatedValue: lead.data.estimated_value ?? null,
+        unavailable: false,
+        hasContact: Boolean(lead.data.email || lead.data.phone),
+        workflows: workflowOptions(config),
+      };
+    }
     const estimate = await savedLeadEstimateValue(getSupabaseAdmin(), data.orgId, data.leadId);
     return {
       estimatedValue: estimate.value ?? lead.data.estimated_value ?? null,
@@ -285,6 +352,8 @@ export const qualifyWebsiteLead = createServerFn({ method: "POST" })
         workflowType: z.string().regex(WORKFLOW_ID_PATTERN).max(80).default("general_rebates"),
         estimatedValue: z.number().min(0).max(100_000_000).optional(),
         notes: z.string().max(2000).optional(),
+        household: z.boolean().optional(),
+        contact: leadContactFields.optional(),
       })
       .parse(input),
   )
@@ -295,23 +364,44 @@ export const qualifyWebsiteLead = createServerFn({ method: "POST" })
     await requireLeadRecord(supabase, userId, data.orgId, data.leadId);
     const { data: current, error: currentError } = await supabase
       .from("leads")
-      .select("assigned_to")
+      .select(data.household ? "assigned_to,status,outreach_status" : "assigned_to")
       .eq("org_id", data.orgId)
       .eq("id", data.leadId)
       .is("deleted_at", null)
       .eq("is_prelead", true)
-      .maybeSingle();
+      .maybeSingle()
+      .overrideTypes<{ assigned_to: string | null; status?: string; outreach_status?: string }, { merge: false }>();
     if (currentError || !current)
       throw new Error("This pre-lead has already moved or is unavailable.");
-    await requireConversionContact(supabase, data.orgId, data.leadId);
+    if (data.household && (current.status === "lost" || !canMoveHouseholdToLeads(current.outreach_status)))
+      throw new Error("Mark the household as Interested before moving it to Leads.");
+    if (!(data.household && (data.contact?.email || data.contact?.phone)))
+      await requireConversionContact(supabase, data.orgId, data.leadId);
     const owner = await conversionOwner(supabase, data.orgId, userId, current.assigned_to);
     const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const savedValue = await savedLeadEstimateValue(getSupabaseAdmin(), data.orgId, data.leadId);
+    const savedValue = data.household && !preLeadEstimateGenerationEnabled
+      ? { value: null, unavailable: false }
+      : await savedLeadEstimateValue(getSupabaseAdmin(), data.orgId, data.leadId);
     if (savedValue.unavailable)
       throw new Error("Apply migration 0025 before converting pre-leads.");
     const config = await getOrgWorkflowConfig(getSupabaseAdmin(), data.orgId);
     if (!configuredWorkflow(config, data.workflowType))
       throw new Error("Choose a configured workflow.");
+    if (data.household && (data.contact?.email || data.contact?.phone)) {
+      const { data: saved, error: contactError } = await supabase.from("leads")
+        .update({
+          ...(data.contact.email ? { email: data.contact.email } : {}),
+          ...(data.contact.phone ? { phone: data.contact.phone } : {}),
+        })
+        .eq("org_id", data.orgId)
+        .eq("id", data.leadId)
+        .eq("is_prelead", true)
+        .eq("outreach_status", "interested")
+        .is("deleted_at", null)
+        .select("id")
+        .maybeSingle();
+      if (contactError || !saved) throw new Error("Could not save the household contact. Check the details and retry.");
+    }
     const { data: updated, error } = await getSupabaseAdmin().rpc("convert_prelead_workflow", {
       p_org_id: data.orgId,
       p_lead_id: data.leadId,
@@ -406,6 +496,9 @@ export const rejectWebsiteLead = createServerFn({ method: "POST" })
 
 export type LeadDetail = {
   isPrelead: boolean;
+  manualJDemo?: "google_drive" | "test_drive";
+  installationDemo?: true;
+  installerOptions?: string[];
   workflowOptions: ReturnType<typeof workflowOptions>;
   workflowConfig: OrgWorkflowConfig;
   proposalError: string | null;
@@ -436,7 +529,7 @@ export const getLead = createServerFn({ method: "GET" })
   .validator((input: unknown) => z.object({ orgId: crmUuid(), leadId: crmUuid() }).parse(input))
   .handler(async ({ data, context }): Promise<LeadDetail> => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId);
+    const access = await requireOrgMembership(supabase, userId, data.orgId);
 
     const { data: lead, error } = await supabase
       .from("leads")
@@ -467,7 +560,10 @@ export const getLead = createServerFn({ method: "GET" })
         .eq("org_id", data.orgId)
         .eq("lead_id", data.leadId)
         .order("created_at", { ascending: false }),
-      getLeadWorkflow(getSupabaseAdmin(), data.orgId, data.leadId),
+      getLeadWorkflow(getSupabaseAdmin(), data.orgId, data.leadId, {
+        withProposalCompletion: true,
+        withInstallers: access.role === "admin",
+      }),
       getOrgWorkflowConfig(getSupabaseAdmin(), data.orgId),
       lead.estimated_value == null
         ? savedLeadEstimateValue(getSupabaseAdmin(), data.orgId, data.leadId)
@@ -510,8 +606,14 @@ export const getLead = createServerFn({ method: "GET" })
       status_label: matchedStatus?.name ?? (lead as unknown as Lead).status,
     };
 
+    const manualJTest = isManualJTestLead(data.orgId, data.leadId);
+    const installationDemo = isInstallationTestLead(data.leadId) || manualJTest;
+    const manualJDemo = manualJTest && isManualJDriveEnabled() ? manualJDriveSource() : null;
     return {
       isPrelead: lead.is_prelead === true,
+      ...(manualJDemo ? { manualJDemo } : {}),
+      ...(installationDemo ? { installationDemo: true } : {}),
+      ...(leadWf.installerOptions ? { installerOptions: leadWf.installerOptions } : {}),
       lead: fullLead,
       workflowOptions: workflowOptions(workflowConfig),
       workflowConfig,
@@ -908,8 +1010,6 @@ export const deleteLead = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-const filterInput = listInput.omit({ page: true });
-
 /** Returns the current filtered lead list as CSV text (max 5000 rows). */
 export const exportLeads = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -924,31 +1024,22 @@ export const exportLeads = createServerFn({ method: "POST" })
     );
     const { toCsv, CSV_HEADERS } = await import("@/lib/lead-import");
 
-    const load = (legacy: boolean) => {
-      let query = supabase
-        .from("leads")
-        .select(LEAD_COLUMNS)
-        .eq("org_id", data.orgId)
-        .is("deleted_at", null);
-      if (data.mode !== "all")
-        query = query.or(leadPlacementFilter(data.mode, data.inboxTab, legacy));
-      if (data.wonOnly) query = query.eq("status", "won");
-      else if (data.status) query = query.eq("status", data.status);
-      if (data.serviceType) query = query.eq("service_type", data.serviceType);
-      if (data.owner === "unassigned") query = query.is("assigned_to", null);
-      else if (data.owner) query = query.eq("assigned_to", data.owner);
-      if (data.search) {
-        const term = `%${data.search}%`;
-        query = query.or(`name.ilike.${term},email.ilike.${term},phone.ilike.${term}`);
+    const workflowSnapshot = getOrgWorkflowSnapshot(getSupabaseAdmin(), data.orgId);
+    const load = async (legacy: boolean) => {
+      let query = buildLeadQuery(supabase, data, legacy);
+      if (data.installationStage && data.installationStage !== "all") {
+        const { leadWorkflows } = await workflowSnapshot;
+        const filtered = filterLeadStage(query, data.installationStage, leadWorkflows);
+        if (!filtered) return { data: [], error: null };
+        query = filtered;
       }
-      return query.order("created_at", { ascending: false }).limit(5000);
+      return query.order("created_at", { ascending: false }).limit(5000).returns<Lead[]>();
     };
-    const [{ data: rows, error }, { data: members }, workflowConfig, leadWorkflows] =
+    const [{ data: rows, error }, { data: members }, { workflowConfig, leadWorkflows }] =
       await Promise.all([
         withLeadPlacement(load),
         supabase.from("organization_members").select("user_id").eq("org_id", data.orgId),
-        getOrgWorkflowConfig(getSupabaseAdmin(), data.orgId),
-        getOrgLeadWorkflows(getSupabaseAdmin(), data.orgId),
+        workflowSnapshot,
       ]);
     if (error) throw new Error("Could not export leads");
 
@@ -962,7 +1053,7 @@ export const exportLeads = createServerFn({ method: "POST" })
     for (const p of memberProfiles ?? []) {
       if (p.email) emailById.set(p.id, p.email);
     }
-    const leads = (rows ?? []) as unknown as Lead[];
+    const leads = rows ?? [];
     const csv = toCsv(
       [...CSV_HEADERS, "created_at", "deadline_status"],
       leads.map((l) => {
@@ -1049,6 +1140,54 @@ async function csvImportOwners(
   return owners;
 }
 
+async function validateCsvImportRow(
+  record: Record<string, string>,
+  options: {
+    intake: boolean;
+    ownerByEmail: ReadonlyMap<string, string>;
+    isAdmin: boolean;
+    userId: string;
+    orgId: string;
+    seen: ReadonlySet<string>;
+    admin?: SupabaseClient;
+  },
+) {
+  const parsed = parseLeadImportRow(record, options.intake);
+  if (!parsed.success) {
+    return { kind: "invalid", reason: leadImportIssue(parsed) } as const;
+  }
+
+  const lead = parsed.data;
+  const ownerEmail = (record["owner_email"] ?? "").toLowerCase();
+  const ownerId = ownerEmail ? options.ownerByEmail.get(ownerEmail) : undefined;
+  if (!options.isAdmin && ownerId && ownerId !== options.userId) {
+    return {
+      kind: "invalid",
+      reason:
+        "Only admins can import leads for another team member. Use your own email or leave the owner blank.",
+    } as const;
+  }
+  if (ownerEmail && !ownerId) {
+    return {
+      kind: "invalid",
+      reason: "Use the email of an active team member or leave the owner blank.",
+    } as const;
+  }
+
+  const keys = [normalizeEmail(lead.email), normalizePhone(lead.phone)].filter(
+    (key): key is string => Boolean(key),
+  );
+  if (keys.some((key) => options.seen.has(key))) {
+    return { kind: "duplicate", reason: "Duplicate of an earlier row in this file" } as const;
+  }
+  if (
+    await findDuplicateLead(options.admin ?? getSupabaseAdmin(), options.orgId, lead.email, lead.phone)
+  ) {
+    return { kind: "duplicate", reason: "A lead with this email or phone already exists" } as const;
+  }
+  return { kind: "valid", lead, ownerId, keys } as const;
+}
+
 /** Previews and validates CSV rows with duplicate detection before committing. */
 export const previewCsvImport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -1056,108 +1195,41 @@ export const previewCsvImport = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<CsvPreviewResult> => {
     const { supabase, userId } = context;
     const importAccess = await requireOrgMembership(supabase, userId, data.orgId, "leads.create");
-    const {
-      readLeadImportCsv,
-      parseLeadImportRow,
-      leadImportIssue,
-      normalizeEmail,
-      normalizePhone,
-    } = await import("@/lib/lead-import");
-    const { findDuplicateLead } = await import("@/lib/lead-dedupe");
-
     const records = readLeadImportCsv(data.csv);
 
     const ownerByEmail = await csvImportOwners(supabase, data.orgId, records);
 
     const seen = new Set<string>();
+    const validation = {
+      intake: data.defaultSource === "pre-lead",
+      ownerByEmail,
+      isAdmin: importAccess.role === "admin",
+      userId,
+      orgId: data.orgId,
+      seen,
+    };
     const previewRows: CsvPreviewRow[] = [];
     let validCount = 0;
     let invalidCount = 0;
     let duplicateCount = 0;
 
-    for (const { data: rec, rowNumber: rowNum } of records) {
-      const parsed = parseLeadImportRow(rec, data.defaultSource === "pre-lead");
-
-      if (!parsed.success) {
+    for (const { data: rec, rowNumber } of records) {
+      const result = await validateCsvImportRow(rec, validation);
+      if (result.kind === "valid") {
+        result.keys.forEach((key) => seen.add(key));
+        previewRows.push({ rowNumber, data: rec, isValid: true, isDuplicate: false });
+        validCount++;
+      } else {
         previewRows.push({
-          rowNumber: rowNum,
+          rowNumber,
           data: rec,
           isValid: false,
-          isDuplicate: false,
-          error: leadImportIssue(parsed),
+          isDuplicate: result.kind === "duplicate",
+          error: result.reason,
         });
-        invalidCount++;
-        continue;
+        if (result.kind === "duplicate") duplicateCount++;
+        else invalidCount++;
       }
-
-      const lead = parsed.data;
-      const ownerEmail = (rec["owner_email"] ?? "").toLowerCase();
-      const ownerId = ownerEmail ? ownerByEmail.get(ownerEmail) : undefined;
-      if (importAccess.role !== "admin" && ownerId && ownerId !== userId) {
-        previewRows.push({
-          rowNumber: rowNum,
-          data: rec,
-          isValid: false,
-          isDuplicate: false,
-          error:
-            "Only admins can import leads for another team member. Use your own email or leave the owner blank.",
-        });
-        invalidCount++;
-        continue;
-      }
-      if (ownerEmail && !ownerId) {
-        previewRows.push({
-          rowNumber: rowNum,
-          data: rec,
-          isValid: false,
-          isDuplicate: false,
-          error: "Use the email of an active team member or leave the owner blank.",
-        });
-        invalidCount++;
-        continue;
-      }
-
-      const keys = [normalizeEmail(lead.email), normalizePhone(lead.phone)].filter(
-        Boolean,
-      ) as string[];
-      if (keys.some((k) => seen.has(k))) {
-        previewRows.push({
-          rowNumber: rowNum,
-          data: rec,
-          isValid: false,
-          isDuplicate: true,
-          error: "Duplicate of an earlier row in this file",
-        });
-        duplicateCount++;
-        continue;
-      }
-
-      const isExisting = await findDuplicateLead(
-        getSupabaseAdmin(),
-        data.orgId,
-        lead.email,
-        lead.phone,
-      );
-      if (isExisting) {
-        previewRows.push({
-          rowNumber: rowNum,
-          data: rec,
-          isValid: false,
-          isDuplicate: true,
-          error: "A lead with this email or phone already exists in the database",
-        });
-        duplicateCount++;
-        continue;
-      }
-
-      keys.forEach((k) => seen.add(k));
-      previewRows.push({
-        rowNumber: rowNum,
-        data: rec,
-        isValid: true,
-        isDuplicate: false,
-      });
-      validCount++;
     }
 
     return {
@@ -1182,15 +1254,6 @@ export const importLeads = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<ImportResult> => {
     const { supabase, userId } = context;
     const importAccess = await requireOrgMembership(supabase, userId, data.orgId, "leads.create");
-    const {
-      readLeadImportCsv,
-      parseLeadImportRow,
-      leadImportIssue,
-      csvImportSource,
-      normalizeEmail,
-      normalizePhone,
-    } = await import("@/lib/lead-import");
-    const { findDuplicateLead } = await import("@/lib/lead-dedupe");
     const admin = getSupabaseAdmin();
 
     const records = readLeadImportCsv(data.csv);
@@ -1202,43 +1265,23 @@ export const importLeads = createServerFn({ method: "POST" })
     const warnings: ImportResult["warnings"] = [];
     let imported = 0;
     const intakeImport = data.defaultSource === "pre-lead";
+    const validation = {
+      intake: intakeImport,
+      ownerByEmail,
+      isAdmin: importAccess.role === "admin",
+      userId,
+      orgId: data.orgId,
+      seen,
+      admin,
+    };
 
     for (const { data: rec, rowNumber: rowNum } of records) {
-      const parsed = parseLeadImportRow(rec, intakeImport);
-      if (!parsed.success) {
-        skipped.push({ row: rowNum, reason: leadImportIssue(parsed) });
+      const result = await validateCsvImportRow(rec, validation);
+      if (result.kind !== "valid") {
+        skipped.push({ row: rowNum, reason: result.reason });
         continue;
       }
-      const lead = parsed.data;
-      const ownerEmail = (rec["owner_email"] ?? "").toLowerCase();
-      const ownerId = ownerEmail ? ownerByEmail.get(ownerEmail) : undefined;
-      if (importAccess.role !== "admin" && ownerId && ownerId !== userId) {
-        skipped.push({
-          row: rowNum,
-          reason:
-            "Only admins can import leads for another team member. Use your own email or leave the owner blank.",
-        });
-        continue;
-      }
-      if (ownerEmail && !ownerId) {
-        skipped.push({
-          row: rowNum,
-          reason: "Use the email of an active team member or leave the owner blank.",
-        });
-        continue;
-      }
-
-      const keys = [normalizeEmail(lead.email), normalizePhone(lead.phone)].filter(
-        Boolean,
-      ) as string[];
-      if (keys.some((k) => seen.has(k))) {
-        skipped.push({ row: rowNum, reason: "Duplicate of an earlier row in this file" });
-        continue;
-      }
-      if (await findDuplicateLead(admin, data.orgId, lead.email, lead.phone)) {
-        skipped.push({ row: rowNum, reason: "A lead with this email or phone already exists" });
-        continue;
-      }
+      const { lead, ownerId, keys } = result;
       const source = csvImportSource(lead.source, data.defaultSource);
       // Keep the authenticated INSERT policy. A RETURNING clause would also
       // invoke the read policy before the newly inserted lead is visible to it.
@@ -1256,7 +1299,7 @@ export const importLeads = createServerFn({ method: "POST" })
         source,
         estimated_value: lead.estimated_value ?? null,
         notes: lead.notes ?? null,
-        assigned_to: ownerId ?? (importAccess.role === "admin" ? null : userId),
+        assigned_to: ownerId ?? (validation.isAdmin ? null : userId),
       });
       if (error) {
         const reason =

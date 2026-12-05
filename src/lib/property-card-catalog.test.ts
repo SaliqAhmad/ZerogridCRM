@@ -5,6 +5,7 @@ import {
   readStoredPropertyCardPage,
   readStoredCardParcel,
   readStoredExactProperty,
+  readStoredAssessmentByKey,
 } from "./parcel-town-snapshot.server";
 import { exactPropertyAddress } from "./exact-property-address";
 import {
@@ -33,18 +34,20 @@ const blob = (value: unknown) => new Blob([new Uint8Array(gzipSync(JSON.stringif
 it("pages a saved catalog in numeric street order without reading geometry until opening a card", async () => {
   const townId = 160;
   const version = "a".repeat(64);
+  const key = '[160,"lot","25"]';
+  const ambiguousKey = '[160,"lot","duplicate"]';
   const catalog = sortPropertyCatalog(
     Array.from({ length: 26 }, (_, index): PropertyCatalogRow => {
       const id = 26 - index;
       const address = `${id} CENTRAL ST`;
-      return [id, null, address, catalogStreet("", address), "Single Family", "residential", 0];
+      return [id, id === 25 ? key : null, address, catalogStreet("", address), "Single Family", "residential", 0];
     }),
   );
   catalog.splice(
     2,
     0,
-    [100, null, "2A CENTRAL ST", "CENTRAL ST", "General Office Buildings", "commercial", 0],
-    [101, null, "2B CENTRAL ST", "CENTRAL ST", "Industrial Warehouse", "industrial", 0],
+    [100, ambiguousKey, "2A CENTRAL ST", "CENTRAL ST", "General Office Buildings", "commercial", 0],
+    [101, ambiguousKey, "2B CENTRAL ST", "CENTRAL ST", "Industrial Warehouse", "industrial", 0],
     [102, null, "2C CENTRAL ST", "CENTRAL ST", "Undevelopable Residential Land", "residential", 0],
     [103, null, "2D CENTRAL ST", "CENTRAL ST", "Mixed Use Primarily Residential", "other", 0],
   );
@@ -53,7 +56,7 @@ it("pages a saved catalog in numeric street order without reading geometry until
     features: [
       {
         type: "Feature",
-        properties: { TOWN_ID: 160, OBJECTID: 25, SITE_ADDR: "25 CENTRAL ST" },
+        properties: { TOWN_ID: 160, OBJECTID: 25, SITE_ADDR: "25 CENTRAL ST", LOC_ID: "lot", PROP_ID: "25" },
         geometry: {
           type: "Polygon",
           coordinates: [
@@ -98,6 +101,8 @@ it("pages a saved catalog in numeric street order without reading geometry until
     25,
   );
   expect(await readStoredExactProperty(townId, "25 Central")).toBeNull();
+  expect((await readStoredAssessmentByKey(townId, key))?.feature.properties.key).toBe(key);
+  expect(await readStoredAssessmentByKey(townId, ambiguousKey)).toBeNull();
 });
 
 it("opens only a complete unique address and preserves ambiguity across units", () => {

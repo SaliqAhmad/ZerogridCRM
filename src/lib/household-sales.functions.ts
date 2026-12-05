@@ -5,29 +5,41 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { requireOrgMembership } from "./org.server";
 import { crmReadClient, requireLeadRecord } from "./record-access.server";
-import { OUTREACH_STATUSES, seesAllHouseholds } from "./household-sales";
+import { householdOutcome, OUTREACH_STATUSES, seesAllHouseholds } from "./household-sales";
 import { canAssignPreLeadTo, salesAssignmentPlan } from "./sales-assignment";
 import { loadStreetAssignment } from "./street-assignment.server";
-import { fetchParcelsByKeys, fetchParcelsByObjectIds } from "./parcels.server";
-import { geometrySchema, type ParcelFeature } from "./parcels";
-import { unitKey, isMultifamily } from "./properties/household";
+import {
+  fetchParcelsByKeys,
+  requireParcelAccess,
+  resolveHouseholdAssignmentParcels,
+} from "./parcels.server";
+import { geometrySchema, PARCEL_CATEGORIES, type ParcelFeature } from "./parcels";
+import { canonicalUnit, householdAssignmentEligibility, unitKey } from "./properties/household";
 import { getActiveMembersAccess } from "./roles.server";
 import { loadActivityProfiles, activityActorProfile } from "./activity-actors.server";
-import { matchesParcelCrmFilter, PARCEL_CRM_STAGES } from "./parcel-crm-filter";
+import {
+  matchesParcelCrmFilter,
+  PARCEL_CRM_STAGES,
+  type ParcelCrmStage,
+} from "./parcel-crm-filter";
 import { assignmentNavigationSchema, prioritizeDueFollowups } from "./assignment-navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readTownMapOverview } from "./parcel-town-snapshot.server";
+import { readTownParcelFuels } from "./parcel-fuel.server";
+import { FUEL_STYLES, type ParcelFuel } from "./parcel-fuel";
+import { collectTownMapMatches } from "./town-map-overview";
+import { buildMemberTrainingSummary, loadOrgTrainingSummaries } from "./training-summary.server";
 const org = z.object({ orgId: crmUuid() });
 
 async function requireAssignmentOwners(
   supabase: SupabaseClient,
   orgId: string,
-  actorId: string,
+  actorRole: string,
   owners: string[],
 ) {
-  const actor = await requireOrgMembership(supabase, actorId, orgId, "admin");
   if (!owners.length) throw new Error("Choose an owner.");
   const members = await getActiveMembersAccess(supabase, orgId, [...new Set(owners)]);
-  if (members.some((member) => !canAssignPreLeadTo(actor.customRoleId, member)))
+  if (members.some((member) => !canAssignPreLeadTo(actorRole, member)))
     throw new Error("Choose an eligible active team member.");
 }
 
@@ -123,7 +135,7 @@ export const listSalesHouseholds = createServerFn({ method: "GET" })
     let q = context.supabase
       .from("leads")
       .select(
-        "id,name,address,email,phone,assigned_to,outreach_status,is_prelead,property_key,property_unit,created_at",
+        "id,name,address,email,phone,assigned_to,outreach_status,is_prelead,property_key,property_unit,created_at,status",
         { count: "exact" },
       )
       .eq("org_id", data.orgId)
@@ -182,18 +194,19 @@ export const assignSalesHouseholds = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const owners = [...new Set(data.owners ?? (data.owner ? [data.owner] : []))];
-    await requireAssignmentOwners(context.supabase, data.orgId, context.userId, owners);
+    const actor = await requireOrgMembership(context.supabase, context.userId, data.orgId, "admin");
+    const [, sources] = await Promise.all([
+      requireAssignmentOwners(context.supabase, data.orgId, actor.customRoleId, owners),
+      resolveHouseholdAssignmentParcels(data.properties.map(({ key }) => key)),
+    ]);
     const properties = [];
-    const sources = await fetchParcelsByObjectIds(data.properties.map(({ objectId }) => objectId));
     for (const item of data.properties) {
-      const parcel = sources.get(item.objectId);
-      if (
-        !parcel ||
-        parcel.properties.key !== item.key ||
-        parcel.properties.category !== "residential"
-      )
+      const parcel = sources.get(item.key);
+      if (!parcel || parcel.properties.key !== item.key)
         throw new Error("Property changed. Select it again.");
-      if (isMultifamily(parcel.properties) && !item.unit)
+      const eligibility = householdAssignmentEligibility(parcel.properties);
+      if (!eligibility) throw new Error("This parcel has no recorded residential use.");
+      if (eligibility === "unit" && !canonicalUnit(item.unit ?? ""))
         throw new Error(`Enter a unit identifier for ${parcel.properties.address}.`);
       properties.push({
         key: item.key,
@@ -309,14 +322,22 @@ export const getSalesPerformance = createServerFn({ method: "GET" })
       interested: number;
       converted: number;
     }[];
-    const profiles = await loadActivityProfiles(
-      getSupabaseAdmin(),
-      records.map((r) => r.user_id),
-    );
+    const userIds = records.map((r) => r.user_id);
+    const [profiles, training] = await Promise.all([
+      loadActivityProfiles(getSupabaseAdmin(), userIds),
+      loadOrgTrainingSummaries(data.orgId, userIds),
+    ]);
     return {
       unavailable: false,
+      trainingUnavailable: training.unavailable,
       total: Number(result?.total ?? 0),
-      rows: records.map((r) => ({ ...r, profile: activityActorProfile(profiles, r.user_id) })),
+      rows: records.map((r) => ({
+        ...r,
+        profile: activityActorProfile(profiles, r.user_id),
+        training: training.unavailable
+          ? null
+          : buildMemberTrainingSummary(r.user_id, training.progressRows, training.attemptRows),
+      })),
     };
   });
 
@@ -337,76 +358,233 @@ export const filterMapPropertyAssignments = createServerFn({ method: "POST" })
       .parse(raw),
   )
   .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
-    const access = await requireOrgMembership(supabase, userId, data.orgId, "inbox.view");
-    const management = seesAllHouseholds(access);
-    if (!management && data.owner !== "mine")
-      throw new Error("Sales can only filter their own assignments.");
-    if (
-      (data.owner === "unassigned" || data.stage === "lead") &&
-      !access.permissions.includes("leads.view")
-    )
-      throw new Error("Lead access is required for this map filter.");
-    const owner = data.owner === "mine" ? userId : data.owner;
     const keys = [...new Set(data.keys)];
-    const filter = parcelKeyFilter(keys);
-    const visibleLeads = () => {
-      const query = supabase
-        .from("leads")
-        .select("id,property_key,assigned_to,is_prelead")
-        .eq("org_id", data.orgId)
-        .is("deleted_at", null);
-      return management ? query : query.eq("assigned_to", userId);
+    const { owner, byKey } = await readMapAssignments(context.supabase, context.userId, {
+      ...data,
+      keys,
+    });
+    return {
+      keys: keys.filter((key) => matchesParcelCrmFilter(byKey.get(key) ?? [], owner, data.stage)),
     };
-    const [direct, estimates, prospects] = await Promise.all([
-      visibleLeads().filter("property_key", "in", filter),
+  });
+
+async function readMapAssignments(
+  supabase: SupabaseClient,
+  userId: string,
+  data: { orgId: string; owner: string; stage: ParcelCrmStage; outcomes?: boolean } & (
+    { keys: string[] } | { townId: number }
+  ),
+) {
+  type MapRecord = {
+    id: string;
+    property_key: string;
+    assigned_to: string | null;
+    is_prelead: boolean;
+    outreach_status?: string;
+    status?: string;
+  };
+  const access = await requireOrgMembership(supabase, userId, data.orgId, "inbox.view");
+  const management = seesAllHouseholds(access);
+  const canViewLeads = access.permissions.includes("leads.view");
+  if (!management && data.owner !== "mine")
+    throw new Error("Sales can only filter their own assignments.");
+  if (
+    (data.owner === "unassigned" || data.stage === "lead") &&
+    !canViewLeads
+  )
+    throw new Error("Lead access is required for this map filter.");
+  const owner = data.owner === "mine" ? userId : data.owner;
+  const filter = "keys" in data ? parcelKeyFilter(data.keys) : null;
+  const visibleLeads = () => {
+    const query = supabase
+      .from("leads")
+      .select<string, MapRecord>(
+        data.outcomes ? "id,property_key,assigned_to,is_prelead,outreach_status,status" : "id,property_key,assigned_to,is_prelead",
+      )
+      .eq("org_id", data.orgId)
+      .is("deleted_at", null);
+    return management ? query : query.eq("assigned_to", userId);
+  };
+  const read = async <Row>(
+    query: {
+      filter: (field: string, op: string, value: string) => unknown;
+      like: (field: string, pattern: string) => unknown;
+    },
+    field: string,
+  ): Promise<Row[]> => {
+    type Page = { data: Row[] | null; error: unknown };
+    if (filter !== null) {
+      const result = await (query.filter(field, "in", filter) as PromiseLike<Page>);
+      if (result.error) throw new Error("Could not check CRM filters for these properties.");
+      return result.data ?? [];
+    }
+    const prefix = `[${"townId" in data ? data.townId : 0},%`;
+    const rows: Row[] = [];
+    for (let offset = 0; ; offset += 500) {
+      const result = await (
+        query.like(field, prefix) as {
+          order: (key: string) => { range: (start: number, end: number) => PromiseLike<Page> };
+        }
+      )
+        .order("id")
+        .range(offset, offset + 499);
+      if (result.error) throw new Error("Could not check the town’s CRM property filters.");
+      rows.push(...(result.data ?? []));
+      if ((result.data?.length ?? 0) < 500) return rows;
+    }
+  };
+  const byKey = new Map<string, MapRecord[]>();
+  if (!data.outcomes && data.owner === "all" && data.stage === "all" && "townId" in data)
+    return { owner, byKey, canViewLeads };
+  const [direct, estimates, prospects] = await Promise.all([
+    read<MapRecord>(
+      visibleLeads(),
+      "property_key",
+    ),
+    read<{ parcel_key: string; evaluation_lead_id: string }>(
       supabase
         .from("estimate_households")
         .select("parcel_key,evaluation_lead_id")
         .eq("org_id", data.orgId)
-        .filter("parcel_key", "in", filter)
         .not("evaluation_lead_id", "is", null),
+      "parcel_key",
+    ),
+    read<{ parcel_key: string; lead_id: string }>(
       supabase
         .from("property_prospects")
         .select("parcel_key,lead_id")
         .eq("org_id", data.orgId)
-        .filter("parcel_key", "in", filter)
         .not("lead_id", "is", null),
-    ]);
-    if (direct.error || estimates.error || prospects.error)
-      throw new Error("Could not check CRM filters for these properties.");
-    const links = [
-      ...(estimates.data ?? []).map((row) => ({ key: row.parcel_key, id: row.evaluation_lead_id })),
-      ...(prospects.data ?? []).map((row) => ({ key: row.parcel_key, id: row.lead_id })),
-    ];
-    const records = new Map((direct.data ?? []).map((row) => [row.id, row]));
-    const linkedIds = [...new Set(links.map(({ id }) => id))].filter((id) => !records.has(id));
-    for (let offset = 0; offset < linkedIds.length; offset += 100) {
-      const linked = await visibleLeads().in("id", linkedIds.slice(offset, offset + 100));
-      if (linked.error) throw new Error("Could not check linked leads for these properties.");
-      for (const row of linked.data ?? []) records.set(row.id, row);
-    }
-    const byKey = new Map<string, { assigned_to: string | null; is_prelead: boolean }[]>();
-    for (const { key, id } of [
-      ...links,
-      ...(direct.data ?? []).map((row) => ({ key: row.property_key, id: row.id })),
-    ]) {
-      const record = records.get(id);
-      if (!record) continue;
-      const group = byKey.get(key);
-      if (group) group.push(record);
-      else byKey.set(key, [record]);
-    }
+      "parcel_key",
+    ),
+  ]);
+  const links = [
+    ...estimates.map((row) => ({ key: row.parcel_key, id: row.evaluation_lead_id })),
+    ...prospects.map((row) => ({ key: row.parcel_key, id: row.lead_id })),
+  ];
+  const records = new Map(direct.map((row) => [row.id, row]));
+  const linkedIds = [...new Set(links.map(({ id }) => id))].filter((id) => !records.has(id));
+  for (let offset = 0; offset < linkedIds.length; offset += 100) {
+    const linked = await visibleLeads().in("id", linkedIds.slice(offset, offset + 100));
+    if (linked.error) throw new Error("Could not check linked leads for these properties.");
+    for (const row of linked.data ?? []) records.set(row.id, row);
+  }
+  for (const { key, id } of [
+    ...links,
+    ...direct.map((row) => ({ key: row.property_key, id: row.id })),
+  ]) {
+    const record = records.get(id);
+    if (!record) continue;
+    const group = byKey.get(key);
+    if (group) group.push(record);
+    else byKey.set(key, [record]);
+  }
+  return { owner, byKey, canViewLeads };
+}
+
+export const getTownHouseholdStatuses = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((raw: unknown) =>
+    org.extend({
+      townId: z.number().int().min(1).max(351),
+      owner: z.union([crmUuid(), z.enum(["all", "mine", "unassigned"])]),
+      stage: z.enum(PARCEL_CRM_STAGES),
+      category: z.enum(PARCEL_CATEGORIES),
+    }).parse(raw),
+  )
+  .handler(async ({ data, context }) => {
+    await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    const { owner, byKey, canViewLeads } = await readMapAssignments(context.supabase, context.userId, {
+      ...data,
+      outcomes: true,
+    });
+    const statuses = Object.fromEntries(
+      [...byKey].flatMap(([key, records]) => {
+        const outcomes = new Set(
+          records
+            .filter(
+              (record) =>
+                record.assigned_to &&
+                record.status !== "lost" &&
+                (record.is_prelead || canViewLeads) &&
+                matchesParcelCrmFilter([record], owner, data.stage),
+            )
+            .map(householdOutcome),
+        );
+        const [first] = outcomes;
+        return first ? [[key, outcomes.size > 1 ? "mixed" : first] as const] : [];
+      }),
+    );
+    const overview = Object.keys(statuses).length ? await readTownMapOverview(data.townId) : null;
     return {
-      keys: keys.filter((key) => matchesParcelCrmFilter(byKey.get(key) ?? [], owner, data.stage)),
+      statuses,
+      points: (overview?.points ?? []).filter((point) =>
+        point.key && statuses[point.key] &&
+        (data.category === "all" || data.category === point.category)),
     };
+  });
+
+export const getTownMapMatches = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((raw: unknown) =>
+    org
+      .extend({
+        townId: z.number().int().min(1).max(351),
+        owner: z.union([crmUuid(), z.enum(["all", "mine", "unassigned"])]),
+        stage: z.enum(PARCEL_CRM_STAGES),
+        category: z.enum(PARCEL_CATEGORIES),
+        fuels: z
+          .array(
+            z.custom<ParcelFuel>(
+              (value) => typeof value === "string" && Object.hasOwn(FUEL_STYLES, value),
+            ),
+          )
+          .max(7),
+        colorByFuel: z.boolean(),
+        bounds: z
+          .tuple([
+            z.number().min(-180).max(180),
+            z.number().min(-90).max(90),
+            z.number().min(-180).max(180),
+            z.number().min(-90).max(90),
+          ])
+          .refine(([w, s, e, n]) => w <= e && s <= n)
+          .optional(),
+      })
+      .parse(raw),
+  )
+  .handler(async ({ data, context }) => {
+    await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    const { owner, byKey } = await readMapAssignments(context.supabase, context.userId, data);
+    const [overview, fuel] = await Promise.all([
+      readTownMapOverview(data.townId),
+      data.fuels.length || data.colorByFuel ? readTownParcelFuels(data.townId) : null,
+    ]);
+    if (!overview || (data.fuels.length && fuel?.unavailable)) return null;
+    const matches = collectTownMapMatches(
+      overview.points,
+      data.category,
+      data.fuels,
+      new Map(fuel?.rows.map(({ parcel_key, fuel }) => [parcel_key, fuel])),
+      (key) => {
+        if (data.owner === "all" && data.stage === "all") return true;
+        return Boolean(key && matchesParcelCrmFilter(byKey.get(key) ?? [], owner, data.stage));
+      },
+      data.colorByFuel || data.fuels.length > 0,
+      data.bounds,
+    );
+    return { ...matches, complete: overview.complete && !matches.fuelIncomplete };
   });
 
 export const listAssignedMapProperties = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((raw: unknown) =>
     org
-      .extend({ owner: z.union([crmUuid(), z.literal("mine")]), stage: z.enum(PARCEL_CRM_STAGES) })
+      .extend({
+        owner: z.union([crmUuid(), z.literal("mine")]),
+        stage: z.enum(PARCEL_CRM_STAGES),
+        queue: z.boolean().optional(),
+      })
       .parse(raw),
   )
   .handler(async ({ data, context }) => {
@@ -424,17 +602,22 @@ export const listAssignedMapProperties = createServerFn({ method: "GET" })
       address: string | null;
       is_prelead: boolean;
       property_key: string | null;
+      property_unit?: string | null;
+      outreach_status?: string;
     };
     const records: RecordRow[] = [];
     const pageSize = 250;
     for (let offset = 0; ; offset += pageSize) {
       let query = supabase
         .from("leads")
-        .select("id,name,address,is_prelead,property_key")
+        .select<string, RecordRow>(
+          data.queue ? "id,name,address,is_prelead,property_key,property_unit,outreach_status" : "id,name,address,is_prelead,property_key",
+        )
         .eq("org_id", data.orgId)
         .eq("assigned_to", owner)
         .is("deleted_at", null);
       if (data.stage !== "all") query = query.eq("is_prelead", data.stage === "prelead");
+      if (data.queue) query = query.neq("status", "lost").order("created_at", { ascending: false });
       const { data: rows, error } = await query.order("id").range(offset, offset + pageSize - 1);
       if (error) throw new Error("Could not load assigned properties.");
       records.push(...(rows ?? []));
@@ -513,12 +696,13 @@ export const listAssignedMapProperties = createServerFn({ method: "GET" })
         records.length
           ? await dueHouseholdFollowups(supabase, data.orgId, owner)
           : new Set<string>(),
-      ).map(({ id, name, address, is_prelead, followupDue }) => ({
+      ).map(({ id, name, address, is_prelead, followupDue, property_unit, outreach_status }) => ({
         id,
         name,
         address,
         isPrelead: is_prelead,
         followupDue,
+        ...(data.queue ? { unit: property_unit ?? null, outcome: householdOutcome({ is_prelead, outreach_status }) } : {}),
         parcelKeys: [...(linkedKeys.get(id) ?? [])].filter((key) => parcels.has(key)),
       })),
       geometryUnavailable,
@@ -546,7 +730,7 @@ export const getPropertyAssignments = createServerFn({ method: "GET" })
     const visibleLeads = () => {
       let query = supabase
         .from("leads")
-        .select("id,property_unit,assigned_to,is_prelead,status,outreach_status")
+        .select("id,name,property_unit,assigned_to,is_prelead,status,outreach_status")
         .eq("org_id", data.orgId)
         .is("deleted_at", null);
       if (!seesAllHouseholds(access)) query = query.eq("assigned_to", userId);
@@ -650,7 +834,8 @@ export const assignStreetHouseholds = createServerFn({ method: "POST" })
       .parse(raw),
   )
   .handler(async ({ data, context }) => {
-    await requireAssignmentOwners(context.supabase, data.orgId, context.userId, data.owners);
+    const actor = await requireOrgMembership(context.supabase, context.userId, data.orgId, "admin");
+    await requireAssignmentOwners(context.supabase, data.orgId, actor.customRoleId, data.owners);
     const preview = await loadStreetAssignment(data.orgId, data);
     if (preview.fingerprint !== data.fingerprint)
       throw new Error(

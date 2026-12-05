@@ -78,12 +78,16 @@ export const publicLeadSchema = leadFields
   .omit({ status: true, assigned_to: true })
   .refine(hasLeadContact, leadContactIssue);
 
+export const leadContactFields = z.object({
+  email: z.string().trim().email("Enter a valid email").optional().or(z.literal("")),
+  phone: phoneField,
+});
+
 /** Editable lead fields on the detail page. Must keep an email or phone (database rule). */
 export const leadUpdateSchema = z
   .object({
     name: z.string().trim().min(1, "Name is required").max(160),
-    email: z.string().trim().email("Enter a valid email").optional().or(z.literal("")),
-    phone: phoneField,
+    ...leadContactFields.shape,
     address: optionalText(300),
     service_type: z.enum(SERVICE_TYPES),
     source: optionalText(60),

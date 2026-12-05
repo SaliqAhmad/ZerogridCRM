@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 export function useRefreshSales() {
   const client = useQueryClient();
-  return () => {
+  return (orgId?: string, leadId?: string) => {
     void client.invalidateQueries({
       predicate: (q) =>
         [
@@ -20,5 +20,10 @@ export function useRefreshSales() {
           "household-estimates",
         ].includes(String(q.queryKey[0])),
     });
+    if (orgId && leadId) {
+      void client.invalidateQueries({ queryKey: ["lead", orgId, leadId] });
+      void client.invalidateQueries({ queryKey: ["tasks", orgId] });
+      void client.invalidateQueries({ queryKey: ["task-count", orgId] });
+    }
   };
 }

@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { RolesManager } from "@/components/app/settings/roles-manager";
 import { AuditLog } from "@/components/app/settings/audit-log";
 import { WorkflowSettingsManager } from "@/components/app/settings/workflow-settings-manager";
+import { SectionSelect } from "@/components/ui/section-select";
 
 const sections = [
   { id: "stages", label: "Installation workflows", icon: Layers, group: "Pipeline" },
@@ -41,6 +42,7 @@ function SettingsPage() {
   const { activeOrg, isAdmin, hasPermission } = useWorkspace();
 
   const search = Route.useSearch();
+  const navigate = Route.useNavigate();
   const canViewSettings = isAdmin || hasPermission("settings.view");
   const canManageRoles = isAdmin || hasPermission("settings.manage_roles");
   const canViewAudit = isAdmin || hasPermission("settings.manage_audit");
@@ -68,9 +70,17 @@ function SettingsPage() {
       <PageHeader title="Settings" description={activeOrg.name} />
       {selected ? (
         <div className="mx-auto grid w-full max-w-[1440px] items-start gap-5 px-4 py-5 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8 lg:px-8">
+          <SectionSelect
+            label="Settings sections"
+            value={selected.id}
+            onChange={(section) => void navigate({ search: { section: section as Section } })}
+            className="lg:hidden"
+          >
+            {visible.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </SectionSelect>
           <nav
             aria-label="Settings sections"
-            className="grid gap-3 rounded-xl border bg-card p-3 lg:sticky lg:top-4"
+            className="hidden gap-3 rounded-xl border bg-card p-3 lg:sticky lg:top-4 lg:grid"
           >
             {(["Pipeline", "Administration"] as const).map((group) => {
               const links = visible.filter((s) => s.group === group);

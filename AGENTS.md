@@ -1,5 +1,6 @@
 ## Project rules
 
+- Read [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) before working on the CRM frontend, server, database, or integrations.
 - Lead duplicate rule (same org, same email case-insensitive or same phone) lives in `src/lib/lead-dedupe.ts`; CSV import and the public lead API must both use it so behavior stays consistent.
 - Pure CSV/normalization helpers live in `src/lib/lead-import.ts` (browser- and server-safe, unit tested); keep server-only code out of it.
 - Schema changes ship as additive SQL the user runs in their own Supabase SQL Editor; code reading new tables must degrade gracefully until applied (see tasks `unavailable` flag).

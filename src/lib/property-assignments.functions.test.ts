@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import {
   filterMapPropertyAssignments,
   getPropertyAssignments,
+  getTownHouseholdStatuses,
   listAssignedMapProperties,
   listAssignmentNavigation,
 } from "./household-sales.functions";
@@ -30,7 +31,12 @@ vi.mock("@tanstack/react-start", () => ({
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: () => ({}) }));
 vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
-vi.mock("./parcels.server", () => ({ fetchParcels: vi.fn(), fetchParcelsByKeys: vi.fn() }));
+vi.mock("./parcels.server", () => ({
+  fetchParcels: vi.fn(),
+  fetchParcelsByKeys: vi.fn(),
+  requireParcelAccess: vi.fn(),
+}));
+vi.mock("./parcel-town-snapshot.server", () => ({ readTownMapOverview: vi.fn() }));
 vi.mock("./activity-actors.server", () => ({
   loadActivityProfiles: async () => new Map([["sales", { name: "Riley", avatarPath: null }]]),
   activityActorProfile: (profiles: Map<string, { name: string }>, id: string) => profiles.get(id),
@@ -129,6 +135,50 @@ it("requires stage and owner to match the same underlying household", () => {
   expect(matchesParcelCrmFilter([], "unassigned", "prelead")).toBe(false);
 });
 
+it("combines unit outcomes and keeps town markers scoped to the salesperson", async () => {
+  const orgId = "11111111-1111-4111-8111-111111111111";
+  const userId = "sales";
+  const key = '[347,"MULTI"]';
+  const other = '[347,"CONVERTED"]';
+  vi.mocked(requireOrgMembership).mockResolvedValue({
+    role: "sales",
+    customRoleId: "sales",
+    permissions: ["inbox.view"],
+  } as Awaited<ReturnType<typeof requireOrgMembership>>);
+  const leads = {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    is: vi.fn().mockReturnThis(),
+    like: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(),
+    range: vi.fn().mockResolvedValue({
+      data: [
+        { id: "a", assigned_to: userId, property_key: key, is_prelead: true, outreach_status: "interested" },
+        { id: "b", assigned_to: userId, property_key: key, is_prelead: true, outreach_status: "visited" },
+        { id: "c", assigned_to: userId, property_key: other, is_prelead: false },
+      ],
+      error: null,
+    }),
+  };
+  const links = {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    not: vi.fn().mockReturnThis(),
+    like: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(),
+    range: vi.fn().mockResolvedValue({ data: [], error: null }),
+  };
+  const from = vi.fn((table: string) => (table === "leads" ? leads : links));
+  const run = getTownHouseholdStatuses as unknown as (args: unknown) => Promise<unknown>;
+  const data = { orgId, townId: 347, owner: "mine", stage: "all", category: "all" };
+  const context = { supabase: { from }, userId };
+  await expect(run({ data: { ...data, owner: "all" }, context })).rejects.toThrow("only filter their own assignments");
+  expect(from).not.toHaveBeenCalled();
+  const result = await run({ data, context });
+  expect(leads.eq).toHaveBeenCalledWith("assigned_to", userId);
+  expect(result).toEqual({ statuses: { [key]: "mixed" }, points: [] });
+});
+
 it("promotes due follow-ups while preserving the list order within both groups", () => {
   const records = ["d", "c", "b", "a"].map((id) => ({ id }));
   expect(prioritizeDueFollowups(records, new Set(["a", "c"]))).toEqual([
@@ -215,6 +265,7 @@ it("loads workspace assignments by owner and stage, resolving exact parcels whil
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
     is: vi.fn().mockReturnThis(),
+    neq: vi.fn().mockReturnThis(),
     order: vi.fn().mockReturnThis(),
     range: vi.fn().mockResolvedValue({
       data: [
@@ -266,5 +317,18 @@ it("loads workspace assignments by owner and stage, resolving exact parcels whil
       { id: "mapped", parcelKeys: [exact], followupDue: false },
     ],
     geometryUnavailable: false,
+  });
+  leads.range.mockResolvedValueOnce({
+    data: [
+      { id: "unmapped", name: "Unmapped", address: null, is_prelead: true, property_key: null, property_unit: "unit:2", outreach_status: "interested" },
+    ],
+    error: null,
+  });
+  const queue = await run({ data: { orgId, owner: "mine", stage: "prelead", queue: true }, context });
+  expect(leads.neq).toHaveBeenCalledWith("status", "lost");
+  expect(leads.eq).toHaveBeenCalledWith("is_prelead", true);
+  expect(queue).toMatchObject({
+    parcels: [],
+    records: [{ id: "unmapped", parcelKeys: [], unit: "unit:2", outcome: "interested", followupDue: true }],
   });
 });

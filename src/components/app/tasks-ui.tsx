@@ -1,14 +1,14 @@
 import { userErrorMessage } from "@/lib/user-error";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useWorkspace } from "@/components/app/workspace";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
 import { seesAllHouseholds } from "@/lib/household-sales";
-import { Pencil, Trash2 } from "lucide-react";
+import { Check, Pencil, Plus, Trash2, UserPlus, X } from "lucide-react";
 import {
   createTask,
   deleteTask,
@@ -22,16 +22,19 @@ import {
 } from "@/lib/tasks.functions";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { useOrgMembers, memberName } from "@/components/app/leads-ui";
+import { useOrgMembers } from "@/components/app/leads-ui";
+import { AssigneeAvatars, type AssigneeIdentity } from "@/components/app/assignee-avatars";
+import type { AssignableMember } from "@/lib/team.functions";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -54,21 +57,41 @@ export function formatDue(date: string): string {
 export const TASKS_UNAVAILABLE =
   "Tasks will work once the tasks update has been applied to your database.";
 
+const taskViewKeys = new Set<unknown>([
+  "tasks",
+  "lead-tasks",
+  "property-assignments",
+  "task-count",
+  "dashboard",
+  "lead",
+]);
+
+function useRefreshTaskViews(orgId: string) {
+  const client = useQueryClient();
+  return () => {
+    void client.invalidateQueries({
+      predicate: ({ queryKey }) => queryKey[1] === orgId && taskViewKeys.has(queryKey[0]),
+    });
+  };
+}
+
 export function useToggleTask(orgId: string) {
-  const queryClient = useQueryClient();
+  const refreshTaskViews = useRefreshTaskViews(orgId);
   const toggle = useServerFn(setTaskDone);
   return useMutation({
     mutationFn: (input: { taskId: string; done: boolean }) => toggle({ data: { orgId, ...input } }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["tasks", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["lead-tasks", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["property-assignments", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["task-count", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["lead", orgId] });
-    },
+    onSuccess: refreshTaskViews,
     onError: () => toast.error("Could not update the task"),
   });
+}
+
+function useTaskMembers(orgId: string, enabled = true) {
+  const query = useOrgMembers(orgId, enabled);
+  const directory = useMemo(
+    () => query.data && new Map(query.data.map((member) => [member.user_id, member])),
+    [query.data],
+  );
+  return { query, directory };
 }
 
 function TaskAssigneePicker({
@@ -78,133 +101,262 @@ function TaskAssigneePicker({
 }: {
   orgId: string;
   ids: string[];
-  onChange: (ids: string[]) => void;
+  onChange?: (ids: string[]) => void;
 }) {
   const { session } = useWorkspace();
   const [search, setSearch] = useState("");
-  const { data: members, isPending, isError, refetch } = useOrgMembers(orgId);
-  const active = (members ?? []).filter((member) => member.status === "active" && member.user_id);
-  const selected = active.filter((member) => ids.includes(member.user_id));
-  const matches = active.filter((member) =>
-    `${member.full_name ?? ""} ${member.email}`.toLowerCase().includes(search.trim().toLowerCase()),
+  const pickerButton = useRef<HTMLButtonElement>(null);
+  const resultsList = useRef<HTMLDivElement>(null);
+  const {
+    query: { data: members, isPending, isError, refetch },
+    directory,
+  } = useTaskMembers(orgId);
+  const selected = taskAssigneeIdentities(ids, directory, session);
+  const term = search.trim().toLocaleLowerCase();
+  const matches = members?.filter((member) =>
+    `${member.full_name ?? ""} ${member.email}`.toLocaleLowerCase().includes(term),
   );
+  const atLimit = ids.length >= 50;
+  const assignedToMe = ids.includes(session.userId);
+
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          aria-label="Choose task assignees"
-          className="w-full justify-start"
-        >
-          <span className="truncate">
-            {ids.length === 1 && selected[0]
-              ? (selected[0].full_name ?? selected[0].email)
-              : ids.length
-                ? `${ids.length} selected`
-                : "Choose assignees"}
-          </span>
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="z-[100] max-h-64 w-64 overflow-auto p-2">
-        <p className="px-2 pb-1 text-sm font-semibold">Assignees</p>
-        {isPending && (
-          <p role="status" className="flex items-center gap-2 p-2 text-sm text-muted-foreground">
-            <LoadingSpinner /> Loading team…
-          </p>
-        )}
-        {isError && (
-          <div className="space-y-1 p-2">
-            <p className="text-sm text-destructive">Could not load the team.</p>
-            <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
-              Retry
-            </Button>
-          </div>
-        )}
-        {!ids.includes(session.userId) && ids.length < 50 && (
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            className="mb-2 w-full justify-start"
-            onClick={() => onChange([...ids, session.userId])}
+    <fieldset className="min-w-0 space-y-2">
+      <legend className="mb-2 text-sm font-medium">Assignees</legend>
+      <div className="flex flex-wrap items-center gap-2">
+        {selected.map((person) => (
+          <span
+            key={person.id}
+            className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border bg-muted/40 py-1 pl-1 pr-2 text-sm"
           >
-            Assign to me
-          </Button>
+            <ProfileAvatar
+              name={person.name}
+              path={person.avatarPath}
+              className="size-6 shrink-0 text-xs"
+            />
+            <span className="min-w-0 break-all">{person.name}</span>
+            {person.id === session.userId && (
+              <span className="shrink-0 text-xs text-muted-foreground">(you)</span>
+            )}
+            {onChange && (
+              <button
+                type="button"
+                aria-label={`Remove ${person.name}`}
+                className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => {
+                  onChange(ids.filter((id) => id !== person.id));
+                  pickerButton.current?.focus();
+                }}
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </span>
+        ))}
+        {onChange && (
+          <Dialog
+            onOpenChange={(open) => {
+              if (!open) setSearch("");
+            }}
+          >
+            <DialogTrigger asChild>
+              <Button
+                ref={pickerButton}
+                type="button"
+                variant="outline"
+                className="rounded-full shadow-none"
+              >
+                <Plus /> {ids.length ? "Add assignees" : "Choose assignees"}
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="flex max-w-sm flex-col gap-0 overflow-hidden p-0 sm:p-0">
+              <DialogHeader className="shrink-0 px-4 pt-4 pb-2">
+                <DialogTitle>Choose assignees</DialogTitle>
+                <DialogDescription className="sr-only">
+                  Select the team members to assign to this task.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="shrink-0 space-y-2 border-b px-4 pt-2 pb-3">
+                <Input
+                  type="search"
+                  aria-label="Search team members"
+                  placeholder="Search team members"
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    if (resultsList.current) resultsList.current.scrollTop = 0;
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.preventDefault();
+                  }}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="px-2"
+                  disabled={assignedToMe || atLimit}
+                  onClick={() => onChange([...ids, session.userId])}
+                >
+                  {assignedToMe ? (
+                    <>
+                      <Check /> Assigned to me
+                    </>
+                  ) : (
+                    <>
+                      <UserPlus /> Assign to me
+                    </>
+                  )}
+                </Button>
+              </div>
+              <div
+                ref={resultsList}
+                role="region"
+                aria-label="Team member results"
+                tabIndex={0}
+                className="h-52 min-h-0 shrink overflow-y-auto overscroll-contain p-2 [scrollbar-gutter:stable] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              >
+                {isPending ? (
+                  <p
+                    role="status"
+                    className="flex items-center gap-2 p-2 text-sm text-muted-foreground"
+                  >
+                    <LoadingSpinner /> Loading team…
+                  </p>
+                ) : isError && !members ? (
+                  <div className="space-y-1 p-2">
+                    <p role="status" className="text-sm text-destructive">
+                      Could not load the team.
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void refetch()}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                ) : matches?.length ? (
+                  matches.map((member) => {
+                    const name = member.full_name ?? member.email;
+                    const checked = ids.includes(member.user_id);
+                    return (
+                      <label
+                        key={member.user_id}
+                        className={cn(
+                          "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm hover:bg-muted",
+                          checked && "bg-brand-soft/50",
+                        )}
+                      >
+                        <Checkbox
+                          checked={checked}
+                          disabled={atLimit && !checked}
+                          onCheckedChange={(value) =>
+                            onChange(
+                              value === true
+                                ? [...ids, member.user_id]
+                                : ids.filter((id) => id !== member.user_id),
+                            )
+                          }
+                        />
+                        <ProfileAvatar
+                          name={name}
+                          path={member.avatar_path}
+                          className="size-7 shrink-0"
+                        />
+                        <span className="min-w-0 break-words">{name}</span>
+                        {member.user_id === session.userId && (
+                          <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                            You
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })
+                ) : (
+                  <p role="status" className="p-2 text-sm text-muted-foreground">
+                    {term ? "No matching team members." : "No active team members."}
+                  </p>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center justify-between gap-2 border-t px-4 py-3">
+                <span role="status" className="text-xs text-muted-foreground">
+                  {atLimit ? "50 assignees selected (maximum)" : `${ids.length} selected`}
+                </span>
+                <DialogClose asChild>
+                  <Button type="button">Done</Button>
+                </DialogClose>
+              </div>
+            </DialogContent>
+          </Dialog>
         )}
-        {active.length > 5 && (
-          <Input
-            aria-label="Find a team member"
-            placeholder="Find a team member"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
+        {!onChange && !selected.length && (
+          <span className="text-sm text-muted-foreground">Unassigned</span>
         )}
-        {active.length > 0 && matches.length === 0 && (
-          <p className="p-2 text-sm text-muted-foreground">No matching team members.</p>
-        )}
-        {matches.map((member) => {
-          const name = member.full_name ?? member.email;
-          return (
-            <label
-              key={member.user_id}
-              className="flex cursor-pointer items-center gap-2 rounded-md p-2 text-sm hover:bg-muted"
-            >
-              <Checkbox
-                checked={ids.includes(member.user_id)}
-                disabled={ids.length >= 50 && !ids.includes(member.user_id)}
-                onCheckedChange={(checked) =>
-                  onChange(
-                    checked === true
-                      ? [...ids, member.user_id]
-                      : ids.filter((id) => id !== member.user_id),
-                  )
-                }
-              />
-              <ProfileAvatar name={name} path={member.avatar_path} className="size-6" />
-              <span className="min-w-0 break-words">{name}</span>
-            </label>
-          );
-        })}
-        {ids
-          .filter(
-            (id) =>
-              !isPending &&
-              !isError &&
-              id !== session.userId &&
-              !active.some((member) => member.user_id === id),
-          )
-          .map((id) => (
-            <Button
-              key={id}
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => onChange(ids.filter((value) => value !== id))}
-            >
-              Remove former assignee
-            </Button>
-          ))}
-      </PopoverContent>
-    </Popover>
+      </div>
+    </fieldset>
   );
 }
 
-export function TaskRow({
-  task,
+function taskAssigneeIdentities(
+  ids: string[],
+  members: ReadonlyMap<string, AssignableMember> | undefined,
+  session: { userId: string; fullName: string; avatarPath?: string | null | undefined },
+): AssigneeIdentity[] {
+  return ids.map((id) => {
+    const member = members?.get(id);
+    if (member)
+      return { id, name: member.full_name ?? member.email, avatarPath: member.avatar_path };
+    if (id === session.userId)
+      return { id, name: session.fullName, avatarPath: session.avatarPath };
+    return { id, name: members ? "Former member" : "Team member" };
+  });
+}
+
+export function TaskRows({
+  tasks,
   orgId,
   showLead = true,
-  overdue = false,
+  isOverdue,
+}: {
+  tasks: Task[];
+  orgId: string;
+  showLead?: boolean;
+  isOverdue?: (task: Task) => boolean;
+}) {
+  const { session } = useWorkspace();
+  const { directory } = useTaskMembers(
+    orgId,
+    tasks.some((task) => task.assignee_ids.length > 0),
+  );
+  return tasks.map((task) => (
+    <TaskRow
+      key={task.id}
+      task={task}
+      orgId={orgId}
+      showLead={showLead}
+      overdue={isOverdue?.(task) ?? false}
+      assignees={taskAssigneeIdentities(task.assignee_ids, directory, session)}
+    />
+  ));
+}
+
+function TaskRow({
+  task,
+  orgId,
+  showLead,
+  overdue,
+  assignees,
 }: {
   task: Task;
   orgId: string;
-  showLead?: boolean;
-  overdue?: boolean;
+  showLead: boolean;
+  overdue: boolean;
+  assignees: AssigneeIdentity[];
 }) {
   const { hasPermission } = useWorkspace();
   const canEdit = hasPermission("leads.edit");
   const mutation = useToggleTask(orgId);
-  const { data: members } = useOrgMembers(orgId);
   const [editing, setEditing] = useState(false);
   const done = task.status === "done";
   const rowId = `task-${task.id}`;
@@ -259,23 +411,8 @@ export function TaskRow({
           {!task.assignee_ids.length && "Unassigned"}
         </p>
         {task.assignee_ids.length > 0 && (
-          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-            {task.assignee_ids.map((id) => {
-              const name = memberName(members, id) ?? "Team member";
-              return (
-                <span
-                  key={id}
-                  className="inline-flex items-center gap-1 text-xs text-muted-foreground"
-                >
-                  <ProfileAvatar
-                    name={name}
-                    path={members?.find((member) => member.user_id === id)?.avatar_path}
-                    className="size-5"
-                  />
-                  {name}
-                </span>
-              );
-            })}
+          <div className="mt-0.5">
+            <AssigneeAvatars people={assignees} />
           </div>
         )}
       </div>
@@ -313,7 +450,7 @@ function EditTaskDialog({
   orgId: string;
   onClose: () => void;
 }) {
-  const queryClient = useQueryClient();
+  const refreshTaskViews = useRefreshTaskViews(orgId);
   const { activeOrg, session } = useWorkspace();
   const canAssign = seesAllHouseholds({
     role: activeOrg.role,
@@ -341,30 +478,22 @@ function EditTaskDialog({
       }),
     onSuccess: () => {
       toast.success("Task saved");
-      queryClient.invalidateQueries({ queryKey: ["tasks", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["lead-tasks", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["property-assignments", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["task-count", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["lead", orgId] });
+      refreshTaskViews();
       onClose();
     },
-    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t save the task. Try again.")),
+    onError: (e: Error) =>
+      toast.error(userErrorMessage(e, "We couldn’t save the task. Try again.")),
   });
 
   const deleteMutation = useMutation({
     mutationFn: () => remove({ data: { orgId, taskId: task.id } }),
     onSuccess: () => {
       toast.success("Task deleted");
-      queryClient.invalidateQueries({ queryKey: ["tasks", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["lead-tasks", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["property-assignments", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["task-count", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["lead", orgId] });
+      refreshTaskViews();
       onClose();
     },
-    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t delete the task. Try again.")),
+    onError: (e: Error) =>
+      toast.error(userErrorMessage(e, "We couldn’t delete the task. Try again.")),
   });
 
   const busy = saveMutation.isPending || deleteMutation.isPending;
@@ -391,23 +520,15 @@ function EditTaskDialog({
               onChange={(e) => setTitle(e.target.value)}
             />
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="task-due">Due date</Label>
-              <Input
-                id="task-due"
-                type="date"
-                value={due}
-                onChange={(e) => setDue(e.target.value)}
-              />
-            </div>
-            {canAssign && (
-              <div className="space-y-1.5">
-                <Label>Assignees</Label>
-                <TaskAssigneePicker orgId={orgId} ids={assignee} onChange={setAssignee} />
-              </div>
-            )}
+          <div className="space-y-1.5">
+            <Label htmlFor="task-due">Due date</Label>
+            <Input id="task-due" type="date" value={due} onChange={(e) => setDue(e.target.value)} />
           </div>
+          <TaskAssigneePicker
+            orgId={orgId}
+            ids={assignee}
+            {...(canAssign ? { onChange: setAssignee } : {})}
+          />
           <DialogFooter className="gap-2 sm:justify-between">
             {confirmDelete ? (
               <div className="flex items-center gap-2">
@@ -478,7 +599,7 @@ export function CreateTaskForm({
     enabled: !fixedLeadId && linked && !target,
   });
   const add = useServerFn(createTask);
-  const queryClient = useQueryClient();
+  const refreshTaskViews = useRefreshTaskViews(orgId);
   const [title, setTitle] = useState("");
   const [due, setDue] = useState(todayLocal());
   const [assignee, setAssignee] = useState<string[]>([session.userId]);
@@ -497,12 +618,7 @@ export function CreateTaskForm({
       setAssignee([session.userId]);
       toast.success("Task created");
       onCreated?.();
-      queryClient.invalidateQueries({ queryKey: ["tasks", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["lead-tasks", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["property-assignments", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["task-count", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard", orgId] });
-      queryClient.invalidateQueries({ queryKey: ["lead", orgId] });
+      refreshTaskViews();
     },
     onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t add the task. Try again.")),
   });
@@ -593,19 +709,16 @@ export function CreateTaskForm({
           onChange={(e) => setTitle(e.target.value)}
         />
       </label>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-4">
         <label className="grid gap-1 text-sm font-medium">
           Due date
           <Input required type="date" value={due} onChange={(e) => setDue(e.target.value)} />
         </label>
-        <div className="grid gap-1">
-          <Label>Assigned to</Label>
-          {canAssign ? (
-            <TaskAssigneePicker orgId={orgId} ids={assignee} onChange={setAssignee} />
-          ) : (
-            <span className="self-center text-sm">Me</span>
-          )}
-        </div>
+        <TaskAssigneePicker
+          orgId={orgId}
+          ids={assignee}
+          {...(canAssign ? { onChange: setAssignee } : {})}
+        />
       </div>
       <Button type="submit" disabled={!ready}>
         {mutation.isPending ? "Creating…" : "Create task"}
@@ -635,7 +748,8 @@ function TaskCoowners({ orgId, leadId }: { orgId: string; leadId: string }) {
         client.invalidateQueries({ queryKey: ["task-targets", orgId] }),
       ]);
     },
-    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t update the task. Try again.")),
+    onError: (e: Error) =>
+      toast.error(userErrorMessage(e, "We couldn’t update the task. Try again.")),
   });
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -724,15 +838,12 @@ export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string
             {canEdit && <CreateTaskForm key={leadId} orgId={orgId} fixedLeadId={leadId} />}
             {data && data.tasks.length ? (
               <ul className="divide-y divide-border">
-                {data.tasks.map((t) => (
-                  <TaskRow
-                    key={t.id}
-                    task={t}
-                    orgId={orgId}
-                    showLead={false}
-                    overdue={t.status === "open" && t.due_date < today}
-                  />
-                ))}
+                <TaskRows
+                  tasks={data.tasks}
+                  orgId={orgId}
+                  showLead={false}
+                  isOverdue={(task) => task.status === "open" && task.due_date < today}
+                />
               </ul>
             ) : (
               <p className="text-sm text-muted-foreground">No tasks for this lead.</p>

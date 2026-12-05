@@ -135,7 +135,7 @@ function PropertyEvaluationPage() {
   return (
     <div className="mx-auto max-w-screen-2xl space-y-5 px-4 py-5 sm:px-7">
       <StickyPageHeader className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
-        <Button asChild size="sm" variant="ghost" className="-ml-2">
+        <Button asChild size="sm" variant="ghost" className="-ml-2 min-h-11">
           <Link
             to="/inbox"
             search={{ view: returnView, ...(returnRecord ? { record: returnRecord } : {}) }}
@@ -177,7 +177,19 @@ function PropertyEvaluationPage() {
       {!canView ? (
         <p>You do not have permission to view property estimates.</p>
       ) : !locator ? (
-        <p>Select a household in Property Explorer, Incoming inquiries, or Estimates.</p>
+        <section className="space-y-3 rounded-xl border bg-card p-4">
+          <p className="text-sm text-muted-foreground">
+            Open a household in Property Explorer or Incoming inquiries, or reopen a saved estimate.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild className="min-h-11">
+              <Link to="/inbox" search={{ view: "properties" }}>Find a property</Link>
+            </Button>
+            <Button asChild variant="outline" className="min-h-11">
+              <Link to="/inbox" search={{ view: "evaluations" }}>Saved estimates</Link>
+            </Button>
+          </div>
+        </section>
       ) : query.isPending || (query.isFetching && query.isError) ? (
         <PreLeadLoading
           title="Opening property estimate…"

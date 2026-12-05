@@ -7,9 +7,18 @@ import { requireOrgMembership } from "@/lib/org.server";
 import { installationAssignmentSchema } from "./lead-installation";
 import { leadPlacementFilter, withLeadPlacement } from "./lead-placement";
 import {
+  checkManualJGoogleDrive,
+  checkManualJTestDrive,
+  manualJDriveSource,
+  isManualJDriveEnabled,
+  manualJTestMode,
+} from "./manual-j-drive.server";
+import {
   configuredWorkflow,
   stagesForWorkflow,
-  DEFAULT_WORKFLOW_CONFIG,
+  COLOR_PRESETS,
+  MANUAL_J_STAGE_ID,
+  DEFAULT_DEADLINE_RULES,
   WORKFLOW_ID_PATTERN,
   type OrgWorkflowConfig,
 } from "./workflow";
@@ -19,6 +28,7 @@ import {
   saveOrgWorkflowConfig,
   getLeadWorkflow,
   updateLeadWorkflow,
+  resetDemoLeadStage,
   saveLeadInstallationAssignment,
   type LeadWorkflowRecord,
 } from "./workflow.server";
@@ -56,34 +66,6 @@ export const updateLeadInstallationAssignment = createServerFn({ method: "POST" 
     );
   });
 
-const trackStages = z
-  .array(
-    z.object({
-      id: z
-        .string()
-        .regex(/^[a-z0-9_]+$/)
-        .max(80),
-      name: z.string().trim().min(2).max(120),
-      description: z.string().trim().max(500),
-      defaultDurationDays: z.number().int().min(0).max(365),
-      color: z.string().max(160),
-      order: z.number().int(),
-      adminOnly: z.boolean().optional(),
-      required: z.boolean().optional(),
-      proposalStage: z.boolean().optional(),
-      isTerminal: z.boolean().optional(),
-    }),
-  )
-  .min(1)
-  .max(40)
-  .refine(
-    (stages) =>
-      new Set(stages.map((stage) => stage.id)).size === stages.length &&
-      stages.every((stage) => stage.id !== "not_started") &&
-      !stages[0]?.adminOnly,
-    "Stage IDs must be unique and the starting stage must be available to all converters.",
-  );
-
 export const getWorkflowSettings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) => z.object({ orgId: crmUuid() }).parse(input))
@@ -100,22 +82,26 @@ export const updateWorkflowSettings = createServerFn({ method: "POST" })
     z
       .object({
         orgId: crmUuid(),
-        config: z.object({
-          tracks: z.record(workflowTypeSchema, trackStages).optional(),
-          workflowNames: z.record(workflowTypeSchema, z.string().trim().min(2).max(100)).optional(),
-          stages: z
+        config: z.strictObject({
+          stagePreferences: z
             .array(
-              z.object({
-                id: z.string(),
-                name: z.string().trim().min(2),
-                description: z.string().trim(),
-                defaultDurationDays: z.number().int().min(0),
-                color: z.string(),
-                order: z.number().int(),
-                isTerminal: z.boolean().optional(),
-              }),
+              z
+                .strictObject({
+                  workflowId: workflowTypeSchema,
+                  stageId: z.string().min(1).max(80),
+                  color: z
+                    .string()
+                    .refine((color) => COLOR_PRESETS.some((preset) => preset.badgeClass === color))
+                    .optional(),
+                  defaultDurationDays: z.number().int().min(0).max(365).optional(),
+                })
+                .refine(
+                  (stage) => stage.color !== undefined || stage.defaultDurationDays !== undefined,
+                ),
             )
+            .max(1000)
             .optional(),
+
           leadStatuses: z
             .array(
               z.object({
@@ -134,10 +120,10 @@ export const updateWorkflowSettings = createServerFn({ method: "POST" })
               enabled: z.boolean(),
               warningThresholdDays: z.number().int().min(0),
               severeThresholdDays: z.number().int().min(1),
-              warningColor: z.string().optional(),
-              overdueColor: z.string().optional(),
-              severeColor: z.string().optional(),
-              normalColor: z.string().optional(),
+              warningColor: z.string().default(DEFAULT_DEADLINE_RULES.warningColor),
+              overdueColor: z.string().default(DEFAULT_DEADLINE_RULES.overdueColor),
+              severeColor: z.string().default(DEFAULT_DEADLINE_RULES.severeColor),
+              normalColor: z.string().default(DEFAULT_DEADLINE_RULES.normalColor),
             })
             .optional(),
         }),
@@ -150,7 +136,7 @@ export const updateWorkflowSettings = createServerFn({ method: "POST" })
 
     const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
     const admin = getSupabaseAdmin();
-    return saveOrgWorkflowConfig(admin, data.orgId, data.config as Partial<OrgWorkflowConfig>);
+    return saveOrgWorkflowConfig(admin, data.orgId, data.config);
   });
 
 export const updateLeadInstallationStage = createServerFn({ method: "POST" })
@@ -163,6 +149,21 @@ export const updateLeadInstallationStage = createServerFn({ method: "POST" })
         stageId: z.string(),
         stageName: z.string().optional(),
         stageDueDate: z.string().date().nullable().optional(),
+        assessmentDate: z.string().date().optional(),
+        stageCompletion: z
+          .object({
+            stageId: z.string().min(1).max(80),
+            stageUpdatedAt: z.string().min(1).max(80),
+            fields: z.record(z.string().max(32), z.string().max(1000)),
+            skip: z.boolean().optional(),
+          })
+          .optional(),
+        manualJCompletion: z
+          .object({
+            reference: z.string().trim().min(1).max(1000),
+            stageUpdatedAt: z.string().min(1).max(80),
+          })
+          .optional(),
         notes: z.string().trim().optional(),
         evidence: z.record(z.string().max(80), z.string().trim().min(1).max(1000)).optional(),
         complete: z.boolean().optional(),
@@ -172,6 +173,8 @@ export const updateLeadInstallationStage = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<LeadWorkflowRecord> => {
     const { supabase, userId } = context;
     const access = await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
+    if (data.manualJCompletion || data.stageCompletion)
+      await requireLeadRecord(supabase, userId, data.orgId, data.leadId);
     const { data: lead } = await supabase
       .from("leads")
       .select("status")
@@ -180,6 +183,8 @@ export const updateLeadInstallationStage = createServerFn({ method: "POST" })
       .is("deleted_at", null)
       .maybeSingle();
     if (!lead) throw new Error("Lead not found");
+    if ((data.manualJCompletion || data.stageCompletion) && lead.status === "lost")
+      throw new Error("Reopen this lead before completing an installation stage.");
 
     const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
     const admin = getSupabaseAdmin();
@@ -195,6 +200,9 @@ export const updateLeadInstallationStage = createServerFn({ method: "POST" })
       ...(data.stageDueDate !== undefined ? { stageDueDate: data.stageDueDate } : {}),
       ...(data.notes !== undefined ? { notes: data.notes } : {}),
       ...(data.evidence ? { evidence: data.evidence } : {}),
+      ...(data.assessmentDate ? { assessmentDate: data.assessmentDate } : {}),
+      ...(data.manualJCompletion ? { manualJ: data.manualJCompletion } : {}),
+      ...(data.stageCompletion ? { stageCompletion: data.stageCompletion } : {}),
       ...(data.complete ? { complete: true } : {}),
     });
 
@@ -204,17 +212,108 @@ export const updateLeadInstallationStage = createServerFn({ method: "POST" })
       lead_id: data.leadId,
       actor_id: userId,
       event_type: "installation_stage_changed",
-      description: data.complete
-        ? "Installation completed"
-        : `Installation stage updated to "${result.stage_history.at(-1)?.stageName ?? data.stageId}"`,
+      description:
+        result.completed_at && (data.complete || data.stageCompletion)
+          ? "Installation completed"
+          : data.assessmentDate
+            ? "Assessment date recorded"
+            : data.manualJCompletion
+              ? `Manual J completed. Moved to "${result.stage_history.at(-1)?.stageName ?? result.installation_stage}".`
+              : `Installation stage updated to "${result.stage_history.at(-1)?.stageName ?? data.stageId}"`,
       metadata: {
-        stageId: data.stageId,
+        stageId: result.installation_stage,
         stageName: result.stage_history.at(-1)?.stageName ?? data.stageId,
         notes: data.notes || undefined,
+        ...(data.assessmentDate ? { assessmentDate: data.assessmentDate } : {}),
       },
     });
 
     return result;
+  });
+
+export const syncManualJTestDrive = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    z
+      .object({ orgId: crmUuid(), leadId: crmUuid(), simulateUpload: z.boolean().optional() })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { orgId, leadId } = data;
+    const { supabase, userId } = context;
+    const access = await requireOrgMembership(supabase, userId, orgId, "leads.edit");
+    const mode = manualJTestMode(orgId, leadId);
+    if (!mode || !isManualJDriveEnabled()) return "disabled" as const;
+    await requireLeadRecord(supabase, userId, orgId, leadId);
+    const { data: lead, error } = await supabase
+      .from("leads")
+      .select("name,status,is_prelead")
+      .eq("org_id", orgId)
+      .eq("id", leadId)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (error || !lead) throw new Error("Could not check the lead for Manual J.");
+
+    const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = getSupabaseAdmin();
+    const workflow = await getLeadWorkflow(admin, orgId, leadId);
+    if (
+      lead.is_prelead ||
+      lead.status === "lost" ||
+      workflow.completed_at ||
+      workflow.installation_stage !== MANUAL_J_STAGE_ID
+    ) {
+      return "inactive" as const;
+    }
+
+    const source = manualJDriveSource();
+    if (source === "test_drive" && !data.simulateUpload) return "report_missing" as const;
+    const fixturePath =
+      mode === "local" ? process.env["MANUAL_J_TEST_DRIVE_FIXTURE"]?.trim() : undefined;
+    const match = await (
+      source === "google_drive"
+        ? checkManualJGoogleDrive(lead.name)
+        : checkManualJTestDrive(lead.name, fixturePath)
+    ).catch(() => null);
+    if (!match) return "unavailable" as const;
+    if (match.status !== "matched") return match.status;
+    await updateLeadWorkflow({
+      admin,
+      orgId,
+      leadId,
+      leadStatus: lead.status,
+      canManageRestricted: access.role === "admin",
+      stageDueDate: null,
+      manualJ: { report: match.report, stageUpdatedAt: workflow.stage_updated_at },
+    });
+    return "advanced" as const;
+  });
+
+export const resetInstallationDemoStage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    z
+      .object({
+        orgId: crmUuid(),
+        leadId: crmUuid(),
+        stageId: z.string().min(1).max(80),
+        expectedUpdatedAt: z.string().datetime({ offset: true }),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId, "admin");
+    await requireLeadRecord(supabase, userId, data.orgId, data.leadId);
+    const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await resetDemoLeadStage(
+      getSupabaseAdmin(),
+      data.orgId,
+      data.leadId,
+      data.stageId,
+      data.expectedUpdatedAt,
+    );
+    return { ok: true };
   });
 
 export const getLeadWorkflowDetails = createServerFn({ method: "GET" })

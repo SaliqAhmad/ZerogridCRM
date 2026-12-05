@@ -1,6 +1,10 @@
 import { gzipSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
-import { parcelPilotCells, parcelPilotPath } from "./parcel-town-snapshot";
+import {
+  PARCEL_POINT_CELL_DENSITY,
+  parcelPilotCells,
+  parcelPilotPath,
+} from "./parcel-town-snapshot";
 
 const download = vi.hoisted(() => vi.fn());
 const latestSnapshot = vi.hoisted(() =>
@@ -64,6 +68,39 @@ const raw = {
 };
 
 describe("monthly property pilot", () => {
+  it("loads one fine-grained Lowell point cell and retains every assessment on the parcel", async () => {
+    download.mockClear();
+    const [cell] = parcelPilotCells([-71.15, 42.482, -71.15, 42.482], PARCEL_POINT_CELL_DENSITY);
+    const manifestPath = parcelPilotPath(160);
+    const pointPath = parcelPilotPath(160, version, `point-${cell}-0`);
+    download.mockImplementation(async (path: string) => {
+      if (path === manifestPath)
+        return {
+          data: new Blob([
+            JSON.stringify({
+              version,
+              cells: {},
+              pointCells: { [cell!]: 1 },
+              publishedAt: "2026-11-21",
+              recordCount: 2,
+            }),
+          ]),
+        };
+      if (path === pointPath)
+        return { data: new Blob([Uint8Array.from(gzipSync(JSON.stringify(raw)))]) };
+      throw new Error("Unexpected lookup path");
+    });
+    const result = await queryParcelPilot(160, {
+      mode: "point",
+      longitude: -71.15,
+      latitude: 42.482,
+    });
+    expect(result?.collection.features.map(({ properties }) => properties.objectId)).toEqual([
+      1, 2,
+    ]);
+    expect(download.mock.calls.map(([path]) => path)).toEqual([manifestPath, pointPath]);
+  });
+
   it("loads display cells only for a viewport and fetches complete assessments for fuel filtering", async () => {
     download.mockClear();
     const [displayCell] = parcelPilotCells(bounds, 400);

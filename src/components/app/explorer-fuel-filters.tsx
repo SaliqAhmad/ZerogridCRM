@@ -1,6 +1,6 @@
 import { ContextualHelp } from "@/components/app/contextual-help";
 import { useId, useState } from "react";
-import { Flame, SlidersHorizontal, X } from "lucide-react";
+import { SlidersHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { FUEL_STYLES, type ParcelFuel } from "@/lib/parcel-fuel";
@@ -17,6 +17,8 @@ export function ExplorerPropertyFilters({
   management,
   canViewLeads,
   owners,
+  fuels,
+  onFuels,
 }: {
   category: ParcelCategory;
   onCategory: (value: ParcelCategory) => void;
@@ -27,9 +29,12 @@ export function ExplorerPropertyFilters({
   management: boolean;
   canViewLeads: boolean;
   owners: { id: string; name: string }[];
+  fuels: ParcelFuel[];
+  onFuels: (value: ParcelFuel[]) => void;
 }) {
   const count =
-    Number(category !== "all") + Number(management && owner !== "all") + Number(stage !== "all");
+    Number(category !== "all") + Number(management && owner !== "all") + Number(stage !== "all") +
+    Number(fuels.length > 0);
   const [open, setOpen] = useState(false);
   const filterId = useId();
   return (
@@ -37,15 +42,16 @@ export function ExplorerPropertyFilters({
       <PopoverTrigger asChild>
         <Button
           size="sm"
-          variant="outline"
-          className="relative min-h-11"
+          variant={count ? "secondary" : "ghost"}
+          className="min-h-11 min-w-11 gap-1.5 px-2 shadow-none"
           aria-label={count ? `Filters (${count})` : "Filters"}
         >
-          <SlidersHorizontal className="size-4" aria-hidden="true" /> Filters
+          <SlidersHorizontal className="size-4" aria-hidden="true" />
+          <span className="hidden @min-[36rem]:inline">Filters</span>
           {count > 0 && (
             <span
               aria-hidden="true"
-              className="absolute -top-1 -right-1 grid min-h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] leading-none text-primary-foreground"
+              className="grid min-h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] leading-none text-primary-foreground"
             >
               {count}
             </span>
@@ -54,7 +60,7 @@ export function ExplorerPropertyFilters({
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="w-96 max-w-[calc(100vw-1rem)] space-y-3"
+        className="max-h-[var(--radix-popover-content-available-height)] w-96 max-w-[calc(100vw-1rem)] space-y-3 overflow-y-auto overscroll-contain"
         aria-label="Property filters"
       >
         <div className="flex items-center gap-1">
@@ -67,6 +73,7 @@ export function ExplorerPropertyFilters({
               onCategory("all");
               if (management && owner !== "all") onOwner("all");
               onStage("all");
+              onFuels([]);
             }}
           >
             Reset filters
@@ -145,12 +152,13 @@ export function ExplorerPropertyFilters({
             </select>
           </div>
         </fieldset>
+        <FuelOptions fuels={fuels} onFuels={onFuels} />
       </PopoverContent>
     </Popover>
   );
 }
 
-export function ExplorerFuelFilters({
+function FuelOptions({
   fuels,
   onFuels,
 }: {
@@ -158,68 +166,38 @@ export function ExplorerFuelFilters({
   onFuels: (value: ParcelFuel[]) => void;
 }) {
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          size="sm"
-          variant={fuels.length ? "secondary" : "outline"}
-          className="min-h-11"
-          aria-label={fuels.length ? `Heating fuel (${fuels.length} selected)` : "Heating fuel"}
-        >
-          <Flame className="size-4" aria-hidden="true" />
-          Heating fuel
-          {fuels.length > 0 && (
+    <fieldset className="rounded-md border px-2 pb-2">
+      <legend className="px-1 text-sm font-medium">Heating fuel</legend>
+      <div className="mt-1 grid grid-cols-2 gap-x-2">
+        {(Object.keys(FUEL_STYLES) as ParcelFuel[]).map((fuel) => (
+          <label
+            key={fuel}
+            className="flex min-h-11 cursor-pointer items-center gap-2 rounded px-1 text-sm hover:bg-muted focus-within:ring-2 focus-within:ring-ring"
+          >
+            <input
+              type="checkbox"
+              className="size-4 shrink-0 accent-primary"
+              checked={fuels.includes(fuel)}
+              onChange={(event) =>
+                onFuels(
+                  event.target.checked
+                    ? [...fuels, fuel]
+                    : fuels.filter((value) => value !== fuel),
+                )
+              }
+            />
             <span
-              className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground"
+              className="size-2.5 shrink-0 rounded-full"
+              style={{ background: FUEL_STYLES[fuel].color }}
               aria-hidden="true"
-            >
-              {fuels.length}
-            </span>
-          )}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        className="w-72 max-w-[calc(100vw-1rem)]"
-        aria-label="Heating fuel filter"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm font-semibold">Heating fuel</p>
-          <Button size="sm" variant="ghost" disabled={!fuels.length} onClick={() => onFuels([])}>
-            Clear fuel
-          </Button>
-        </div>
-        <div className="mt-1 grid grid-cols-2 gap-x-2">
-          {(Object.keys(FUEL_STYLES) as ParcelFuel[]).map((fuel) => (
-            <label
-              key={fuel}
-              className="flex min-h-11 cursor-pointer items-center gap-2 rounded px-1 text-sm hover:bg-muted focus-within:ring-2 focus-within:ring-ring"
-            >
-              <input
-                type="checkbox"
-                className="size-4 shrink-0 accent-primary"
-                checked={fuels.includes(fuel)}
-                onChange={(event) =>
-                  onFuels(
-                    event.target.checked
-                      ? [...fuels, fuel]
-                      : fuels.filter((value) => value !== fuel),
-                  )
-                }
-              />
-              <span
-                className="size-2.5 shrink-0 rounded-full"
-                style={{ background: FUEL_STYLES[fuel].color }}
-                aria-hidden="true"
-              />
-              {FUEL_STYLES[fuel].label}
-            </label>
-          ))}
-        </div>
-        <p className="my-2 text-xs text-muted-foreground">
-          From matched assessor records. Unknown includes properties awaiting a check.
-        </p>
-      </PopoverContent>
-    </Popover>
+            />
+            {FUEL_STYLES[fuel].label}
+          </label>
+        ))}
+      </div>
+      <p className="mb-1 text-xs text-muted-foreground">
+        Unknown includes properties awaiting a check.
+      </p>
+    </fieldset>
   );
 }

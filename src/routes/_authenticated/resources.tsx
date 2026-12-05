@@ -146,6 +146,7 @@ function ResourcesPage({ orgId }: { orgId: string }) {
               document?.canManage && (
                 <Button
                   variant="outline"
+                  className="min-h-11 sm:min-h-9"
                   onClick={() => {
                     client.removeQueries({ queryKey: resourceKey(orgId, true), exact: true });
                     setManage(true);
@@ -268,8 +269,15 @@ function ResourceDirectory({
         origin={origin}
       />
       {!visible.length && (
-        <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">
-          {search.trim() ? "No resources match your search." : "No resources have been added yet."}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-5 text-sm">
+          <p className="text-muted-foreground">
+            {search.trim() ? "No resources match your search." : "No resources have been added yet."}
+          </p>
+          {search.trim() && (
+            <Button variant="outline" className="min-h-11" onClick={() => setSearch("")}>
+              Clear search
+            </Button>
+          )}
         </div>
       )}
     </>

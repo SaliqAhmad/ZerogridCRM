@@ -10,7 +10,6 @@ import {
   normalizeParcelResponse,
   geometrySchema,
   PARCEL_LIMIT,
-  PROPERTY_CARD_PAGE_SIZE,
   PARCEL_SERVICE,
   MUNICIPALITY_SERVICE,
   ADDRESS_LOCATOR,
@@ -24,6 +23,7 @@ import {
 } from "./parcels";
 import { mapLabel } from "./parcel-map-view";
 import { TOWN_PARCEL_FIELDS } from "./parcel-town-snapshot";
+import { readStoredAssessmentByKey } from "./parcel-town-snapshot.server";
 import { matchedAddressFootprints, normalizeStreet } from "./parcel-scope";
 import {
   readStreetParcels,
@@ -39,6 +39,14 @@ const municipalities = new Map<string, { value: Municipality; expires: number }>
 export const clearMunicipalityCache = () => municipalities.clear();
 
 const parcelIdentity = z.tuple([z.number().int().positive(), z.string().min(1), z.string().min(1)]);
+
+function readParcelIdentity(key: string) {
+  try {
+    return parcelIdentity.safeParse(JSON.parse(key)).data;
+  } catch {
+    return undefined;
+  }
+}
 
 async function readParcelQuery(params: URLSearchParams, signal: AbortSignal) {
   const response = await fetch(`${PARCEL_SERVICE}/query?${params}`, {
@@ -222,65 +230,14 @@ export async function fetchTownParcelPage(townId: number, after: number) {
   };
 }
 
-export async function fetchPropertyCardPage(townId: number, text: string, offset: number) {
-  const params = parcelQueryParams();
-  const term = text.trim().toUpperCase().replaceAll("%", "").replaceAll("_", "");
-  params.set(
-    "where",
-    [
-      `TOWN_ID=${townId}`,
-      "SITE_ADDR IS NOT NULL AND SITE_ADDR <> ''",
-      term
-        ? `(UPPER(SITE_ADDR) LIKE '${term.replaceAll("'", "''")}%' OR UPPER(FULL_STR) LIKE '${term.replaceAll("'", "''")}%')`
-        : "",
-    ]
-      .filter(Boolean)
-      .join(" AND "),
-  );
-  params.set("outFields", TOWN_PARCEL_FIELDS + ",FULL_STR,ADDR_NUM,ZIP,OWNER1");
-  params.set("orderByFields", "FULL_STR ASC,ADDR_NUM ASC,SITE_ADDR ASC,OBJECTID ASC");
-  params.set("maxAllowableOffset", "0.000008");
-  params.set("geometryPrecision", "6");
-  params.set("resultOffset", String(offset));
-  params.set("resultRecordCount", String(PROPERTY_CARD_PAGE_SIZE + 1));
-  try {
-    const response = await fetch(`${PARCEL_SERVICE}/query?${params}`, {
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) throw new Error(`Parcel service returned ${response.status}`);
-    const raw = (await response.json()) as { features?: unknown[] };
-    const page = normalizeParcelResponse({
-      ...raw,
-      features: Array.isArray(raw.features)
-        ? raw.features.slice(0, PROPERTY_CARD_PAGE_SIZE)
-        : raw.features,
-    });
-    // Count upstream rows before normalization can drop records with missing geometry.
-    const count = raw.features?.length ?? 0;
-    return {
-      features: page.collection.features,
-      next:
-        count > PROPERTY_CARD_PAGE_SIZE || (count > 0 && page.truncated)
-          ? offset + Math.min(count, PROPERTY_CARD_PAGE_SIZE)
-          : null,
-    };
-  } catch (error) {
-    throw new Error("MassGIS could not return this page. Try again.", { cause: error });
-  }
-}
-
 /** Resolve exact assessments without using a map extent or guessing from an address. */
 export async function fetchParcelsByKeys(keys: string[]): Promise<ParcelFeature[]> {
   const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
   const matches = keys.flatMap((key) => {
-    try {
-      const parsed = parcelIdentity.safeParse(JSON.parse(key));
-      if (!parsed.success) return [];
-      const [town, location, property] = parsed.data;
-      return [`(TOWN_ID=${town} AND LOC_ID=${quote(location)} AND PROP_ID=${quote(property)})`];
-    } catch {
-      return [];
-    }
+    const identity = readParcelIdentity(key);
+    if (!identity) return [];
+    const [town, location, property] = identity;
+    return [`(TOWN_ID=${town} AND LOC_ID=${quote(location)} AND PROP_ID=${quote(property)})`];
   });
   if (!matches.length) return [];
   const params = parcelQueryParams();
@@ -290,9 +247,54 @@ export async function fetchParcelsByKeys(keys: string[]): Promise<ParcelFeature[
   });
   if (!response.ok) throw new Error("Could not load assigned parcel geometry.");
   const requested = new Set(keys);
-  return normalizeParcelResponse(await response.json()).collection.features.filter(
+  const result = normalizeParcelResponse(await response.json());
+  if (result.truncated) throw new Error("Could not confirm the complete set of parcel assessments.");
+  return result.collection.features.filter(
     ({ properties }) => properties.key && requested.has(properties.key),
   );
+}
+
+/** A published ObjectID may move. Recover only an unambiguous permanent assessment key. */
+export async function fetchUniqueParcelsByKeys(keys: readonly string[]) {
+  const uniqueKeys = [...new Set(keys)];
+  const batches = Array.from({ length: Math.ceil(uniqueKeys.length / 25) }, (_, index) =>
+    fetchParcelsByKeys(uniqueKeys.slice(index * 25, (index + 1) * 25)),
+  );
+  const parcels = new Map<string, ParcelFeature>();
+  const ambiguous = new Set<string>();
+  for (const feature of (await Promise.all(batches)).flat()) {
+    const key = feature.properties.key!;
+    if (parcels.has(key)) {
+      ambiguous.add(key);
+      parcels.delete(key);
+    } else if (!ambiguous.has(key)) {
+      parcels.set(key, feature);
+    }
+  }
+  return parcels;
+}
+
+export async function resolveHouseholdAssignmentParcels(keys: readonly string[]) {
+  const uniqueKeys = [...new Set(keys)];
+  const saved = await Promise.all(
+    uniqueKeys.map(async (key) => {
+      const identity = readParcelIdentity(key);
+      if (!identity) return null;
+      const match = await readStoredAssessmentByKey(identity[0], key).catch(() => null);
+      return match?.feature.properties.key === key ? ([key, match.feature] as const) : null;
+    }),
+  );
+  const parcels = new Map(saved.filter((match) => match !== null));
+  const missing = uniqueKeys.filter((key) => !parcels.has(key));
+  if (missing.length) {
+    const live = await fetchUniqueParcelsByKeys(missing).catch((cause) => {
+      throw new Error("Could not verify the property assessment. Try assigning again shortly.", {
+        cause,
+      });
+    });
+    for (const [key, feature] of live) parcels.set(key, feature);
+  }
+  return parcels;
 }
 
 export async function fetchAddressSuggestions(input: { town: string; text: string }) {

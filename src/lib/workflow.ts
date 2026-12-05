@@ -116,8 +116,8 @@ export type CustomLeadStatusDefinition = {
   name: string;
   description: string;
   color: string;
-  isWon?: boolean;
-  isLost?: boolean;
+  isWon?: boolean | undefined;
+  isLost?: boolean | undefined;
   isActive: boolean;
 };
 
@@ -350,8 +350,12 @@ export function resolveWorkflowConfig(
   };
 }
 
+export const ASSESSMENT_STAGE_ID = "assessment";
+export const MANUAL_J_STAGE_ID = "manual_j";
+export const MANUAL_J_WAIT_MESSAGE = "Manual J will advance when a matching report is found.";
+
 const assessment = (type: WorkflowType): [string, string, string] => [
-  "assessment",
+  ASSESSMENT_STAGE_ID,
   "Assessment",
   type === "turnkey"
     ? "In-person assessment with Energy Hero."
@@ -382,7 +386,7 @@ const installation: StageSeed[] = [
 const stageSeeds: Record<(typeof WORKFLOW_TYPES)[number], StageSeed[]> = {
   general_rebates: [
     assessment("general_rebates"),
-    ["manual_j", "Manual J", "Optional."],
+    [MANUAL_J_STAGE_ID, "Manual J", "Optional."],
     ["proposal", "Create a Proposal"],
     ["coral_rebates", "Coral Instant Rebates"],
     ["contract", "Sign Contract"],
@@ -392,11 +396,15 @@ const stageSeeds: Record<(typeof WORKFLOW_TYPES)[number], StageSeed[]> = {
       "Approval usually takes 2–3 days per the workflow reference.",
       3,
     ],
-    ...installation,
+    ...installation.flatMap((stage): StageSeed[] =>
+      stage[0] === "install_commission"
+        ? [stage, ["coral_photo_submission", "Coral Photo Submission"]]
+        : [stage],
+    ),
   ],
   turnkey: [
     assessment("turnkey"),
-    ["manual_j", "Manual J", "Required before moving past this stage.", 0, false, true],
+    [MANUAL_J_STAGE_ID, "Manual J", "Required before moving past this stage.", 0, false, true],
     ["proposal", "Create a Proposal"],
     ["disclosure", "Sign Disclosure and Documents"],
     ["sign_proposal", "Sign Proposal"],
@@ -413,9 +421,16 @@ const stageSeeds: Record<(typeof WORKFLOW_TYPES)[number], StageSeed[]> = {
   ],
 };
 
+export function installationStageKind(stage: { id: string; name: string }) {
+  const seeds = Object.values(stageSeeds).flat();
+  const knownId = seeds.find(([id]) => id === stage.id);
+  if (knownId) return knownId[0];
+  return seeds.find(([, name]) => name.toLowerCase() === stage.name.trim().toLowerCase())?.[0] ?? stage.id;
+}
+
 export function stagesForWorkflow(config: OrgWorkflowConfig, type?: WorkflowType) {
   if (!type) return config.stages;
-  const stages =
+  const configuredStages =
     config.tracks?.[type] ??
     (type === "general_rebates" || type === "turnkey" ? stageSeeds[type] : []).map(
       ([id, name, description = "", days = 0, adminOnly, required], order) => ({
@@ -430,13 +445,32 @@ export function stagesForWorkflow(config: OrgWorkflowConfig, type?: WorkflowType
         ...(id === "proposal" ? { proposalStage: true } : {}),
       }),
     );
+  const stages =
+    type === "general_rebates" &&
+    !configuredStages.some((stage) => installationStageKind(stage) === "coral_photo_submission")
+      ? configuredStages.flatMap((stage) =>
+          stage.id === "install_commission"
+            ? [
+                stage,
+                {
+                  id: "coral_photo_submission",
+                  name: "Coral Photo Submission",
+                  description: "",
+                  color: getColorPreset("blue").badgeClass,
+                  defaultDurationDays: 0,
+                  order: 0,
+                },
+              ]
+            : [stage],
+        )
+      : configuredStages;
   // Existing tracks without a role flag retain their original proposal stage.
   // Once configured, the explicit role takes precedence over IDs and labels.
   const hasProposalRole = stages.some((stage) => typeof stage.proposalStage === "boolean");
   return stages.map((stage, order) => ({
     ...stage,
-    proposalStage: hasProposalRole ? stage.proposalStage === true : stage.id === "proposal",
-    ...(["material_order", "scheduling"].includes(stage.id) ? { adminOnly: true } : {}),
+    proposalStage: hasProposalRole ? stage.proposalStage === true : installationStageKind(stage) === "proposal",
+    ...(["material_order", "scheduling"].includes(installationStageKind(stage)) ? { adminOnly: true } : {}),
     order,
     isTerminal: order === stages.length - 1,
   }));
@@ -445,7 +479,7 @@ export function stagesForWorkflow(config: OrgWorkflowConfig, type?: WorkflowType
 export function isPastContractSigning(stages: InstallationStageDefinition[], stageId: string) {
   const currentIndex = stages.findIndex((stage) => stage.id === stageId);
   const signingIndex = stages.findIndex((stage) =>
-    ["contract", "sign_proposal", "disclosure_signed"].includes(stage.id),
+    ["contract", "sign_proposal", "disclosure_signed"].includes(installationStageKind(stage)),
   );
   return signingIndex >= 0 && currentIndex > signingIndex;
 }
@@ -466,14 +500,20 @@ export function configuredWorkflow(config: OrgWorkflowConfig, type: string): typ
   return workflowOptions(config).some((option) => option.id === type);
 }
 
+export type WorkflowStagePreference = {
+  workflowId: string;
+  stageId: string;
+  color?: string | undefined;
+  defaultDurationDays?: number | undefined;
+};
+
 export const stageCompletionPrompts: Record<string, string> = {
-  assessment: "Record the completed assessment date and assessor.",
+  [ASSESSMENT_STAGE_ID]: "Record the assessment date.",
   proposal: "Record the proposal number or reference.",
   contract: "Record the contract signature date.",
   disclosure: "Record the signed disclosure date or reference.",
   sign_proposal: "Record the proposal signature date.",
   send_to_hpc: "Record the date the signed proposal and disclosure were sent.",
-  energy_hero_docs: "Record the date documents were sent to the assigned partner.",
   permits: "Record the permit application date or reference.",
   material_order: "Record the supplier and order reference.",
   scheduling: "Record the confirmed installation date.",
@@ -483,6 +523,16 @@ export const stageCompletionPrompts: Record<string, string> = {
   funding: "Record the funding approval date and reference.",
   funding_release: "Record when the installation photos were submitted to HPC.",
 };
+
+export const SKIPPED_INSTALLATION_STAGE = "energy_hero_docs";
+
+export function nextInstallationStage(stages: InstallationStageDefinition[], currentId: string) {
+  const position = stages.findIndex((stage) => stage.id === currentId);
+  if (position < 0 && currentId !== "not_started") return undefined;
+  return stages
+    .slice(position + 1)
+    .find((stage) => stage.id !== "not_started" && stage.id !== SKIPPED_INSTALLATION_STAGE);
+}
 
 export function workflowCompletionStages(
   stages: InstallationStageDefinition[],
@@ -495,7 +545,11 @@ export function workflowCompletionStages(
   if (current < 0 || target < current) return [];
   return stages
     .slice(current, target + Number(complete))
-    .filter((stage) => stage.required || stage.isTerminal || stageCompletionPrompts[stage.id]);
+    .filter(
+      (stage) =>
+        stage.id !== SKIPPED_INSTALLATION_STAGE &&
+        (stage.required || stage.isTerminal || stageCompletionPrompts[stage.id]),
+    );
 }
 
 export function proposalStageError(
@@ -522,18 +576,28 @@ export function workflowTransitionError(
 ) {
   const target = stages.findIndex((stage) => stage.id === targetId);
   if (target < 0) return "Select a stage in this lead’s workflow.";
+  if (targetId === SKIPPED_INSTALLATION_STAGE && currentId !== targetId)
+    return "This stage is skipped in the current workflow.";
   const current = stages.findIndex((stage) => stage.id === currentId);
   const restricted = (stage: InstallationStageDefinition | undefined) =>
     stage?.adminOnly || stage?.id === "material_order" || stage?.id === "scheduling";
   if ((restricted(stages[target]) || restricted(stages[current])) && !isAdmin)
     return "Only admins can update this stage.";
-  if (!isAdmin && (target > current + 1 || target < current))
+  if (
+    !isAdmin &&
+    (target < current ||
+      (target > current && targetId !== nextInstallationStage(stages, currentId)?.id))
+  )
     return "Only Admins and Super Admins can skip or revisit pipeline steps.";
   if (
     target > current &&
     stages
       .slice(current + 1, target)
-      .some((stage) => stage.required || (restricted(stage) && !isAdmin))
+      .some(
+        (stage) =>
+          stage.id !== SKIPPED_INSTALLATION_STAGE &&
+          (stage.id === ASSESSMENT_STAGE_ID || stage.required || (restricted(stage) && !isAdmin)),
+      )
   ) {
     return "Complete the required stages and ask an admin to advance through restricted stages.";
   }
@@ -561,6 +625,7 @@ export type StageHistoryItem = {
   enteredAt: string;
   completedAt?: string;
   notes?: string;
+  resetForTesting?: true;
 };
 
 /**

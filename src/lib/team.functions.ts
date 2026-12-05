@@ -138,7 +138,7 @@ export const listMembers = createServerFn({ method: "GET" })
 
     if (memberErr) {
       console.error("Failed to load organization members:", memberErr);
-      throw new Error(`Could not load members: ${memberErr.message}`);
+      throw new Error("We couldn’t load team members. Try again.");
     }
 
     const memberList = rows ?? [];
@@ -421,8 +421,8 @@ export const updateMemberRole = createServerFn({ method: "POST" })
     if (error)
       throw new Error(
         error.code === "PGRST202"
-          ? "Apply migration 0024 before changing member roles."
-          : error.message,
+          ? "Role changes are temporarily unavailable. Contact your workspace administrator."
+          : "We couldn’t update this member’s role. Refresh the list and try again.",
       );
 
     return { ok: true };

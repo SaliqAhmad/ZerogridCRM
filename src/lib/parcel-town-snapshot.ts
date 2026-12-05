@@ -3,7 +3,13 @@ export const TOWN_PARCEL_BUCKET = "massgis-parcel-snapshots";
 export const TOWN_PARCEL_FIELDS =
   "OBJECTID,TOWN_ID,LOC_ID,PROP_ID,MAP_PAR_ID,SITE_ADDR,CITY,USE_CODE,USE_DESC,FY";
 
-export const PARCEL_PILOT_TOWNS = { 35: "Boston", 347: "Woburn" } as const;
+export const LOWELL_PARCEL_TOWN_ID = 160;
+export const PARCEL_POINT_CELL_DENSITY = 400;
+export const PARCEL_PILOT_TOWNS = {
+  35: "Boston",
+  [LOWELL_PARCEL_TOWN_ID]: "Lowell",
+  347: "Woburn",
+} as const;
 export const PARCEL_PILOT_MIN_ZOOM = 16;
 export const PARCEL_PILOT_CENTERS = {
   35: [-71.059, 42.36],
@@ -54,6 +60,7 @@ export type ParcelPilotManifest = {
   publishedAt: string;
   recordCount: number;
   cells: Record<string, number>;
+  pointCells?: Record<string, number>;
   displayCells?: string[];
 };
 

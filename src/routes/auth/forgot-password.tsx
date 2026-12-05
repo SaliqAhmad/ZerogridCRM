@@ -68,7 +68,7 @@ function ForgotPasswordPage() {
           <h1 className="font-display text-4xl font-semibold tracking-tight text-[#0c2417]">
             Reset password
           </h1>
-          <p className="text-sm text-[#5a6e60]">
+          <p role="status" className="text-sm text-[#5a6e60]">
             {sent
               ? "If that email has an account, a reset link is on its way."
               : "Enter your email and we'll send you a reset link."}
@@ -88,15 +88,17 @@ function ForgotPasswordPage() {
                 type="email"
                 autoComplete="email"
                 placeholder="you@company.com"
-                className="h-11 rounded-[6px] border-[#e2e1d7] bg-white px-3.5 text-sm text-[#0c2417] placeholder:text-[#5a6e60]/70 focus-visible:border-[#0c2417] focus-visible:ring-1 focus-visible:ring-[#0c2417]"
+                aria-invalid={!!form.formState.errors.email}
+                aria-describedby={form.formState.errors.email ? "reset-email-error" : undefined}
+                className="h-11 rounded-[6px] border-[#e2e1d7] bg-white px-3.5 text-base text-[#0c2417] placeholder:text-[#5a6e60] focus-visible:border-[#0c2417] focus-visible:ring-1 focus-visible:ring-[#0c2417] sm:text-sm"
                 {...form.register("email")}
               />
               {form.formState.errors.email ? (
-                <p className="text-sm text-destructive">{form.formState.errors.email.message}</p>
+                <p id="reset-email-error" role="alert" className="text-sm text-destructive">{form.formState.errors.email.message}</p>
               ) : null}
             </div>
             {serverError ? (
-              <p className="rounded-[6px] bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+              <p role="alert" className="rounded-[6px] bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
                 {serverError}
               </p>
             ) : null}
@@ -114,7 +116,7 @@ function ForgotPasswordPage() {
         )}
         <Link
           to="/auth"
-          className="block font-mono text-[11px] uppercase tracking-wider text-[#5a6e60] hover:text-[#0c2417] hover:underline transition-colors"
+          className="inline-flex min-h-11 items-center font-mono text-xs uppercase tracking-wider text-[#5a6e60] transition-colors hover:text-[#0c2417] hover:underline"
         >
           Back to sign in
         </Link>

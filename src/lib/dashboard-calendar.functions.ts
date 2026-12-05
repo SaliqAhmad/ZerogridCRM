@@ -161,7 +161,7 @@ export const getDashboardCalendar = createServerFn({ method: "GET" })
     const people = ids
       .map((id) => ({
         id,
-        name: activityActorProfile(profiles, id, "Team member").name,
+        ...activityActorProfile(profiles, id, "Team member"),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
 

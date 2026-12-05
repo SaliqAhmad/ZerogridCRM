@@ -1,6 +1,7 @@
 import { userErrorMessage } from "@/lib/user-error";
 import { useWorkspace } from "./workspace";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
+import { AssigneeAvatars } from "@/components/app/assignee-avatars";
 import { useRef, useState } from "react";
 import { useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -89,6 +90,31 @@ export function memberName(members: AssignableMember[] | undefined, userId: stri
   if (!userId) return null;
   const m = members?.find((x) => x.user_id === userId);
   return m ? (m.full_name ?? m.email) : "Former member";
+}
+
+export function LeadOwnerAvatar({
+  members,
+  ownerId,
+  empty = "Unassigned",
+}: {
+  members: AssignableMember[] | undefined;
+  ownerId: string | null;
+  empty?: string;
+}) {
+  if (!ownerId) return <span>{empty}</span>;
+  const profile = members?.find((member) => member.user_id === ownerId);
+  return (
+    <AssigneeAvatars
+      label="Owner"
+      people={[
+        {
+          id: ownerId,
+          name: (members && memberName(members, ownerId)) ?? "Team member",
+          avatarPath: profile?.avatar_path,
+        },
+      ]}
+    />
+  );
 }
 
 const UNASSIGNED = "__none__";

@@ -30,7 +30,7 @@ import { getPropertyCardParcel, getPropertyCards } from "@/lib/parcels.functions
 import { FUEL_STYLES, isUnbuiltParcel, parcelFuelLabel, type ParcelFuel } from "@/lib/parcel-fuel";
 import { countLabel } from "@/lib/count-label";
 import { mapLabel } from "@/lib/parcel-map-view";
-import { estimateHouseholdDefaults } from "@/lib/properties/household";
+import { estimateHouseholdDefaults, householdAssignmentEligibility } from "@/lib/properties/household";
 import { AssignHouseholds, type AssignmentSelection } from "./household-sales";
 import type { ParcelFeature, PropertyCard, PropertyCardPage } from "@/lib/parcels";
 import {
@@ -44,11 +44,15 @@ const assignmentLimit = 100;
 
 function cardSelection(card: PropertyCard): AssignmentSelection | null {
   const { objectId, key, address, category, useDescription } = card.properties;
-  if (!key || category !== "residential" || isUnbuiltParcel(useDescription)) return null;
+  const units = card.feature?.properties.units ?? null;
+  const eligibility = householdAssignmentEligibility({
+    category, useDescription, units, residentialArea: card.feature?.properties.residentialArea ?? null,
+  });
+  if (!key || !eligibility) return null;
   const { unit, householdType } = estimateHouseholdDefaults({
     address,
     useDescription,
-    units: card.feature?.properties.units ?? null,
+    units,
     useCode: card.feature?.properties.useCode ?? "",
   });
   return {
@@ -56,7 +60,7 @@ function cardSelection(card: PropertyCard): AssignmentSelection | null {
     key,
     address: mapLabel(address),
     unit,
-    requiresUnit: householdType === "unit",
+    requiresUnit: eligibility === "unit" || householdType === "unit",
   };
 }
 

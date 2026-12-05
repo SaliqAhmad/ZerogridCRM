@@ -17,7 +17,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { seesAllHouseholds } from "@/lib/household-sales";
-import { CreateTaskForm, TaskRow, TASKS_UNAVAILABLE, todayLocal } from "@/components/app/tasks-ui";
+import { CreateTaskForm, TaskRows, TASKS_UNAVAILABLE, todayLocal } from "@/components/app/tasks-ui";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { crmUuid } from "@/lib/validation";
@@ -97,7 +97,8 @@ function WorkspaceTasks({
         queryKey: ["workspace-notifications", orgId],
       });
     },
-    onError: (error) => toast.error(userErrorMessage(error, "We couldn’t save the task change. Try again.")),
+    onError: (error) =>
+      toast.error(userErrorMessage(error, "We couldn’t save the task change. Try again.")),
   });
 
   return (
@@ -108,9 +109,9 @@ function WorkspaceTasks({
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Tabs value={scope} onValueChange={(v) => setScope(v as "mine" | "team")}>
-              <TabsList>
-                <TabsTrigger value="mine">My tasks</TabsTrigger>
-                <TabsTrigger value="team">
+              <TabsList mobileRail aria-label="Task scope">
+                <TabsTrigger value="mine" className="motion-reduce:transition-none">My tasks</TabsTrigger>
+                <TabsTrigger value="team" className="motion-reduce:transition-none">
                   {teamAccess ? "Whole team" : "Accessible tasks"}
                 </TabsTrigger>
               </TabsList>
@@ -118,7 +119,7 @@ function WorkspaceTasks({
             {canCreate && (
               <Dialog open={creating} onOpenChange={setCreating}>
                 <DialogTrigger asChild>
-                  <Button>New task</Button>
+                  <Button className="min-h-11 sm:min-h-9">New task</Button>
                 </DialogTrigger>
                 <DialogContent className="max-h-[90dvh] overflow-y-auto">
                   <DialogHeader>
@@ -163,12 +164,17 @@ function WorkspaceTasks({
           <EmptyState title="Tasks aren't set up yet" description={TASKS_UNAVAILABLE} />
         ) : data && data.overdue.length + data.today.length + data.upcoming.length === 0 ? (
           <EmptyState
-            title="Nothing to do"
+            title={scope === "mine" ? "No open tasks assigned to you" : "No open tasks in this view"}
             description={
               canCreate
                 ? "Create a standalone task or link one to a lead or installation project."
                 : "Your open assignments will appear here."
             }
+            action={canCreate ? (
+              <Button className="min-h-11" variant="outline" onClick={() => setCreating(true)}>
+                Create a task
+              </Button>
+            ) : undefined}
           />
         ) : data ? (
           <div className="grid gap-3 md:gap-6 lg:grid-cols-3">
@@ -206,9 +212,7 @@ function TaskGroup({
       <CardContent className="px-4 pb-4 md:px-6 md:pb-6">
         {tasks.length ? (
           <ul className="divide-y divide-border">
-            {tasks.map((t) => (
-              <TaskRow key={t.id} task={t} orgId={orgId} overdue={overdue ?? false} />
-            ))}
+            <TaskRows tasks={tasks} orgId={orgId} isOverdue={() => overdue ?? false} />
           </ul>
         ) : (
           <p className="text-sm text-muted-foreground">None.</p>

@@ -18,6 +18,21 @@ export function ParcelAssessor({ orgId, parcel }: { orgId: string; parcel: Parce
   return <ParcelAssessorDetails orgId={orgId} parcel={parcel} query={query} />;
 }
 
+export function useSyncAssessorFuel(
+  orgId: string,
+  townId: ParcelProperties["townId"] | undefined,
+  result: ReturnType<typeof useParcelAssessor>["data"],
+) {
+  const client = useQueryClient();
+  useEffect(() => {
+    const saved = result?.status === "found" ? result.savedFuel : undefined;
+    if (!saved || saved.fuel === "unknown") return;
+    syncPropertyCardFuel(client, orgId, [saved]);
+    syncTownMapFuel(client, orgId, townId ?? null, [saved]);
+    void client.invalidateQueries({ queryKey: ["explorer-fuel", orgId] });
+  }, [result, client, orgId, townId]);
+}
+
 export function ParcelAssessorDetails({
   orgId,
   parcel,
@@ -28,14 +43,7 @@ export function ParcelAssessorDetails({
   query: ReturnType<typeof useParcelAssessor>;
 }) {
   const town = assessorTown(parcel.townId);
-  const client = useQueryClient();
-  useEffect(() => {
-    const saved = query.data?.status === "found" ? query.data.savedFuel : undefined;
-    if (!saved || saved.fuel === "unknown") return;
-    syncPropertyCardFuel(client, orgId, [saved]);
-    syncTownMapFuel(client, orgId, parcel.townId, [saved]);
-    void client.invalidateQueries({ queryKey: ["explorer-fuel", orgId] });
-  }, [query.data, client, orgId, parcel.townId]);
+  useSyncAssessorFuel(orgId, parcel.townId, query.data);
   if (!town) return null;
 
   const result = query.data;

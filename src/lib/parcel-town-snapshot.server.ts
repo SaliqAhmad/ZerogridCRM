@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
 import { exactPropertyAddress } from "./exact-property-address";
 import { normalizeParcelResponse, PROPERTY_CARD_PAGE_SIZE, type PropertyCardPage } from "./parcels";
+import { townMapOverviewPath, townMapParcel, type TownMapParcel } from "./town-map-overview";
 import {
   isResidentialPropertyCard,
   propertyCatalogPath,
@@ -16,9 +17,11 @@ import {
 } from "./parcel-town-snapshot";
 
 const unzip = promisify(gunzip);
-type TownVersion = { version: string; chunk_count: number };
+type TownVersion = { version: string; chunk_count: number; record_count: number };
 const townVersions = new Map<number, { expires: number; value: Promise<TownVersion | null> }>();
 const catalogs = new Map<string, Promise<ReturnType<typeof propertyCatalogRows.parse> | null>>();
+const mapOverviews = new Map<string, Promise<TownMapParcel[]>>();
+const parcelChunks = new Map<string, Promise<ReturnType<typeof normalizeParcelResponse> | null>>();
 
 function storedTownVersion(townId: number) {
   const cached = townVersions.get(townId);
@@ -26,7 +29,7 @@ function storedTownVersion(townId: number) {
   const value = (async () => {
     const { data, error } = await getSupabaseAdmin()
       .from("town_parcel_snapshots")
-      .select("version,chunk_count")
+      .select("version,chunk_count,record_count")
       .eq("town_id", townId)
       .maybeSingle();
     if (error?.code === "42P01" || error?.code === "PGRST205") return null;
@@ -52,6 +55,41 @@ async function storedJson(path: string) {
   if (!data) return null;
   const raw = await unzip(Buffer.from(await data.arrayBuffer()));
   return JSON.parse(raw.toString("utf8")) as unknown;
+}
+
+export async function readTownMapOverview(townId: number) {
+  const town = await storedTownVersion(townId);
+  if (!town) return null;
+  const path = townMapOverviewPath(townId, town.version);
+  let overview = mapOverviews.get(path);
+  if (!overview) {
+    overview = (async () => {
+      const compact = await storedJson(path);
+      if (Array.isArray(compact)) return compact as TownMapParcel[];
+      const points: TownMapParcel[] = [];
+      for (let start = 0; start < town.chunk_count; start += 8) {
+        const pages = await Promise.all(
+          Array.from({ length: Math.min(8, town.chunk_count - start) }, (_, i) =>
+            storedJson(townParcelChunkPath(townId, town.version, start + i)),
+          ),
+        );
+        if (pages.some((page) => !page)) throw new Error("The saved town map is incomplete.");
+        for (const page of pages)
+          for (const feature of normalizeParcelResponse(page).collection.features) {
+            const point = townMapParcel(feature);
+            if (point) points.push(point);
+          }
+      }
+      return points;
+    })();
+    if (mapOverviews.size >= 4) mapOverviews.delete(mapOverviews.keys().next().value!);
+    mapOverviews.set(path, overview);
+    void overview.catch(() => {
+      if (mapOverviews.get(path) === overview) mapOverviews.delete(path);
+    });
+  }
+  const points = await overview;
+  return { points, complete: points.length === town.record_count };
 }
 
 export async function readStoredPropertyCatalog(townId: number) {
@@ -90,7 +128,7 @@ export async function readStoredExactPropertyMatch(townId: number, text: string)
   return readCatalogAssessmentMatch(townId, catalog.version, match);
 }
 
-export async function readStoredAssessmentByKey(townId: number, key: string, objectId: number) {
+export async function readStoredAssessmentByKey(townId: number, key: string, objectId?: number) {
   const catalog = await readStoredPropertyCatalog(townId);
   if (!catalog) return null;
   const matches = catalog.rows.filter((row) => row[1] === key);
@@ -133,13 +171,24 @@ export async function readStoredCardParcel(
   chunk: number,
   objectId: number,
 ) {
-  const raw = await storedJson(townParcelChunkPath(townId, version, chunk));
-  if (raw === null) return null;
-  return (
-    normalizeParcelResponse(raw).collection.features.find(
-      ({ properties }) => properties.townId === townId && properties.objectId === objectId,
-    ) ?? null
-  );
+  const path = townParcelChunkPath(townId, version, chunk);
+  let pending = parcelChunks.get(path);
+  if (!pending) {
+    if (parcelChunks.size >= 8) parcelChunks.delete(parcelChunks.keys().next().value!);
+    pending = storedJson(path).then((raw) => raw === null ? null : normalizeParcelResponse(raw));
+    parcelChunks.set(path, pending);
+    const lookup = pending;
+    const forget = () => {
+      if (parcelChunks.get(path) === lookup) parcelChunks.delete(path);
+    };
+    void pending.then((page) => {
+      if (!page) forget();
+    }, forget);
+  }
+  const page = await pending;
+  return page?.collection.features.find(
+    ({ properties }) => properties.townId === townId && properties.objectId === objectId,
+  ) ?? null;
 }
 
 export async function readTownParcelSnapshot(townId: number): Promise<TownParcelSnapshot | null> {

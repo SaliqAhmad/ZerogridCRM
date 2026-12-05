@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { Map as MapIcon, Minus, Plus } from "lucide-react";
+import { LocateFixed, Map as MapIcon, Minus, Plus } from "lucide-react";
 import {
   lazy,
   Suspense,
@@ -13,7 +13,8 @@ import {
   type PointerEvent,
 } from "react";
 import type { MultiPolygon, Polygon } from "geojson";
-import { FUEL_STYLES, parcelFuelLabel, type ParcelFuel } from "@/lib/parcel-fuel";
+import { type ParcelFuel } from "@/lib/parcel-fuel";
+import type { TownMapMarkers } from "@/lib/town-map-overview";
 import {
   PARCEL_COLORS,
   PARCEL_ESTIMATE_STYLES,
@@ -24,11 +25,16 @@ import {
   type ParcelCollection,
   type ParcelEstimateState,
   type ParcelFeature,
-  type ParcelProperties,
 } from "@/lib/parcels";
 import { scopeContains, type ParcelScope, type ScopePolygon } from "@/lib/parcel-scope";
 import { booleanPointInPolygon } from "@turf/boolean-point-in-polygon";
 import { PARCEL_PILOT_CENTERS } from "@/lib/parcel-town-snapshot";
+import {
+  OUTREACH_MAP_STYLE,
+  PARCEL_MARKER_BORDER,
+  PARCEL_MARKER_FILL,
+  parcelMarkerPosition,
+} from "@/lib/parcel-map-marker";
 import {
   MASSACHUSETTS_BOUNDS,
   mapBoundsCenter,
@@ -47,24 +53,11 @@ import {
   type MapView,
 } from "@/lib/parcel-map-view";
 
+import { ParcelHoverCard, ParcelHoverDetails, type ParcelHoverTarget, type ParcelPreview } from "./property-explorer/parcel-hover-details";
+
 const PropertyStreetMap = lazy(() => import("./property-street-map"));
 
 type Point = [number, number];
-export type ParcelHoverTarget = { key: string; footprint: string; objectId: number };
-type ParcelPreview = ParcelHoverTarget & {
-  property?: ParcelProperties | undefined;
-  detailsPending?: boolean;
-  detailsUnavailable?: boolean;
-  fuelPending?: boolean;
-  fuelUnavailable?: boolean;
-  fuel?: ParcelFuel | undefined;
-  heatingType?: string | undefined;
-  crmError?: boolean;
-  records?:
-    | { id: string; unit: string | null; placement: string; status: string; assignee: string }[]
-    | undefined;
-  extraRecords?: number;
-};
 type Props = {
   collection: ParcelCollection;
   municipalities: MunicipalityFeature[];
@@ -73,6 +66,13 @@ type Props = {
   townOnly?: boolean;
   onStreetReady?: (ready: boolean) => void;
   showParcelZoom?: boolean;
+  showPropertyMarkers?: boolean;
+  fitLabel?: string;
+  onFit?: () => void;
+  colorPropertyMarkers?: boolean;
+  markerStageColor?: string | undefined;
+  outreachMarkers?: TownMapMarkers;
+  outreachColors?: Record<string, string>;
   estimateStatus: Record<string, ParcelEstimateState>;
   selected: ParcelFeature | null;
   focus: ParcelFeature | null;
@@ -97,7 +97,7 @@ type Props = {
   onHoverParcel?: (target: ParcelHoverTarget | null) => void;
   onTownIntent?: (townId: number | null) => void;
   onViewport: (bounds: MapBounds, zoom: number, filterFit?: boolean) => void;
-  onPoint: (longitude: number, latitude: number) => void;
+  onPoint: (longitude: number, latitude: number, footprint?: string) => void;
   onVisibleParcel?: (key: string) => void;
 };
 
@@ -218,17 +218,6 @@ export default function ParcelMapCanvas(props: Props) {
     feature: ParcelFeature | MunicipalityFeature;
     point: Point;
   } | null>(null);
-  const previewNode = useRef<HTMLDivElement>(null);
-  const [previewHeight, setPreviewHeight] = useState(250);
-  const hoverFeature = hover?.feature;
-  useLayoutEffect(() => {
-    if (!hoverFeature || !previewNode.current) return;
-    const element = previewNode.current;
-    setPreviewHeight(element.offsetHeight);
-    const observer = new ResizeObserver(() => setPreviewHeight(element.offsetHeight));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [hoverFeature]);
   const hoverKey = useRef<ParcelHoverTarget | null>(null);
   const hoveredTown = useRef<number | null>(null);
   const hoverTimer = useRef<number>(undefined);
@@ -270,6 +259,15 @@ export default function ParcelMapCanvas(props: Props) {
   const parcels = useMemo(
     () => (canDraw ? props.collection.features.map(cachedParcelShape) : []),
     [canDraw, props.collection],
+  );
+  const parcelMarkers = useMemo(
+    () => props.showPropertyMarkers
+      ? new Map(parcels.flatMap(({ feature }) => {
+          const location = parcelMarkerPosition(feature.geometry);
+          return location ? [[feature, { location, projected: project(...location) }] as const] : [];
+        }))
+      : null,
+    [parcels, props.showPropertyMarkers],
   );
   const stateMask = useMemo(() => {
     if (!props.streetBasemap || towns.length !== (props.townOnly ? 1 : 351)) return null;
@@ -612,28 +610,46 @@ export default function ParcelMapCanvas(props: Props) {
       }
       ctx.globalAlpha = 1;
     }
-    for (const parcel of overviewPaths ? [] : visibleParcels) {
-      const { feature, path } = parcel;
+    const detailedParcels = overviewPaths ? [] : visibleParcels;
+    const strokeOutreach = (path: Path2D, color: string) => {
+      ctx.save();
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = OUTREACH_MAP_STYLE.outlineColor;
+      ctx.lineWidth = OUTREACH_MAP_STYLE.outlineWidth / scale;
+      ctx.stroke(path);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = OUTREACH_MAP_STYLE.statusWidth / scale;
+      ctx.stroke(path);
+      ctx.restore();
+    };
+    for (const { feature, path } of detailedParcels) {
       const { category, footprint } = feature.properties;
-      const color = props.parcelColors?.[footprint] ?? PARCEL_COLORS[category];
-      const estimate = props.estimateStatus[footprint];
+      const outreach = props.outreachColors?.[footprint];
+      const color = outreach ?? props.parcelColors?.[footprint] ?? PARCEL_COLORS[category];
       ctx.fillStyle = color;
       ctx.globalAlpha =
-        hover?.feature === feature ? 0.85 : streetsReady ? (props.parcelColors ? 0.55 : 0.3) : 0.8;
+        hover?.feature === feature ? 0.85 : outreach ? OUTREACH_MAP_STYLE.fillOpacity : streetsReady ? (props.parcelColors ? 0.55 : 0.3) : 0.8;
       ctx.fill(path, "evenodd");
       ctx.globalAlpha = 1;
-      if (view.zoom >= 15) {
+      if (!outreach && view.zoom >= 15) {
         ctx.strokeStyle = "rgba(26, 53, 36, 0.48)";
         ctx.lineWidth = 0.9 / scale;
         ctx.stroke(path);
       }
-      if (estimate) {
-        ctx.strokeStyle = PARCEL_ESTIMATE_STYLES[estimate].color;
-        ctx.lineWidth = 2.5 / scale;
-        ctx.setLineDash([5 / scale, 3 / scale]);
-        ctx.stroke(path);
-        ctx.setLineDash([]);
-      }
+    }
+    for (const { feature, path } of detailedParcels) {
+      const { footprint } = feature.properties;
+      const outreach = props.outreachColors?.[footprint];
+      if (outreach) strokeOutreach(path, outreach);
+    }
+    for (const { feature, path } of detailedParcels) {
+      const estimate = props.estimateStatus[feature.properties.footprint];
+      if (!estimate) continue;
+      ctx.strokeStyle = PARCEL_ESTIMATE_STYLES[estimate].color;
+      ctx.lineWidth = 2.5 / scale;
+      ctx.setLineDash([5 / scale, 3 / scale]);
+      ctx.stroke(path);
+      ctx.setLineDash([]);
     }
     if (view.zoom >= 10 || townId) {
       ctx.lineCap = "round";
@@ -660,10 +676,19 @@ export default function ParcelMapCanvas(props: Props) {
       ctx.stroke(searchOutline);
     }
     if (selected) {
-      ctx.fillStyle = "rgba(198, 242, 121, 0.6)";
-      ctx.fill(selected, "evenodd");
-      ctx.strokeStyle = "#173c29";
-      ctx.lineWidth = 3 / scale;
+      const footprint = props.selected?.properties.footprint;
+      const outreach = footprint && props.outreachColors?.[footprint];
+      if (!outreach || overviewPaths || !visibleParcels.some(
+        ({ feature }) => feature.properties.footprint === footprint,
+      )) {
+        ctx.fillStyle = outreach || "rgba(198, 242, 121, 0.6)";
+        if (outreach) ctx.globalAlpha = OUTREACH_MAP_STYLE.fillOpacity;
+        ctx.fill(selected, "evenodd");
+        ctx.globalAlpha = 1;
+        if (outreach) strokeOutreach(selected, outreach);
+      }
+      ctx.strokeStyle = outreach ? OUTREACH_MAP_STYLE.outlineColor : "#173c29";
+      ctx.lineWidth = (outreach ? 1.5 : 3) / scale;
       ctx.stroke(selected);
     }
     const activeMatch = props.activeMatch
@@ -676,6 +701,39 @@ export default function ParcelMapCanvas(props: Props) {
       ctx.strokeStyle = "#173c29";
       ctx.lineWidth = 2.5 / scale;
       ctx.stroke(activeMatch.path);
+    }
+    if (parcelMarkers && view.zoom >= PARCEL_MIN_ZOOM) {
+      for (const { feature } of visibleParcels) {
+        const marker = parcelMarkers.get(feature);
+        if (!marker) continue;
+        const active = feature.properties.footprint ===
+          (props.selected?.properties.footprint ?? props.activeMatch);
+        ctx.beginPath();
+        ctx.arc(...marker.projected, (active ? 8 : 6) / scale, 0, Math.PI * 2);
+        ctx.fillStyle = active
+          ? PARCEL_MARKER_BORDER
+          : props.parcelColors?.[feature.properties.footprint] ??
+            (props.colorPropertyMarkers ? PARCEL_COLORS[feature.properties.category] : PARCEL_MARKER_FILL);
+        const estimate = props.estimateStatus[feature.properties.footprint];
+        ctx.strokeStyle = active
+          ? PARCEL_MARKER_FILL
+          : estimate ? PARCEL_ESTIMATE_STYLES[estimate].color : props.markerStageColor ?? PARCEL_MARKER_BORDER;
+        ctx.lineWidth = 1.5 / scale;
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    for (const { geometry, properties } of props.outreachMarkers?.features ?? []) {
+      const [longitude, latitude] = geometry.coordinates;
+      if (longitude === undefined || latitude === undefined) continue;
+      ctx.beginPath();
+      const radius = OUTREACH_MAP_STYLE.markerRadius + OUTREACH_MAP_STYLE.markerOutlineWidth / 2;
+      ctx.arc(...project(longitude, latitude), radius / scale, 0, Math.PI * 2);
+      ctx.fillStyle = properties.fill;
+      ctx.strokeStyle = properties.outline;
+      ctx.lineWidth = OUTREACH_MAP_STYLE.markerOutlineWidth / scale;
+      ctx.fill();
+      ctx.stroke();
     }
     ctx.restore();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -755,7 +813,7 @@ export default function ParcelMapCanvas(props: Props) {
         }
       }
     }
-    if (view.zoom >= 17) {
+    if (!parcelMarkers && view.zoom >= 17) {
       for (const parcel of visibleParcels) {
         const houseNumber = /^\d+[A-Za-z]?(?:-\d+)?(?=\s)/.exec(
           parcel.feature.properties.address,
@@ -790,6 +848,11 @@ export default function ParcelMapCanvas(props: Props) {
     props.parcelColors,
     props.activeMatch,
     props.selected,
+    props.colorPropertyMarkers,
+    props.markerStageColor,
+    props.outreachMarkers,
+    props.outreachColors,
+    parcelMarkers,
   ]);
 
   const resetMap = () => {
@@ -837,7 +900,8 @@ export default function ParcelMapCanvas(props: Props) {
     }
     if (
       target?.key !== hoverKey.current?.key ||
-      target?.footprint !== hoverKey.current?.footprint
+      target?.footprint !== hoverKey.current?.footprint ||
+      target?.objectId !== hoverKey.current?.objectId
     ) {
       window.clearTimeout(hoverTimer.current);
       if (hoverKey.current) onHoverParcel?.(null);
@@ -936,7 +1000,41 @@ export default function ParcelMapCanvas(props: Props) {
       if (camera.current) selectTownAtParcelZoom(camera.current);
       return;
     }
-    const hit = hitAt(localPoint(event.clientX, event.clientY));
+    const point = localPoint(event.clientX, event.clientY);
+    const current = camera.current;
+    if (current && size) {
+      const [x, y] = mapPoint(current, size, point);
+      let nearest = 12 / mapScale(current.zoom);
+      let match: { location: Point; projected: Point; footprint: string } | undefined;
+      for (const { properties, geometry } of props.outreachMarkers?.features ?? []) {
+        const [longitude, latitude] = geometry.coordinates;
+        if (longitude === undefined || latitude === undefined) continue;
+        const projected = project(longitude, latitude);
+        const distance = Math.hypot(x - projected[0], y - projected[1]);
+        if (distance >= nearest) continue;
+        nearest = distance;
+        match = { location: [longitude, latitude], projected, footprint: properties.footprint };
+      }
+      for (const { feature } of current.zoom >= PARCEL_MIN_ZOOM && parcelMarkers ? visibleParcels : []) {
+        const marker = parcelMarkers?.get(feature);
+        if (!marker) continue;
+        const distance = Math.hypot(x - marker.projected[0], y - marker.projected[1]);
+        if (distance >= nearest) continue;
+        if (townBoundary && !booleanPointInPolygon(marker.location, townBoundary)) continue;
+        if (props.scope && !scopeContains(props.scope, ...marker.location)) continue;
+        nearest = distance;
+        match = { ...marker, footprint: feature.properties.footprint };
+      }
+      if (match) {
+        update({
+          center: match.projected,
+          zoom: Math.max(current.zoom, Math.min(Math.max(current.zoom + 0.45, PARCEL_MIN_ZOOM + 0.4), 17.5)),
+        });
+        props.onPoint(...match.location, match.footprint);
+        return;
+      }
+    }
+    const hit = hitAt(point);
     if (!hit) return;
     if (hit.town && hit.town.properties.id !== townId) {
       props.onBrowse(hit.town.properties.id);
@@ -959,28 +1057,6 @@ export default function ParcelMapCanvas(props: Props) {
 
   const hovered = hover?.feature.properties;
   const parcel = hovered && "footprint" in hovered ? hovered : null;
-  const estimate = parcel ? props.estimateStatus[parcel.footprint] : undefined;
-  const crm = props.crmPreview;
-  const preview =
-    parcel && crm && crm.key === parcel.key && crm.footprint === parcel.footprint ? crm : undefined;
-  const facts = preview?.property ?? parcel;
-  const fuel = facts && (preview ? preview.fuel : props.parcelFuels?.[facts.footprint]);
-  const loadingFacts = Boolean(parcel?.key && (!preview || preview.detailsPending));
-  const loadingFuel = Boolean(parcel?.key && preview?.fuelPending && !fuel);
-  const area = facts?.residentialArea || facts?.buildingArea;
-  const details = facts
-    ? [
-        ["Built", facts.yearBuilt && facts.yearBuilt > 0 ? String(facts.yearBuilt) : ""],
-        ["Units", facts.units && facts.units > 0 ? facts.units.toLocaleString() : ""],
-        ["Property type", facts.useDescription || mapLabel(facts.category.toUpperCase())],
-        [
-          facts.residentialArea ? "Living area" : "Building area",
-          area && area > 0 ? `${area.toLocaleString()} sq ft` : "",
-        ],
-        ["Heating type", preview?.heatingType || ""],
-      ].filter(([, value]) => value)
-    : [];
-  const previewWidth = size ? Math.min(facts ? 288 : 160, size.width - 16) : 0;
 
   return (
     <div ref={container} className="relative h-full min-h-0 overflow-hidden bg-[#eaf0ef]">
@@ -1034,7 +1110,9 @@ export default function ParcelMapCanvas(props: Props) {
           Loading nearby properties…
         </p>
       )}
-      <div className="absolute right-3 top-3 flex flex-col gap-1.5">
+      <div
+        className={`absolute right-3 flex flex-col gap-1.5 ${props.showPropertyMarkers ? "bottom-[calc(var(--property-map-inset,0px)+2rem)]" : "top-3"}`}
+      >
         <Button
           type="button"
           variant="outline"
@@ -1057,6 +1135,12 @@ export default function ParcelMapCanvas(props: Props) {
         >
           <Minus aria-hidden="true" />
         </Button>
+        {props.onFit && (
+          <Button type="button" variant="outline" size="icon" className="size-11 bg-card"
+            aria-label={props.fitLabel} title={props.fitLabel} onClick={props.onFit}>
+            <LocateFixed aria-hidden="true" />
+          </Button>
+        )}
         {!townBoundary && (
           <Button
             type="button"
@@ -1077,7 +1161,7 @@ export default function ParcelMapCanvas(props: Props) {
           type="button"
           variant="outline"
           size="sm"
-          className={`absolute left-3 bg-card ${streetsReady ? "top-3" : "top-20"}`}
+          className={`absolute left-3 bg-card ${props.showPropertyMarkers ? "bottom-[calc(var(--property-map-inset,0px)+5.25rem)]" : streetsReady ? "top-3" : "top-20"}`}
           onClick={() => {
             const current = camera.current;
             if (!current) return;
@@ -1093,125 +1177,18 @@ export default function ParcelMapCanvas(props: Props) {
         </Button>
       )}
       {hover && hovered && size && (
-        <div
-          ref={previewNode}
-          className="pointer-events-none absolute z-20 overflow-hidden rounded-xl border border-border bg-card text-xs text-card-foreground shadow-lg"
-          style={{
-            width: previewWidth,
-            maxHeight: size.height - 16,
-            left: Math.max(
-              8,
-              hover.point[0] + 12 + previewWidth <= size.width - 8
-                ? hover.point[0] + 12
-                : Math.min(hover.point[0] - previewWidth - 12, size.width - previewWidth - 8),
-            ),
-            top: Math.max(8, Math.min(hover.point[1] + 12, size.height - previewHeight - 8)),
-          }}
-          aria-hidden="true"
-        >
-          {facts ? (
-            <>
-              <div className="space-y-2.5 px-3 py-2.5">
-                <div className="space-y-0.5">
-                  <p className="break-words text-sm font-semibold leading-snug">
-                    {facts.address
-                      ? mapLabel(facts.address)
-                      : loadingFacts
-                        ? "Loading property address…"
-                        : "Property address unavailable"}
-                  </p>
-                  {facts.town && (
-                    <p className="text-muted-foreground">
-                      {mapLabel(facts.town)}, MA {facts.zip}
-                    </p>
-                  )}
-                </div>
-                {(fuel || (preview && !loadingFuel)) && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 font-medium">
-                    <span
-                      className="size-2 rounded-full"
-                      style={{ backgroundColor: FUEL_STYLES[fuel ?? "unknown"].color }}
-                    />
-                    {parcelFuelLabel(fuel, { unavailable: preview?.fuelUnavailable })}
-                  </span>
-                )}
-                {details.length > 0 && (
-                  <dl className="space-y-1">
-                    {details.map(([label, value]) => (
-                      <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-2" key={label}>
-                        <dt className="text-muted-foreground">{label}</dt>
-                        <dd className="break-words font-medium">{value}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-                {facts.owner && (
-                  <div className="space-y-0.5 border-t pt-2">
-                    <p className="text-muted-foreground">Owner of record</p>
-                    <p className="break-words font-medium">{mapLabel(facts.owner)}</p>
-                  </div>
-                )}
-                {(loadingFacts || loadingFuel) && (
-                  <p className="flex items-center gap-2 rounded-md bg-muted px-2 py-1.5 text-muted-foreground">
-                    <LoadingSpinner className="size-3 shrink-0 motion-reduce:animate-none" />
-                    {loadingFacts ? "Loading property details…" : "Checking heating fuel…"}
-                  </p>
-                )}
-                {preview?.detailsUnavailable && (
-                  <p className="text-muted-foreground">
-                    Additional property details are unavailable.
-                  </p>
-                )}
-              </div>
-              <div className="space-y-1.5 border-t px-3 py-2">
-                <p className="font-semibold">CRM status</p>
-                {preview?.crmError ? (
-                  <p className="text-muted-foreground">CRM status is unavailable.</p>
-                ) : !parcel?.key ? (
-                  <p className="text-muted-foreground">CRM match unavailable.</p>
-                ) : !preview?.records ? (
-                  <p className="text-muted-foreground">Checking linked records…</p>
-                ) : !preview.records.length ? (
-                  <p className="text-muted-foreground">No linked records you can view.</p>
-                ) : (
-                  preview.records.map((record) => (
-                    <div className="space-y-0.5" key={record.id}>
-                      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                        <span className="font-medium">
-                          {record.placement}
-                          {record.unit ? ` · Unit ${record.unit}` : ""}
-                        </span>
-                        {record.status && (
-                          <span className="rounded-full border bg-muted px-1.5 py-px capitalize">
-                            {record.status}
-                          </span>
-                        )}
-                      </p>
-                      <p className="truncate text-muted-foreground">
-                        {record.assignee === "Unassigned"
-                          ? "Unassigned"
-                          : `Assigned to ${record.assignee}`}
-                      </p>
-                    </div>
-                  ))
-                )}
-                {Boolean(preview?.extraRecords) && (
-                  <p className="text-muted-foreground">
-                    +{preview?.extraRecords} more linked records
-                  </p>
-                )}
-                {estimate && (
-                  <p className="font-medium">{PARCEL_ESTIMATE_STYLES[estimate].label}</p>
-                )}
-              </div>
-              <p className="border-t px-3 py-1.5 text-muted-foreground">
-                Click to open property details
-              </p>
-            </>
+        <ParcelHoverCard point={hover.point} size={size} maxWidth={parcel ? 272 : 160}>
+          {parcel ? (
+            <ParcelHoverDetails
+              parcel={parcel}
+              crm={props.crmPreview}
+              estimate={props.estimateStatus[parcel.footprint]}
+              parcelFuel={props.parcelFuels?.[parcel.footprint]}
+            />
           ) : "name" in hovered ? (
             <p className="px-3 py-2 font-semibold">{mapLabel(hovered.name)}</p>
           ) : null}
-        </div>
+        </ParcelHoverCard>
       )}
       {mapUnavailable && (
         <p

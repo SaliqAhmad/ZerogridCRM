@@ -22,7 +22,8 @@ it("shows operational counts without inaccessible financial cards or Restricted 
   expect(html).not.toContain("Won value");
   expect(html).not.toContain("Avg deal size");
   expect(html).toContain("Total leads");
-  expect(html).toContain("Lost leads");
+  expect(html).toContain("3 open leads");
+  expect(html).toContain("0 lost leads");
   expect(html).toContain("Win rate");
 });
 it("keeps real financial metrics visible to Super Admin, including zero totals", () => {
@@ -37,4 +38,23 @@ it("keeps real financial metrics visible to Super Admin, including zero totals",
   expect(html).toContain("Avg deal size");
   expect(html).toContain("$0");
   expect(html).not.toContain("Restricted");
+});
+
+it("displays each pipeline count once alongside the commercial metrics", () => {
+  const html = renderToStaticMarkup(
+    createElement(DashboardOverviewMetrics, {
+      totals: {
+        ...totals,
+        won: 2,
+        lost: 1,
+        pipelineValue: 22000,
+        wonValue: 15000,
+        avgDealValue: 7500,
+      },
+    }),
+  );
+  expect(html.match(/3 open leads/g)).toHaveLength(1);
+  expect(html.match(/2 won deals/g)).toHaveLength(1);
+  expect(html.match(/3 new in the last 30 days/g)).toHaveLength(1);
+  expect(html).not.toMatch(/>Open leads<|>Won deals<|>New last 30 days</);
 });

@@ -33,6 +33,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SectionSelect } from "@/components/ui/section-select";
 import {
   Table,
   TableBody,
@@ -320,7 +321,7 @@ function ProposalCatalogPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
             to="/proposals"
-            className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+            className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground"
           >
             <ArrowLeft className="size-4" />
             Back to Proposals
@@ -334,7 +335,17 @@ function ProposalCatalogPage() {
         </div>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-          <TabsList className="bg-muted/70 p-1">
+          <SectionSelect
+            label="Equipment and pricing sections"
+            value={activeTab}
+            onChange={setActiveTab}
+            className="sm:hidden"
+          >
+            <option value="equipment">Equipment Catalog ({equipmentList.length})</option>
+            <option value="margins">Margins &amp; Rebates</option>
+            <option value="company">Contractor Info</option>
+          </SectionSelect>
+          <TabsList aria-label="Equipment and pricing sections" className="hidden bg-muted/70 p-1 sm:inline-flex">
             <TabsTrigger value="equipment" className="gap-2 text-xs font-medium">
               <Package className="size-3.5" />
               Equipment Catalog ({equipmentList.length})
@@ -351,24 +362,26 @@ function ProposalCatalogPage() {
 
           {/* TAB 1: Equipment Catalog */}
           <TabsContent value="equipment" className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
               <div className="relative w-full min-w-0 flex-1 sm:max-w-sm">
-                <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                 <Input
+                  aria-label="Search equipment"
                   placeholder="Search models, capacities…"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="pl-9 bg-card"
+                  className="min-h-11 bg-card pl-9 sm:min-h-9"
                 />
               </div>
-              <div className="flex items-center gap-1.5">
+              <div role="group" aria-label="Equipment brands" className="flex flex-wrap items-center gap-1">
                 {["all", "bosch", "fujitsu", "custom"].map((b) => (
                   <Button
                     key={b}
                     size="sm"
                     variant={filterBrand === b ? "secondary" : "ghost"}
                     onClick={() => setFilterBrand(b)}
-                    className="capitalize text-xs h-8"
+                    aria-pressed={filterBrand === b}
+                    className="min-h-11 text-xs capitalize sm:min-h-8"
                   >
                     {b}
                   </Button>
@@ -395,7 +408,22 @@ function ProposalCatalogPage() {
                         colSpan={canManage ? 6 : 5}
                         className="py-8 text-center text-muted-foreground text-sm"
                       >
-                        No equipment matches your search filter.
+                        <div className="space-y-3">
+                          <p>
+                            {equipmentList.length
+                              ? "No equipment matches these filters."
+                              : "No equipment in the catalog yet."}
+                          </p>
+                          {(search.trim() || filterBrand !== "all") && (
+                            <Button
+                              variant="outline"
+                              className="min-h-11"
+                              onClick={() => { setSearch(""); setFilterBrand("all"); }}
+                            >
+                              Clear filters
+                            </Button>
+                          )}
+                        </div>
                       </TableCell>
                     </TableRow>
                   ) : (
@@ -431,6 +459,7 @@ function ProposalCatalogPage() {
                                 type="number"
                                 min={0}
                                 className="w-24 rounded border border-input px-2 py-1 text-right font-mono text-xs bg-background focus:outline-none focus:ring-1 focus:ring-primary"
+                                aria-label={`Wholesale cost for ${eq.model}`}
                                 defaultValue={effectiveCost}
                                 onBlur={(e) => {
                                   const val = Number(e.target.value);
@@ -451,7 +480,8 @@ function ProposalCatalogPage() {
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                className="size-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                className="size-11 text-muted-foreground hover:text-destructive hover:bg-destructive/10 sm:size-8"
+                                aria-label={`Delete ${eq.model}`}
                                 title="Delete equipment item"
                                 onClick={() => {
                                   if (confirm(`Remove ${eq.model} from catalog?`)) {

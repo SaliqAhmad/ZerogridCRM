@@ -12,6 +12,7 @@ import {
 import { makeParcelScope, normalizeStreet, propertyAddress } from "./parcel-scope";
 import {
   PARCEL_PILOT_TOWNS,
+  PARCEL_POINT_CELL_DENSITY,
   TOWN_PARCEL_BUCKET,
   parcelPilotCells,
   parcelPilotPath,
@@ -73,10 +74,17 @@ async function readFile<T>(path: string, decode: (raw: unknown) => T): Promise<T
   return result as Promise<T>;
 }
 
-async function readCells(townId: number, manifest: ParcelPilotManifest, cells: string[]) {
+async function readCells(
+  townId: number,
+  manifest: ParcelPilotManifest,
+  cells: string[],
+  point = false,
+) {
+  const counts = point && manifest.pointCells ? manifest.pointCells : manifest.cells;
+  const prefix = point && manifest.pointCells ? "point-" : "";
   const paths = cells.flatMap((cell) =>
-    Array.from({ length: manifest.cells[cell] ?? 0 }, (_, i) =>
-      parcelPilotPath(townId, manifest.version, `${cell}-${i}`),
+    Array.from({ length: counts[cell] ?? 0 }, (_, i) =>
+      parcelPilotPath(townId, manifest.version, `${prefix}${cell}-${i}`),
     ),
   );
   const features = new Map<number, ParcelFeature>();
@@ -115,6 +123,33 @@ function parcelResult(manifest: ParcelPilotManifest, features: ParcelFeature[]):
     retrievedAt: manifest.publishedAt,
     truncated: false,
   };
+}
+
+export async function snapshotPointWithFallback(
+  readSnapshot: () => Promise<ParcelResult | null>,
+  readLive: () => Promise<ParcelResult>,
+): Promise<ParcelResult> {
+  const snapshot = readSnapshot().then(
+    (result) => (result?.collection.features.length ? result : null),
+    () => null,
+  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const early = await Promise.race([
+    snapshot,
+    new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), 25);
+    }),
+  ]).finally(() => clearTimeout(timer));
+  if (early) return early;
+  // Give a warm snapshot priority and avoid a long wait on a cold storage request.
+  const live = readLive();
+  return Promise.any([
+    snapshot.then((result) => {
+      if (!result) throw new Error("No snapshot match");
+      return result;
+    }),
+    live,
+  ]).catch(() => live);
 }
 
 export async function queryParcelPilot(
@@ -160,7 +195,11 @@ export async function queryParcelPilot(
     const rows = await readCells(
       townId,
       manifest,
-      parcelPilotCells([longitude, latitude, longitude, latitude]),
+      parcelPilotCells(
+        [longitude, latitude, longitude, latitude],
+        manifest.pointCells ? PARCEL_POINT_CELL_DENSITY : undefined,
+      ),
+      true,
     );
     return parcelResult(
       manifest,
