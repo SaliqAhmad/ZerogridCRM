@@ -36,6 +36,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SectionSelect } from "@/components/ui/section-select";
 import {
   TrainingAttemptResultCard,
   TrainingCoursePlayer,
@@ -169,7 +170,17 @@ function TrainingPage({ orgId }: { orgId: string }) {
         />
       ) : (
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-5">
-          <TabsList className="print:hidden">
+          <SectionSelect
+            label="Training sections"
+            value={activeTab}
+            onChange={setActiveTab}
+            className="sm:hidden print:hidden"
+          >
+            <option value="courses">Courses</option>
+            <option value="attempts">My Attempts ({allMyAttempts.length})</option>
+            {canViewTeam && <option value="team">Team Progress</option>}
+          </SectionSelect>
+          <TabsList aria-label="Training sections" className="hidden sm:inline-flex print:hidden">
             <TabsTrigger value="courses" className="gap-1.5">
               <BookOpen className="size-4" /> Courses
             </TabsTrigger>
@@ -275,9 +286,15 @@ function TrainingPage({ orgId }: { orgId: string }) {
           <TabsContent value="attempts" className="space-y-4">
             {allMyAttempts.length === 0 ? (
               <Card>
-                <CardContent className="py-10 text-center text-sm text-muted-foreground">
-                  You haven&apos;t submitted any training quizzes yet. Complete a course&apos;s
-                  modules to unlock its 20-question certification quiz.
+                <CardContent className="space-y-3 py-8 text-center text-sm text-muted-foreground">
+                  <p>Complete a course’s modules to unlock its certification quiz.</p>
+                  <Button
+                    variant="outline"
+                    className="min-h-11"
+                    onClick={() => setActiveTab("courses")}
+                  >
+                    Browse courses
+                  </Button>
                 </CardContent>
               </Card>
             ) : (

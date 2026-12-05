@@ -47,7 +47,9 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
                       >(cell)
                     )
                       return cell;
-                    return React.cloneElement(cell, { "data-label": labels[index] || "" });
+                    return React.cloneElement(cell, {
+                      "data-label": (cell.props.colSpan ?? 1) > 1 ? "" : labels[index] || "",
+                    });
                   }),
                 );
               }),

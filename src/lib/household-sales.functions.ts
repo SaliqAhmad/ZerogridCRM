@@ -5,16 +5,16 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { requireOrgMembership } from "./org.server";
 import { crmReadClient, requireLeadRecord } from "./record-access.server";
-import { OUTREACH_STATUSES, seesAllHouseholds } from "./household-sales";
+import { householdOutcome, OUTREACH_STATUSES, seesAllHouseholds } from "./household-sales";
 import { canAssignPreLeadTo, salesAssignmentPlan } from "./sales-assignment";
 import { loadStreetAssignment } from "./street-assignment.server";
 import {
   fetchParcelsByKeys,
-  fetchUniqueParcelsByKeys,
   requireParcelAccess,
+  resolveHouseholdAssignmentParcels,
 } from "./parcels.server";
 import { geometrySchema, PARCEL_CATEGORIES, type ParcelFeature } from "./parcels";
-import { unitKey, isMultifamily } from "./properties/household";
+import { canonicalUnit, householdAssignmentEligibility, unitKey } from "./properties/household";
 import { getActiveMembersAccess } from "./roles.server";
 import { loadActivityProfiles, activityActorProfile } from "./activity-actors.server";
 import {
@@ -135,7 +135,7 @@ export const listSalesHouseholds = createServerFn({ method: "GET" })
     let q = context.supabase
       .from("leads")
       .select(
-        "id,name,address,email,phone,assigned_to,outreach_status,is_prelead,property_key,property_unit,created_at",
+        "id,name,address,email,phone,assigned_to,outreach_status,is_prelead,property_key,property_unit,created_at,status",
         { count: "exact" },
       )
       .eq("org_id", data.orgId)
@@ -197,18 +197,16 @@ export const assignSalesHouseholds = createServerFn({ method: "POST" })
     const actor = await requireOrgMembership(context.supabase, context.userId, data.orgId, "admin");
     const [, sources] = await Promise.all([
       requireAssignmentOwners(context.supabase, data.orgId, actor.customRoleId, owners),
-      fetchUniqueParcelsByKeys(data.properties.map(({ key }) => key)),
+      resolveHouseholdAssignmentParcels(data.properties.map(({ key }) => key)),
     ]);
     const properties = [];
     for (const item of data.properties) {
       const parcel = sources.get(item.key);
-      if (
-        !parcel ||
-        parcel.properties.key !== item.key ||
-        parcel.properties.category !== "residential"
-      )
+      if (!parcel || parcel.properties.key !== item.key)
         throw new Error("Property changed. Select it again.");
-      if (isMultifamily(parcel.properties) && !item.unit)
+      const eligibility = householdAssignmentEligibility(parcel.properties);
+      if (!eligibility) throw new Error("This parcel has no recorded residential use.");
+      if (eligibility === "unit" && !canonicalUnit(item.unit ?? ""))
         throw new Error(`Enter a unit identifier for ${parcel.properties.address}.`);
       properties.push({
         key: item.key,
@@ -373,17 +371,26 @@ export const filterMapPropertyAssignments = createServerFn({ method: "POST" })
 async function readMapAssignments(
   supabase: SupabaseClient,
   userId: string,
-  data: { orgId: string; owner: string; stage: ParcelCrmStage } & (
+  data: { orgId: string; owner: string; stage: ParcelCrmStage; outcomes?: boolean } & (
     { keys: string[] } | { townId: number }
   ),
 ) {
+  type MapRecord = {
+    id: string;
+    property_key: string;
+    assigned_to: string | null;
+    is_prelead: boolean;
+    outreach_status?: string;
+    status?: string;
+  };
   const access = await requireOrgMembership(supabase, userId, data.orgId, "inbox.view");
   const management = seesAllHouseholds(access);
+  const canViewLeads = access.permissions.includes("leads.view");
   if (!management && data.owner !== "mine")
     throw new Error("Sales can only filter their own assignments.");
   if (
     (data.owner === "unassigned" || data.stage === "lead") &&
-    !access.permissions.includes("leads.view")
+    !canViewLeads
   )
     throw new Error("Lead access is required for this map filter.");
   const owner = data.owner === "mine" ? userId : data.owner;
@@ -391,7 +398,9 @@ async function readMapAssignments(
   const visibleLeads = () => {
     const query = supabase
       .from("leads")
-      .select("id,property_key,assigned_to,is_prelead")
+      .select<string, MapRecord>(
+        data.outcomes ? "id,property_key,assigned_to,is_prelead,outreach_status,status" : "id,property_key,assigned_to,is_prelead",
+      )
       .eq("org_id", data.orgId)
       .is("deleted_at", null);
     return management ? query : query.eq("assigned_to", userId);
@@ -424,13 +433,11 @@ async function readMapAssignments(
       if ((result.data?.length ?? 0) < 500) return rows;
     }
   };
-  if (data.owner === "all" && data.stage === "all" && "townId" in data)
-    return {
-      owner,
-      byKey: new Map<string, { assigned_to: string | null; is_prelead: boolean }[]>(),
-    };
+  const byKey = new Map<string, MapRecord[]>();
+  if (!data.outcomes && data.owner === "all" && data.stage === "all" && "townId" in data)
+    return { owner, byKey, canViewLeads };
   const [direct, estimates, prospects] = await Promise.all([
-    read<{ id: string; property_key: string; assigned_to: string | null; is_prelead: boolean }>(
+    read<MapRecord>(
       visibleLeads(),
       "property_key",
     ),
@@ -462,7 +469,6 @@ async function readMapAssignments(
     if (linked.error) throw new Error("Could not check linked leads for these properties.");
     for (const row of linked.data ?? []) records.set(row.id, row);
   }
-  const byKey = new Map<string, { assigned_to: string | null; is_prelead: boolean }[]>();
   for (const { key, id } of [
     ...links,
     ...direct.map((row) => ({ key: row.property_key, id: row.id })),
@@ -473,8 +479,50 @@ async function readMapAssignments(
     if (group) group.push(record);
     else byKey.set(key, [record]);
   }
-  return { owner, byKey };
+  return { owner, byKey, canViewLeads };
 }
+
+export const getTownHouseholdStatuses = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((raw: unknown) =>
+    org.extend({
+      townId: z.number().int().min(1).max(351),
+      owner: z.union([crmUuid(), z.enum(["all", "mine", "unassigned"])]),
+      stage: z.enum(PARCEL_CRM_STAGES),
+      category: z.enum(PARCEL_CATEGORIES),
+    }).parse(raw),
+  )
+  .handler(async ({ data, context }) => {
+    await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    const { owner, byKey, canViewLeads } = await readMapAssignments(context.supabase, context.userId, {
+      ...data,
+      outcomes: true,
+    });
+    const statuses = Object.fromEntries(
+      [...byKey].flatMap(([key, records]) => {
+        const outcomes = new Set(
+          records
+            .filter(
+              (record) =>
+                record.assigned_to &&
+                record.status !== "lost" &&
+                (record.is_prelead || canViewLeads) &&
+                matchesParcelCrmFilter([record], owner, data.stage),
+            )
+            .map(householdOutcome),
+        );
+        const [first] = outcomes;
+        return first ? [[key, outcomes.size > 1 ? "mixed" : first] as const] : [];
+      }),
+    );
+    const overview = Object.keys(statuses).length ? await readTownMapOverview(data.townId) : null;
+    return {
+      statuses,
+      points: (overview?.points ?? []).filter((point) =>
+        point.key && statuses[point.key] &&
+        (data.category === "all" || data.category === point.category)),
+    };
+  });
 
 export const getTownMapMatches = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -532,7 +580,11 @@ export const listAssignedMapProperties = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((raw: unknown) =>
     org
-      .extend({ owner: z.union([crmUuid(), z.literal("mine")]), stage: z.enum(PARCEL_CRM_STAGES) })
+      .extend({
+        owner: z.union([crmUuid(), z.literal("mine")]),
+        stage: z.enum(PARCEL_CRM_STAGES),
+        queue: z.boolean().optional(),
+      })
       .parse(raw),
   )
   .handler(async ({ data, context }) => {
@@ -550,17 +602,22 @@ export const listAssignedMapProperties = createServerFn({ method: "GET" })
       address: string | null;
       is_prelead: boolean;
       property_key: string | null;
+      property_unit?: string | null;
+      outreach_status?: string;
     };
     const records: RecordRow[] = [];
     const pageSize = 250;
     for (let offset = 0; ; offset += pageSize) {
       let query = supabase
         .from("leads")
-        .select("id,name,address,is_prelead,property_key")
+        .select<string, RecordRow>(
+          data.queue ? "id,name,address,is_prelead,property_key,property_unit,outreach_status" : "id,name,address,is_prelead,property_key",
+        )
         .eq("org_id", data.orgId)
         .eq("assigned_to", owner)
         .is("deleted_at", null);
       if (data.stage !== "all") query = query.eq("is_prelead", data.stage === "prelead");
+      if (data.queue) query = query.neq("status", "lost").order("created_at", { ascending: false });
       const { data: rows, error } = await query.order("id").range(offset, offset + pageSize - 1);
       if (error) throw new Error("Could not load assigned properties.");
       records.push(...(rows ?? []));
@@ -639,12 +696,13 @@ export const listAssignedMapProperties = createServerFn({ method: "GET" })
         records.length
           ? await dueHouseholdFollowups(supabase, data.orgId, owner)
           : new Set<string>(),
-      ).map(({ id, name, address, is_prelead, followupDue }) => ({
+      ).map(({ id, name, address, is_prelead, followupDue, property_unit, outreach_status }) => ({
         id,
         name,
         address,
         isPrelead: is_prelead,
         followupDue,
+        ...(data.queue ? { unit: property_unit ?? null, outcome: householdOutcome({ is_prelead, outreach_status }) } : {}),
         parcelKeys: [...(linkedKeys.get(id) ?? [])].filter((key) => parcels.has(key)),
       })),
       geometryUnavailable,
@@ -672,7 +730,7 @@ export const getPropertyAssignments = createServerFn({ method: "GET" })
     const visibleLeads = () => {
       let query = supabase
         .from("leads")
-        .select("id,property_unit,assigned_to,is_prelead,status,outreach_status")
+        .select("id,name,property_unit,assigned_to,is_prelead,status,outreach_status")
         .eq("org_id", data.orgId)
         .is("deleted_at", null);
       if (!seesAllHouseholds(access)) query = query.eq("assigned_to", userId);

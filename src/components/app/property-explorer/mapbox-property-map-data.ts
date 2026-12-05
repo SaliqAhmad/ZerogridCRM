@@ -8,15 +8,26 @@ import {
   PARCEL_ESTIMATE_STYLES,
   type ParcelCollection,
   type ParcelEstimateState,
+  type ParcelFeature,
 } from "@/lib/parcels";
 
 type MapParcel = {
   footprint: string;
   fill: string;
   estimateColor: string;
+  outreachColor: string;
 };
 
 type BuildingMarker = { footprint: string; fill: string; outline: string };
+
+export function mapboxHoverParcel(features: ParcelFeature[], footprint?: string) {
+  const expected = footprint ?? features[0]?.properties.footprint;
+  if (!expected || (!footprint && features.some(({ properties }) => properties.footprint !== expected))) {
+    return undefined;
+  }
+  const matches = features.filter(({ properties }) => properties.footprint === expected);
+  return (matches.find(({ properties }) => properties.key) ?? matches[0])?.properties;
+}
 
 export function createBuildingMarkerMatcher(
   parcels: FeatureCollection<Polygon | MultiPolygon, MapParcel>,
@@ -67,6 +78,7 @@ export function mapboxParcelOverlay(
   collection: ParcelCollection,
   estimates: Record<string, ParcelEstimateState>,
   colors?: Record<string, string>,
+  outreachColors?: Record<string, string>,
 ): FeatureCollection<Polygon | MultiPolygon, MapParcel> {
   return {
     type: "FeatureCollection",
@@ -81,6 +93,7 @@ export function mapboxParcelOverlay(
           footprint,
           fill: colors?.[footprint] ?? PARCEL_COLORS[category],
           estimateColor: status ? PARCEL_ESTIMATE_STYLES[status].color : "",
+          outreachColor: outreachColors?.[footprint] ?? "",
         },
       };
     }),

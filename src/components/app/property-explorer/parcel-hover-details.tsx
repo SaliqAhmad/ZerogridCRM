@@ -1,4 +1,4 @@
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { FUEL_STYLES, parcelFuelLabel, type ParcelFuel } from "@/lib/parcel-fuel";
 import { mapLabel } from "@/lib/parcel-map-view";
 import {
@@ -8,12 +8,10 @@ import {
 } from "@/lib/parcels";
 
 export type ParcelHoverTarget = { key: string; footprint: string; objectId: number };
+export type ParcelHoverLocation = { coordinates: [number, number]; footprint?: string };
 export type ParcelPreview = ParcelHoverTarget & {
   property?: ParcelProperties | undefined;
   detailsPending?: boolean;
-  detailsUnavailable?: boolean;
-  fuelPending?: boolean;
-  fuelUnavailable?: boolean;
   fuel?: ParcelFuel | undefined;
   heatingType?: string | undefined;
   crmError?: boolean;
@@ -22,6 +20,47 @@ export type ParcelPreview = ParcelHoverTarget & {
     | undefined;
   extraRecords?: number;
 };
+
+export function ParcelHoverCard({
+  point: [x, y],
+  size,
+  maxWidth = 272,
+  children,
+}: {
+  point: [number, number];
+  size: { width: number; height: number };
+  maxWidth?: number;
+  children: ReactNode;
+}) {
+  const node = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(200);
+  useLayoutEffect(() => {
+    const element = node.current;
+    if (!element) return;
+    const measure = () => setHeight(element.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const width = Math.min(maxWidth, Math.max(0, size.width - 16));
+  return (
+    <div
+      ref={node}
+      className="pointer-events-none absolute z-20 overflow-hidden rounded-xl border bg-card text-xs text-card-foreground shadow-lg"
+      style={{
+        width,
+        maxHeight: Math.max(0, size.height - 16),
+        left: Math.max(8, x + 12 + width <= size.width - 8 ? x + 12 : x - width - 12),
+        top: Math.max(8, Math.min(y + 12, size.height - height - 8)),
+      }}
+      aria-hidden="true"
+    >
+      {children}
+    </div>
+  );
+}
 
 export function ParcelHoverDetails({
   parcel,
@@ -32,25 +71,24 @@ export function ParcelHoverDetails({
   parcel: ParcelProperties;
   crm: ParcelPreview | undefined;
   estimate: ParcelEstimateState | undefined;
-  parcelFuel: ParcelFuel | undefined;
+  parcelFuel?: ParcelFuel | undefined;
 }) {
   const preview =
-    crm && crm.key === parcel.key && crm.footprint === parcel.footprint ? crm : undefined;
+    crm && crm.key === parcel.key && crm.objectId === parcel.objectId && crm.footprint === parcel.footprint
+      ? crm
+      : undefined;
   const facts = preview?.property ?? parcel;
-  const fuel = preview ? preview.fuel : parcelFuel;
+  const fuel = preview?.fuel ?? parcelFuel ?? facts.savedAssessment?.fuel;
+  const heatingType = preview?.heatingType || facts.savedAssessment?.heatingType;
   const loadingFacts = Boolean(parcel.key && (!preview || preview.detailsPending));
-  const loadingFuel = Boolean(parcel.key && preview?.fuelPending && !fuel);
-  const area = facts?.residentialArea || facts?.buildingArea;
   const details = [
-    ["Built", facts.yearBuilt && facts.yearBuilt > 0 ? String(facts.yearBuilt) : ""],
-    ["Units", facts.units && facts.units > 0 ? facts.units.toLocaleString() : ""],
-    ["Property type", facts.useDescription || mapLabel(facts.category.toUpperCase())],
-    [
-      facts.residentialArea ? "Living area" : "Building area",
-      area && area > 0 ? `${area.toLocaleString()} sq ft` : "",
-    ],
-    ["Heating type", preview?.heatingType || ""],
-  ].filter(([, value]) => value);
+    facts.useDescription || mapLabel(facts.category.toUpperCase()),
+    facts.residentialArea && facts.residentialArea > 0
+      ? `${facts.residentialArea.toLocaleString()} sq ft living area`
+      : null,
+    facts.yearBuilt && facts.yearBuilt > 0 ? `Built ${facts.yearBuilt}` : null,
+    facts.units && facts.units > 1 ? `${facts.units} units` : null,
+  ].filter(Boolean);
   return (
     <>
       <div className="space-y-2.5 px-3 py-2.5">
@@ -68,51 +106,29 @@ export function ParcelHoverDetails({
             </p>
           )}
         </div>
-        {(fuel || (preview && !loadingFuel)) && (
+        {details.length > 0 && (
+          <p className="text-muted-foreground">{details.join(" · ")}</p>
+        )}
+        {fuel && fuel !== "unknown" && (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 font-medium">
             <span
               className="size-2 rounded-full"
-              style={{ backgroundColor: FUEL_STYLES[fuel ?? "unknown"].color }}
+              style={{ backgroundColor: FUEL_STYLES[fuel].color }}
             />
-            {parcelFuelLabel(fuel, { unavailable: preview?.fuelUnavailable })}
+            {parcelFuelLabel(fuel)}
+            {heatingType ? ` · ${heatingType}` : ""}
           </span>
-        )}
-        {details.length > 0 && (
-          <dl className="space-y-1">
-            {details.map(([label, value]) => (
-              <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-2" key={label}>
-                <dt className="text-muted-foreground">{label}</dt>
-                <dd className="break-words font-medium">{value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        {facts.owner && (
-          <div className="space-y-0.5 border-t pt-2">
-            <p className="text-muted-foreground">Owner of record</p>
-            <p className="break-words font-medium">{mapLabel(facts.owner)}</p>
-          </div>
-        )}
-        {(loadingFacts || loadingFuel) && (
-          <p className="flex items-center gap-2 rounded-md bg-muted px-2 py-1.5 text-muted-foreground">
-            <LoadingSpinner className="size-3 shrink-0 motion-reduce:animate-none" />
-            {loadingFacts ? "Loading property details…" : "Checking heating fuel…"}
-          </p>
-        )}
-        {preview?.detailsUnavailable && (
-          <p className="text-muted-foreground">Additional property details are unavailable.</p>
         )}
       </div>
       <div className="space-y-1.5 border-t px-3 py-2">
-        <p className="font-semibold">CRM status</p>
         {preview?.crmError ? (
           <p className="text-muted-foreground">CRM status is unavailable.</p>
         ) : !parcel.key ? (
-          <p className="text-muted-foreground">CRM match unavailable.</p>
+          <p className="text-muted-foreground">CRM match unavailable</p>
         ) : !preview?.records ? (
-          <p className="text-muted-foreground">Checking linked records…</p>
+          <p className="text-muted-foreground">Checking assignment…</p>
         ) : !preview.records.length ? (
-          <p className="text-muted-foreground">No linked records you can view.</p>
+          <p className="text-muted-foreground">No visible CRM assignment</p>
         ) : (
           preview.records.map((record) => (
             <div className="space-y-0.5" key={record.id}>
@@ -127,7 +143,7 @@ export function ParcelHoverDetails({
                   </span>
                 )}
               </p>
-              <p className="truncate text-muted-foreground">
+              <p className="break-words font-medium">
                 {record.assignee === "Unassigned" ? "Unassigned" : `Assigned to ${record.assignee}`}
               </p>
             </div>

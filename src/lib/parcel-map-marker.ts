@@ -4,6 +4,15 @@ import { mapGeometry, mapGeometryBounds } from "./parcel-map-view.ts";
 export const PARCEL_MARKER_FILL = "#c6f279";
 export const PARCEL_MARKER_BORDER = "#143829";
 
+export const OUTREACH_MAP_STYLE = {
+  fillOpacity: 0.48,
+  outlineColor: "#fff",
+  outlineWidth: 7,
+  statusWidth: 4,
+  markerRadius: 9,
+  markerOutlineWidth: 3,
+};
+
 // A horizontal slice finds interior space even when the bounding-box center is in a hole.
 export function parcelMarkerPosition(geometry: Polygon | MultiPolygon): [number, number] | null {
   let best: { point: [number, number]; width: number } | null = null;

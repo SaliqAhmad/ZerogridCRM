@@ -21,11 +21,14 @@ import {
   DollarSign,
   Briefcase,
   AlertCircle,
+  Ellipsis,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SectionSelect } from "@/components/ui/section-select";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EquipmentBuilder } from "@/components/proposals/EquipmentBuilder";
@@ -316,26 +319,27 @@ function ProposalBuilderPage() {
 
   const totals = tierTotals(tier, settings);
   const payment = financing(quote, totals.subtotal, settings);
+  const scrollToStep = () => document.getElementById("workspace-content")?.scrollTo({ top: 0 });
 
   const move = (next: number) => {
     if (next > step) {
       const result = validateStep(quote, settings, next - 1);
       setValidationStep(next - 1);
       if (Object.keys(result).length) {
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        scrollToStep();
         return;
       }
     }
     setError("");
     setQuote((q) => ({ ...q, wizardStep: next }));
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    scrollToStep();
   };
 
   const exportDocument = (kind: "quote" | "agreement") => {
     const check = kind === "quote" ? 1 : 3;
     setValidationStep(check);
     if (Object.keys(validateStep(quote, settings, check)).length) {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      scrollToStep();
       return;
     }
     setPrintKind(kind);
@@ -375,6 +379,38 @@ function ProposalBuilderPage() {
     );
   }
 
+  const manualJ = canCreate && !proposalId && leadId && leadContext && !leadContext.proposalError && (
+    <Button type="button" variant="outline" onClick={() => setEngineeringLead(leadId)}>
+      Generate from Manual J
+    </Button>
+  );
+  const chooseLead = (
+    <Button
+      variant="ghost"
+      size="sm"
+      onClick={() => {
+        if (confirm("Start a new proposal? This replaces the current draft.")) {
+          void navigate({ to: "/leads" });
+        }
+      }}
+    >
+      <RotateCcw className="size-4" aria-hidden="true" />
+      Choose another lead
+    </Button>
+  );
+  const printAgreement = (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={printing}
+      onClick={() => exportDocument("agreement")}
+      className="gap-1.5"
+    >
+      <Printer className="size-4" aria-hidden="true" />
+      {printing ? "Preparing…" : "Print Agreement"}
+    </Button>
+  );
+
   return (
     <div className={`wizard-print-${printKind}`}>
       {/* CRM PageHeader */}
@@ -382,66 +418,62 @@ function ProposalBuilderPage() {
         title={quote.number ? `Proposal ${quote.number}` : "Proposal Builder"}
         description={
           quote.leadId
-            ? `Connected to CRM Lead · Step ${step + 1} of 4: ${steps[step]?.label}`
-            : `Step ${step + 1} of 4: ${steps[step]?.label} — Massachusetts heat pump & hybrid quote`
+            ? "Connected to CRM Lead"
+            : "Massachusetts heat pump & hybrid quote"
         }
         action={
-          <div className="no-print flex flex-wrap items-center gap-2">
-            {canCreate && !proposalId && leadId && leadContext && !leadContext.proposalError && (
-              <Button type="button" variant="outline" onClick={() => setEngineeringLead(leadId)}>
-                Generate from Manual J
-              </Button>
-            )}
-            {saveSuccessMessage && (
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-success animate-in fade-in">
-                <Check className="size-4" />
-                {saveSuccessMessage}
-              </span>
-            )}
+          <div className="no-print flex w-full flex-wrap items-center gap-2 sm:w-auto">
             {canCreate && (
               <Button
                 size="sm"
                 variant="outline"
                 disabled={saveMutation.isPending}
                 onClick={() => saveMutation.mutate()}
-                className="gap-1.5"
+                className="min-h-11 gap-1.5 sm:min-h-9"
               >
                 <Save className="size-4" />
                 {saveMutation.isPending ? "Saving…" : "Save Proposal"}
               </Button>
             )}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                if (confirm("Start a new proposal? This replaces the current draft.")) {
-                  void navigate({ to: "/leads" });
-                }
-              }}
-            >
-              <RotateCcw className="mr-1.5 size-3.5" />
-              Choose another lead
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={printing}
-              onClick={() => exportDocument("agreement")}
-              className="gap-1.5"
-            >
-              <Printer className="size-4" />
-              {printing ? "Preparing…" : "Print Agreement"}
-            </Button>
+            <div className="hidden flex-wrap items-center gap-2 sm:flex">
+              {manualJ}
+              {chooseLead}
+              {printAgreement}
+            </div>
+            <div className="sm:hidden">
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button size="sm" variant="outline" className="min-h-11">
+                    More actions <Ellipsis className="size-4" aria-hidden="true" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                  align="end"
+                  aria-label="Proposal actions"
+                  className="grid w-max max-w-[calc(100vw-2rem)] gap-1 p-1.5 motion-reduce:animate-none [&>button]:min-h-11 [&>button]:justify-start"
+                >
+                  {manualJ && <PopoverClose asChild>{manualJ}</PopoverClose>}
+                  <PopoverClose asChild>{chooseLead}</PopoverClose>
+                  <PopoverClose asChild>{printAgreement}</PopoverClose>
+                </PopoverContent>
+              </Popover>
+            </div>
+            {saveSuccessMessage && (
+              <span role="status" className="flex items-center gap-1.5 text-xs font-semibold text-success">
+                <Check className="size-4" aria-hidden="true" />
+                {saveSuccessMessage}
+              </span>
+            )}
           </div>
         }
       />
 
-      <div className="p-4 md:p-8 space-y-6">
+      <div className="space-y-3 p-4 sm:space-y-6 md:p-8">
         {/* Navigation Breadcrumb Row */}
         <div className="no-print flex items-center justify-between">
           <Link
             to="/proposals"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+            className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground"
           >
             <ArrowLeft className="size-4" />
             Back to All Proposals
@@ -449,13 +481,24 @@ function ProposalBuilderPage() {
         </div>
 
         {/* Stepper Card */}
-        <Card className="no-print bg-card shadow-xs">
+        <SectionSelect
+          label="Proposal step"
+          value={String(step)}
+          onChange={(value) => move(Number(value))}
+          className="no-print sm:hidden"
+        >
+          {steps.map(({ label }, index) => (
+            <option key={label} value={index}>Step {index + 1} of {steps.length} · {label}</option>
+          ))}
+        </SectionSelect>
+        <Card className="no-print hidden bg-card shadow-xs sm:block">
           <CardContent className="p-2 sm:p-2.5">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {steps.map((s, i) => (
                 <button
                   key={s.label}
                   type="button"
+                  aria-current={step === i ? "step" : undefined}
                   onClick={() => move(i)}
                   className={cn(
                     "flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-medium transition-all cursor-pointer",
@@ -496,7 +539,7 @@ function ProposalBuilderPage() {
         </Card>
 
         {/* Main Content Area */}
-        <div className="no-print space-y-4">
+        <div className="no-print space-y-4 empty:hidden">
           {!canCreate && (
             <div className="flex items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-900 dark:text-amber-200">
               <ShieldAlert className="size-5 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -535,15 +578,17 @@ function ProposalBuilderPage() {
             </Feedback>
           )}
           {saveMutation.isError && (
-            <p
-              role="alert"
-              className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+            <Feedback
+              kind="error"
+              title="Couldn’t save the proposal"
+              action="Try again"
+              onAction={() => saveMutation.mutate()}
             >
               {userErrorMessage(
                 saveMutation.error,
                 "We couldn’t save the proposal. Your edits are still here. Try again.",
               )}
-            </p>
+            </Feedback>
           )}
           {printError && (
             <Feedback
@@ -1068,7 +1113,7 @@ function ProposalBuilderPage() {
                 size="sm"
                 disabled={step === 0}
                 onClick={() => move(step - 1)}
-                className="gap-1.5"
+                className="min-h-11 gap-1.5 sm:min-h-9"
               >
                 <ArrowLeft className="size-4" />
                 Back
@@ -1098,7 +1143,7 @@ function ProposalBuilderPage() {
                 <Button
                   size="sm"
                   onClick={() => move(step + 1)}
-                  className="bg-brand text-brand-soft hover:bg-brand/90 gap-1.5"
+                  className="min-h-11 gap-1.5 bg-brand text-brand-soft hover:bg-brand/90 sm:min-h-9"
                 >
                   Continue
                   <ArrowRight className="size-4" />

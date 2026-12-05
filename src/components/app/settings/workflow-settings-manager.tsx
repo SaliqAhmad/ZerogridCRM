@@ -312,16 +312,17 @@ export function WorkflowSettingsManager({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
+            className="min-h-11 sm:min-h-9"
             onClick={handleResetToDefaults}
             disabled={
               saveMutation.isPending || (section === "stages" && stagePreferences.length === 0)
             }
           >
-            <RefreshCw className="mr-2 h-3.5 w-3.5" />{" "}
+            <RefreshCw className="hidden size-3.5 sm:block" aria-hidden="true" />
             {section === "stages" ? "Discard changes" : "Reset defaults"}
           </Button>
           <Button
@@ -330,10 +331,10 @@ export function WorkflowSettingsManager({
             disabled={
               saveMutation.isPending || (section === "stages" && stagePreferences.length === 0)
             }
-            className="bg-primary text-primary-foreground font-semibold hover:bg-primary/90"
+            className="min-h-11 bg-primary font-semibold text-primary-foreground hover:bg-primary/90 sm:min-h-9"
           >
-            <Save className="mr-2 h-4 w-4" />
-            {saveMutation.isPending ? "Saving Settings…" : "Save Settings"}
+            <Save className="hidden size-4 sm:block" aria-hidden="true" />
+            {saveMutation.isPending ? "Saving…" : "Save settings"}
           </Button>
         </div>
       </div>

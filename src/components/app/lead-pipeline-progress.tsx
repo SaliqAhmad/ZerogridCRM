@@ -17,6 +17,22 @@ import {
   type StageHistoryItem,
 } from "@/lib/workflow";
 
+const previewStageStyles = {
+  Current: {
+    marker: "border-primary bg-primary text-primary-foreground",
+    badge: "bg-card text-primary",
+  },
+  Completed: {
+    marker: "border-emerald-600/30 bg-card text-emerald-700 dark:text-emerald-400",
+    badge: "bg-emerald-600/10 text-emerald-800 dark:text-emerald-300",
+  },
+  Skipped: {
+    marker: "border-amber-600/30 text-amber-800 dark:text-amber-400",
+    badge: "bg-amber-500/15 text-amber-900 dark:text-amber-300",
+  },
+};
+const upcomingPreviewStyles = { marker: "", badge: "bg-muted text-muted-foreground" };
+
 export function LeadPipelineProgress({
   stages,
   currentId,
@@ -58,7 +74,7 @@ export function LeadPipelineProgress({
     const restriction =
       (index > current ? advanceBlockedReason : undefined) ??
       workflowTransitionError(stages, currentId, stage.id, isAdmin);
-    const status = showCompleted
+    const status: keyof typeof previewStageStyles | "Next" | "Upcoming" = showCompleted
       ? "Completed"
       : active
         ? "Current"
@@ -140,6 +156,11 @@ export function LeadPipelineProgress({
                 >
                   {steps.map(({ stage, index, status, active, disabled, restriction }) => {
                     const Row = disabled ? "div" : "button";
+                    const previewStatus = active ? "Current" : status;
+                    const styles =
+                      previewStatus === "Next" || previewStatus === "Upcoming"
+                        ? upcomingPreviewStyles
+                        : previewStageStyles[previewStatus];
                     return (
                       <li key={stage.id} className="group/step relative">
                         <span
@@ -166,17 +187,12 @@ export function LeadPipelineProgress({
                             aria-hidden="true"
                             className={cn(
                               "relative z-20 grid size-8 shrink-0 place-items-center rounded-full border bg-card text-xs font-semibold tabular-nums text-muted-foreground",
-                              active
-                                ? "border-primary bg-primary text-primary-foreground"
-                                : status === "Completed"
-                                  ? "border-emerald-600/30 bg-card text-emerald-700 dark:text-emerald-400"
-                                  : status === "Skipped" &&
-                                    "border-amber-600/30 text-amber-800 dark:text-amber-400",
+                              styles.marker,
                             )}
                           >
-                            {status === "Completed" && !active ? (
+                            {previewStatus === "Completed" ? (
                               <Check className="size-4" />
-                            ) : status === "Skipped" ? (
+                            ) : previewStatus === "Skipped" ? (
                               <SkipForward className="size-3.5" />
                             ) : (
                               index + 1
@@ -193,16 +209,10 @@ export function LeadPipelineProgress({
                           <span
                             className={cn(
                               "shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
-                              active
-                                ? "bg-card text-primary"
-                                : status === "Completed"
-                                  ? "bg-emerald-600/10 text-emerald-800 dark:text-emerald-300"
-                                  : status === "Skipped"
-                                    ? "bg-amber-500/15 text-amber-900 dark:text-amber-300"
-                                    : "bg-muted text-muted-foreground",
+                              styles.badge,
                             )}
                           >
-                            {active ? "Current" : status}
+                            {previewStatus}
                           </span>
                           <ChevronRight
                             aria-hidden="true"

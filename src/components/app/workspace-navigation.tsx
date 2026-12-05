@@ -125,7 +125,7 @@ export function WorkspaceNavigation({
                     aria-label={label}
                     title={label}
                     className={cn(
-                      "flex min-h-11 w-full cursor-pointer items-center justify-center gap-3 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sidebar-primary md:min-h-9",
+                      "flex min-h-11 w-full cursor-pointer items-center justify-center gap-3 rounded-md px-3 text-sm font-medium active:bg-sidebar-primary active:text-sidebar-primary-foreground motion-safe:transition-colors motion-safe:duration-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sidebar-primary md:min-h-9",
                       !collapsed && "justify-start",
                       active
                         ? "bg-sidebar-primary font-semibold text-sidebar-primary-foreground"

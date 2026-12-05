@@ -1,4 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { createClient } from "@supabase/supabase-js";
+import { createPortalAccount } from "./portal-accounts.functions";
 import {
   inviteMember,
   resendInvite,
@@ -51,6 +53,7 @@ vi.mock("@tanstack/react-start", () => ({
   },
 }));
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
+vi.mock("@tanstack/react-start/server", () => ({ setResponseHeader: vi.fn() }));
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
 vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
 vi.mock("./coownership.server", () => ({ workspaceCoowners: vi.fn() }));
@@ -89,6 +92,41 @@ type TestHandler = (args: { data: unknown; context: unknown }) => Promise<unknow
 const invite = inviteMember as unknown as TestHandler;
 const resend = resendInvite as unknown as TestHandler;
 const adminClient = { marker: "server-only-client" };
+
+it("reports duplicate installer emails through the account API without updating existing accounts", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json([{ id: memberUserId }], { status: 201 }))
+    .mockResolvedValueOnce(Response.json([], { status: 201 }));
+  vi.mocked(getSupabaseAdmin).mockReturnValue(
+    createClient("https://portal.example", "test-key", {
+      auth: { persistSession: false },
+      global: { fetch },
+    }),
+  );
+  const handler = createPortalAccount as unknown as TestHandler;
+  const args = {
+    data: { orgId, kind: "installer", name: " Alex Morgan ", email: " Alex@Example.test " },
+    context: { supabase: {}, userId: "caller" },
+  };
+  await expect(handler(args)).resolves.toEqual({ saved: true });
+  await expect(handler(args)).resolves.toEqual({ saved: false, reason: "duplicate_email" });
+  expect(requireOrgMembership).toHaveBeenCalledWith(
+    args.context.supabase,
+    "caller",
+    orgId,
+    "admin",
+  );
+  const [url, init] = fetch.mock.calls[0]!;
+  expect(new URL(String(url)).pathname).toBe("/rest/v1/portal_accounts");
+  expect(new Headers(init?.headers).get("prefer")).toContain("resolution=ignore-duplicates");
+  expect(JSON.parse(String(init?.body))).toEqual({
+    org_id: orgId,
+    kind: "installer",
+    email: "alex@example.test",
+    full_name: "Alex Morgan",
+  });
+});
 
 beforeEach(() => {
   vi.clearAllMocks();

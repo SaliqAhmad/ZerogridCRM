@@ -1,11 +1,11 @@
 import { userErrorMessage } from "@/lib/user-error";
-import { ContextualHelp } from "@/components/app/contextual-help";
 import { BulkActions } from "@/components/app/bulk-actions";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
+import { ChevronDown } from "lucide-react";
 
 import { createApiKey, listApiKeys, revokeApiKey } from "@/lib/api-keys.functions";
 import { useWorkspace, PageHeader, EmptyState, ListSkeleton } from "@/components/app/workspace";
@@ -71,6 +71,7 @@ function ApiKeyManager({ orgId }: { orgId: string }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [issuedKey, setIssuedKey] = useState<string | null>(null);
+  const [copyStatus, setCopyStatus] = useState<"copied" | "error" | null>(null);
 
   const {
     data = [],
@@ -88,11 +89,11 @@ function ApiKeyManager({ orgId }: { orgId: string }) {
     mutationFn: () => create({ data: { orgId, key: { name: name.trim() } } }),
     onSuccess: (result) => {
       setIssuedKey(result.key);
+      setCopyStatus(null);
       setName("");
       setOpen(false);
       queryClient.invalidateQueries({ queryKey: ["api-keys", orgId] });
     },
-    onError: () => toast.error("Could not create the API key"),
   });
 
   const revokeMutation = useMutation({
@@ -110,9 +111,13 @@ function ApiKeyManager({ orgId }: { orgId: string }) {
         title="API keys"
         description="Authenticate requests to the ZeroGrid lead capture API."
         action={
-          <Dialog open={open} onOpenChange={setOpen}>
+          <Dialog open={open} onOpenChange={(nextOpen) => {
+            if (createMutation.isPending) return;
+            if (nextOpen) createMutation.reset();
+            setOpen(nextOpen);
+          }}>
             <DialogTrigger asChild>
-              <Button>Create key</Button>
+              <Button className="min-h-11 sm:min-h-9">Create key</Button>
             </DialogTrigger>
             <DialogContent className="sm:max-w-md">
               <DialogHeader>
@@ -121,29 +126,44 @@ function ApiKeyManager({ orgId }: { orgId: string }) {
                   The full key is shown once — store it somewhere safe.
                 </DialogDescription>
               </DialogHeader>
-              <div className="space-y-2">
-                <Label htmlFor="key-name">Key name</Label>
-                <Input
-                  id="key-name"
-                  placeholder="Website contact form"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </div>
-              <DialogFooter>
-                <Button
-                  onClick={() => createMutation.mutate()}
-                  disabled={!name.trim() || createMutation.isPending}
-                >
-                  Create key
-                </Button>
-              </DialogFooter>
+              <form
+                className="space-y-4"
+                aria-busy={createMutation.isPending}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (name.trim() && !createMutation.isPending) createMutation.mutate();
+                }}
+              >
+                <div className="space-y-2">
+                  <Label htmlFor="key-name">Key name</Label>
+                  <Input
+                    id="key-name"
+                    placeholder="Website contact form"
+                    value={name}
+                    disabled={createMutation.isPending}
+                    onChange={(event) => {
+                      createMutation.reset();
+                      setName(event.target.value);
+                    }}
+                  />
+                </div>
+                {createMutation.isError && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {userErrorMessage(createMutation.error, "Could not create the API key. Try again.")}
+                  </p>
+                )}
+                <DialogFooter>
+                  <Button type="submit" className="min-h-11" disabled={!name.trim() || createMutation.isPending}>
+                    {createMutation.isPending ? "Creating…" : createMutation.isError ? "Try again" : "Create key"}
+                  </Button>
+                </DialogFooter>
+              </form>
             </DialogContent>
           </Dialog>
         }
       />
 
-      <div className="space-y-6 p-4 md:p-8">
+      <div className="space-y-4 px-3 py-4 sm:px-4 md:space-y-6 md:p-8">
         {issuedKey ? (
           <Card className="border-primary/40 bg-primary/5">
             <CardHeader>
@@ -157,35 +177,41 @@ function ApiKeyManager({ orgId }: { orgId: string }) {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  void navigator.clipboard.writeText(issuedKey);
-                  toast.success("Copied to clipboard");
+                className="min-h-11"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(issuedKey);
+                    setCopyStatus("copied");
+                  } catch {
+                    setCopyStatus("error");
+                  }
                 }}
               >
                 Copy
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setIssuedKey(null)}>
+              <Button size="sm" variant="ghost" className="min-h-11" onClick={() => setIssuedKey(null)}>
                 Dismiss
               </Button>
+              {copyStatus === "copied" && <p role="status" className="w-full text-sm text-success">Key copied</p>}
+              {copyStatus === "error" && (
+                <p role="alert" className="w-full text-sm text-destructive">
+                  Could not copy the key. Select and copy it manually.
+                </p>
+              )}
             </CardContent>
           </Card>
         ) : null}
 
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-1">
-              <CardTitle className="text-base">Lead capture endpoint</CardTitle>
-              <ContextualHelp
-                label="Lead capture endpoint"
-                description="This is the address your website's form service sends submissions to. A new submission appears under Pre-Leads → Incoming inquiries."
-              />
-            </div>
-            <CardDescription>
+        <details className="group rounded-xl border bg-card">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+            Lead capture setup
+            <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+          </summary>
+          <div className="space-y-4 border-t p-3 text-sm sm:p-4">
+            <p className="text-muted-foreground">
               Send leads from your own server or form tool. Never put the key in website code
               visitors can see.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4 text-sm">
+            </p>
             <pre className="overflow-x-auto rounded-md bg-muted p-4 text-xs">
               {`POST ${typeof window !== "undefined" ? window.location.origin : ""}/api/public/v1/leads
 x-api-key: zerogrid_live_...
@@ -226,8 +252,8 @@ Content-Type: application/json
                 recorded in the activity timeline.
               </li>
             </ul>
-          </CardContent>
-        </Card>
+          </div>
+        </details>
 
         <BulkActions
           orgId={orgId}
@@ -238,7 +264,7 @@ Content-Type: application/json
           onDone={() => setSelected([])}
         />
         {data.some((k) => k.revoked_at) && (
-          <label className="flex items-center gap-2 text-sm">
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm sm:min-h-8">
             <input
               type="checkbox"
               checked={data
@@ -277,13 +303,10 @@ Content-Type: application/json
             description="Create a key to start capturing leads from your site."
           />
         ) : (
-          <div className="overflow-hidden rounded-lg border border-border bg-card">
-            <Table mobileLayout="cards">
+          <div className="sm:overflow-hidden sm:rounded-lg sm:border sm:border-border sm:bg-card">
+            <Table mobileLayout="cards" className="mobile-record-stack" aria-label="API keys">
               <TableHeader>
                 <TableRow>
-                  <TableHead>
-                    <span className="sr-only">Selection</span>
-                  </TableHead>
                   <TableHead>Name</TableHead>
                   <TableHead>Prefix</TableHead>
                   <TableHead>Last used</TableHead>
@@ -294,38 +317,37 @@ Content-Type: application/json
               <TableBody>
                 {data.map((key) => (
                   <TableRow key={key.id}>
-                    <TableCell>
-                      {key.revoked_at && (
-                        <input
-                          type="checkbox"
-                          aria-label={`Select revoked key ${key.name}`}
-                          checked={selected.includes(key.id)}
-                          onChange={(e) =>
-                            setSelected((ids) =>
-                              e.target.checked
-                                ? [...ids, key.id].slice(0, 100)
-                                : ids.filter((id) => id !== key.id),
-                            )
-                          }
-                        />
-                      )}
+                    <TableCell className="mobile-record-title font-medium">
+                      <div className="flex items-center gap-2">
+                        {key.revoked_at && (
+                          <label className="inline-flex size-11 shrink-0 items-center justify-center sm:size-8">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select revoked key ${key.name}`}
+                              checked={selected.includes(key.id)}
+                              onChange={(event) => {
+                                const checked = event.target.checked;
+                                setSelected((ids) => checked
+                                  ? [...ids, key.id].slice(0, 100)
+                                  : ids.filter((id) => id !== key.id));
+                              }}
+                            />
+                          </label>
+                        )}
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <span className="min-w-0 break-words font-semibold">{key.name}</span>
+                          {key.revoked_at && <Badge variant="outline" className="text-destructive">Revoked</Badge>}
+                        </div>
+                      </div>
                     </TableCell>
-                    <TableCell className="font-medium">
-                      {key.name}
-                      {key.revoked_at ? (
-                        <Badge variant="outline" className="ml-2 text-destructive">
-                          Revoked
-                        </Badge>
-                      ) : null}
-                    </TableCell>
-                    <TableCell className="font-mono text-xs">{key.key_prefix}…</TableCell>
-                    <TableCell className="text-muted-foreground">
+                    <TableCell className="mobile-record-subtitle font-mono text-xs text-muted-foreground">{key.key_prefix}…</TableCell>
+                    <TableCell className="mobile-record-fact text-muted-foreground">
                       {key.last_used_at ? formatDate(key.last_used_at) : "Never"}
                     </TableCell>
-                    <TableCell className="text-muted-foreground">
+                    <TableCell className="mobile-record-fact text-muted-foreground">
                       {formatDate(key.created_at)}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="mobile-record-actions text-right">
                       {key.revoked_at ? (
                         <BulkActions
                           compact
@@ -336,8 +358,9 @@ Content-Type: application/json
                         />
                       ) : (
                         <Button
-                          variant="ghost"
+                          variant="outline"
                           size="sm"
+                          className="w-fit"
                           onClick={() => revokeMutation.mutate(key.id)}
                         >
                           Revoke

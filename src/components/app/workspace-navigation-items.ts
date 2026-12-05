@@ -45,7 +45,7 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "Administration",
     items: [
-      { to: "/team", label: "Team", icon: Users, permission: "team.view" },
+      { to: "/team", label: "Users", icon: Users, permission: "team.view" },
       {
         to: "/api-keys",
         label: "API Keys",

@@ -171,7 +171,7 @@ function ProposalsPage() {
         }
       />
 
-      <div className="p-4 md:p-8 space-y-6">
+      <div className="space-y-4 p-3 sm:p-4 md:space-y-6 md:p-8">
         <ProposalSummary
           count={proposals.length}
           accepted={wonCount}
@@ -182,12 +182,14 @@ function ProposalsPage() {
         {/* Filter and Search Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="relative w-full min-w-0 flex-1 sm:max-w-sm">
-            <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <Input
-              placeholder="Search by customer, address, proposal #…"
+              type="search"
+              aria-label="Search proposals"
+              placeholder="Search proposals"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="pl-9 bg-card"
+              className="min-h-11 bg-card pl-9"
             />
           </div>
         </div>
@@ -235,8 +237,8 @@ function ProposalsPage() {
             }
           />
         ) : (
-          <div className="rounded-xl border bg-card shadow-xs overflow-hidden">
-            <Table mobileLayout="cards">
+          <div className="sm:overflow-hidden sm:rounded-xl sm:border sm:bg-card">
+            <Table mobileLayout="cards" className="mobile-record-stack" aria-label="Proposals">
               <TableHeader>
                 <TableRow className="bg-secondary/40">
                   <TableHead>Proposal #</TableHead>
@@ -257,21 +259,21 @@ function ProposalsPage() {
 
                   return (
                     <TableRow key={quote.id || quote.number} className="hover:bg-muted/30">
-                      <TableCell className="font-mono font-medium">
+                      <TableCell className="mobile-record-title font-medium">
                         <Link
                           to="/proposals/builder"
                           search={{ proposalId: quote.id }}
-                          className="text-brand hover:underline font-semibold"
+                          className="inline-flex min-h-11 items-center rounded-sm font-semibold text-brand hover:underline focus-visible:outline-2 focus-visible:outline-ring sm:inline sm:min-h-0"
                         >
                           {quote.number}
                         </Link>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="mobile-record-subtitle">
                         <div className="min-w-0">
                           <p className="font-semibold text-foreground">
                             {quote.customer?.name || "Unnamed customer"}
                           </p>
-                          <p className="text-xs text-muted-foreground truncate">
+                          <p className="break-words text-xs text-muted-foreground sm:truncate">
                             {quote.customer?.address
                               ? `${quote.customer.address}, ${quote.customer.city || ""}`
                               : quote.customer?.email || "No address"}
@@ -289,36 +291,34 @@ function ProposalsPage() {
                           </p>
                         )}
                       </TableCell>
-                      <TableCell className="font-mono font-medium">
+                      <TableCell className="mobile-record-fact font-medium tabular-nums">
                         {totals ? usd(totals.subtotal, true) : "—"}
                       </TableCell>
-                      <TableCell className="font-mono font-medium text-success">
+                      <TableCell className="mobile-record-fact font-medium text-success tabular-nums">
                         {totals ? usd(totals.net, true) : "—"}
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">
                         {quote.date ? formatDate(quote.date) : "—"}
                       </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1.5">
+                      <TableCell className="mobile-record-actions text-right">
+                        <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
                           <Button variant="ghost" size="sm" asChild title="Open Proposal Builder">
                             <Link to="/proposals/builder" search={{ proposalId: quote.id }}>
                               <ExternalLink className="size-3.5" />
-                              <span className="sr-only sm:not-sr-only sm:ml-1 text-xs">Edit</span>
+                              <span className="text-xs">Edit</span>
                             </Link>
                           </Button>
                           <Button variant="ghost" size="sm" asChild title="View Agreement Contract">
                             <Link to="/proposals/contract" search={{ proposalId: quote.id }}>
                               <Printer className="size-3.5" />
-                              <span className="sr-only sm:not-sr-only sm:ml-1 text-xs">
-                                Contract
-                              </span>
+                              <span className="text-xs">Contract</span>
                             </Link>
                           </Button>
                           {canCreate && quote.id && (
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="size-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                              className="ml-auto size-11 text-muted-foreground hover:bg-destructive/10 hover:text-destructive sm:ml-0 sm:size-8"
                               aria-label={`Delete proposal ${quote.number || ""}`.trim()}
                               onClick={() => {
                                 if (!quote.id) return;

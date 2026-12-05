@@ -28,7 +28,6 @@ import {
 } from "@/lib/workflow";
 import {
   getOrgWorkflowConfig,
-  getOrgLeadWorkflows,
   type LeadWorkflowRecord,
 } from "@/lib/workflow.server";
 
@@ -175,6 +174,7 @@ export type InstallationStageSummary = {
 };
 
 export type DashboardOperations = {
+  tasksIncomplete: boolean;
   counts: {
     overdue: number;
     dueToday: number;
@@ -232,10 +232,7 @@ export const getDashboard = createServerFn({ method: "GET" })
     z
       .object({
         orgId: crmUuid(),
-        today: z
-          .string()
-          .regex(/^\d{4}-\d{2}-\d{2}$/)
-          .optional(),
+        today: z.iso.date().optional(),
       })
       .parse(input),
   )
@@ -244,9 +241,16 @@ export const getDashboard = createServerFn({ method: "GET" })
     const access = await requireOrgMembership(supabase, userId, data.orgId, "leads.view");
     await crmReadClient(supabase, userId, data.orgId);
     const financial = access.customRoleId === "super_admin";
+    const now = new Date();
+    const todayStr = data.today ?? dashboardDay(now);
+    const todayTime = new Date(`${todayStr}T00:00:00Z`).getTime();
+    const upcomingDays = 7;
+    const taskCutoff = new Date(todayTime + upcomingDays * 86_400_000).toISOString().slice(0, 10);
 
     const loadTasks = async () => {
-      const query = (multi: boolean) =>
+      const pageSize = 200;
+      const rows = [];
+      const query = (offset: number, multi: boolean) =>
         supabase
           .from("lead_tasks")
           .select(
@@ -255,10 +259,21 @@ export const getDashboard = createServerFn({ method: "GET" })
           )
           .eq("org_id", data.orgId)
           .eq("status", "open")
+          .lte("due_date", taskCutoff)
           .order("due_date", { ascending: true })
-          .limit(100);
-      const result = await query(true);
-      return missingTaskAssignees(result.error) ? query(false) : result;
+          .order("id")
+          .range(offset, offset + pageSize - 1);
+      let multi = true;
+      for (let offset = 0; ; offset += pageSize) {
+        let page = await query(offset, multi);
+        if (multi && missingTaskAssignees(page.error)) {
+          multi = false;
+          page = await query(offset, multi);
+        }
+        if (page.error) return { rows, incomplete: true };
+        rows.push(...page.data);
+        if (page.data.length < pageSize) return { rows, incomplete: false };
+      }
     };
     const [leadsRes, tasksRes, orgThemeRes, recentRes] = await Promise.all([
       withLeadPlacement((legacy) =>
@@ -302,7 +317,7 @@ export const getDashboard = createServerFn({ method: "GET" })
       ).filter(([id]) => visibleLeadIds.has(id)),
     );
 
-    const openTasks = (tasksRes.error ? [] : (tasksRes.data ?? [])) as unknown as (Record<
+    const openTasks = tasksRes.rows as unknown as (Record<
       string,
       unknown
     > &
@@ -355,9 +370,6 @@ export const getDashboard = createServerFn({ method: "GET" })
     // ==========================================
     // Operations & Action-Oriented Logic
     // ==========================================
-    const now = new Date();
-    const todayStr = data.today ?? dashboardDay(now);
-    const todayTime = new Date(`${todayStr}T00:00:00Z`).getTime();
 
     const overdueItems: DashboardActionItem[] = [];
     const dueTodayItems: DashboardActionItem[] = [];
@@ -447,7 +459,7 @@ export const getDashboard = createServerFn({ method: "GET" })
         } else if (deadlineInfo.daysRemaining !== null) {
           if (deadlineInfo.daysRemaining < 0) {
             overdueItems.push(actionItem);
-          } else if (deadlineInfo.daysRemaining <= 7) {
+          } else if (deadlineInfo.daysRemaining <= upcomingDays) {
             upcomingItems.push(actionItem);
           }
         }
@@ -556,7 +568,7 @@ export const getDashboard = createServerFn({ method: "GET" })
         dueTodayItems.push(taskItem);
       } else if (diffDays < 0) {
         overdueItems.push(taskItem);
-      } else if (diffDays <= 7) {
+      } else if (diffDays <= upcomingDays) {
         upcomingItems.push(taskItem);
       }
     }
@@ -606,6 +618,7 @@ export const getDashboard = createServerFn({ method: "GET" })
       );
 
     const operations: DashboardOperations = {
+      tasksIncomplete: tasksRes.incomplete,
       counts: {
         overdue: overdueItems.length,
         dueToday: dueTodayItems.length,

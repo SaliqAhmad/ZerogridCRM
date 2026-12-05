@@ -1,12 +1,12 @@
 import { userErrorMessage } from "@/lib/user-error";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PortalAccounts } from "@/components/app/portal-accounts";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
-import { ContextualHelp } from "@/components/app/contextual-help";
 import { changeSupportAgent, readSupport } from "@/lib/support.functions";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -22,6 +22,8 @@ import {
   CheckCircle2,
   Shield,
   AlertTriangle,
+  ChevronDown,
+  Search,
 } from "lucide-react";
 
 import {
@@ -44,7 +46,7 @@ import { countLabel } from "@/lib/count-label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
+import { badgeVariants } from "@/components/ui/badge";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -71,21 +73,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 
 export const Route = createFileRoute("/_authenticated/team")({
   head: () => ({
     meta: [
-      { title: "Team — ZeroGrid CRM" },
+      { title: "Users — ZeroGrid CRM" },
       { name: "description", content: "Invite teammates and manage roles in your organization." },
-      { property: "og:title", content: "Team — ZeroGrid CRM" },
+      { property: "og:title", content: "Users — ZeroGrid CRM" },
       { property: "og:description", content: "Invite teammates and manage roles." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -104,6 +98,10 @@ const proposalToolHelp =
 
 function TeamPage() {
   const [accountTab, setAccountTab] = useState<"team" | "installers">("team");
+  const [memberSearch, setMemberSearch] = useState("");
+  const [memberStatus, setMemberStatus] = useState<"all" | Member["status"]>("all");
+  const memberSearchInput = useRef<HTMLInputElement>(null);
+  const memberActionTrigger = useRef<HTMLElement | null>(null);
   const { activeOrg, isAdmin, hasPermission, session, permissions } = useWorkspace();
   const canViewTeam = hasPermission("team.view");
   const queryClient = useQueryClient();
@@ -121,9 +119,9 @@ function TeamPage() {
   const supportAgentMutation = useMutation({
     mutationFn: (input: { userId: string; enabled: boolean }) =>
       grantSupport({ data: { orgId: activeOrg.org_id, ...input } }),
-    onSuccess: () => {
+    onSuccess: async () => {
       toast.success("Support access updated");
-      void queryClient.invalidateQueries({ queryKey: ["support", activeOrg.org_id] });
+      await queryClient.invalidateQueries({ queryKey: ["support", activeOrg.org_id] });
     },
     onError: (error) =>
       toast.error(userErrorMessage(error, "We couldn’t update the team settings. Try again.")),
@@ -174,21 +172,21 @@ function TeamPage() {
     emailMessage?: string | undefined;
   } | null>(null);
 
-  const { data: members, isLoading: membersLoading } = useQuery({
+  const membersQuery = useQuery({
     queryKey: ["members", activeOrg.org_id],
     queryFn: () => fetchMembers({ data: { orgId: activeOrg.org_id } }),
     enabled: canViewTeam,
     staleTime: 60_000,
-    placeholderData: (prev) => prev,
   });
+  const { data: members } = membersQuery;
 
-  const { data: roles } = useQuery({
+  const rolesQuery = useQuery({
     queryKey: ["roles", activeOrg.org_id],
     queryFn: () => fetchRoles({ data: { orgId: activeOrg.org_id } }),
     enabled: canViewTeam,
     staleTime: 60_000,
-    placeholderData: (prev) => prev,
   });
+  const { data: roles } = rolesQuery;
 
   const proposalAccessMutation = useMutation({
     mutationFn: (input: { targetUserId: string; allowed: boolean }) =>
@@ -210,10 +208,12 @@ function TeamPage() {
   const roleMutation = useMutation({
     mutationFn: (input: { memberUserId: string; role: string }) =>
       setRole({ data: { orgId: activeOrg.org_id, ...input } }),
-    onSuccess: () => {
+    onSuccess: async () => {
       toast.success("Role updated successfully");
-      queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] });
-      queryClient.invalidateQueries({ queryKey: ["roles", activeOrg.org_id] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["members", activeOrg.org_id] }),
+        queryClient.invalidateQueries({ queryKey: ["roles", activeOrg.org_id] }),
+      ]);
     },
     onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t update role. Try again.")),
   });
@@ -230,7 +230,9 @@ function TeamPage() {
       }),
     onSuccess: (result, member) => {
       if (result.unavailable) {
-        toast.error(result.emailMessage);
+        toast.error(
+          "Invitation links are temporarily unavailable. Contact your workspace administrator.",
+        );
         return;
       }
       toast.success("New invitation link created. Copy it and share it privately.");
@@ -321,19 +323,36 @@ function TeamPage() {
     );
   }
 
+  const term = memberSearch.trim().toLocaleLowerCase();
+  const visibleMembers = members?.filter((member) =>
+    (memberStatus === "all" || member.status === memberStatus) &&
+    [member.full_name, member.email, member.role_name].some((value) =>
+      value?.toLocaleLowerCase().includes(term),
+    ),
+  );
+  const restoreMemberActionFocus = (event: Event) => {
+    const trigger = memberActionTrigger.current;
+    if (!trigger) return;
+    event.preventDefault();
+    memberActionTrigger.current = null;
+    (trigger.isConnected ? trigger : memberSearchInput.current)?.focus();
+  };
+
   return (
     <>
       <PageHeader
-        title="Team"
-        description={`Team members and access permissions for ${activeOrg.name}`}
+        title="Users"
+        description={`Manage ${isAdmin ? "team members and installers" : "team members"} in ${activeOrg.name}.`}
         action={
           accountTab === "team" && canInvite && roles ? (
             <InviteDialog
               orgId={activeOrg.org_id}
+              members={members ?? []}
               roles={roles.filter((role) =>
                 canInviteRole({ role: isAdmin ? "admin" : "sales", permissions }, role),
               )}
               onInviteSuccess={(email, link, emailSent, emailMessage) => {
+                memberActionTrigger.current = null;
                 setLinkModalData({
                   email,
                   link,
@@ -343,22 +362,28 @@ function TeamPage() {
                 });
               }}
             />
+          ) : accountTab === "team" && canInvite && rolesQuery.isPending ? (
+            <Button disabled>
+              <LoadingSpinner /> Invite team member
+            </Button>
           ) : undefined
         }
       />
-      <div className="p-4 md:p-8 space-y-6">
+      <div className="space-y-4 px-3 py-4 sm:px-4 md:space-y-6 md:p-8">
         {isAdmin && (
-          <div className="flex gap-2" aria-label="Account type">
+          <div className="inline-flex max-w-full gap-1 rounded-lg border bg-muted p-1" role="group" aria-label="Account type">
             <Button
-              variant={accountTab === "team" ? "default" : "outline"}
+              variant={accountTab === "team" ? "default" : "ghost"}
               aria-pressed={accountTab === "team"}
+              className="min-h-11 px-3 sm:min-h-9"
               onClick={() => setAccountTab("team")}
             >
               Team members
             </Button>
             <Button
-              variant={accountTab === "installers" ? "default" : "outline"}
+              variant={accountTab === "installers" ? "default" : "ghost"}
               aria-pressed={accountTab === "installers"}
+              className="min-h-11 px-3 sm:min-h-9"
               onClick={() => setAccountTab("installers")}
             >
               Installers
@@ -369,256 +394,270 @@ function TeamPage() {
           <PortalAccounts key={activeOrg.org_id} orgId={activeOrg.org_id} />
         ) : (
           <>
-            {membersLoading || !members ? (
-              <ListSkeleton rows={4} />
-            ) : (
-              <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-                <div className="flex flex-wrap gap-x-3 border-b px-3 text-xs font-medium text-muted-foreground sm:hidden">
-                  {isSuperAdmin && (
-                    <span className="inline-flex items-center">
-                      Support access
-                      <ContextualHelp label="Support access" description={supportAccessHelp} />
-                    </span>
-                  )}
-                  <span className="inline-flex items-center">
-                    Proposal Tool
-                    <ContextualHelp label="Proposal Tool" description={proposalToolHelp} />
-                  </span>
+            {!!members?.length && (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative w-full sm:max-w-sm">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                  <Input
+                    ref={memberSearchInput}
+                    type="search"
+                    aria-label="Search team members"
+                    placeholder="Search team members"
+                    value={memberSearch}
+                    onChange={(event) => setMemberSearch(event.target.value)}
+                    className="min-h-11 bg-card pl-9"
+                  />
                 </div>
-                <Table mobileLayout="cards">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Member</TableHead>
-                      <TableHead>Email</TableHead>
-                      <TableHead>Role</TableHead>
-                      {isSuperAdmin && (
-                        <TableHead>
-                          <span className="inline-flex items-center whitespace-nowrap">
-                            Support access
-                            <span className="hidden sm:inline-flex">
-                              <ContextualHelp
-                                label="Support access"
-                                description={supportAccessHelp}
+                <Select
+                  value={memberStatus}
+                  onValueChange={(value: typeof memberStatus) => setMemberStatus(value)}
+                >
+                  <SelectTrigger aria-label="Filter team members by status" className="h-11 w-auto min-w-36 bg-card">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All statuses</SelectItem>
+                    <SelectItem value="active">Active</SelectItem>
+                    <SelectItem value="pending">Pending invite</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p role="status" className="text-sm text-muted-foreground sm:ml-auto">
+                  {visibleMembers?.length ?? 0} {countLabel(visibleMembers?.length ?? 0, "team member")}
+                  {(term || memberStatus !== "all") && ` of ${members.length}`}
+                </p>
+              </div>
+            )}
+            {rolesQuery.isError && !roles && canPerformActions && (
+              <div className="flex flex-wrap items-center gap-3 rounded-md border bg-card p-3">
+                <p role="alert" className="text-sm">
+                  {userErrorMessage(
+                    rolesQuery.error,
+                    "We couldn’t load roles. Retry to manage roles and invitations.",
+                  )}
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={rolesQuery.isFetching}
+                  onClick={() => void rolesQuery.refetch()}
+                >
+                  {rolesQuery.isFetching && <LoadingSpinner />} Retry roles
+                </Button>
+              </div>
+            )}
+            {!members && membersQuery.isError ? (
+              <div className="space-y-3 rounded-lg border bg-card p-5">
+                <p role="alert" className="text-sm">
+                  {userErrorMessage(
+                    membersQuery.error,
+                    "We couldn’t load team members. Try again.",
+                  )}
+                </p>
+                <Button
+                  variant="outline"
+                  disabled={membersQuery.isFetching}
+                  onClick={() => void membersQuery.refetch()}
+                >
+                  {membersQuery.isFetching && <LoadingSpinner />} Retry team members
+                </Button>
+              </div>
+            ) : !members ? (
+              <ListSkeleton rows={4} />
+            ) : members.length === 0 ? (
+              <p className="rounded-lg border border-dashed bg-card p-5 text-sm text-muted-foreground">
+                No team members or pending invitations to show.
+              </p>
+            ) : visibleMembers?.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
+                <p className="text-sm text-muted-foreground">No team members match your filters.</p>
+                <Button variant="outline" onClick={() => {
+                  setMemberSearch("");
+                  setMemberStatus("all");
+                  memberSearchInput.current?.focus();
+                }}>Clear filters</Button>
+              </div>
+            ) : (
+              <div className="overflow-hidden rounded-xl border bg-card">
+                <div aria-hidden="true" className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_8rem_5.5rem] gap-4 border-b bg-muted/40 px-4 py-2.5 text-xs font-medium text-muted-foreground sm:grid">
+                  <span>Member</span>
+                  <span>Role</span>
+                  <span>Status</span>
+                </div>
+                <ul role="list" aria-label="Team members" className="divide-y divide-border">
+                  {visibleMembers?.map((member) => {
+                    const name = member.full_name ?? member.email.split("@")[0];
+                    const editable = canManageMember(member) && !member.invitation_id;
+                    const supportGranted = support.data?.agentIds.includes(member.user_id);
+                    const proposalEnabled = member.can_generate_proposals;
+                    return (
+                      <li key={member.id}>
+                        <details name="workspace-team-members" className="group open:bg-muted/25">
+                          <summary
+                            className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 px-3 py-3 hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_8rem_5.5rem] sm:gap-x-4 sm:px-4 [&::-webkit-details-marker]:hidden"
+                          >
+                            <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-3">
+                              <ProfileAvatar
+                                name={member.full_name ?? member.email}
+                                path={member.avatar_path}
+                                className="size-9 shrink-0"
                               />
+                              <span className="min-w-0">
+                                <span className="block text-sm font-semibold [overflow-wrap:anywhere]">{name}</span>
+                                <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                                  {member.email}
+                                </span>
+                              </span>
                             </span>
-                          </span>
-                        </TableHead>
-                      )}
-                      <TableHead>
-                        <span className="inline-flex items-center whitespace-nowrap">
-                          Proposal Tool
-                          <span className="hidden sm:inline-flex">
-                            <ContextualHelp label="Proposal Tool" description={proposalToolHelp} />
-                          </span>
-                        </span>
-                      </TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Joined / Invited</TableHead>
-                      {canPerformActions ? (
-                        <TableHead className="text-right">Actions</TableHead>
-                      ) : null}
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {members.map((member) => (
-                      <TableRow key={member.id} className="hover:bg-muted/40">
-                        <TableCell className="font-medium">
-                          <div className="flex items-center gap-2">
-                            <ProfileAvatar
-                              name={member.full_name ?? member.email}
-                              path={member.avatar_path}
-                            />
-                            <span>{member.full_name ?? member.email.split("@")[0]}</span>
-                          </div>
-                        </TableCell>
-
-                        <TableCell className="text-muted-foreground">{member.email}</TableCell>
-
-                        <TableCell>
-                          {canManageMember(member) && roles && !member.invitation_id ? (
-                            <Select
-                              value={member.role}
-                              onValueChange={(newRole) =>
-                                roleMutation.mutate({
-                                  memberUserId: member.user_id,
-                                  role: newRole,
-                                })
-                              }
-                            >
-                              <SelectTrigger className="w-36 h-8 text-xs font-medium">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {roles
-                                  .filter((r) => isSuperAdmin || r.baseRole !== "admin")
-                                  .map((r) => (
-                                    <SelectItem key={r.id} value={r.id} className="text-xs">
-                                      {r.name}
-                                    </SelectItem>
-                                  ))}
-                              </SelectContent>
-                            </Select>
-                          ) : (
-                            <Badge
-                              variant="outline"
-                              className={member.role_color ?? "text-xs font-normal capitalize"}
-                            >
-                              {member.role_name}
-                            </Badge>
-                          )}
-                        </TableCell>
-
-                        {isSuperAdmin && (
-                          <TableCell>
-                            {support.data?.unavailable ? (
-                              "Unavailable"
-                            ) : support.isError ? (
-                              "Could not load"
-                            ) : member.status === "active" && support.data ? (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={supportAgentMutation.isPending}
-                                onClick={() =>
-                                  supportAgentMutation.mutate({
-                                    userId: member.user_id,
-                                    enabled: !support.data?.agentIds.includes(member.user_id),
-                                  })
-                                }
-                              >
-                                {support.data.agentIds.includes(member.user_id)
-                                  ? "Revoke Support"
-                                  : "Grant Support"}
-                              </Button>
-                            ) : member.status === "pending" ? (
-                              "Pending invite"
+                            <span className="col-span-2 col-start-1 row-start-2 flex flex-wrap items-center gap-2 sm:contents">
+                              <span className="min-w-0 sm:col-start-2 sm:row-start-1">
+                                <span className="inline-flex max-w-full rounded-md border bg-card px-2 py-0.5 text-xs font-medium [overflow-wrap:anywhere]">
+                                  {member.role_name}
+                                </span>
+                              </span>
+                              <span className="sm:col-start-3 sm:row-start-1">
+                                <MemberStatus status={member.status} />
+                              </span>
+                            </span>
+                            <span className="col-start-2 row-start-1 flex min-h-10 items-center gap-1 justify-self-end text-xs font-medium text-muted-foreground sm:col-start-4">
+                              Details
+                              <ChevronDown className="size-4 group-open:rotate-180" aria-hidden="true" />
+                            </span>
+                          </summary>
+                          <div className="border-t px-3 pb-3 sm:px-4">
+                            <p className="py-3 text-xs text-muted-foreground">
+                              {member.joined_at
+                                ? `Joined ${formatDate(member.joined_at)}`
+                                : `Invited ${formatDate(member.invited_at)}`}
+                            </p>
+                            {member.status === "active" ? (
+                              <>
+                                <dl className="divide-y divide-border border-y">
+                                  {editable && roles && (
+                                    <MemberSetting title="Workspace role">
+                                      <Select
+                                        value={member.role}
+                                        disabled={roleMutation.isPending}
+                                        onValueChange={(role) =>
+                                          roleMutation.mutate({ memberUserId: member.user_id, role })
+                                        }
+                                      >
+                                        <SelectTrigger aria-label={`Role for ${name}`} className="min-h-11 w-full min-w-36 bg-card sm:w-auto">
+                                          {roleMutation.isPending && roleMutation.variables?.memberUserId === member.user_id && <LoadingSpinner />}
+                                          <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                          {roles.filter((role) => isSuperAdmin || role.baseRole !== "admin").map((role) => (
+                                            <SelectItem key={role.id} value={role.id}>{role.name}</SelectItem>
+                                          ))}
+                                        </SelectContent>
+                                      </Select>
+                                    </MemberSetting>
+                                  )}
+                                  {isSuperAdmin && (
+                                    <MemberSetting
+                                      title="Support access"
+                                      description={support.data?.unavailable
+                                        ? "Unavailable"
+                                        : supportGranted === undefined
+                                          ? support.isError ? "Couldn’t load support access." : "Loading support access…"
+                                          : supportGranted ? "Granted" : "Not granted"}
+                                      help={supportAccessHelp}
+                                    >
+                                      {support.data?.unavailable ? null : support.isError ? (
+                                        <Button variant="outline" className="min-h-11" disabled={support.isFetching} onClick={() => void support.refetch()}>
+                                          {support.isFetching && <LoadingSpinner />} Retry support access
+                                        </Button>
+                                      ) : supportGranted !== undefined ? (
+                                        <Button
+                                          variant="outline"
+                                          className="min-h-11"
+                                          disabled={supportAgentMutation.isPending}
+                                          onClick={() => supportAgentMutation.mutate({ userId: member.user_id, enabled: !supportGranted })}
+                                        >
+                                          {supportAgentMutation.isPending && supportAgentMutation.variables?.userId === member.user_id && <LoadingSpinner />}
+                                          {supportGranted ? "Revoke support" : "Grant support"}
+                                        </Button>
+                                      ) : null}
+                                    </MemberSetting>
+                                  )}
+                                  <MemberSetting
+                                    title="Proposal Tool"
+                                    description={proposalEnabled ? "Enabled" : "Disabled"}
+                                    help={proposalToolHelp}
+                                  >
+                                    {editable && member.role !== "super_admin" && (
+                                      <Button
+                                        variant="outline"
+                                        className="min-h-11"
+                                        disabled={proposalAccessMutation.isPending}
+                                        aria-label={`${proposalEnabled ? "Disable" : "Enable"} Proposal Tool for ${name}`}
+                                        onClick={() => proposalAccessMutation.mutate({ targetUserId: member.user_id, allowed: !proposalEnabled })}
+                                      >
+                                        {proposalAccessMutation.isPending && proposalAccessMutation.variables?.targetUserId === member.user_id && <LoadingSpinner />}
+                                        {proposalEnabled ? "Disable" : "Enable"}
+                                      </Button>
+                                    )}
+                                  </MemberSetting>
+                                </dl>
+                                {editable && member.role !== "super_admin" && (
+                                  <Button
+                                    variant="ghost"
+                                    className="mt-2 min-h-11 text-destructive hover:text-destructive"
+                                    disabled={removeMutation.isPending}
+                                    onClick={(event) => {
+                                      memberActionTrigger.current = event.currentTarget;
+                                      setReplacementUserId("");
+                                      removeMutation.reset();
+                                      setPendingRemoval({ action: "remove", member });
+                                    }}
+                                  >
+                                    Remove from workspace
+                                  </Button>
+                                )}
+                              </>
                             ) : (
-                              "Loading…"
+                              <div className="space-y-3">
+                                <p className="text-xs text-muted-foreground">
+                                  Proposal Tool {proposalEnabled ? "enabled" : "disabled"}
+                                </p>
+                                {canInvite && (
+                                  <div className="flex flex-wrap gap-2">
+                                    <Button
+                                      variant="outline"
+                                      className="min-h-11"
+                                      disabled={resendMutation.isPending}
+                                      onClick={(event) => {
+                                        memberActionTrigger.current = event.currentTarget;
+                                        resendMutation.mutate(member);
+                                      }}
+                                    >
+                                      {resendMutation.isPending && resendMutation.variables?.id === member.id
+                                        ? <LoadingSpinner />
+                                        : <Send aria-hidden="true" />}
+                                      New invitation link
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      className="min-h-11 text-destructive hover:text-destructive"
+                                      disabled={revokeMutation.isPending}
+                                      onClick={(event) => {
+                                        memberActionTrigger.current = event.currentTarget;
+                                        setPendingRemoval({ action: "revoke", member });
+                                      }}
+                                    >
+                                      <XCircle aria-hidden="true" />
+                                      Revoke invitation
+                                    </Button>
+                                  </div>
+                                )}
+                              </div>
                             )}
-                          </TableCell>
-                        )}
-                        <TableCell>
-                          {canManageMember(member) &&
-                          member.role !== "super_admin" &&
-                          !member.invitation_id ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="min-h-9 gap-2 whitespace-nowrap bg-card shadow-xs"
-                              disabled={proposalAccessMutation.isPending}
-                              aria-label={`${member.can_generate_proposals ? "Disable" : "Enable"} Proposal Tool for ${member.full_name ?? member.email}`}
-                              onClick={() =>
-                                proposalAccessMutation.mutate({
-                                  targetUserId: member.user_id,
-                                  allowed: !member.can_generate_proposals,
-                                })
-                              }
-                            >
-                              <span
-                                className={
-                                  member.can_generate_proposals
-                                    ? "text-emerald-700 dark:text-emerald-400"
-                                    : "text-muted-foreground"
-                                }
-                              >
-                                {member.can_generate_proposals ? "Enabled" : "Disabled"}
-                              </span>
-                              <span className="border-l pl-2 font-semibold">
-                                {proposalAccessMutation.isPending &&
-                                proposalAccessMutation.variables?.targetUserId === member.user_id
-                                  ? "Saving…"
-                                  : member.can_generate_proposals
-                                    ? "Disable"
-                                    : "Enable"}
-                              </span>
-                            </Button>
-                          ) : (
-                            <Badge variant="outline" className="text-xs text-muted-foreground">
-                              {member.can_generate_proposals ? "Enabled" : "Disabled"}
-                            </Badge>
-                          )}
-                        </TableCell>
-
-                        <TableCell>
-                          {member.status === "active" ? (
-                            <Badge
-                              variant="outline"
-                              className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20 text-xs gap-1"
-                            >
-                              <CheckCircle2 className="h-3 w-3" />
-                              Active
-                            </Badge>
-                          ) : (
-                            <Badge
-                              variant="outline"
-                              className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20 text-xs gap-1"
-                            >
-                              <Clock className="h-3 w-3" />
-                              Pending Invite
-                            </Badge>
-                          )}
-                        </TableCell>
-
-                        <TableCell className="text-muted-foreground text-xs">
-                          {member.joined_at
-                            ? formatDate(member.joined_at)
-                            : `Invited ${formatDate(member.invited_at)}`}
-                        </TableCell>
-
-                        {canPerformActions ? (
-                          <TableCell className="text-right">
-                            <div className="flex items-center justify-end gap-1">
-                              {member.status === "pending" && canInvite ? (
-                                <>
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    className="h-8 text-xs gap-1"
-                                    disabled={resendMutation.isPending}
-                                    onClick={() => resendMutation.mutate(member)}
-                                  >
-                                    <Send className="h-3 w-3" />
-                                    New link
-                                  </Button>
-
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    className="h-8 text-xs text-destructive hover:text-destructive hover:bg-destructive/10 gap-1"
-                                    disabled={revokeMutation.isPending}
-                                    onClick={() => setPendingRemoval({ action: "revoke", member })}
-                                  >
-                                    <XCircle className="h-3 w-3" />
-                                    Revoke
-                                  </Button>
-                                </>
-                              ) : null}
-
-                              {member.invitation_id ||
-                              member.role === "super_admin" ||
-                              !canManageMember(member) ? null : (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-8 text-xs text-muted-foreground hover:text-destructive"
-                                  disabled={removeMutation.isPending}
-                                  onClick={() => {
-                                    setReplacementUserId("");
-                                    removeMutation.reset();
-                                    setPendingRemoval({ action: "remove", member });
-                                  }}
-                                >
-                                  Remove
-                                </Button>
-                              )}
-                            </div>
-                          </TableCell>
-                        ) : null}
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                          </div>
+                        </details>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             )}
           </>
@@ -632,7 +671,10 @@ function TeamPage() {
             setPendingRemoval(null);
         }}
       >
-        <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+        <AlertDialogContent
+          className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+          onCloseAutoFocus={restoreMemberActionFocus}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               {pendingRemoval?.action === "revoke" ? "Revoke invitation?" : "Remove team member?"}
@@ -647,7 +689,8 @@ function TeamPage() {
           {pendingRemoval?.action === "remove" && (
             <div className="space-y-4">
               {removalPreview.isPending ? (
-                <p role="status" className="text-sm text-muted-foreground">
+                <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <LoadingSpinner />
                   Checking assigned work…
                 </p>
               ) : removalPreview.isError ? (
@@ -663,7 +706,7 @@ function TeamPage() {
                     disabled={removalPreview.isFetching}
                     onClick={() => void removalPreview.refetch()}
                   >
-                    Retry preview
+                    {removalPreview.isFetching && <LoadingSpinner />} Retry preview
                   </Button>
                 </div>
               ) : (
@@ -804,6 +847,7 @@ function TeamPage() {
                 else removeMutation.mutate(pendingRemoval.member.user_id);
               }}
             >
+              {(removeMutation.isPending || revokeMutation.isPending) && <LoadingSpinner />}
               {removeMutation.isPending || revokeMutation.isPending
                 ? "Please wait…"
                 : pendingRemoval?.action === "revoke"
@@ -821,6 +865,7 @@ function TeamPage() {
         <InviteLinkDialog
           data={linkModalData}
           open={Boolean(linkModalData)}
+          onCloseAutoFocus={restoreMemberActionFocus}
           onOpenChange={(o) => {
             if (!o) setLinkModalData(null);
           }}
@@ -830,12 +875,46 @@ function TeamPage() {
   );
 }
 
+function MemberSetting({ title, description, help, children }: {
+  title: string;
+  description?: string;
+  help?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+      <div className="min-w-0 max-w-full flex-1 basis-48">
+        <dt className="text-sm font-medium">{title}</dt>
+        {description && <dd className="text-xs text-muted-foreground">{description}</dd>}
+        {help && <dd className="mt-1 text-xs text-muted-foreground">{help}</dd>}
+      </div>
+      {children && <dd className="w-full sm:w-auto">{children}</dd>}
+    </div>
+  );
+}
+
+function MemberStatus({ status }: { status: Member["status"] }) {
+  return status === "active" ? (
+    <span className={badgeVariants({ variant: "outline", className: "gap-1 border-positive/20 bg-positive-soft text-positive" })}>
+      <CheckCircle2 className="size-3" aria-hidden="true" />
+      Active
+    </span>
+  ) : (
+    <span className={badgeVariants({ variant: "outline", className: "gap-1 border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-400" })}>
+      <Clock className="size-3" aria-hidden="true" />
+      Pending invite
+    </span>
+  );
+}
+
 function InviteDialog({
   orgId,
+  members,
   roles,
   onInviteSuccess,
 }: {
   orgId: string;
+  members: Member[];
   roles: RoleWithCount[];
   onInviteSuccess: (
     email: string,
@@ -861,7 +940,10 @@ function InviteDialog({
     mutationFn: (values: InviteValues) => invite({ data: { orgId, member: values } }),
     onSuccess: (result, values) => {
       if (result.unavailable) {
-        toast.error(result.emailMessage);
+        form.setError("root", {
+          message:
+            "Invitation links are temporarily unavailable. Contact your workspace administrator.",
+        });
         return;
       }
       toast.success("Invitation link created. Copy it and send it to your teammate.");
@@ -872,14 +954,22 @@ function InviteDialog({
       queryClient.invalidateQueries({ queryKey: ["roles", orgId] });
       onInviteSuccess(email, result.inviteLink ?? undefined, result.emailSent, result.emailMessage);
     },
-    onError: (e: Error) =>
-      toast.error(userErrorMessage(e, "We couldn’t send the invite. Try again.")),
+    onError: (e: Error) => {
+      const message = userErrorMessage(e, "We couldn’t create the invitation link. Try again.");
+      if (/pending invitation already exists/i.test(message)) form.setError("email", { message });
+      else form.setError("root", { message });
+    },
   });
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!mutation.isPending) setOpen(next);
+      }}
+    >
       <DialogTrigger asChild>
-        <Button className="gap-2">
+        <Button className="min-h-11 gap-2 sm:min-h-9">
           <UserPlus className="h-4 w-4" />
           Invite Team Member
         </Button>
@@ -896,14 +986,42 @@ function InviteDialog({
         <form
           id="invite-form"
           className="space-y-4 py-2"
-          onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
+          aria-busy={mutation.isPending}
+          onSubmit={form.handleSubmit((values) => {
+            if (mutation.isPending) return;
+            const existing = members.find(
+              (member) => member.email.trim().toLowerCase() === values.email.toLowerCase(),
+            );
+            if (existing?.status === "active") {
+              form.setError(
+                "email",
+                {
+                  message:
+                    "This person is already a team member. Manage their access in the Team members list.",
+                },
+                { shouldFocus: true },
+              );
+              return;
+            }
+            mutation.mutate(values);
+          })}
           noValidate
         >
           <div className="space-y-2">
             <Label htmlFor="full_name">Full Name *</Label>
-            <Input id="full_name" placeholder="e.g. Alex Morgan" {...form.register("full_name")} />
+            <Input
+              id="full_name"
+              placeholder="e.g. Alex Morgan"
+              autoComplete="name"
+              disabled={mutation.isPending}
+              aria-invalid={!!form.formState.errors.full_name}
+              aria-describedby={form.formState.errors.full_name ? "invite-name-error" : undefined}
+              {...form.register("full_name")}
+            />
             {form.formState.errors.full_name ? (
-              <p className="text-xs text-destructive">{form.formState.errors.full_name.message}</p>
+              <p id="invite-name-error" role="alert" className="text-xs text-destructive">
+                {form.formState.errors.full_name.message}
+              </p>
             ) : null}
           </div>
 
@@ -912,22 +1030,29 @@ function InviteDialog({
             <Input
               id="invite-email"
               type="email"
+              autoComplete="email"
+              disabled={mutation.isPending}
+              aria-invalid={!!form.formState.errors.email}
+              aria-describedby={form.formState.errors.email ? "invite-email-error" : undefined}
               placeholder="alex@example.com"
               {...form.register("email")}
             />
             {form.formState.errors.email ? (
-              <p className="text-xs text-destructive">{form.formState.errors.email.message}</p>
+              <p id="invite-email-error" role="alert" className="text-xs text-destructive">
+                {form.formState.errors.email.message}
+              </p>
             ) : null}
           </div>
 
           <div className="space-y-2">
-            <Label>Assigned Role</Label>
+            <Label htmlFor="invite-role">Assigned role</Label>
             <Select
               defaultValue="sales"
+              disabled={mutation.isPending || roles.length === 0}
               value={form.watch("role")}
               onValueChange={(v) => form.setValue("role", v)}
             >
-              <SelectTrigger>
+              <SelectTrigger id="invite-role">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -958,17 +1083,24 @@ function InviteDialog({
               </div>
             )}
           </div>
+          {form.formState.errors.root?.message && (
+            <p role="alert" className="text-sm text-destructive">
+              {form.formState.errors.root.message}
+            </p>
+          )}
         </form>
 
         <DialogFooter className="gap-2">
-          <Button variant="outline" onClick={() => setOpen(false)}>
+          <Button variant="outline" disabled={mutation.isPending} onClick={() => setOpen(false)}>
             Cancel
           </Button>
           <Button
             type="submit"
             form="invite-form"
+            className="min-h-11"
             disabled={mutation.isPending || roles.length === 0}
           >
+            {mutation.isPending && <LoadingSpinner />}
             {mutation.isPending ? "Creating link…" : "Create Invite Link"}
           </Button>
         </DialogFooter>
@@ -981,6 +1113,7 @@ function InviteLinkDialog({
   data,
   open,
   onOpenChange,
+  onCloseAutoFocus,
 }: {
   data: {
     email: string;
@@ -991,6 +1124,7 @@ function InviteLinkDialog({
   };
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus: (event: Event) => void;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -1008,7 +1142,7 @@ function InviteLinkDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <div className="flex items-center gap-2 text-emerald-600">
             <CheckCircle2 className="h-5 w-5" />

@@ -1499,7 +1499,10 @@ function Composer({
           <Button
             type="submit"
             className="h-11 shrink-0 rounded-lg px-3 shadow-none active:scale-[.97] disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 motion-reduce:transform-none sm:px-4"
-            aria-label={message ? "Save message edit" : "Send message"}
+            aria-label={mutation.isPending
+              ? message ? "Saving message edit" : "Sending message"
+              : mutation.isError ? message ? "Retry saving message edit" : "Retry sending message"
+              : message ? "Save message edit" : "Send message"}
             title={message ? "Save message edit" : "Send message"}
             disabled={!canSubmit || mutation.isPending}
           >
@@ -1520,9 +1523,14 @@ function Composer({
           </Button>
         </div>
         {mutation.error && (
-          <p className="text-sm text-destructive" role="alert">
-            {userErrorMessage(mutation.error, "We couldn’t save the message. Try again.")}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-destructive" role="alert">
+              {userErrorMessage(mutation.error, "We couldn’t save the message. Your draft is still here.")}
+            </p>
+            <Button type="submit" size="sm" variant="outline" className="min-h-11" disabled={!canSubmit}>
+              Try again
+            </Button>
+          </div>
         )}
         <p className="hidden text-right text-xs text-muted-foreground [@media(pointer:fine)]:sm:block">
           Enter to {message ? "save" : "send"} · Shift + Enter for a new line

@@ -5,11 +5,8 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { requireOrgMembership } from "./org.server";
 import { crmUuid } from "./validation";
+import { portalAccountFields, portalAccountScope } from "./portal-account-input";
 
-const scope = z.discriminatedUnion("kind", [
-  z.object({ orgId: crmUuid(), kind: z.literal("customer"), leadId: crmUuid() }),
-  z.object({ orgId: crmUuid(), kind: z.literal("installer") }),
-]);
 export type PortalAccount = {
   id: string;
   email: string;
@@ -17,7 +14,8 @@ export type PortalAccount = {
   status: string;
 };
 
-const accountScope = scope.and(z.object({ accountId: crmUuid() }));
+const accountScope = portalAccountScope.and(z.object({ accountId: crmUuid() }));
+const createAccountInput = portalAccountScope.and(portalAccountFields);
 
 export const revokePortalAccess = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -172,7 +170,7 @@ export const listCustomerPortalStatuses = createServerFn({ method: "GET" })
 
 export const getPortalLoginUrl = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .validator((input: unknown) => scope.parse(input))
+  .validator((input: unknown) => portalAccountScope.parse(input))
   .handler(async ({ data, context }) => {
     await requireOrgMembership(context.supabase, context.userId, data.orgId, "admin");
     const configured =
@@ -186,7 +184,7 @@ export const getPortalLoginUrl = createServerFn({ method: "GET" })
 
 export const listPortalAccounts = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .validator((input: unknown) => scope.parse(input))
+  .validator((input: unknown) => portalAccountScope.parse(input))
   .handler(async ({ data, context }) => {
     await requireOrgMembership(context.supabase, context.userId, data.orgId, "admin");
     const query = getSupabaseAdmin()
@@ -209,16 +207,7 @@ export const listPortalAccounts = createServerFn({ method: "GET" })
 
 export const createPortalAccount = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: unknown) =>
-    scope
-      .and(
-        z.object({
-          email: z.string().trim().email().max(254),
-          name: z.string().trim().min(1).max(120),
-        }),
-      )
-      .parse(input),
-  )
+  .validator((input: unknown) => createAccountInput.parse(input))
   .handler(async ({ data, context }) => {
     await requireOrgMembership(context.supabase, context.userId, data.orgId, "admin");
     const admin = getSupabaseAdmin();
@@ -233,28 +222,38 @@ export const createPortalAccount = createServerFn({ method: "POST" })
       if (error || !lead) throw new Error("Choose a won customer in this workspace.");
     }
     const email = data.email.toLowerCase();
-    const { error } = await admin.from("portal_accounts").upsert(
-      {
-        org_id: data.orgId,
-        kind: data.kind,
-        email,
-        full_name: data.name,
-      },
-      { onConflict: "org_id,kind,email", ignoreDuplicates: true },
-    );
+    const { data: savedAccounts, error } = await admin
+      .from("portal_accounts")
+      .upsert(
+        {
+          org_id: data.orgId,
+          kind: data.kind,
+          email,
+          full_name: data.name,
+        },
+        { onConflict: "org_id,kind,email", ignoreDuplicates: true },
+      )
+      .select("id");
     if (error) throw new Error("Couldn’t save the portal account. Try again.");
+    if (data.kind === "installer" && !savedAccounts.length) {
+      return { saved: false as const, reason: "duplicate_email" as const };
+    }
     if (data.kind === "customer") {
-      const { data: account, error: lookupError } = await admin
-        .from("portal_accounts")
-        .select("id")
-        .eq("org_id", data.orgId)
-        .eq("kind", data.kind)
-        .eq("email", email)
-        .single();
-      if (lookupError) throw new Error("Couldn’t find the saved portal account. Try again.");
+      let accountId = savedAccounts[0]?.id;
+      if (!accountId) {
+        const { data: account, error: lookupError } = await admin
+          .from("portal_accounts")
+          .select("id")
+          .eq("org_id", data.orgId)
+          .eq("kind", data.kind)
+          .eq("email", email)
+          .single();
+        if (lookupError) throw new Error("Couldn’t find the saved portal account. Try again.");
+        accountId = account.id;
+      }
       const { error: grantError } = await admin.from("portal_lead_access").upsert(
         {
-          account_id: account.id,
+          account_id: accountId,
           org_id: data.orgId,
           lead_id: data.leadId,
         },
@@ -263,5 +262,5 @@ export const createPortalAccount = createServerFn({ method: "POST" })
       if (grantError)
         throw new Error("Account saved, but property access could not be saved. Try again.");
     }
-    return { saved: true };
+    return { saved: true as const };
   });

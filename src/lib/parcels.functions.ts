@@ -50,8 +50,10 @@ import { queryParcelPilot, readParcelPilot, snapshotPointWithFallback, suggestPa
 import { LOWELL_PARCEL_TOWN_ID, parcelPilotTownId, type TownParcelSnapshot } from "./parcel-town-snapshot";
 
 const orgInput = z.object({ orgId: crmUuid() });
+const townIdInput = z.number().int().min(1).max(351);
+const snapshotVersionInput = z.string().regex(/^[a-f0-9]{64}$/);
 const propertyCardPageInput = orgInput.extend({
-  townId: z.number().int().min(1).max(351),
+  townId: townIdInput,
   text: z.string().trim().max(160),
   offset: z.number().int().nonnegative(),
 });
@@ -78,9 +80,7 @@ export const getPropertyCards = createServerFn({ method: "GET" })
 export const getExactPropertyParcel = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) =>
-    orgInput
-      .extend({ townId: z.number().int().min(1).max(351), text: z.string().trim().min(3).max(160) })
-      .parse(input),
+    orgInput.extend({ townId: townIdInput, text: z.string().trim().min(3).max(160) }).parse(input),
   )
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
@@ -92,9 +92,9 @@ export const getPropertyCardParcel = createServerFn({ method: "GET" })
   .validator((input: unknown) =>
     orgInput
       .extend({
-        townId: z.number().int().min(1).max(351),
+        townId: townIdInput,
         objectId: z.number().int().positive(),
-        version: z.string().regex(/^[a-f0-9]{64}$/),
+        version: snapshotVersionInput,
         chunk: z.number().int().nonnegative(),
       })
       .parse(input),
@@ -115,7 +115,7 @@ export const getPropertyCardParcel = createServerFn({ method: "GET" })
 export const getSavedAssessmentParcel = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) => orgInput.extend({
-    townId: z.number().int().min(1).max(351),
+    townId: townIdInput,
     key: z.string().min(1).max(250),
     objectId: z.number().int().positive(),
   }).parse(input))
@@ -127,9 +127,7 @@ export const getSavedAssessmentParcel = createServerFn({ method: "GET" })
 
 export const getParcelMunicipalities = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .validator((input: unknown) =>
-    orgInput.extend({ townId: z.number().int().min(1).max(351).optional() }).parse(input),
-  )
+  .validator((input: unknown) => orgInput.extend({ townId: townIdInput.optional() }).parse(input))
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
     return fetchMunicipalityOverview(data.townId);
@@ -140,7 +138,7 @@ export const getTownParcelPage = createServerFn({ method: "GET" })
   .validator((input: unknown) =>
     orgInput
       .extend({
-        townId: z.number().int().min(1).max(351),
+        townId: townIdInput,
         after: z.number().int().nonnegative(),
       })
       .parse(input),
@@ -155,7 +153,7 @@ export const getTownParcelSnapshot = createServerFn({ method: "GET" })
   .validator((input: unknown) =>
     orgInput
       .extend({
-        townId: z.number().int().min(1).max(351),
+        townId: townIdInput,
         wholeTown: z.boolean().optional(),
         spatialOnly: z.boolean().optional(),
       })
@@ -263,13 +261,10 @@ export const queryParcels = createServerFn({ method: "GET" })
     orgInput
       .extend({
         query: parcelQuerySchema,
-        townId: z.number().int().min(1).max(351).optional(),
+        townId: townIdInput.optional(),
         pointTownHint: z.literal(LOWELL_PARCEL_TOWN_ID).optional(),
         fullAssessments: z.boolean().optional(),
-        snapshotVersion: z
-          .string()
-          .regex(/^[a-f0-9]{64}$/)
-          .optional(),
+        snapshotVersion: snapshotVersionInput.optional(),
       })
       .parse(input),
   )
@@ -311,7 +306,7 @@ export const getParcelAssessorRecord = createServerFn({ method: "GET" })
         objectId: z.number().int().positive(),
         expectedKey: z.string().min(1).max(250),
         location: z.object({
-          townId: z.number().int().min(1).max(351),
+          townId: townIdInput,
           address: z.string().trim().min(1).max(160),
         }).optional(),
       })

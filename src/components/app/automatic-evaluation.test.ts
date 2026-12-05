@@ -15,6 +15,19 @@ vi.mock("@/lib/automatic-evaluation.functions", () => ({
 }));
 vi.mock("@/lib/household-estimates.functions", () => ({ getEstimateOptions: vi.fn() }));
 
+it("does not load the PDF module when the estimate screen loads", async () => {
+  vi.resetModules();
+  const loadPdfModule = vi.fn(() => ({ downloadEvaluationPdf: vi.fn() }));
+  vi.doMock("@/lib/evaluation-pdf", loadPdfModule);
+  try {
+    await import("./automatic-evaluation");
+    expect(loadPdfModule).not.toHaveBeenCalled();
+  } finally {
+    vi.doUnmock("@/lib/evaluation-pdf");
+    vi.resetModules();
+  }
+});
+
 it("renders available ranges and exports a structured PDF without browser headers", async () => {
   const property = normalizeParcelResponse({
     type: "FeatureCollection",

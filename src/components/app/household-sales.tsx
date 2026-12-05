@@ -4,7 +4,7 @@ import { PendingLabel, PreLeadLoading } from "./prelead-feedback";
 import { useRefreshSales } from "./use-sales-refresh";
 import { SalesTeamPicker } from "./sales-team-picker";
 import { AssignStreet } from "./assign-street";
-import { isMultifamily, unitKey } from "@/lib/properties/household";
+import { householdAssignmentEligibility, unitKey } from "@/lib/properties/household";
 import { ArchivedLeads } from "./archived-leads";
 import { BulkActions } from "./bulk-actions";
 import { useId, useRef, useState, type ReactNode } from "react";
@@ -46,8 +46,16 @@ import {
   updateHouseholdOutreach,
   getSalesPerformance,
 } from "@/lib/household-sales.functions";
-import { logLeadActivity } from "@/lib/leads.functions";
-import { OUTREACH_STATUSES, OUTREACH_LABELS, type OutreachStatus } from "@/lib/household-sales";
+import { getLeadConversionPreview, logLeadActivity, qualifyWebsiteLead } from "@/lib/leads.functions";
+import {
+  canMoveHouseholdToLeads,
+  householdOutcome,
+  HOUSEHOLD_MAP_STATUS,
+  OUTREACH_STATUSES,
+  OUTREACH_LABELS,
+  type OutreachStatus,
+} from "@/lib/household-sales";
+import { leadContactFields } from "@/lib/schemas";
 import { ACTIVITY_TYPES, ACTIVITY_OUTCOMES, type ActivityInput } from "@/lib/lead-activity";
 import type { ParcelProperties } from "@/lib/parcels";
 import { TRAINING_COURSES } from "@/lib/training-courses";
@@ -261,11 +269,13 @@ export function AssignExplorerHousehold({
   basket,
   setBasket,
   saveAction,
+  activeAssignment,
 }: {
   property: ParcelProperties;
   basket: AssignmentSelection[];
   setBasket: import("react").Dispatch<import("react").SetStateAction<AssignmentSelection[]>>;
   saveAction?: ReactNode;
+  activeAssignment?: string | null;
 }) {
   const { isAdmin, activeOrg, hasPermission } = useWorkspace();
   const headingId = useId();
@@ -274,12 +284,13 @@ export function AssignExplorerHousehold({
   const assignments = useQuery({
     queryKey: ["property-assignments", activeOrg.org_id, property.key],
     queryFn: () => fetchAssignments({ data: { orgId: activeOrg.org_id, key: property.key! } }),
-    enabled: Boolean(property.key && property.category === "residential"),
+    enabled: Boolean(property.key),
     retry: false,
     refetchInterval: 30_000,
   });
-  if (!property.key || property.category !== "residential") return saveAction ?? null;
-  const multifamily = isMultifamily(property);
+  const eligibility = householdAssignmentEligibility(property);
+  if (!property.key) return saveAction ?? null;
+  const multifamily = eligibility === "unit";
   const selection: AssignmentSelection = {
     objectId: property.objectId,
     key: property.key,
@@ -296,7 +307,7 @@ export function AssignExplorerHousehold({
     hasPermission("proposals.create");
   const rows = assignments.data ?? [];
   const matchingHousehold = rows.find((row) => row.property_unit === unitKey("single", ""));
-  const visibleHouseholds = multifamily
+  const visibleHouseholds = multifamily || !eligibility
     ? rows
     : rows.filter((row) => row.property_unit === unitKey("single", ""));
   const estimateInquiry =
@@ -333,7 +344,7 @@ export function AssignExplorerHousehold({
             </p>
           ) : visibleHouseholds.length ? (
             visibleHouseholds.map((row) => (
-              <div key={row.id} className="flex flex-wrap items-center gap-2">
+              <div key={row.id} className={`flex flex-wrap items-center gap-2 rounded-md p-2 ${row.id === activeAssignment ? "bg-accent" : ""}`}>
                 <span className="rounded-full border bg-card px-2 py-1 font-medium text-foreground">
                   {row.is_prelead ? "Pre-Lead" : "Lead"}
                   {row.property_unit?.startsWith("unit:") &&
@@ -343,6 +354,10 @@ export function AssignExplorerHousehold({
                   <AssigneeAvatars label="Owner" people={[{ ...row.owner, id: row.assigned_to }]} />
                 ) : (
                   <span>Unassigned</span>
+                )}
+                <HouseholdStatus record={row} />
+                {!activeAssignment && row.assigned_to && row.status !== "lost" && (
+                  <HouseholdRecordActions record={row} />
                 )}
               </div>
             ))
@@ -358,14 +373,14 @@ export function AssignExplorerHousehold({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <AssignHouseholds
+        {eligibility && <AssignHouseholds
           {...(multifamily ? { reviewSelection: [selection] } : { properties: [selection] })}
           address={property.address}
           label={hasOwner && !multifamily ? "Change owner" : "Assign owner"}
           primary={isAdmin}
-        />
+        />}
         {saveAction}
-        {canEstimate && (
+        {canEstimate && eligibility && (
           <Button
             size="sm"
             variant={!isAdmin || hasOwner ? "default" : "outline"}
@@ -386,7 +401,10 @@ export function AssignExplorerHousehold({
           </Button>
         )}
       </div>
-      {isAdmin && (
+      {isAdmin && !eligibility && (
+        <p className="text-xs text-muted-foreground">Assignment requires recorded residential use.</p>
+      )}
+      {isAdmin && eligibility && (
         <details className="border-t">
           <summary className="min-h-11 cursor-pointer py-3 text-xs font-medium">
             More actions{basket.length > 0 && ` · ${basket.length} in batch`}
@@ -539,9 +557,12 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
     );
   if (report.data.unavailable)
     return (
-      <p className="rounded-lg border p-4 text-sm">
-        Apply migration 0027 to enable the paginated performance view.
-      </p>
+      <section className="space-y-2 rounded-xl border bg-card p-4">
+        <h2 className="text-lg font-semibold">Household outreach</h2>
+        <p className="text-sm text-muted-foreground">
+          Outreach performance is unavailable in this workspace.
+        </p>
+      </section>
     );
   const trainingUnavailable = report.data.trainingUnavailable;
   return (
@@ -846,16 +867,7 @@ export function AssignedHouseholds({
     [owner, setOwner] = useState(initialOwner ?? ""),
     [status, setStatus] = useState<OutreachStatus | "converted" | "">(initialStatus);
   const [selected, setSelected] = useState<string[]>([]);
-  const [target, setTarget] = useState<{ id: string; name: string } | null>(null);
-  const [next, setNext] = useState<OutreachStatus>("not_contacted"),
-    [note, setNote] = useState(""),
-    [date, setDate] = useState("");
-  const [activity, setActivity] = useState<ActivityInput["type"]>("call"),
-    [outcome, setOutcome] = useState("Answered");
-  const fetch = useServerFn(listSalesHouseholds),
-    update = useServerFn(updateHouseholdOutreach),
-    log = useServerFn(logLeadActivity);
-  const refresh = useRefreshSales();
+  const fetch = useServerFn(listSalesHouseholds);
   const reviewContext: AssignmentNavigation | undefined =
     !broad || owner
       ? {
@@ -893,35 +905,6 @@ export function AssignedHouseholds({
     enabled: !archived,
     retry: false,
     refetchInterval: 30_000,
-  });
-  const mutation = useMutation({
-    mutationFn: () =>
-      update({
-        data: {
-          orgId,
-          leadId: target!.id,
-          status: next,
-          note,
-          ...(date ? { followup: `${date}T12:00:00Z` } : {}),
-        },
-      }),
-    onSuccess: () => {
-      setTarget(null);
-      refresh();
-      toast.success("Outreach updated.");
-    },
-    onError: (e) =>
-      toast.error(userErrorMessage(e, "We couldn’t save the household change. Try again.")),
-  });
-  const contact = useMutation({
-    mutationFn: () =>
-      log({ data: { orgId, leadId: target!.id, activity: { type: activity, outcome, note } } }),
-    onSuccess: () => {
-      refresh();
-      toast.success("Activity recorded.");
-    },
-    onError: (e) =>
-      toast.error(userErrorMessage(e, "We couldn’t save the household change. Try again.")),
   });
   if (archived)
     return (
@@ -1116,37 +1099,12 @@ export function AssignedHouseholds({
                       ) : (
                         <span>Unassigned</span>
                       )}
-                      <span className="rounded-full bg-muted px-2 py-1">
-                        {!row.is_prelead
-                          ? "Converted"
-                          : OUTREACH_LABELS[row.outreach_status as OutreachStatus]}
-                      </span>
+                      <HouseholdStatus record={row} />
                     </div>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2 border-t pt-3 md:flex md:flex-wrap md:border-0 md:pt-0">
-                  {hasPermission("leads.edit") && (
-                    <Button
-                      size="sm"
-                      className="col-span-2 whitespace-normal max-md:min-h-11 md:col-auto"
-                      variant={
-                        preLeadEstimateGenerationEnabled &&
-                        hasPermission("proposals.view") &&
-                        row.is_prelead &&
-                        hasPermission("proposals.create")
-                          ? "outline"
-                          : "default"
-                      }
-                      onClick={() => {
-                        setTarget(row);
-                        setNext(row.outreach_status as OutreachStatus);
-                        setNote("");
-                        setDate("");
-                      }}
-                    >
-                      Record outreach
-                    </Button>
-                  )}
+                  {row.status !== "lost" && <HouseholdRecordActions record={row} />}
                   <Button
                     size="sm"
                     variant="ghost"
@@ -1209,10 +1167,190 @@ export function AssignedHouseholds({
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+type HouseholdActionRecord = {
+  id: string;
+  name: string;
+  outreach_status?: string | null | undefined;
+};
+
+export function HouseholdStatus({ record }: {
+  record: { is_prelead: boolean; outreach_status: unknown };
+}) {
+  const outcome = householdOutcome(record);
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border bg-card px-2 py-1 text-xs text-foreground">
+      <span aria-hidden="true" className="size-2 rounded-full" style={{ background: HOUSEHOLD_MAP_STATUS[outcome] }} />
+      {outcome === "converted" ? "Converted" : OUTREACH_LABELS[outcome]}
+    </span>
+  );
+}
+
+export function HouseholdRecordActions({ record }: {
+  record: HouseholdActionRecord & { is_prelead: boolean };
+}) {
+  const { hasPermission } = useWorkspace();
+  const [action, setAction] = useState<"outreach" | "move" | null>(null);
+  const close = () => setAction(null);
+  return (
+    <>
+      {hasPermission("leads.edit") && (
+        <Button size="sm" variant="outline" className="min-h-11" onClick={() => setAction("outreach")}>
+          Record outreach
+        </Button>
+      )}
+      {record.is_prelead && hasPermission("inbox.qualify") && canMoveHouseholdToLeads(record.outreach_status) && (
+        <Button size="sm" className="min-h-11" onClick={() => setAction("move")}>
+          Move to Leads
+        </Button>
+      )}
+      {record.is_prelead && hasPermission("inbox.qualify") && !canMoveHouseholdToLeads(record.outreach_status) && (
+        <p className="basis-full self-center text-xs text-muted-foreground">Mark Interested to move to Leads.</p>
+      )}
+      {action === "outreach" && <HouseholdOutreachDialog target={record} onClose={close} />}
+      {action === "move" && <MoveHouseholdDialog target={record} onClose={close} />}
+    </>
+  );
+}
+
+function MoveHouseholdDialog({ target, onClose }: { target: HouseholdActionRecord; onClose: () => void }) {
+  const { activeOrg } = useWorkspace();
+  const navigate = useNavigate();
+  const orgId = activeOrg.org_id;
+  const getPreview = useServerFn(getLeadConversionPreview);
+  const qualify = useServerFn(qualifyWebsiteLead);
+  const refresh = useRefreshSales();
+  const [workflow, setWorkflow] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [formError, setFormError] = useState("");
+  const preview = useQuery({
+    queryKey: ["lead-conversion-preview", orgId, target.id, "household"],
+    queryFn: () => getPreview({ data: { orgId, leadId: target.id, household: true } }),
+    retry: false,
+  });
+  const choices = preview.data?.workflows ?? [];
+  const selected = workflow || choices.find(({ id }) => id === "general_rebates")?.id || choices[0]?.id || "";
+  const move = useMutation({
+    mutationFn: (contact?: { email?: string | undefined; phone?: string | undefined }) =>
+      qualify({ data: {
+        orgId, leadId: target.id, workflowType: selected, household: true,
+        ...(contact ? { contact } : {}),
+      } }),
+    onSuccess: () => {
+      onClose();
+      refresh(orgId, target.id);
+      toast.success("Household moved to Leads.", {
+        action: { label: "View lead", onClick: () => void navigate({ to: "/leads/$leadId", params: { leadId: target.id } }) },
+      });
+    },
+    onError: (error) => setFormError(userErrorMessage(error, "Could not move this household. Try again.")),
+  });
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open && !move.isPending) onClose(); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Move to Leads</DialogTitle>
+          <DialogDescription>{target.name} will enter the selected workflow as Qualified.</DialogDescription>
+        </DialogHeader>
+        {preview.isPending ? <PreLeadLoading compact title="Loading workflows…" /> : preview.isError ? (
+          <div role="alert" className="space-y-2">
+            <p>Could not load workflows for this household.</p>
+            <Button type="button" variant="outline" onClick={() => void preview.refetch()}>Retry</Button>
+          </div>
+        ) : (
+          <form className="space-y-4" onSubmit={(event) => {
+            event.preventDefault();
+            if (!selected || move.isPending) return;
+            setFormError("");
+            if (preview.data.hasContact) { move.mutate(undefined); return; }
+            const contact = leadContactFields.safeParse({ email, phone });
+            if (!contact.success || (!contact.data.email && !contact.data.phone)) {
+              setFormError(contact.success ? "Enter an email or phone number." : contact.error.issues[0]?.message ?? "Check the contact details.");
+              return;
+            }
+            move.mutate(contact.data);
+          }}>
+            <label className="block text-sm">Installation workflow
+              <select className="field mt-1" value={selected} disabled={move.isPending} onChange={(event) => setWorkflow(event.target.value)}>
+                {choices.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </label>
+            {!preview.data.hasContact && (
+              <fieldset className="space-y-2" disabled={move.isPending}>
+                <legend className="text-sm font-medium">Add an email or phone</legend>
+                <label className="block text-sm">Email <Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+                <label className="block text-sm">Phone <Input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
+              </fieldset>
+            )}
+            {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={move.isPending} onClick={onClose}>Cancel</Button>
+              <Button type="submit" disabled={!selected || move.isPending}>
+                <PendingLabel pending={move.isPending} label="Moving to Leads…">Move to Leads</PendingLabel>
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function HouseholdOutreachDialog({
+  target,
+  onClose,
+}: {
+  target: HouseholdActionRecord;
+  onClose: () => void;
+}) {
+  const { activeOrg } = useWorkspace();
+  const orgId = activeOrg.org_id;
+  const [next, setNext] = useState<OutreachStatus>(OUTREACH_STATUSES.find((status) => status === target.outreach_status) ?? "not_contacted"),
+    [note, setNote] = useState(""),
+    [date, setDate] = useState("");
+  const [activity, setActivity] = useState<ActivityInput["type"]>("call"),
+    [outcome, setOutcome] = useState("Answered");
+  const update = useServerFn(updateHouseholdOutreach);
+  const log = useServerFn(logLeadActivity);
+  const refresh = useRefreshSales();
+  const mutation = useMutation({
+    mutationFn: () =>
+      update({
+        data: {
+          orgId,
+          leadId: target.id,
+          status: next,
+          note,
+          ...(date ? { followup: `${date}T12:00:00Z` } : {}),
+        },
+      }),
+    onSuccess: () => {
+      onClose();
+      refresh(orgId, target.id);
+      toast.success("Outreach updated.");
+    },
+    onError: (e) =>
+      toast.error(userErrorMessage(e, "We couldn’t save the household change. Try again.")),
+  });
+  const contact = useMutation({
+    mutationFn: () =>
+      log({ data: { orgId, leadId: target.id, activity: { type: activity, outcome, note } } }),
+    onSuccess: () => {
+      refresh(orgId, target.id);
+      toast.success("Activity recorded.");
+    },
+    onError: (e) =>
+      toast.error(userErrorMessage(e, "We couldn’t save the household change. Try again.")),
+  });
+  return (
       <Dialog
-        open={!!target}
+        open
         onOpenChange={(open) => {
-          if (!open) setTarget(null);
+          if (!open && !mutation.isPending && !contact.isPending) onClose();
         }}
       >
         <DialogContent className="max-h-[90dvh] overflow-y-auto">
@@ -1299,6 +1437,5 @@ export function AssignedHouseholds({
           </Button>
         </DialogContent>
       </Dialog>
-    </div>
   );
 }

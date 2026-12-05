@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import mapboxgl, { type FilterSpecification, type GeoJSONSource } from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import { booleanPointInPolygon } from "@turf/boolean-point-in-polygon";
@@ -8,15 +8,28 @@ import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { MASSACHUSETTS_BOUNDS, mapBoundsCenter, type MapBounds } from "@/lib/parcel-map-view";
 import {
+  OUTREACH_MAP_STYLE,
   PARCEL_MARKER_BORDER,
   PARCEL_MARKER_FILL,
   parcelMarkerPosition,
 } from "@/lib/parcel-map-marker";
-import { PARCEL_MIN_ZOOM, type ParcelCollection, type ParcelEstimateState } from "@/lib/parcels";
+import {
+  PARCEL_MIN_ZOOM,
+  type ParcelCollection,
+  type ParcelEstimateState,
+  type ParcelProperties,
+} from "@/lib/parcels";
 import type { ScopePolygon } from "@/lib/parcel-scope";
 import type { TownMapMarkers } from "@/lib/town-map-overview";
 
 import { createBuildingMarkerMatcher, mapboxParcelOverlay } from "./mapbox-property-map-data";
+import {
+  ParcelHoverCard,
+  ParcelHoverDetails,
+  type ParcelHoverLocation,
+  type ParcelHoverTarget,
+  type ParcelPreview,
+} from "./parcel-hover-details";
 
 const styles = {
   streets: "mapbox://styles/mapbox/streets-v12",
@@ -32,6 +45,7 @@ const filteredMarkersSource = "property-filtered-markers";
 const filteredMarkerLayer = "property-filtered-marker-circles";
 const overviewSource = "property-town-overview";
 const overviewLayer = "property-town-overview-dots";
+const outreachLayer = "property-outreach-dots";
 const overviewCountLayer = "property-town-overview-count";
 const BUILDING_MIN_ZOOM = 13;
 const streetSource = "property-street-outline";
@@ -55,6 +69,8 @@ type Props = {
   collection: ParcelCollection;
   matchingParcels: ParcelCollection | null;
   overviewMarkers: TownMapMarkers;
+  outreachMarkers: TownMapMarkers;
+  outreachColors: Record<string, string>;
   stageColor: string | undefined;
   estimateStatus: Record<string, ParcelEstimateState>;
   parcelColors: Record<string, string> | undefined;
@@ -70,8 +86,14 @@ type Props = {
   focusRequest: number;
   onViewport: (bounds: MapBounds, zoom: number, filterFit?: boolean) => void;
   onPoint: (longitude: number, latitude: number, footprint?: string) => void;
+  onHoverParcel: (target: ParcelHoverTarget | ParcelHoverLocation | null) => void;
+  crmPreview: ParcelPreview | undefined;
+  hoverPointProperty: ParcelProperties | undefined;
+  hoverPointPending: boolean;
   onFallback: () => void;
 };
+
+const hasOutreach = ["!=", ["get", "outreachColor"], ""] as const;
 
 function installLayers(map: mapboxgl.Map, overlay: GeoJSON, outline: GeoJSON) {
   map.addSource(parcelsSource, {
@@ -84,13 +106,42 @@ function installLayers(map: mapboxgl.Map, overlay: GeoJSON, outline: GeoJSON) {
     id: parcelFill,
     type: "fill",
     source: parcelsSource,
-    paint: { "fill-color": ["get", "fill"], "fill-opacity": 0.36 },
+    paint: {
+      "fill-color": ["case", hasOutreach, ["get", "outreachColor"], ["get", "fill"]],
+      "fill-opacity": ["case", hasOutreach, OUTREACH_MAP_STYLE.fillOpacity, 0.36],
+    },
   });
   map.addLayer({
     id: "property-parcel-boundaries",
     type: "line",
     source: parcelsSource,
-    paint: { "line-color": "#37594b", "line-opacity": 0.85, "line-width": 1 },
+    paint: {
+      "line-color": "#37594b",
+      "line-opacity": 0.85,
+      "line-width": 1,
+    },
+  });
+  map.addLayer({
+    id: "property-assigned-outline",
+    type: "line",
+    source: parcelsSource,
+    filter: ["!=", ["get", "outreachColor"], ""],
+    layout: { "line-join": "round" },
+    paint: {
+      "line-color": OUTREACH_MAP_STYLE.outlineColor,
+      "line-width": OUTREACH_MAP_STYLE.outlineWidth,
+    },
+  });
+  map.addLayer({
+    id: "property-outreach-boundary",
+    type: "line",
+    source: parcelsSource,
+    filter: ["!=", ["get", "outreachColor"], ""],
+    layout: { "line-join": "round" },
+    paint: {
+      "line-color": ["get", "outreachColor"],
+      "line-width": OUTREACH_MAP_STYLE.statusWidth,
+    },
   });
   map.addLayer({
     id: "property-existing-estimate",
@@ -110,7 +161,10 @@ function installLayers(map: mapboxgl.Map, overlay: GeoJSON, outline: GeoJSON) {
     type: "line",
     source: parcelsSource,
     filter: footprintFilter(""),
-    paint: { "line-color": "#05663d", "line-width": 4 },
+    paint: {
+      "line-color": ["case", hasOutreach, OUTREACH_MAP_STYLE.outlineColor, "#05663d"],
+      "line-width": ["case", hasOutreach, 1.5, 4],
+    },
   });
 }
 
@@ -191,6 +245,18 @@ function installBuildingMarkers(map: mapboxgl.Map) {
     },
     paint: { "text-color": "#10281d", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
   });
+  map.addSource(outreachLayer, { type: "geojson", data: empty });
+  map.addLayer({
+    id: outreachLayer,
+    type: "circle",
+    source: outreachLayer,
+    paint: {
+      "circle-radius": OUTREACH_MAP_STYLE.markerRadius,
+      "circle-color": ["get", "fill"],
+      "circle-stroke-color": ["get", "outline"],
+      "circle-stroke-width": OUTREACH_MAP_STYLE.markerOutlineWidth,
+    },
+  });
   return source;
 }
 
@@ -227,12 +293,21 @@ function fitMap(
 export default function MapboxPropertyMap(props: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<mapboxgl.Map | null>(null);
+  const [hover, setHover] = useState<{
+    point: [number, number];
+    size: { width: number; height: number };
+    parcel: ParcelProperties | undefined;
+  } | null>(null);
   const { basemap, onBasemapChange } = props;
   const overlay = useMemo(
-    () => mapboxParcelOverlay(props.collection, props.estimateStatus, props.parcelColors),
-    [props.collection, props.estimateStatus, props.parcelColors],
+    () => mapboxParcelOverlay(props.collection, props.estimateStatus, props.parcelColors, props.outreachColors),
+    [props.collection, props.estimateStatus, props.parcelColors, props.outreachColors],
   );
-  const current = useRef({ props, overlay });
+  const parcelByFootprint = useMemo(
+    () => new Map(props.collection.features.map(({ properties }) => [properties.footprint, properties])),
+    [props.collection],
+  );
+  const current = useRef({ props, overlay, parcelByFootprint });
   const refreshTimeout = useRef<number | undefined>(undefined);
   const styleReady = useRef(false);
   const selected = props.selectedFootprint ?? props.activeMatch ?? "";
@@ -254,8 +329,8 @@ export default function MapboxPropertyMap(props: Props) {
   const markerInputs = useRef({ filtered: matchingOverlay !== null, matchBuildings });
 
   useLayoutEffect(() => {
-    current.current = { props, overlay };
-  }, [props, overlay]);
+    current.current = { props, overlay, parcelByFootprint };
+  }, [props, overlay, parcelByFootprint]);
 
   useLayoutEffect(() => {
     markerInputs.current = { filtered: matchingOverlay !== null, matchBuildings };
@@ -358,6 +433,7 @@ export default function MapboxPropertyMap(props: Props) {
           baseDotsHidden = false;
         }
         instance.getSource<GeoJSONSource>(overviewSource)?.setData(active.props.overviewMarkers);
+        instance.getSource<GeoJSONSource>(outreachLayer)?.setData(active.props.outreachMarkers);
         updateMarkers();
         const filter = footprintFilter(
           active.props.selectedFootprint ?? active.props.activeMatch ?? "",
@@ -384,8 +460,9 @@ export default function MapboxPropertyMap(props: Props) {
           : markerInputs.current.filtered
             ? filteredMarkerLayer
             : markerLayer;
-      if (!instance.getLayer(layer)) return undefined;
-      const direct = instance.queryRenderedFeatures([x, y], { layers: [layer] })[0];
+      const layers = [outreachLayer, layer].filter((id) => instance.getLayer(id));
+      if (!layers.length) return undefined;
+      const direct = instance.queryRenderedFeatures([x, y], { layers })[0];
       return (
         direct ??
         instance.queryRenderedFeatures(
@@ -393,19 +470,82 @@ export default function MapboxPropertyMap(props: Props) {
             [x - 5, y - 5],
             [x + 5, y + 5],
           ],
-          { layers: [layer] },
+          { layers },
         )[0]
       );
     };
+    const parcelAt = (point: mapboxgl.Point) =>
+      instance.getLayer(parcelFill)
+        ? instance.queryRenderedFeatures(point, { layers: [parcelFill] })[0]
+        : undefined;
     const canvas = instance.getCanvas();
+    let hoverId: string | undefined;
+    let hoverTimer: number | undefined;
+    let hoverPoint: [number, number];
+    const clearHover = () => {
+      window.clearTimeout(hoverTimer);
+      if (!hoverId) return;
+      hoverId = undefined;
+      setHover(null);
+      current.current.props.onHoverParcel(null);
+    };
+    const dismissHover = (event: KeyboardEvent) => {
+      if (event.key === "Escape") clearHover();
+    };
+    canvas.addEventListener("mouseleave", clearHover);
+    window.addEventListener("keydown", dismissHover);
+    instance.on("movestart", clearHover);
     instance.on("mousemove", ({ point }) => {
-      if (!instance.isMoving()) canvas.style.cursor = markerAt(point) ? "pointer" : "";
+      if (instance.isMoving()) return;
+      const marker = markerAt(point);
+      const hit = marker ?? parcelAt(point);
+      canvas.style.cursor = hit ? "pointer" : "";
+      if (!hit || Number(hit.properties?.["count"]) > 1) {
+        clearHover();
+        return;
+      }
+      const id = hit.properties?.["footprint"] ?? (marker && parcelAt(point)?.properties?.["footprint"]);
+      const footprint = typeof id === "string" ? id : undefined;
+      const parcel = footprint ? current.current.parcelByFootprint.get(footprint) : undefined;
+      const geometry = hit.geometry;
+      const buildingId = !footprint && hit.layer && hit.id != null
+        ? `${hit.layer.id}:${hit.id}`
+        : undefined;
+      const targetId = footprint ?? buildingId;
+      hoverPoint = [point.x, point.y];
+      if (targetId && targetId === hoverId) return;
+      let location: [number, number] | null = null;
+      if (!parcel) {
+        if (geometry.type === "Point") location = [geometry.coordinates[0]!, geometry.coordinates[1]!];
+        else if (geometry.type === "Polygon" || geometry.type === "MultiPolygon") {
+          location = parcelMarkerPosition(geometry);
+        }
+      }
+      const nextId = targetId ?? location?.join(",");
+      if (nextId === hoverId) return;
+      clearHover();
+      if (!nextId || (!location && !parcel)) return;
+      hoverId = nextId;
+      hoverTimer = window.setTimeout(() => {
+        setHover({
+          point: hoverPoint,
+          size: { width: canvas.clientWidth, height: canvas.clientHeight },
+          parcel,
+        });
+        current.current.props.onHoverParcel(
+          parcel?.key
+            ? { key: parcel.key, objectId: parcel.objectId, footprint: parcel.footprint }
+            : location ? { coordinates: location, ...(footprint ? { footprint } : {}) } : null,
+        );
+      }, 240);
     });
     instance.on("style.load", () => {
+      clearHover();
       canvas.style.cursor = "";
     });
     instance.on("click", ({ lngLat, point }) => {
-      const marker = markerAt(point);
+      clearHover();
+      const marker = markerAt(point) ?? parcelAt(point);
       const geometry = marker?.geometry;
       if (!geometry) return;
       const clicked: [number, number] = [lngLat.lng, lngLat.lat];
@@ -437,6 +577,9 @@ export default function MapboxPropertyMap(props: Props) {
       });
     });
     return () => {
+      clearHover();
+      canvas.removeEventListener("mouseleave", clearHover);
+      window.removeEventListener("keydown", dismissHover);
       window.clearTimeout(refreshTimeout.current);
       resize.disconnect();
       syncMarkers.current = null;
@@ -475,6 +618,9 @@ export default function MapboxPropertyMap(props: Props) {
     map.current?.getSource<GeoJSONSource>(overviewSource)?.setData(props.overviewMarkers);
     syncMarkers.current?.();
   }, [props.overviewMarkers]);
+  useEffect(() => {
+    map.current?.getSource<GeoJSONSource>(outreachLayer)?.setData(props.outreachMarkers);
+  }, [props.outreachMarkers]);
 
   useEffect(() => {
     const instance = map.current;
@@ -496,11 +642,27 @@ export default function MapboxPropertyMap(props: Props) {
     if (map.current && props.filterBounds) fitMap(map.current, props.filterBounds, false, true);
   }, [props.filterBounds]);
 
+  const hoveredParcel = hover?.parcel ?? props.hoverPointProperty;
   return (
     <div className="relative h-full min-h-0 bg-muted">
       <div className="absolute inset-0 [&_.mapboxgl-ctrl-bottom-left]:bottom-[var(--property-map-inset,0px)] [&_.mapboxgl-ctrl-bottom-right]:bottom-[var(--property-map-inset,0px)]">
         <div ref={container} className="size-full" />
       </div>
+      {hover && (
+        <ParcelHoverCard point={hover.point} size={hover.size}>
+          {hoveredParcel ? (
+            <ParcelHoverDetails
+              parcel={hoveredParcel}
+              crm={props.crmPreview}
+              estimate={props.estimateStatus[hoveredParcel.footprint]}
+            />
+          ) : (
+            <p className="px-3 py-2.5 font-medium">
+              {props.hoverPointPending ? "Finding property…" : "Property preview unavailable"}
+            </p>
+          )}
+        </ParcelHoverCard>
+      )}
       {props.townLoading && (
         <p
           role="status"

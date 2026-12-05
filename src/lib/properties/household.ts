@@ -1,4 +1,5 @@
 import type { ParcelProperties } from "../parcels";
+import { isUnbuiltParcel } from "../parcel-fuel";
 
 export type HouseholdType = "single" | "unit";
 
@@ -21,6 +22,21 @@ export function isMultifamily(p: Pick<ParcelProperties, "units" | "useDescriptio
       p.useDescription,
     )
   );
+}
+
+export function householdAssignmentEligibility(
+  property: Pick<ParcelProperties, "category" | "useDescription" | "units"> & {
+    residentialArea?: number | null;
+  },
+): "household" | "unit" | null {
+  if (isUnbuiltParcel(property.useDescription)) return null;
+  if (property.category === "residential") return isMultifamily(property) ? "unit" : "household";
+  if (property.category === "industrial") return null;
+  if (
+    /\b(?:apartments?|apt|multi[-\s]?family|residential units?)\b/i.test(property.useDescription) ||
+    (/\bmixed[-\s]?use\b/i.test(property.useDescription) && (property.residentialArea ?? 0) > 0)
+  ) return "unit";
+  return null;
 }
 export function estimateHouseholdDefaults(
   p: Pick<ParcelProperties, "address" | "useCode" | "useDescription" | "units">,

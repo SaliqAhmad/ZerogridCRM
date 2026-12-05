@@ -18,13 +18,14 @@ import {
   ChevronLeft,
   ChevronRight,
   ListChecks,
+  SlidersHorizontal,
   Wrench,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { countLabel } from "@/lib/count-label";
 import { AssigneeAvatars } from "@/components/app/assignee-avatars";
@@ -98,12 +99,30 @@ function WorkDayButton(props: ComponentProps<typeof CalendarDayButton>) {
   );
 }
 
-export function DashboardCalendar({ attention, today }: { attention: ReactNode; today: string }) {
+export type DashboardScheduleSearch = {
+  calendarDay?: string | undefined;
+  calendarView?: "month" | undefined;
+  calendarMember?: string | undefined;
+  calendarWork?: CalendarWorkItem["kind"] | undefined;
+};
+
+export function DashboardCalendar({
+  attention,
+  today,
+  selection,
+  onSelectionChange,
+}: {
+  attention: ReactNode;
+  today: string;
+  selection: DashboardScheduleSearch;
+  onSelectionChange: (change: DashboardScheduleSearch) => void;
+}) {
   const { activeOrg, session } = useWorkspace();
   const isMobile = useIsMobile();
   const filterId = useId();
-  const [selectedDay, setSelected] = useState<string | null>(null);
-  const selected = selectedDay ?? today;
+  const selected = selection.calendarDay ?? today;
+  const setSelected = (day: string | undefined) =>
+    onSelectionChange({ calendarDay: day === today ? undefined : day });
   const [agendaOpen, setAgendaOpen] = useState(false);
   const dateTriggerId = useRef("");
   const restoreFocus = useRef(true);
@@ -117,9 +136,8 @@ export function DashboardCalendar({ attention, today }: { attention: ReactNode; 
     }),
     [],
   );
-  const [mobileView, setMobileView] = useState<"week" | "month">("week");
-  const [member, setMember] = useState({ id: "all", name: "All team members" });
-  const [kind, setKind] = useState<"all" | CalendarWorkItem["kind"]>("all");
+  const mobileView = selection.calendarView ?? "week";
+  const kind = selection.calendarWork ?? "all";
   const fetchCalendar = useServerFn(getDashboardCalendar);
   const month = selected.slice(0, 7);
   const selectedDate = new Date(`${selected}T00:00:00`);
@@ -145,9 +163,14 @@ export function DashboardCalendar({ attention, today }: { attention: ReactNode; 
   const adjacent = useQuery({ ...getMonthOptions(adjacentMonth), enabled: adjacentEnabled });
   const adjacentData = adjacentEnabled ? adjacent.data : undefined;
   const data = calendar.data;
+  const calendarIncomplete = adjacentEnabled && adjacent.isError;
+  const calendarLoading = calendar.isPending || (adjacentEnabled && adjacent.isPending);
+  const calendarFailed = calendar.isError || calendarIncomplete;
+  const calendarRetrying = calendar.isFetching || (adjacentEnabled && adjacent.isFetching);
+  const calendarTasksUnavailable = data?.tasksUnavailable || adjacentData?.tasksUnavailable;
   const canViewTeam =
     data?.canViewTeam ?? ["admin", "super_admin"].includes(activeOrg.custom_role ?? "");
-  const selectedMember = canViewTeam ? member.id : "all";
+  const selectedMember = canViewTeam ? (selection.calendarMember ?? "all") : "all";
   const byDate = new Map<string, CalendarWorkItem[]>();
   const identities = new Map(
     [...(data?.people ?? []), ...(adjacentData?.people ?? [])].map((person) => [person.id, person]),
@@ -173,10 +196,9 @@ export function DashboardCalendar({ attention, today }: { attention: ReactNode; 
     " – " +
     format(weekEnd, startMonth === endMonth ? "d, yyyy" : "MMM d, yyyy");
 
-  function openAgenda(date: string, triggerId: string) {
+  function openAgenda(triggerId: string) {
     dateTriggerId.current = triggerId;
     restoreFocus.current = true;
-    setSelected(date);
     setAgendaOpen(true);
   }
 
@@ -188,8 +210,13 @@ export function DashboardCalendar({ attention, today }: { attention: ReactNode; 
     }
   }
 
+  function retryCalendar() {
+    if (calendar.isError) void calendar.refetch();
+    if (calendarIncomplete) void adjacent.refetch();
+  }
+
   const agendaSummary = data
-    ? `${openItems.length} ${countLabel(openItems.length, "item")} due`
+    ? `${openItems.length} ${data.tasksUnavailable ? "known " : ""}${countLabel(openItems.length, "item")} due`
     : "Tasks and workflow deadlines";
   const agendaBody = (
     <div
@@ -284,243 +311,300 @@ export function DashboardCalendar({ attention, today }: { attention: ReactNode; 
               ))}
             </ul>
           ) : (
-            <p className="px-3 py-3 text-sm text-muted-foreground">Nothing due on this date.</p>
+            <p className="px-3 py-3 text-sm text-muted-foreground">
+              {data?.tasksUnavailable
+                ? "No available items for this date."
+                : "Nothing due on this date."}
+            </p>
           )}
         </>
       )}
     </div>
   );
-
-  return (
-    <Card
-      className="dashboard-panel @container min-w-0 overflow-hidden rounded-xl"
-      aria-labelledby="dashboard-calendar-title"
-    >
-      <CardHeader className="gap-3 space-y-0 border-b px-3 py-2.5 sm:px-4 @min-[45rem]:flex-row @min-[45rem]:items-center @min-[45rem]:justify-between">
-        <div className="flex items-center gap-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-primary">
-            <CalendarDays className="size-4" aria-hidden="true" />
-          </span>
-          <div>
-            <h2
-              id="dashboard-calendar-title"
-              tabIndex={-1}
-              className="scroll-mt-4 text-base font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
-            >
-              Calendar
-            </h2>
-            <span className="text-xs text-muted-foreground">
-              {canViewTeam ? "Team schedule" : "My schedule"}
-            </span>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-end gap-2 @min-[45rem]:w-104">
-          {canViewTeam && (
-            <div className="min-w-0 flex-1 text-xs font-medium">
-              <label htmlFor={`${filterId}-member`}>Team member</label>
-              <select
-                id={`${filterId}-member`}
-                className="field mt-1 min-h-11 @min-[45rem]:min-h-9 @min-[45rem]:py-1"
-                value={selectedMember}
-                onChange={(event) =>
-                  setMember({
-                    id: event.target.value,
-                    name: event.target.selectedOptions[0]?.text ?? "Team member",
-                  })
-                }
-              >
-                <option value="all">All team members</option>
-                {member.id !== "all" && !identities.has(member.id) && (
-                  <option value={member.id}>{member.name}</option>
-                )}
-                {people.map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          <div className="min-w-0 flex-1 text-xs font-medium">
-            <label htmlFor={`${filterId}-type`}>Work type</label>
+  const filters = (
+    <fieldset className="min-w-0 md:w-88">
+      <legend className="mb-1 text-xs font-semibold text-muted-foreground">Calendar filters</legend>
+      <div className="grid gap-2 md:grid-flow-col md:auto-cols-fr">
+        {canViewTeam && (
+          <div className="min-w-0 text-xs font-medium">
+            <label htmlFor={`${filterId}-member`}>Team member</label>
             <select
-              id={`${filterId}-type`}
-              className="field mt-1 min-h-11 @min-[45rem]:min-h-9 @min-[45rem]:py-1"
-              value={kind}
-              onChange={(event) => setKind(event.target.value as typeof kind)}
+              id={`${filterId}-member`}
+              className="field mt-1 min-h-11 md:min-h-9 md:py-1"
+              value={selectedMember}
+              onChange={(event) =>
+                onSelectionChange({
+                  calendarMember: event.target.value === "all" ? undefined : event.target.value,
+                })
+              }
             >
-              <option value="all">All work</option>
-              <option value="task">Tasks</option>
-              <option value="workflow">Workflow deadlines</option>
+              <option value="all">All team members</option>
+              {selectedMember !== "all" && !identities.has(selectedMember) && (
+                <option value={selectedMember}>Selected team member</option>
+              )}
+              {people.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
             </select>
           </div>
-        </div>
-      </CardHeader>
-      <CardContent className="grid items-start gap-3 p-3 sm:gap-4 sm:p-4 @min-[54rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
-        <div className="min-w-0 rounded-lg border bg-card p-1.5 sm:p-2">
-          <div
-            className="mb-1 flex justify-end gap-1 md:hidden"
-            role="group"
-            aria-label="Calendar view"
+        )}
+        <div className="min-w-0 text-xs font-medium">
+          <label htmlFor={`${filterId}-type`}>Work type</label>
+          <select
+            id={`${filterId}-type`}
+            className="field mt-1 min-h-11 md:min-h-9 md:py-1"
+            value={kind}
+            onChange={(event) => {
+              const value = event.target.value;
+              onSelectionChange({
+                calendarWork: value === "task" || value === "workflow" ? value : undefined,
+              });
+            }}
           >
-            {(["week", "month"] as const).map((view) => (
-              <Button
-                key={view}
-                type="button"
-                size="sm"
-                className="min-h-11 capitalize"
-                variant={mobileView === view ? "secondary" : "ghost"}
-                aria-pressed={mobileView === view}
-                onClick={() => setMobileView(view)}
-              >
-                {view === "week" ? "Week" : "Month"}
-              </Button>
-            ))}
-          </div>
-          {mobileView === "week" && (
-            <div className="md:hidden">
-              <div className="flex items-center justify-between gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Previous week"
-                  onClick={() => setSelected(todayLocal(addDays(selectedDate, -7)))}
+            <option value="all">All work</option>
+            <option value="task">Tasks</option>
+            <option value="workflow">Workflow deadlines</option>
+          </select>
+        </div>
+      </div>
+    </fieldset>
+  );
+
+  return (
+    <div className="@container">
+      <div className="grid items-start gap-3 sm:gap-4 @min-[54rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
+        <div className="relative min-w-0 @min-[54rem]:col-start-2 @min-[54rem]:row-start-1 @min-[54rem]:self-stretch">
+          <Card className="dashboard-panel flex flex-col overflow-hidden @min-[54rem]:absolute @min-[54rem]:inset-0">
+            {attention}
+          </Card>
+        </div>
+        <Card
+          className="dashboard-panel @container min-w-0 overflow-hidden @min-[54rem]:col-start-1 @min-[54rem]:row-start-1"
+          aria-labelledby="dashboard-calendar-title"
+        >
+          <CardHeader className="gap-3 space-y-0 border-b px-3 py-2.5 max-md:flex-row max-md:items-center max-md:justify-between sm:px-4 @min-[34rem]:flex-row @min-[34rem]:items-end @min-[34rem]:justify-between">
+            <div className="flex items-center gap-3">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-primary">
+                <CalendarDays className="size-4" aria-hidden="true" />
+              </span>
+              <div>
+                <h2
+                  id="dashboard-calendar-title"
+                  tabIndex={-1}
+                  className="scroll-mt-4 text-base font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
                 >
-                  <ChevronLeft aria-hidden="true" />
-                </Button>
-                <p className="text-center text-sm font-semibold" aria-live="polite">
-                  {weekLabel}
-                </p>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Next week"
-                  onClick={() => setSelected(todayLocal(addDays(selectedDate, 7)))}
-                >
-                  <ChevronRight aria-hidden="true" />
-                </Button>
+                  Calendar
+                </h2>
+                <span className="text-xs text-muted-foreground">
+                  {canViewTeam ? "Team schedule" : "My schedule"}
+                </span>
               </div>
-              <div className="grid grid-cols-7 gap-0.5" role="group" aria-label="Days of the week">
-                {Array.from({ length: 7 }, (_, index) => {
-                  const date = addDays(weekStart, index);
-                  const key = todayLocal(date);
-                  const count = byDate.get(key)?.length ?? 0;
-                  return (
+            </div>
+            {isMobile ? (
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button type="button" variant="outline" size="sm" className="min-h-11">
+                    <SlidersHorizontal aria-hidden="true" />
+                    Filters
+                    {(kind !== "all" || selectedMember !== "all") && <span>active</span>}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                  align="end"
+                  aria-label="Calendar filters"
+                  className="w-64 max-w-[calc(100vw-1.5rem)]"
+                >
+                  {filters}
+                </PopoverContent>
+              </Popover>
+            ) : (
+              filters
+            )}
+          </CardHeader>
+          {calendarFailed ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-destructive/10 px-3 py-2 sm:px-4">
+              <p role="alert" className="text-sm text-destructive">
+                {calendar.isError
+                  ? "Could not load the calendar."
+                  : "Could not load the full week."}
+                {(data || adjacentData) && " Showing available dates."}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-11"
+                disabled={calendarRetrying}
+                onClick={retryCalendar}
+              >
+                {calendarRetrying ? "Retrying…" : "Try again"}
+              </Button>
+            </div>
+          ) : calendarLoading ? (
+            <p role="status" className="border-b px-3 py-2 text-sm text-muted-foreground sm:px-4">
+              {data ? "Loading the full week…" : "Loading calendar…"}
+            </p>
+          ) : null}
+          {calendarTasksUnavailable && (
+            <p role="status" className="border-b px-3 py-2 text-sm text-destructive sm:px-4">
+              Some calendar tasks are unavailable. Counts may be incomplete.
+            </p>
+          )}
+          <CardContent className="p-3 sm:p-4">
+            <div className="min-w-0 rounded-lg border bg-card p-1.5 sm:p-2">
+              {mobileView === "week" && (
+                <div className="md:hidden">
+                  <div className="flex items-center justify-between gap-1">
                     <Button
-                      key={key}
-                      id={`${agendaId}-week-${key}`}
                       type="button"
                       variant="ghost"
-                      className={cn(
-                        "h-16 min-w-0 flex-col gap-0.5 border px-0",
-                        count
-                          ? "border-sky-500/65 dark:border-sky-400/65"
-                          : selected === key
-                            ? "border-primary/55"
-                            : "border-transparent",
-                        selected === key && "bg-brand-soft text-foreground hover:bg-brand-soft",
-                        key === today && "ring-1 ring-inset ring-current/40",
-                      )}
-                      aria-label={`${format(date, "PPPP")}${count ? `, ${count} due` : ""}`}
-                      aria-pressed={selected === key}
-                      aria-haspopup="dialog"
-                      aria-expanded={agendaOpen && selected === key}
-                      aria-controls={agendaOpen && selected === key ? agendaId : undefined}
-                      aria-current={key === today ? "date" : undefined}
-                      onClick={(event) => openAgenda(key, event.currentTarget.id)}
+                      size="icon"
+                      aria-label="Previous week"
+                      onClick={() => setSelected(todayLocal(addDays(selectedDate, -7)))}
                     >
-                      <span aria-hidden="true" className="text-[10px]">
-                        {format(date, "EEE")}
-                      </span>
-                      <span aria-hidden="true">{date.getDate()}</span>
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          "text-[10px] font-semibold leading-none text-sky-800 dark:text-sky-200",
-                          count === 0 && "invisible",
-                        )}
-                      >
-                        {count}
-                      </span>
+                      <ChevronLeft aria-hidden="true" />
                     </Button>
-                  );
-                })}
-              </div>
-              {adjacentEnabled && adjacent.isError && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => void adjacent.refetch()}
-                >
-                  Retry loading the rest of this week
-                </Button>
+                    <p className="text-center text-sm font-semibold" aria-live="polite">
+                      {weekLabel}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Next week"
+                      onClick={() => setSelected(todayLocal(addDays(selectedDate, 7)))}
+                    >
+                      <ChevronRight aria-hidden="true" />
+                    </Button>
+                  </div>
+                  <div
+                    className="grid grid-cols-7 gap-0.5"
+                    role="group"
+                    aria-label="Days of the week"
+                  >
+                    {Array.from({ length: 7 }, (_, index) => {
+                      const date = addDays(weekStart, index);
+                      const key = todayLocal(date);
+                      const count = byDate.get(key)?.length ?? 0;
+                      return (
+                        <Button
+                          key={key}
+                          id={`${agendaId}-week-${key}`}
+                          type="button"
+                          variant="ghost"
+                          className={cn(
+                            "h-16 min-w-0 flex-col gap-0.5 border px-0",
+                            count
+                              ? "border-sky-500/65 dark:border-sky-400/65"
+                              : selected === key
+                                ? "border-primary/55"
+                                : "border-transparent",
+                            selected === key && "bg-brand-soft text-foreground hover:bg-brand-soft",
+                            key === today && "ring-1 ring-inset ring-current/40",
+                          )}
+                          aria-label={`${format(date, "PPPP")}${count ? `, ${count} due` : ""}`}
+                          aria-pressed={selected === key}
+                          aria-haspopup="dialog"
+                          aria-expanded={agendaOpen && selected === key}
+                          aria-controls={agendaOpen && selected === key ? agendaId : undefined}
+                          aria-current={key === today ? "date" : undefined}
+                          onClick={(event) => {
+                            setSelected(key);
+                            openAgenda(event.currentTarget.id);
+                          }}
+                        >
+                          <span aria-hidden="true" className="text-[10px]">
+                            {format(date, "EEE")}
+                          </span>
+                          <span aria-hidden="true">{date.getDate()}</span>
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "text-[10px] font-semibold leading-none text-sky-800 dark:text-sky-200",
+                              count === 0 && "invisible",
+                            )}
+                          >
+                            {count}
+                          </span>
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
+              <div className={cn(mobileView === "week" && "hidden md:block")}>
+                <CalendarDaysContext.Provider
+                  value={{ items: byDate, openDate: agendaOpen ? selected : null, agendaId }}
+                >
+                  <Calendar
+                    aria-label="Work calendar"
+                    mode="single"
+                    required
+                    month={new Date(`${month}-01T00:00:00`)}
+                    today={new Date(`${today}T00:00:00`)}
+                    selected={selectedDate}
+                    onSelect={(date) => setSelected(todayLocal(date))}
+                    onDayClick={(_date, _modifiers, event) => openAgenda(event.currentTarget.id)}
+                    onMonthChange={(date) => {
+                      const next = todayLocal(date).slice(0, 7);
+                      setSelected(next === today.slice(0, 7) ? undefined : `${next}-01`);
+                    }}
+                    showOutsideDays={false}
+                    className="w-full bg-transparent px-0 py-0.5"
+                    classNames={{
+                      root: "w-full",
+                      month_grid: "w-full table-fixed",
+                      day: "group/day w-full min-w-0 p-0 text-center",
+                      today: "text-foreground",
+                      week: "mt-0.5 grid grid-cols-7 md:gap-1",
+                      weekdays: "mt-1 grid grid-cols-7 border-b pb-1",
+                      caption_label: "text-sm font-semibold",
+                    }}
+                    components={{ DayButton: WorkDayButton }}
+                  />
+                </CalendarDaysContext.Provider>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t pt-1.5 pl-1.5">
+                <div className="hidden flex-wrap gap-x-3 gap-y-1 text-xs md:flex">
+                  <span className={cn("rounded px-1.5 py-0.5", workTone.task)}>Task</span>
+                  <span className={cn("rounded px-1.5 py-0.5", workTone.workflow)}>
+                    Workflow deadline
+                  </span>
+                </div>
+                <span className="text-xs text-muted-foreground md:hidden">
+                  Blue outline means work is due
+                </span>
+                <div className="ml-auto flex items-center gap-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="min-h-11 md:hidden"
+                    onClick={() =>
+                      onSelectionChange({
+                        calendarView: mobileView === "week" ? "month" : undefined,
+                      })
+                    }
+                  >
+                    {mobileView === "week" ? "Month view" : "Week view"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="min-h-10"
+                    onClick={() => setSelected(undefined)}
+                  >
+                    Today
+                  </Button>
+                </div>
+              </div>
             </div>
-          )}
-          <div className={cn(mobileView === "week" && "hidden md:block")}>
-            <CalendarDaysContext.Provider
-              value={{ items: byDate, openDate: agendaOpen ? selected : null, agendaId }}
-            >
-              <Calendar
-                aria-label="Work calendar"
-                mode="single"
-                required
-                month={new Date(`${month}-01T00:00:00`)}
-                today={new Date(`${today}T00:00:00`)}
-                selected={selectedDate}
-                onSelect={(date) => setSelected(todayLocal(date))}
-                onDayClick={(date, _modifiers, event) =>
-                  openAgenda(todayLocal(date), event.currentTarget.id)
-                }
-                onMonthChange={(date) => {
-                  const next = todayLocal(date).slice(0, 7);
-                  setSelected(next === today.slice(0, 7) ? null : `${next}-01`);
-                }}
-                showOutsideDays={false}
-                className="w-full bg-transparent px-0 py-0.5"
-                classNames={{
-                  root: "w-full",
-                  month_grid: "w-full table-fixed",
-                  day: "group/day w-full min-w-0 p-0 text-center",
-                  today: "text-foreground",
-                  week: "mt-0.5 grid grid-cols-7 md:gap-1",
-                  weekdays: "mt-1 grid grid-cols-7 border-b pb-1",
-                  caption_label: "text-sm font-semibold",
-                }}
-                components={{ DayButton: WorkDayButton }}
-              />
-            </CalendarDaysContext.Provider>
-          </div>
-          <div className="mt-1 flex items-center justify-between gap-2 border-t pt-1.5 pl-1.5">
-            <div className="hidden flex-wrap gap-x-3 gap-y-1 text-xs md:flex">
-              <span className={cn("rounded px-1.5 py-0.5", workTone.task)}>Task</span>
-              <span className={cn("rounded px-1.5 py-0.5", workTone.workflow)}>
-                Workflow deadline
-              </span>
-            </div>
-            <span className="text-xs text-muted-foreground md:hidden">
-              Blue outline means work is due
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="min-h-10"
-              onClick={() => setSelected(null)}
-            >
-              Today
-            </Button>
-          </div>
-        </div>
-        <div className="relative min-w-0 @min-[54rem]:self-stretch">
-          <div className="flex flex-col overflow-hidden rounded-lg border bg-card @min-[54rem]:absolute @min-[54rem]:inset-0">
-            {attention}
-          </div>
-        </div>
-      </CardContent>
+          </CardContent>
+        </Card>
+      </div>
       {isMobile ? (
         <Sheet open={agendaOpen} onOpenChange={setAgendaOpen}>
           <SheetContent
@@ -573,6 +657,6 @@ export function DashboardCalendar({ attention, today }: { attention: ReactNode; 
           </PopoverContent>
         </Popover>
       )}
-    </Card>
+    </div>
   );
 }

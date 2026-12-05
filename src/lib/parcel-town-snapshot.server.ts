@@ -128,7 +128,7 @@ export async function readStoredExactPropertyMatch(townId: number, text: string)
   return readCatalogAssessmentMatch(townId, catalog.version, match);
 }
 
-export async function readStoredAssessmentByKey(townId: number, key: string, objectId: number) {
+export async function readStoredAssessmentByKey(townId: number, key: string, objectId?: number) {
   const catalog = await readStoredPropertyCatalog(townId);
   if (!catalog) return null;
   const matches = catalog.rows.filter((row) => row[1] === key);

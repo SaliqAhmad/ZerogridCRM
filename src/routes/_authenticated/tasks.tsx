@@ -109,9 +109,9 @@ function WorkspaceTasks({
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Tabs value={scope} onValueChange={(v) => setScope(v as "mine" | "team")}>
-              <TabsList>
-                <TabsTrigger value="mine">My tasks</TabsTrigger>
-                <TabsTrigger value="team">
+              <TabsList mobileRail aria-label="Task scope">
+                <TabsTrigger value="mine" className="motion-reduce:transition-none">My tasks</TabsTrigger>
+                <TabsTrigger value="team" className="motion-reduce:transition-none">
                   {teamAccess ? "Whole team" : "Accessible tasks"}
                 </TabsTrigger>
               </TabsList>
@@ -119,7 +119,7 @@ function WorkspaceTasks({
             {canCreate && (
               <Dialog open={creating} onOpenChange={setCreating}>
                 <DialogTrigger asChild>
-                  <Button>New task</Button>
+                  <Button className="min-h-11 sm:min-h-9">New task</Button>
                 </DialogTrigger>
                 <DialogContent className="max-h-[90dvh] overflow-y-auto">
                   <DialogHeader>
@@ -164,12 +164,17 @@ function WorkspaceTasks({
           <EmptyState title="Tasks aren't set up yet" description={TASKS_UNAVAILABLE} />
         ) : data && data.overdue.length + data.today.length + data.upcoming.length === 0 ? (
           <EmptyState
-            title="Nothing to do"
+            title={scope === "mine" ? "No open tasks assigned to you" : "No open tasks in this view"}
             description={
               canCreate
                 ? "Create a standalone task or link one to a lead or installation project."
                 : "Your open assignments will appear here."
             }
+            action={canCreate ? (
+              <Button className="min-h-11" variant="outline" onClick={() => setCreating(true)}>
+                Create a task
+              </Button>
+            ) : undefined}
           />
         ) : data ? (
           <div className="grid gap-3 md:gap-6 lg:grid-cols-3">

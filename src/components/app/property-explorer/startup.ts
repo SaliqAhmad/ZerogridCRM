@@ -1,5 +1,6 @@
 import type { getParcelMunicipalities, queryParcels } from "@/lib/parcels.functions";
 import type { MapBounds } from "@/lib/parcel-map-view";
+import type { ParcelQuery } from "@/lib/parcels";
 import { LOWELL_PARCEL_TOWN_ID } from "@/lib/parcel-town-snapshot";
 
 export const DEFAULT_TOWN_ID = LOWELL_PARCEL_TOWN_ID;
@@ -48,6 +49,33 @@ export function nearbyParcelOptions(
         },
         signal,
       }),
+    staleTime: 5 * 60_000,
+    retry: false as const,
+  };
+}
+
+export function parcelSearchOptions(
+  read: typeof queryParcels,
+  orgId: string,
+  query: ParcelQuery | null,
+  townId: number | null,
+  pointTownHint?: typeof LOWELL_PARCEL_TOWN_ID,
+) {
+  return {
+    queryKey: townId
+      ? ["parcel-search", orgId, query, townId]
+      : pointTownHint
+        ? ["parcel-search", orgId, query, "snapshot", pointTownHint]
+        : ["parcel-search", orgId, query],
+    queryFn: ({ signal }: { signal: AbortSignal }) => read({
+      data: {
+        orgId,
+        query: query!,
+        ...(townId ? { townId } : {}),
+        ...(pointTownHint ? { pointTownHint } : {}),
+      },
+      signal,
+    }),
     staleTime: 5 * 60_000,
     retry: false as const,
   };

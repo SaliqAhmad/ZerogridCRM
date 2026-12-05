@@ -3,7 +3,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { Camera } from "lucide-react";
-import { toast } from "sonner";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { PageHeader, useWorkspace } from "@/components/app/workspace";
 import { Button } from "@/components/ui/button";
@@ -64,7 +63,6 @@ function AccountSettings() {
         cached?.userId === session.userId ? { ...cached, ...profile } : cached,
       );
       clearDraft();
-      toast.success("Profile saved");
       void queryClient.invalidateQueries({ predicate: isProfileQuery });
     },
   });
@@ -80,6 +78,7 @@ function AccountSettings() {
           <CardContent>
             <form
               className="space-y-5"
+              aria-busy={save.isPending}
               onSubmit={(event) => {
                 event.preventDefault();
                 if (name.trim() && dirty && !fileError && !save.isPending) save.mutate();
@@ -94,7 +93,7 @@ function AccountSettings() {
                 />
                 <div className="space-y-2">
                   <div className="flex flex-wrap gap-2">
-                    <label className="relative inline-flex cursor-pointer items-center gap-2 rounded-md border border-input px-3 py-2 text-sm font-medium hover:bg-accent focus-within:ring-2 focus-within:ring-ring">
+                    <label className="relative inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-input px-3 py-2 text-sm font-medium hover:bg-accent focus-within:ring-2 focus-within:ring-ring">
                       <Camera className="size-4" aria-hidden="true" /> Change photo
                       <input
                         aria-label="Change profile photo"
@@ -127,6 +126,7 @@ function AccountSettings() {
                         variant="ghost"
                         disabled={save.isPending}
                         onClick={() => {
+                          save.reset();
                           setPhoto(null);
                           setFileError(null);
                           if (!photo) setRemovePhoto(true);
@@ -150,7 +150,10 @@ function AccountSettings() {
                   required
                   autoComplete="name"
                   disabled={save.isPending}
-                  onChange={(event) => setDraftName(event.target.value)}
+                  onChange={(event) => {
+                    save.reset();
+                    setDraftName(event.target.value);
+                  }}
                 />
               </div>
               {(fileError || save.error) && (
@@ -159,8 +162,8 @@ function AccountSettings() {
                 </p>
               )}
               <div className="flex flex-wrap gap-2">
-                <Button disabled={!dirty || !name.trim() || !!fileError || save.isPending}>
-                  {save.isPending ? "Saving…" : "Save changes"}
+                <Button className="min-h-11" disabled={!dirty || !name.trim() || !!fileError || save.isPending}>
+                  {save.isPending ? "Saving…" : save.isError ? "Try again" : "Save changes"}
                 </Button>
                 {(dirty || fileError) && (
                   <Button
@@ -176,6 +179,7 @@ function AccountSettings() {
                   </Button>
                 )}
               </div>
+              {save.isSuccess && <p role="status" className="text-sm text-success">Profile saved</p>}
             </form>
           </CardContent>
         </Card>

@@ -9,6 +9,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { LeadPipelineProgress } from "@/components/app/lead-pipeline-progress";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
+import { useLeadListBack } from "@/components/app/lead-list-memory";
+import { LeadSaveFeedback } from "@/components/app/lead-save-feedback";
+import { PendingLabel } from "@/components/app/prelead-feedback";
 import { createFileRoute, Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -67,7 +70,7 @@ import { LeadInstallationAssignment } from "@/components/app/lead-installation-a
 import { TURNKEY_PARTNERS } from "@/lib/lead-installation";
 import { cn } from "@/lib/utils";
 import { leadUpdateSchema, type LeadUpdate } from "@/lib/schemas";
-import { useWorkspace, ListSkeleton } from "@/components/app/workspace";
+import { useWorkspace } from "@/components/app/workspace";
 import {
   LeadOwnerAvatar,
   StatusBadge,
@@ -82,6 +85,7 @@ import { listAssignmentNavigation } from "@/lib/household-sales.functions";
 import { canLogActivity, formatActivityTime } from "@/lib/lead-activity";
 import { formatCurrency, formatDate } from "@/lib/active-org";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -141,7 +145,8 @@ const backLinkClass =
 
 function LeadDetailPage({ leadId }: { leadId: string }) {
   const { assignment } = Route.useSearch();
-  const { activeOrg, isAdmin, hasPermission } = useWorkspace();
+  const { activeOrg, isAdmin, hasPermission, session } = useWorkspace();
+  const listBack = useLeadListBack(`${activeOrg.org_id}:${session.userId}`);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -174,6 +179,10 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
   const [note, setNote] = useState("");
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const editTrigger = useRef<HTMLButtonElement>(null);
+  const stageTrigger = useRef<HTMLElement>(null);
+  const nextActionHeading = useRef<HTMLHeadingElement>(null);
+  const [headerFeedback, setHeaderFeedback] = useState("");
   const hash = useLocation({ select: (location) => location.hash });
   const installationTab = useRef<HTMLButtonElement>(null);
   const [tabSelection, setTabSelection] = useState<{ hash: string; value: string }>();
@@ -186,7 +195,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
   const [closeAsLostOpen, setCloseAsLostOpen] = useState(false);
   const [lostReason, setLostReason] = useState("");
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isPending, isFetching, isError, fetchStatus, refetch } = useQuery({
     queryKey: ["lead", activeOrg.org_id, leadId],
     queryFn: () => fetchLead({ data: { orgId: activeOrg.org_id, leadId } }),
   });
@@ -247,11 +256,10 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
   const noteMutation = useMutation({
     mutationFn: (content: string) =>
       saveNote({ data: { orgId: activeOrg.org_id, leadId, note: { content } } }),
-    onSuccess: () => {
+    onSuccess: async () => {
       setNote("");
-      queryClient.invalidateQueries();
+      await queryClient.invalidateQueries({ queryKey: ["lead", activeOrg.org_id, leadId] });
     },
-    onError: () => toast.error("Could not save the note"),
   });
 
   const deleteMutation = useMutation({
@@ -322,10 +330,11 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
           evidence: input.evidence,
         },
       }),
-    onSuccess: (updated, input) => {
-      toast.success(
+    onSuccess: async (updated, input) => {
+      await queryClient.invalidateQueries();
+      setHeaderFeedback(
         input.assessmentDate
-          ? "Assessment saved"
+          ? "Assessment date saved"
           : input.manualJCompletion
             ? "Manual J complete. The lead moved to the next stage."
             : input.stageCompletion
@@ -340,13 +349,13 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
       );
       setStageDialogOpen(false);
       setStageNotes("");
-      queryClient.invalidateQueries();
     },
-    onError: (e: Error) =>
-      toast.error(userErrorMessage(e, "We couldn’t update the installation stage. Try again.")),
   });
 
   const onOpenStageDialog = (stageId?: string, complete = false) => {
+    if (stageMutation.isPending) return;
+    stageTrigger.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const current = data?.workflow?.installation_stage ?? "not_started";
     setTargetStageId(stageId ?? current);
     setAssessmentDate(data?.workflow.stage_evidence?.[ASSESSMENT_STAGE_ID]?.assessmentDate ?? "");
@@ -376,21 +385,59 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
     setStageDialogOpen(true);
   };
 
-  if (isLoading) {
-    return (
-      <div className="p-8">
-        <ListSkeleton rows={6} />
-      </div>
-    );
-  }
+  const backLink = assignment ? (
+    <Link
+      className={backLinkClass}
+      to="/inbox"
+      search={{
+        view: "assigned",
+        ...(assignment.owner === "mine" ? {} : { owner: assignment.owner }),
+        ...(assignment.search ? { householdSearch: assignment.search } : {}),
+        ...(assignment.status ? { householdStatus: assignment.status } : {}),
+      }}
+    >
+      <ArrowLeft aria-hidden="true" className="size-4" /> Assigned households
+    </Link>
+  ) : listBack.list === "inquiries" || (!listBack.list && data?.isPrelead) ? (
+    <Link
+      to="/inbox"
+      search={{ view: "inquiries" }}
+      className={backLinkClass}
+      onClick={listBack.back}
+    >
+      <ArrowLeft aria-hidden="true" className="size-4" /> Back to inquiries
+    </Link>
+  ) : (
+    <Link to="/leads" className={backLinkClass} onClick={listBack.back}>
+      <ArrowLeft aria-hidden="true" className="size-4" /> Back to leads
+    </Link>
+  );
+  const retryLead = (
+    <Button variant="outline" disabled={isFetching} onClick={() => void refetch()}>
+      <PendingLabel pending={isFetching} label="Retrying…">Retry</PendingLabel>
+    </Button>
+  );
 
-  if (isError || !data) {
+  if (!data) {
     return (
-      <div className="p-8">
-        <p className="text-sm text-muted-foreground">This lead could not be found.</p>
-        <Button asChild variant="outline" className="mt-4">
-          <Link to="/leads">Back to leads</Link>
-        </Button>
+      <div className="mx-auto max-w-screen-xl space-y-3 px-4 pt-3 sm:px-6 lg:px-8">
+        {backLink}
+        {isPending ? (
+          <>
+            <p role="status" className="text-sm font-medium">
+              {fetchStatus === "paused" ? "Waiting for a connection…" : "Loading lead…"}
+            </p>
+            <div aria-hidden="true" className="space-y-3">
+              <Skeleton className="h-6 w-40 motion-reduce:animate-none" />
+              <Skeleton className="h-16 w-full max-w-md motion-reduce:animate-none" />
+            </div>
+          </>
+        ) : (
+          <div className="space-y-2">
+            <LeadSaveFeedback message="Couldn’t load this lead." error />
+            {retryLead}
+          </div>
+        )}
       </div>
     );
   }
@@ -567,6 +614,59 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
       return "Refreshing the stage…";
     return `Waiting for a report in ${drive}.`;
   };
+  const advanceAction = !canCreateProposal && canAdvance && nextStage && (
+    <Button className="min-h-11" onClick={() => onOpenStageDialog(nextStage.id)}>
+      {stagePosition < 0 ? "Start workflow" : "Advance stage"}
+      <ArrowRight aria-hidden="true" />
+    </Button>
+  );
+  const manualJAction = waitingForManualJ && canUpdateStage && (
+    <Button
+      variant="outline"
+      className="min-h-11"
+      disabled={manualJCheck.isFetching}
+      onClick={() => void manualJCheck.refetch()}
+    >
+      <PendingLabel pending={manualJCheck.isFetching} label="Checking…">
+        {manualJCheckLabel}
+      </PendingLabel>
+    </Button>
+  );
+  const currentStepAction = canEditCurrentStage && !waitingForManualJ && !workflow.completed_at && (
+    <Button
+      variant={canCreateProposal || canAdvance ? "outline" : "default"}
+      className="min-h-11 shadow-none"
+      onClick={() => onOpenStageDialog(undefined, currentStage.isTerminal && !workflow.completed_at)}
+    >
+      {currentStructured
+        ? savedProposal ? "Continue workflow" : "Open current step"
+        : isCurrentManualJ ? "Open Manual J"
+        : currentStage.id === ASSESSMENT_STAGE_ID
+          ? currentEvidence?.assessmentDate ? "Edit assessment date" : "Record assessment date"
+          : currentStage.isTerminal ? "Confirm completion" : "Update stage"}
+    </Button>
+  );
+  const nextAction = lead.status !== "lost" && !workflow.completed_at && (
+    canSetUpWorkflow ? (
+      <Button
+        className="min-h-11"
+        onClick={() => document.getElementById("lead-workflow-setup")?.focus()}
+      >
+        Choose a workflow
+      </Button>
+    ) : workflow.workflow_type ? (
+      proposalAction || advanceAction || manualJAction || currentStepAction
+    ) : null
+  );
+  const nextActionDetail = lead.status === "lost" ? "This lead is closed."
+    : workflow.completed_at ? "Installation complete."
+    : waitingForManualJ ? manualJStatus()
+    : needsAssessmentDate ? "Assessment date needed."
+    : !workflow.workflow_type
+      ? data.isPrelead
+        ? "Choose an installation workflow when moving this household to Leads."
+        : "No installation workflow assigned."
+      : (advanceRestriction ?? (nextStage ? `Up next · ${nextStage.name}` : undefined));
   const stageWorkspace = (
     <section
       aria-labelledby="lead-stage-heading"
@@ -631,53 +731,14 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
         )}
         <div className="flex flex-wrap items-center gap-2">
           {proposalAction}
-          {!canCreateProposal && canAdvance && nextStage && (
-            <Button className="min-h-11" onClick={() => onOpenStageDialog(nextStage.id)}>
-              {stagePosition < 0 ? "Start workflow" : "Advance stage"}{" "}
-              <ArrowRight aria-hidden="true" />
-            </Button>
-          )}
+          {advanceAction}
           {waitingForManualJ && (
-            <>
-              <p className="text-sm text-muted-foreground" role="status">
-                {manualJStatus()}
-              </p>
-              {canUpdateStage && (
-                <Button
-                  variant="outline"
-                  disabled={manualJCheck.isFetching}
-                  onClick={() => void manualJCheck.refetch()}
-                >
-                  {manualJCheckLabel}
-                </Button>
-              )}
-            </>
+            <p className="text-sm text-muted-foreground" role="status">
+              {manualJStatus()}
+            </p>
           )}
-          {canEditCurrentStage && !waitingForManualJ && !workflow.completed_at && (
-            <Button
-              variant={
-                canCreateProposal || canAdvance || workflow.completed_at ? "outline" : "default"
-              }
-              className="min-h-11 shadow-none"
-              onClick={() =>
-                onOpenStageDialog(undefined, currentStage.isTerminal && !workflow.completed_at)
-              }
-            >
-              {currentStructured
-                ? savedProposal
-                  ? "Continue workflow"
-                  : "Open current step"
-                : isCurrentManualJ
-                  ? "Open Manual J"
-                  : currentStage.id === ASSESSMENT_STAGE_ID
-                    ? currentEvidence?.assessmentDate
-                      ? "Edit assessment date"
-                      : "Record assessment date"
-                    : currentStage.isTerminal && !workflow.completed_at
-                      ? "Confirm completion"
-                      : "Update stage"}
-            </Button>
-          )}
+          {manualJAction}
+          {currentStepAction}
           {canResetDemoStage && stagePosition >= 0 && (
             <Button
               variant="outline"
@@ -707,44 +768,55 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
   return (
     <>
       <div className="mx-auto max-w-screen-xl space-y-5 px-4 pt-3 pb-24 sm:px-6 lg:px-8">
+        <div className="max-sm:sticky max-sm:top-0 max-sm:z-10 max-sm:bg-background">
+          {backLink}
+        </div>
         <header className="space-y-3 border-b pb-5">
-          {assignment ? (
-            <Link
-              className={backLinkClass}
-              to="/inbox"
-              search={{
-                view: "assigned",
-                ...(assignment.owner === "mine" ? {} : { owner: assignment.owner }),
-                ...(assignment.search ? { householdSearch: assignment.search } : {}),
-                ...(assignment.status ? { householdStatus: assignment.status } : {}),
-              }}
-            >
-              <ArrowLeft aria-hidden="true" className="size-4" /> Assigned households
-            </Link>
-          ) : (
-            <Link to="/leads" className={backLinkClass}>
-              <ArrowLeft aria-hidden="true" className="size-4" /> All leads
-            </Link>
-          )}
-          <div className="flex flex-wrap items-start justify-between gap-3 sm:items-center">
-            <div className="min-w-0 flex-1 basis-52">
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+            <div className="min-w-0">
               <h1 className="break-words text-2xl font-semibold tracking-tight md:text-3xl">
                 {lead.name}
               </h1>
               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted-foreground">
                 <StatusBadge status={lead.status} customColor={lead.status_color} />
-                {lead.service_type && <span className="capitalize">{lead.service_type}</span>}
+                {lead.service_type && lead.service_type !== "hvac" && (
+                  <span className="capitalize">{lead.service_type}</span>
+                )}
                 <span>Added {formatDate(lead.created_at)}</span>
               </div>
             </div>
+            <section
+              aria-labelledby="lead-next-action"
+              className="space-y-2 rounded-lg border bg-card p-3 sm:col-span-2 sm:row-start-2 sm:p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <div className="min-w-0 space-y-1">
+                  <h2
+                    id="lead-next-action"
+                    ref={nextActionHeading}
+                    tabIndex={-1}
+                    className="break-words text-base font-semibold"
+                  >
+                    {workflow.workflow_type ? currentStage.name : "Workflow"}
+                  </h2>
+                  <p className="text-sm text-muted-foreground">
+                    {workflow.workflow_type && <>{workflowName}{nextActionDetail && " · "}</>}
+                    {nextActionDetail}
+                  </p>
+                </div>
+                {nextAction}
+              </div>
+              <LeadSaveFeedback message={headerFeedback} />
+            </section>
             {(canEditLead || isAdmin) && (
               <div
-                className="flex flex-wrap items-center gap-2"
+                className="flex flex-wrap items-center gap-2 sm:col-start-2 sm:row-start-1"
                 role="group"
                 aria-label="Lead actions"
               >
                 {canEditLead && (
                   <Button
+                    ref={editTrigger}
                     variant="outline"
                     className="min-h-11 shadow-none"
                     onClick={() => setEditOpen(true)}
@@ -787,6 +859,14 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
               Lost reason: {lead.lost_reason}
             </p>
           )}
+          {isError && (
+            <div className="flex flex-wrap items-center gap-2">
+              <p role="status" className="text-sm text-muted-foreground">
+                Couldn’t refresh this lead. Showing the last loaded details.
+              </p>
+              {retryLead}
+            </div>
+          )}
         </header>
 
         {assignment &&
@@ -818,14 +898,6 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
             )
           ))}
 
-        {!workflow.workflow_type && !canSetUpWorkflow && (
-          <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
-            {data.isPrelead
-              ? "Choose an installation workflow when moving this household to Leads."
-              : "This lead has no installation workflow assigned."}
-          </p>
-        )}
-
         {canSetUpWorkflow && (
           <Card>
             <CardHeader>
@@ -839,7 +911,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                   onValueChange={setRepairWorkflow}
                   disabled={repair.isPending}
                 >
-                  <SelectTrigger aria-label="Workflow for this direct Lead" className="w-56">
+                <SelectTrigger id="lead-workflow-setup" aria-label="Workflow for this direct Lead" className="w-56">
                     <SelectValue placeholder="Choose a workflow" />
                   </SelectTrigger>
                   <SelectContent>
@@ -878,6 +950,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
           className="min-w-0 space-y-4"
         >
           <TabsList
+            mobileRail
             aria-label="Lead sections"
             className="flex h-auto w-full max-w-full justify-start gap-1 [&>button]:min-h-11 sm:w-fit"
           >
@@ -892,7 +965,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
           {workflow.workflow_type && activeTab !== "installation" && (
             <section
               aria-label="Installation summary"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3"
+              className="hidden flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3 sm:flex"
             >
               <div className="min-w-0">
                 <p className="text-xs text-muted-foreground">
@@ -902,13 +975,12 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
-                  variant={canCreateProposal ? "outline" : "default"}
+                  variant="outline"
                   className="min-h-11 shadow-none"
                   onClick={openInstallation}
                 >
                   Open installation <ArrowRight aria-hidden="true" />
                 </Button>
-                {proposalAction}
               </div>
             </section>
           )}
@@ -928,7 +1000,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                           lead.phone ? (
                             <a
                               href={`tel:${lead.phone.replace(/[^+\d]/g, "")}`}
-                              className="hover:underline"
+                              className="inline-flex min-h-11 items-center hover:underline sm:min-h-0"
                             >
                               {lead.phone}
                             </a>
@@ -941,7 +1013,10 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                         label="Email"
                         value={
                           lead.email ? (
-                            <a href={`mailto:${lead.email}`} className="hover:underline">
+                            <a
+                              href={`mailto:${lead.email}`}
+                              className="inline-flex min-h-11 items-center break-all hover:underline sm:min-h-0"
+                            >
                               {lead.email}
                             </a>
                           ) : (
@@ -1001,9 +1076,10 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                   {canEditLead && (
                     <form
                       className="space-y-2"
+                      aria-busy={noteMutation.isPending}
                       onSubmit={(e) => {
                         e.preventDefault();
-                        if (note.trim()) noteMutation.mutate(note.trim());
+                        if (note.trim() && !noteMutation.isPending) noteMutation.mutate(note.trim());
                       }}
                     >
                       <Textarea
@@ -1011,7 +1087,17 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                         rows={2}
                         placeholder="Write a note…"
                         value={note}
-                        onChange={(e) => setNote(e.target.value)}
+                        disabled={noteMutation.isPending}
+                        onChange={(e) => {
+                          if (!noteMutation.isIdle) noteMutation.reset();
+                          setNote(e.target.value);
+                        }}
+                      />
+                      <LeadSaveFeedback
+                        error={noteMutation.isError}
+                        message={noteMutation.isError
+                          ? userErrorMessage(noteMutation.error, "Couldn’t save the note. Try again.")
+                          : noteMutation.isSuccess ? "Note saved" : undefined}
                       />
                       <div className="flex justify-end">
                         <Button
@@ -1020,7 +1106,9 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                           className="min-h-11"
                           disabled={!note.trim() || noteMutation.isPending}
                         >
-                          {noteMutation.isPending ? "Saving…" : "Add note"}
+                          <PendingLabel pending={noteMutation.isPending} label="Saving…">
+                            {noteMutation.isError ? "Try again" : "Add note"}
+                          </PendingLabel>
                         </Button>
                       </div>
                     </form>
@@ -1163,6 +1251,8 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
         isPrelead={data.isPrelead}
         open={editOpen}
         onOpenChange={setEditOpen}
+        onSaved={() => setHeaderFeedback("Lead changes saved")}
+        restoreFocus={() => editTrigger.current?.focus({ preventScroll: true })}
         orgId={activeOrg.org_id}
       />
 
@@ -1240,8 +1330,25 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
       </AlertDialog>
 
       {/* Installation Stage Transition Dialog */}
-      <Dialog open={stageDialogOpen} onOpenChange={setStageDialogOpen}>
-        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-auto sm:max-w-md">
+      <Dialog
+        open={stageDialogOpen}
+        onOpenChange={(open) => {
+          if (!stageMutation.isPending) setStageDialogOpen(open);
+        }}
+      >
+        <DialogContent
+          className="max-h-[calc(100dvh-2rem)] overflow-auto motion-reduce:animate-none sm:max-w-md"
+          aria-busy={stageMutation.isPending}
+          onCloseAutoFocus={(event) => {
+            const target = stageTrigger.current?.isConnected
+              ? stageTrigger.current
+              : nextActionHeading.current;
+            if (target) {
+              event.preventDefault();
+              target.focus({ preventScroll: true });
+            }
+          }}
+        >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Layers className="h-5 w-5 text-primary" />
@@ -1280,7 +1387,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 py-2">
+          <fieldset disabled={stageMutation.isPending} className="min-w-0 space-y-4 py-2">
             {showManualJStatus ? (
               <p className="text-sm text-muted-foreground" role="status">
                 {manualJStatus()}
@@ -1517,16 +1624,13 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                 ))}
               </>
             )}
-            {stageMutation.isError && (
-              <p role="alert" className="text-sm text-destructive">
-                {userErrorMessage(
-                  stageMutation.error,
-                  "We couldn’t save the workflow stage. Try again.",
-                )}
-              </p>
-            )}
-          </div>
-
+          </fieldset>
+          <LeadSaveFeedback
+            error
+            message={stageMutation.isError
+              ? userErrorMessage(stageMutation.error, "Couldn’t save the workflow update. Try again.")
+              : undefined}
+          />
           <DialogFooter>
             {canResetDemoStage && targetStage && targetStage.id !== "not_started" && (
               <Button
@@ -1575,7 +1679,9 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                     })
                   }
                 >
-                  {stageMutation.isPending ? "Saving…" : "Complete Manual J"}
+                  <PendingLabel pending={stageMutation.isPending} label="Saving…">
+                    {stageMutation.isError ? "Try again" : "Complete Manual J"}
+                  </PendingLabel>
                 </Button>
               )}
             {isCurrentStructuredDialog && !reviewStructured && canCompleteStructured && (
@@ -1587,7 +1693,9 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                     disabled={stageMutation.isPending}
                     onClick={() => saveStructured(true)}
                   >
-                    Skip stage
+                    <PendingLabel pending={stageMutation.isPending && stageMutation.variables?.stageCompletion?.skip === true} label="Saving…">
+                      {stageMutation.isError && stageMutation.variables?.stageCompletion?.skip ? "Retry skip" : "Skip stage"}
+                    </PendingLabel>
                   </Button>
                 )}
                 {targetStageId !== SKIPPED_INSTALLATION_STAGE && (
@@ -1598,15 +1706,17 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                     }
                     onClick={() => saveStructured()}
                   >
-                    {stageMutation.isPending
-                      ? "Saving…"
-                      : targetStageId === "material_order"
+                    <PendingLabel pending={stageMutation.isPending && !stageMutation.variables?.stageCompletion?.skip} label="Saving…">
+                      {stageMutation.isError && !stageMutation.variables?.stageCompletion?.skip
+                        ? "Try again"
+                        : targetStageId === "material_order"
                         ? "Mark order sent"
                         : targetStage?.proposalStage
                           ? "Continue workflow"
                           : targetStage && isInstallerReportStage(targetStage)
                             ? "Save report and continue"
                             : "Complete stage"}
+                    </PendingLabel>
                   </Button>
                 )}
               </>
@@ -1646,8 +1756,9 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                     })
                   }
                 >
-                  {stageMutation.isPending
-                    ? "Saving…"
+                  <PendingLabel pending={stageMutation.isPending} label="Saving…">
+                  {stageMutation.isError
+                    ? "Try again"
                     : completeStage
                       ? "Complete installation"
                       : isAssessmentDialog
@@ -1659,6 +1770,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                           : isNextStepForm
                             ? "Enter stage"
                             : "Save stage"}
+                  </PendingLabel>
                 </Button>
               )}
           </DialogFooter>
@@ -1673,12 +1785,16 @@ function EditLeadDialog({
   isPrelead,
   open,
   onOpenChange,
+  onSaved,
+  restoreFocus,
   orgId,
 }: {
   lead: Lead;
   isPrelead: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onSaved: () => void;
+  restoreFocus: () => void;
   orgId: string;
 }) {
   const { isAdmin } = useWorkspace();
@@ -1687,6 +1803,7 @@ function EditLeadDialog({
 
   const form = useForm<LeadUpdate>({
     resolver: zodResolver(leadUpdateSchema) as unknown as Resolver<LeadUpdate>,
+    resetOptions: { keepDirtyValues: true },
     values: {
       name: lead.name,
       email: lead.email ?? "",
@@ -1702,95 +1819,123 @@ function EditLeadDialog({
 
   const mutation = useMutation({
     mutationFn: (values: LeadUpdate) => save({ data: { orgId, leadId: lead.id, lead: values } }),
-    onSuccess: () => {
-      toast.success("Lead updated");
+    onSuccess: async () => {
+      await queryClient.invalidateQueries();
+      form.reset();
+      onSaved();
       onOpenChange(false);
-      queryClient.invalidateQueries();
     },
-    onError: () => toast.error("Could not update the lead"),
   });
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto sm:max-w-lg">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (mutation.isPending) return;
+        if (!next) {
+          form.reset();
+          mutation.reset();
+        }
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent
+        className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto motion-reduce:animate-none sm:max-w-lg"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          restoreFocus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Edit lead</DialogTitle>
           <DialogDescription>Update this lead&apos;s details.</DialogDescription>
         </DialogHeader>
         <form
           id="edit-lead-form"
-          className="space-y-4"
-          onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
+          aria-busy={mutation.isPending}
+          onSubmit={form.handleSubmit((values) => {
+            if (!mutation.isPending) mutation.mutate(values);
+          })}
           noValidate
         >
-          <div className="space-y-2">
-            <Label htmlFor="edit-name">Name</Label>
-            <Input id="edit-name" maxLength={160} {...form.register("name")} />
-            {form.formState.errors.name ? (
-              <p className="text-sm text-destructive">{form.formState.errors.name.message}</p>
-            ) : null}
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <fieldset disabled={mutation.isPending} className="min-w-0 space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="edit-email">Email</Label>
-              <Input id="edit-email" type="email" maxLength={255} {...form.register("email")} />
-              {form.formState.errors.email ? (
-                <p className="text-sm text-destructive">{form.formState.errors.email.message}</p>
+              <Label htmlFor="edit-name">Name</Label>
+              <Input id="edit-name" maxLength={160} {...form.register("name")} />
+              {form.formState.errors.name ? (
+                <p className="text-sm text-destructive">{form.formState.errors.name.message}</p>
+              ) : null}
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="edit-email">Email</Label>
+                <Input id="edit-email" type="email" maxLength={255} {...form.register("email")} />
+                {form.formState.errors.email ? (
+                  <p className="text-sm text-destructive">{form.formState.errors.email.message}</p>
+                ) : null}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-phone">Phone</Label>
+                <Input id="edit-phone" type="tel" maxLength={40} {...form.register("phone")} />
+                {form.formState.errors.phone ? (
+                  <p className="text-sm text-destructive">{form.formState.errors.phone.message}</p>
+                ) : null}
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-address">Address</Label>
+              <Input id="edit-address" maxLength={300} {...form.register("address")} />
+              {form.formState.errors.address ? (
+                <p className="text-sm text-destructive">{form.formState.errors.address.message}</p>
               ) : null}
             </div>
             <div className="space-y-2">
-              <Label htmlFor="edit-phone">Phone</Label>
-              <Input id="edit-phone" type="tel" maxLength={40} {...form.register("phone")} />
-              {form.formState.errors.phone ? (
-                <p className="text-sm text-destructive">{form.formState.errors.phone.message}</p>
-              ) : null}
+              <Label htmlFor="edit-lead-owner">Owner</Label>
+              <OwnerSelect
+                orgId={orgId}
+                id="edit-lead-owner"
+                required={!isPrelead}
+                disabled={!isAdmin}
+                value={form.watch("assigned_to") ?? ""}
+                onChange={(v) => form.setValue("assigned_to", v)}
+              />
             </div>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="edit-address">Address</Label>
-            <Input id="edit-address" maxLength={300} {...form.register("address")} />
-            {form.formState.errors.address ? (
-              <p className="text-sm text-destructive">{form.formState.errors.address.message}</p>
-            ) : null}
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="edit-lead-owner">Owner</Label>
-            <OwnerSelect
-              orgId={orgId}
-              id="edit-lead-owner"
-              required={!isPrelead}
-              disabled={!isAdmin}
-              value={form.watch("assigned_to") ?? ""}
-              onChange={(v) => form.setValue("assigned_to", v)}
-            />
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="edit-source">Source</Label>
-              <Input id="edit-source" maxLength={60} {...form.register("source")} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="edit-value">Est. value</Label>
-              <Input id="edit-value" type="number" min={0} {...form.register("estimated_value")} />
-              <p className="text-xs text-muted-foreground">
-                Carried over from the pre-lead when converted. Update only if the project budget
-                changes.
-              </p>
-              {form.formState.errors.estimated_value ? (
-                <p className="text-sm text-destructive">
-                  {form.formState.errors.estimated_value.message}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="edit-source">Source</Label>
+                <Input id="edit-source" maxLength={60} {...form.register("source")} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-value">Est. value</Label>
+                <Input id="edit-value" type="number" min={0} {...form.register("estimated_value")} />
+                <p className="text-xs text-muted-foreground">
+                  Carried over from the pre-lead when converted. Update only if the project budget
+                  changes.
                 </p>
-              ) : null}
+                {form.formState.errors.estimated_value ? (
+                  <p className="text-sm text-destructive">
+                    {form.formState.errors.estimated_value.message}
+                  </p>
+                ) : null}
+              </div>
             </div>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="edit-notes">Notes</Label>
-            <Textarea id="edit-notes" rows={3} {...form.register("notes")} />
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-notes">Notes</Label>
+              <Textarea id="edit-notes" rows={3} {...form.register("notes")} />
+            </div>
+          </fieldset>
         </form>
+        <LeadSaveFeedback
+          error
+          message={mutation.isError
+            ? userErrorMessage(mutation.error, "Couldn’t save lead changes. Try again.")
+            : undefined}
+        />
         <DialogFooter>
-          <Button type="submit" form="edit-lead-form" disabled={mutation.isPending}>
-            {mutation.isPending ? "Saving…" : "Save changes"}
+          <Button type="submit" form="edit-lead-form" className="min-h-11" disabled={mutation.isPending}>
+            <PendingLabel pending={mutation.isPending} label="Saving…">
+              {mutation.isError ? "Try again" : "Save changes"}
+            </PendingLabel>
           </Button>
         </DialogFooter>
       </DialogContent>

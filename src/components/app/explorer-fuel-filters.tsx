@@ -43,10 +43,11 @@ export function ExplorerPropertyFilters({
         <Button
           size="sm"
           variant={count ? "secondary" : "ghost"}
-          className="min-h-11 gap-1.5 shadow-none"
+          className="min-h-11 min-w-11 gap-1.5 px-2 shadow-none"
           aria-label={count ? `Filters (${count})` : "Filters"}
         >
-          <SlidersHorizontal className="size-4" aria-hidden="true" /> Filters
+          <SlidersHorizontal className="size-4" aria-hidden="true" />
+          <span className="hidden @min-[36rem]:inline">Filters</span>
           {count > 0 && (
             <span
               aria-hidden="true"

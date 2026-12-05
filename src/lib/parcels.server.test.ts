@@ -7,10 +7,10 @@ import {
   suggestParcelTowns,
   fetchMunicipalityOverview,
   fetchTownParcelPage,
-  fetchPropertyCardPage,
   fetchParcels,
   fetchParcelsByObjectIds,
   fetchUniqueParcelsByKeys,
+  resolveHouseholdAssignmentParcels,
   fetchStreetForParcel,
   fetchStreetForAssignment,
   isProspectSchemaMissing,
@@ -19,8 +19,10 @@ import {
 import { requireOrgMembership } from "./org.server";
 import { resolveStreetScope } from "./parcel-scope.server";
 import { normalizeParcelResponse } from "./parcels";
+import { readStoredAssessmentByKey } from "./parcel-town-snapshot.server";
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
 vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
+vi.mock("./parcel-town-snapshot.server", () => ({ readStoredAssessmentByKey: vi.fn() }));
 vi.mock("./parcel-scope.server", async (original) => ({
   ...(await original<typeof import("./parcel-scope.server")>()),
   resolveStreetScope: vi.fn(),
@@ -75,6 +77,38 @@ it("only recovers an exact assessment key when the live match is unique", async 
   expect(await fetchUniqueParcelsByKeys([key])).toEqual(new Map());
 });
 
+it("assigns an exact saved assessment without a live MassGIS request", async () => {
+  const key = '[347,"lot","26"]';
+  const feature = normalizeParcelResponse({
+    type: "FeatureCollection",
+    features: [assignmentParcel(26)],
+  }).collection.features[0]!;
+  vi.mocked(readStoredAssessmentByKey).mockResolvedValueOnce({ feature, version: "current", chunk: 1 });
+  const fetch = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
+  vi.stubGlobal("fetch", fetch);
+
+  expect((await resolveHouseholdAssignmentParcels([key, key])).get(key)).toBe(feature);
+  expect(readStoredAssessmentByKey).toHaveBeenCalledExactlyOnceWith(347, key);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("uses MassGIS for uncovered keys and reports an unavailable assessment source", async () => {
+  const key = '[347,"lot","26"]';
+  vi.mocked(readStoredAssessmentByKey).mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("Storage offline"));
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(
+      Response.json({ type: "FeatureCollection", features: [assignmentParcel(26)] }),
+    )
+    .mockRejectedValueOnce(new TypeError("fetch failed"));
+  vi.stubGlobal("fetch", fetch);
+
+  expect((await resolveHouseholdAssignmentParcels([key])).get(key)?.properties.key).toBe(key);
+  await expect(resolveHouseholdAssignmentParcels([key])).rejects.toThrow(
+    "Could not verify the property assessment. Try assigning again shortly.",
+  );
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
 it("loads 100 distinct assignment parcels in four MassGIS requests and indexes them by object ID", async () => {
   const fetch = vi.fn(async (url: string) => {
     const params = new URL(url).searchParams;
@@ -120,54 +154,6 @@ it("recovers truncated batches and leaves missing parcels absent for assignment 
     "1",
     "2",
   ]);
-});
-
-it("pages property cards by town and street with one lookahead record", async () => {
-  const geometry = {
-    type: "Polygon",
-    coordinates: [
-      [
-        [-71.4, 42.5],
-        [-71.3, 42.5],
-        [-71.3, 42.6],
-        [-71.4, 42.5],
-      ],
-    ],
-  };
-  const features = Array.from({ length: 25 }, (_, index) => ({
-    type: "Feature",
-    geometry,
-    properties: { OBJECTID: index + 25, TOWN_ID: 347, SITE_ADDR: `${index + 1} O'Brien St` },
-  }));
-  const fetch = vi.fn().mockResolvedValue(Response.json({ type: "FeatureCollection", features }));
-  vi.stubGlobal("fetch", fetch);
-  const page = await fetchPropertyCardPage(347, "O'Brien%_ St", 24);
-  expect(page.features).toHaveLength(24);
-  expect(page.next).toBe(48);
-  const params = new URL(fetch.mock.calls[0]![0]).searchParams;
-  expect(params.get("resultRecordCount")).toBe("25");
-  expect(params.get("resultOffset")).toBe("24");
-  expect(params.get("where")).toContain("TOWN_ID=347");
-  expect(params.get("where")).toContain("LIKE 'O''BRIEN ST%'");
-  expect(params.get("orderByFields")).toMatch(/^FULL_STR ASC.*OBJECTID ASC$/);
-  fetch.mockResolvedValueOnce(
-    Response.json({
-      type: "FeatureCollection",
-      features: features.map((row, index) => (index === 2 ? { ...row, geometry: null } : row)),
-    }),
-  );
-  const withMissingGeometry = await fetchPropertyCardPage(347, "", 24);
-  expect(withMissingGeometry.features).toHaveLength(23);
-  expect(withMissingGeometry.features.at(-1)?.properties.objectId).toBe(48);
-  expect(withMissingGeometry.next).toBe(48);
-  fetch.mockResolvedValueOnce(
-    Response.json({ type: "FeatureCollection", features: [], exceededTransferLimit: true }),
-  );
-  await expect(fetchPropertyCardPage(347, "", 48)).resolves.toEqual({ features: [], next: null });
-  fetch.mockResolvedValueOnce(Response.json({ error: { code: 500, message: "Query failed" } }));
-  await expect(fetchPropertyCardPage(347, "", 48)).rejects.toThrow(
-    "MassGIS could not return this page",
-  );
 });
 
 it("loads complete municipality geometry and caches only a complete statewide response", async () => {

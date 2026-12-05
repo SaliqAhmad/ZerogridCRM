@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { fetchStreetForAssignment, fetchStreetForParcel } from "./parcels.server";
-import { isMultifamily } from "./properties/household";
+import { householdAssignmentEligibility } from "./properties/household";
 import type { SalesAssignmentTarget } from "./sales-assignment";
 
 export type StreetRequest =
@@ -21,7 +21,7 @@ export async function loadStreetAssignment(orgId: string, request: StreetRequest
     ...new Map(
       result.collection.features
         .filter(
-          (feature) => feature.properties.category === "residential" && feature.properties.key,
+          (feature) => householdAssignmentEligibility(feature.properties) && feature.properties.key,
         )
         .map((feature) => [feature.properties.key, feature]),
     ).values(),
@@ -54,7 +54,7 @@ export async function loadStreetAssignment(orgId: string, request: StreetRequest
   for (const parcel of parcels) {
     const property = parcel.properties;
     const rows = matches.filter((row) => row.key === property.key);
-    const units = isMultifamily(property)
+    const units = householdAssignmentEligibility(property) === "unit"
       ? [...new Set(rows.filter((r) => r.unit.startsWith("unit:")).map((r) => r.unit))]
       : ["single"];
     if (!units.length) {

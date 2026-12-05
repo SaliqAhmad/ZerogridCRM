@@ -203,20 +203,26 @@ export async function saveOrgWorkflowConfig(
 }
 
 /**
- * Returns a map of leadId -> LeadWorkflowRecord for all leads in the organization.
+ * Loads workflow configuration and lead workflow state from the same organization theme.
  */
-export async function getOrgLeadWorkflows(
+export async function getOrgWorkflowSnapshot(
   supabase: SupabaseClient,
   orgId: string,
-): Promise<Record<string, LeadWorkflowRecord>> {
-  const { data: org } = await supabase
+) {
+  const { data: org, error } = await supabase
     .from("organizations")
     .select("theme")
     .eq("id", orgId)
     .maybeSingle();
 
   const theme = (org?.["theme"] as Record<string, unknown> | null) ?? {};
-  return (theme["lead_workflows"] as Record<string, LeadWorkflowRecord> | undefined) ?? {};
+  return {
+    workflowConfig:
+      error || !org
+        ? DEFAULT_WORKFLOW_CONFIG
+        : resolveWorkflowConfig(theme["workflow_config"] as OrgWorkflowConfig | undefined),
+    leadWorkflows: (theme["lead_workflows"] as Record<string, LeadWorkflowRecord> | undefined) ?? {},
+  };
 }
 
 /**
@@ -426,7 +432,9 @@ export async function updateLeadWorkflow(params: {
   const completesInstallation = Boolean(
     params.complete || (stageCompletion && !nextStage && currentDefinition?.isTerminal),
   );
-  const definition = stages.find((stage) => stage.id === stageId);
+  const targetIndex = stages.findIndex((stage) => stage.id === stageId);
+  const definition = stages[targetIndex];
+  const changesStage = stageId !== undefined && stageId !== current.installation_stage;
   if (params.canManageRestricted !== undefined && !current.workflow_type)
     throw new Error("Assign a workflow to this lead before updating its stages.");
   if (stageId && params.canManageRestricted !== undefined) {
@@ -442,7 +450,6 @@ export async function updateLeadWorkflow(params: {
   const now = new Date().toISOString();
   const evidence = { ...current.stage_evidence };
   const assessmentDate = params.assessmentDate;
-  const targetIndex = stages.findIndex((stage) => stage.id === stageId);
   if (
     manualJ &&
     (current.installation_stage !== MANUAL_J_STAGE_ID ||
@@ -563,8 +570,14 @@ export async function updateLeadWorkflow(params: {
     }
   }
   const nextHistory = [...current.stage_history];
+  const completedHistoryEntry = (id: string, name: string): StageHistoryItem => ({
+    stageId: id,
+    stageName: name,
+    enteredAt: current.stage_updated_at,
+    completedAt: now,
+  });
 
-  if (stageId && stageId !== current.installation_stage) {
+  if (stageId && changesStage) {
     // Complete previous stage if applicable
     if (nextHistory.length > 0) {
       const lastIndex = nextHistory.length - 1;
@@ -586,20 +599,12 @@ export async function updateLeadWorkflow(params: {
       !skipCurrent &&
       nextHistory.at(-1)?.stageId !== current.installation_stage
     ) {
-      nextHistory.push({
-        stageId: current.installation_stage,
-        stageName: currentDefinition!.name,
-        enteredAt: current.stage_updated_at,
-        completedAt: now,
-      });
+      nextHistory.push(completedHistoryEntry(current.installation_stage, currentDefinition!.name));
     }
     if (manualJ && nextHistory.at(-1)?.stageId !== MANUAL_J_STAGE_ID) {
-      nextHistory.push({
-        stageId: MANUAL_J_STAGE_ID,
-        stageName: stages[currentIndex]?.name ?? "Manual J",
-        enteredAt: current.stage_updated_at,
-        completedAt: now,
-      });
+      nextHistory.push(
+        completedHistoryEntry(MANUAL_J_STAGE_ID, currentDefinition?.name ?? "Manual J"),
+      );
     }
     if (manualJ?.report) {
       const index = nextHistory.length - 1;
@@ -632,12 +637,7 @@ export async function updateLeadWorkflow(params: {
     if (entry?.stageId === current.installation_stage && !entry.completedAt)
       nextHistory[index] = { ...entry, completedAt: now };
     else if (stageCompletion && entry?.stageId !== current.installation_stage)
-      nextHistory.push({
-        stageId: current.installation_stage,
-        stageName: currentDefinition!.name,
-        enteredAt: current.stage_updated_at,
-        completedAt: now,
-      });
+      nextHistory.push(completedHistoryEntry(current.installation_stage, currentDefinition!.name));
   }
   if (assessmentDate && params.canManageRestricted !== undefined && definition) {
     const last = nextHistory.at(-1);
@@ -649,10 +649,7 @@ export async function updateLeadWorkflow(params: {
       };
     } else {
       nextHistory.push({
-        stageId: ASSESSMENT_STAGE_ID,
-        stageName: definition.name,
-        enteredAt: current.stage_updated_at,
-        completedAt: now,
+        ...completedHistoryEntry(ASSESSMENT_STAGE_ID, definition.name),
         ...(notes ? { notes } : {}),
       });
     }
@@ -662,8 +659,7 @@ export async function updateLeadWorkflow(params: {
     ...current,
     ...(installer !== undefined ? { installer } : {}),
     installation_stage: stageId ?? current.installation_stage,
-    stage_updated_at:
-      stageId && stageId !== current.installation_stage ? now : current.stage_updated_at,
+    stage_updated_at: stageId && changesStage ? now : current.stage_updated_at,
     stage_due_date: stageDueDate !== undefined ? stageDueDate : current.stage_due_date,
     stage_history: nextHistory,
     ...(Object.keys(evidence).length ? { stage_evidence: evidence } : {}),
@@ -673,8 +669,7 @@ export async function updateLeadWorkflow(params: {
   const markWon =
     params.leadStatus !== "won" &&
     params.leadStatus !== "lost" &&
-    stageId !== undefined &&
-    stageId !== current.installation_stage &&
+    changesStage &&
     isPastContractSigning(stages, stageId);
 
   if (completesInstallation || markWon) {
