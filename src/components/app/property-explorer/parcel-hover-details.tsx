@@ -11,7 +11,6 @@ export type ParcelHoverTarget = { key: string; footprint: string; objectId: numb
 export type ParcelHoverLocation = { coordinates: [number, number]; footprint?: string };
 export type ParcelPreview = ParcelHoverTarget & {
   property?: ParcelProperties | undefined;
-  detailsPending?: boolean;
   fuel?: ParcelFuel | undefined;
   heatingType?: string | undefined;
   crmError?: boolean;
@@ -80,7 +79,6 @@ export function ParcelHoverDetails({
   const facts = preview?.property ?? parcel;
   const fuel = preview?.fuel ?? parcelFuel ?? facts.savedAssessment?.fuel;
   const heatingType = preview?.heatingType || facts.savedAssessment?.heatingType;
-  const loadingFacts = Boolean(parcel.key && (!preview || preview.detailsPending));
   const details = [
     facts.useDescription || mapLabel(facts.category.toUpperCase()),
     facts.residentialArea && facts.residentialArea > 0
@@ -96,9 +94,7 @@ export function ParcelHoverDetails({
           <p className="break-words text-sm font-semibold leading-snug">
             {facts.address
               ? mapLabel(facts.address)
-              : loadingFacts
-                ? "Loading property address…"
-                : "Property address unavailable"}
+              : "Property address unavailable"}
           </p>
           {facts.town && (
             <p className="text-muted-foreground">

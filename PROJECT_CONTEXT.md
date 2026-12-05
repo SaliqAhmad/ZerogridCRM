@@ -109,21 +109,19 @@ The CRM UI calls exported Start functions, so use the function and its validator
 | --- | --- |
 | Property Explorer and sales | Implemented compact toolbar, saved parcel assignment fallback, outreach polygon tint, due-first queue, unit-aware assignment, and direct conversion. Main files: `property-explorer.tsx`, `household-sales.tsx`, `household-sales.functions.ts`, `parcels.server.ts`. Synthetic browser checks passed. Live 619 Gorham St assignment and Mapbox rendering remain unverified |
 | Leads and installation | Implemented shared list/export filters, shared CSV row validation, scoped note refresh, stage-specific workflow handling and won-after-signing behavior. Main files: `leads.functions.ts`, `workflow.functions.ts`, `workflow.server.ts`, `leads/$leadId.tsx`. Real Drive automation is optional and rollout remains unverified |
-| Proposals | Standard builder exists. Python engineering draft integration exists and was locally exercised. Live CRM draft persistence and ductless verification remain open. **Agreement failure handling is a known blocker** in `proposals/contract.tsx` |
+| Proposals | Standard builder exists. Saved agreements render and print only after the proposal and settings load for the current workspace. Python engineering drafts were locally exercised. Live draft persistence and ductless verification remain open |
 | Customers and Users | Portal controls and mobile list layouts exist in `customers.tsx`, `team.tsx`, and `portal-accounts.tsx`. Customer Portal can read granted projects. Installer authentication exists, and live installer job assignments are missing |
 | Verification | Latest recorded CRM run before this context update passed 558 tests, TypeScript, and production build. Prior synthetic checks covered 320, 390, and 1440 px. This document does not establish live deployment or database status |
 
 ## 10. Next tasks and dependencies
 
-1. **P0 · Fix proposal agreement record isolation.** In `proposals/contract.tsx`, gate document and print on a successful response for the current org and proposal ID. Test switching from a loaded proposal to one that fails before release. Backend dependency is the scoped `getProposal` response.
-2. **P1 · Verify live map assignment and outreach.** In a disposable workspace, use a real assessor record and admin/sales sessions. Confirm a valid unit assignment, marker and polygon updates, and estimate-free qualification. Requires current parcel snapshot and assignment RPCs, Mapbox configuration, and authenticated browser access.
-3. **P1 · Verify portal access end to end.** Confirm migration `0056_portal_access.sql` in the shared project, correct portal URLs, temporary password activation, and revoke behavior. Installer job display requires a scoped job contract before replacing demo data.
-4. **P2 · Validate engineering drafts in the target runtime.** Set up the Python service and `0053_engine_proposal_drafts.sql`, then test signed-in inspect/generate/save and ductless optimizer behavior. Keep live customer amounts gated on approved pricing inputs.
-5. **P2 · Resume Manual J Drive automation after client setup.** Confirm folder ownership, file naming, shared test folder scope, and matching behavior before enabling real completion.
+1. **P1 · Verify live map assignment and outreach.** In a disposable workspace, use a real assessor record and admin/sales sessions. Confirm a valid unit assignment, marker and polygon updates, and estimate-free qualification. Requires current parcel snapshot and assignment RPCs, Mapbox configuration, and authenticated browser access.
+2. **P1 · Verify portal access end to end.** Confirm migration `0056_portal_access.sql` in the shared project, correct portal URLs, temporary password activation, and revoke behavior. Installer job display requires a scoped job contract before replacing demo data.
+3. **P2 · Validate engineering drafts in the target runtime.** Set up the Python service and `0053_engine_proposal_drafts.sql`, then test signed-in inspect/generate/save and ductless optimizer behavior. Keep live customer amounts gated on approved pricing inputs.
+4. **P2 · Resume Manual J Drive automation after client setup.** Confirm folder ownership, file naming, shared test folder scope, and matching behavior before enabling real completion.
 
 ## 11. Known bugs and gotchas
 
-- Agreement route uses a shared quote store. If `getProposal` fails after another agreement loaded, `ContractPage` can render the previous quote because it checks loading but lacks a query-error/identity gate. The parallel chat reproduced this and the code still shows the path.
 - A working app shell does not establish that parcel services work. MassGIS may time out while cached parcels render. `resolveHouseholdAssignmentParcels` uses unique stored assessments when available and reports assessment verification failure if fallback fails.
 - Mapbox is optional at runtime. Missing build-time token or map initialization/auth failure can show the OpenFreeMap fallback. Verify which bundle and target environment are actually running.
 - Missing migrations can present unavailable or disabled UI. Key examples: assignment `0026`, parcel assignment fix `0028`, street/team assignment `0030` and admin-owner eligibility `0052`, engineering drafts `0053`, portal access `0056`.
@@ -133,7 +131,6 @@ The CRM UI calls exported Start functions, so use the function and its validator
 
 | Mismatch | Current evidence |
 | --- | --- |
-| Server proposal fetch vs. displayed agreement | CRM `getProposal` is org-scoped, while the contract UI can reuse stale in-memory quote state after a failed fetch |
 | Installer access vs. live jobs | CRM can create and revoke installer accounts. Installer `app/page.tsx` explicitly reports that CRM job assignments are unavailable after successful sign-in |
 | Engineering draft vs. customer proposal | Python returns an internal report/draft. The builder’s normal proposal path remains separate. Draft output does not supply final customer pricing, rebates, financing, or savings |
 | Setup docs vs. project runtime | README lists older acceptable Node versions for scripts. CRM manifest and deployment target Node 24.x. The CRM’s account tables are the current portal grant contract |

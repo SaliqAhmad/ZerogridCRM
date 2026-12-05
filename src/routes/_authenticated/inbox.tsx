@@ -23,7 +23,7 @@ import { assignmentNavigationSchema, type AssignmentNavigation } from "@/lib/ass
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Inbox as InboxIcon,
@@ -191,10 +191,9 @@ function PreLeadsPage() {
     if (!canView || view !== "properties") return;
     void (mapboxToken ? loadMapboxMap() : loadMapCanvas()).catch(() => {});
     void queryClient.prefetchQuery(municipalityOptions(readMunicipality, orgId, DEFAULT_TOWN_ID));
-    if (!mapboxToken)
-      void queryClient.prefetchQuery(
-        nearbyParcelOptions(readNearbyParcels, orgId, DEFAULT_TOWN_ID, INITIAL_PARCEL_BOUNDS),
-      );
+    void queryClient.prefetchQuery(
+      nearbyParcelOptions(readNearbyParcels, orgId, DEFAULT_TOWN_ID, INITIAL_PARCEL_BOUNDS),
+    );
   }, [canView, orgId, queryClient, readMunicipality, readNearbyParcels, view]);
   if (!canView)
     return (
@@ -486,11 +485,11 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
     setFilters((previous) => ({ ...previous, tab, page: 1 }));
     setSelected([]);
   }
-  const setPage = (page: number | ((previous: number) => number)) =>
+  const setPage = useCallback((page: number | ((previous: number) => number)) =>
     setFilters((previous) => ({
       ...previous,
       page: typeof page === "function" ? page(previous.page) : page,
-    }));
+    })), [setFilters]);
   const setSearch = (search: string) => setFilters((previous) => ({ ...previous, search }));
   const setShowDeleted = (showDeleted: boolean) => setFilters((previous) => ({ ...previous, showDeleted }));
   const detailState = origin ? { leadListOrigin: origin } : {};
@@ -642,7 +641,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
       setSelected([]);
       setPage(pageCount);
     }
-  }, [data, isPlaceholderData, page, pageCount]);
+  }, [data, isPlaceholderData, page, pageCount, setPage]);
 
   if (canDelete && showDeleted)
     return (

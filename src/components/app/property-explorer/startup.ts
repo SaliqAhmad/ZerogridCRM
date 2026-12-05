@@ -55,7 +55,7 @@ export function nearbyParcelOptions(
 }
 
 export function parcelSearchOptions(
-  read: typeof queryParcels,
+  read: (...args: Parameters<typeof queryParcels>) => ReturnType<typeof queryParcels>,
   orgId: string,
   query: ParcelQuery | null,
   townId: number | null,

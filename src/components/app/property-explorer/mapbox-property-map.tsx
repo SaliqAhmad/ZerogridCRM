@@ -553,7 +553,7 @@ export default function MapboxPropertyMap(props: Props) {
         geometry.type === "Point"
           ? ([geometry.coordinates[0]!, geometry.coordinates[1]!] as const)
           : geometry.type === "Polygon" || geometry.type === "MultiPolygon"
-            ? booleanPointInPolygon(clicked, geometry)
+            ? marker.layer?.id === parcelFill && booleanPointInPolygon(clicked, geometry)
               ? clicked
               : parcelMarkerPosition(geometry)
             : null;
