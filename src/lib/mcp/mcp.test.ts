@@ -10,6 +10,7 @@ import {
   verifyPkceS256,
 } from "./oauth.server";
 import { resolveMcpOrigin } from "./origin.server";
+import { handleWellKnownOAuth } from "./well-known.server";
 
 describe("MCP OAuth & origin helpers", () => {
   afterEach(() => {
@@ -79,6 +80,33 @@ describe("MCP OAuth & origin helpers", () => {
     expect(isAllowedRedirectUri("http://127.0.0.1:8080/callback")).toBe(true);
     expect(isAllowedRedirectUri("http://evil.example.com/callback")).toBe(false);
     expect(isAllowedRedirectUri("javascript:alert(1)")).toBe(false);
+  });
+
+  it("serves OAuth protected-resource and authorization-server metadata for .well-known paths", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const prRes = handleWellKnownOAuth(
+      new Request("https://zerogrid-crm.vercel.app/.well-known/oauth-protected-resource/api/mcp"),
+    );
+    expect(prRes?.status).toBe(200);
+    expect(await prRes?.json()).toMatchObject({
+      resource: "https://zerogrid-crm.vercel.app/api/mcp",
+      authorization_servers: ["https://zerogrid-crm.vercel.app"],
+    });
+
+    const asRes = handleWellKnownOAuth(
+      new Request("https://zerogrid-crm.vercel.app/.well-known/oauth-authorization-server"),
+    );
+    expect(asRes?.status).toBe(200);
+    expect(await asRes?.json()).toMatchObject({
+      issuer: "https://zerogrid-crm.vercel.app",
+      authorization_endpoint: "https://zerogrid-crm.vercel.app/auth/mcp-consent",
+      token_endpoint: "https://zerogrid-crm.vercel.app/api/oauth/token",
+      registration_endpoint: "https://zerogrid-crm.vercel.app/api/oauth/register",
+    });
+
+    expect(
+      handleWellKnownOAuth(new Request("https://zerogrid-crm.vercel.app/api/mcp")),
+    ).toBeNull();
   });
 
   it("exposes the 5 CRM tools without any delete tools", async () => {
