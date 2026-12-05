@@ -1041,7 +1041,7 @@ function ProposalBuilderPage() {
 
                 {/* Embedded Contract Document */}
                 <div className="agreement-export">
-                  <AgreementDocument embedded />
+                  <AgreementDocument quote={quote} settings={settings} embedded />
                 </div>
               </div>
             )}

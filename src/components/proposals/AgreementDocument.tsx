@@ -2,12 +2,12 @@ import { Link } from "@tanstack/react-router";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { financing, lineRetail, tierTotals, usd } from "@/lib/proposals/pricing";
-import { setQuote, useStore } from "@/lib/proposals/store";
-import { DocumentHeader } from "./DocumentHeader";
+import type { Quote, Settings } from "@/lib/proposals/types";
+import { BrandedDocumentHeader } from "./DocumentHeader";
 import { Feedback } from "./Feedback";
 import { useBrandedPrint } from "@/hooks/use-branded-print";
 import { validateStep } from "@/lib/proposals/quote-validation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 const addBusinessDays = (iso: string, n: number) => {
   const d = new Date(iso + "T12:00:00");
@@ -18,15 +18,26 @@ const addBusinessDays = (iso: string, n: number) => {
   return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 };
 
-export function AgreementDocument({ embedded = false }: { embedded?: boolean }) {
-  const { quote: q, settings: s } = useStore();
+export function AgreementDocument({
+  quote,
+  settings: s,
+  embedded = false,
+}: {
+  quote: Quote;
+  settings: Settings;
+  embedded?: boolean;
+}) {
+  const [edits, setEdits] = useState<Partial<Pick<Quote, "scope" | "notes">>>({});
+  const q = embedded ? quote : { ...quote, ...edits };
+  const agreement = useRef<HTMLElement>(null);
   const { print, printing, printError } = useBrandedPrint();
   const [attempted, setAttempted] = useState(false);
   const errors = attempted ? validateStep(q, s, 3) : {};
 
   const exportAgreement = () => {
     setAttempted(true);
-    if (!Object.keys(validateStep(q, s, 3)).length) void print();
+    if (agreement.current && !Object.keys(validateStep(q, s, 3)).length)
+      void print(agreement.current);
   };
 
   const tier =
@@ -35,7 +46,7 @@ export function AgreementDocument({ embedded = false }: { embedded?: boolean }) 
 
   if (!tier)
     return (
-      <main className="mx-auto max-w-xl px-4 py-16 text-center">
+      <div className="mx-auto max-w-xl px-4 py-16 text-center">
         <Feedback title="Your agreement is waiting for a system">
           Select an option in the quote wizard to prepare your ZeroGrid installation agreement.
         </Feedback>
@@ -45,7 +56,7 @@ export function AgreementDocument({ embedded = false }: { embedded?: boolean }) 
         >
           Back to proposal builder
         </Link>
-      </main>
+      </div>
     );
 
   const t = tierTotals(tier, s);
@@ -76,7 +87,7 @@ export function AgreementDocument({ embedded = false }: { embedded?: boolean }) 
               rows={2}
               className="field mt-1"
               value={q.scope}
-              onChange={(e) => setQuote((x) => ({ ...x, scope: e.target.value }))}
+              onChange={(e) => setEdits((current) => ({ ...current, scope: e.target.value }))}
             />
           </label>
           <label className="flex-1 text-sm">
@@ -85,7 +96,7 @@ export function AgreementDocument({ embedded = false }: { embedded?: boolean }) 
               rows={2}
               className="field mt-1"
               value={q.notes}
-              onChange={(e) => setQuote((x) => ({ ...x, notes: e.target.value }))}
+              onChange={(e) => setEdits((current) => ({ ...current, notes: e.target.value }))}
             />
           </label>
           <Button disabled={printing} onClick={exportAgreement} size="lg">
@@ -120,8 +131,14 @@ export function AgreementDocument({ embedded = false }: { embedded?: boolean }) 
         </Feedback>
       )}
 
-      <article className="brand-document space-y-6 rounded-lg border bg-card p-8 text-[13px] leading-relaxed text-card-foreground print:rounded-none print:border-0 print:p-0">
-        <DocumentHeader title="Home Improvement Contract" />
+      <article ref={agreement} className="brand-document space-y-6 rounded-lg border bg-card p-8 text-[13px] leading-relaxed text-card-foreground print:rounded-none print:border-0 print:p-0">
+        <BrandedDocumentHeader
+          title="Home Improvement Contract"
+          label="ZeroGrid proposals"
+          reference={`No. ${q.number}`}
+          date={new Date(`${q.date}T12:00:00`)}
+          company={s.company}
+        />
 
         <section className="print-keep grid grid-cols-1 gap-6 sm:grid-cols-2 print:grid-cols-2">
           <div>
