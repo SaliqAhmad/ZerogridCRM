@@ -1,6 +1,6 @@
 # ZeroGrid CRM project context
 
-Read this file and [AGENTS.md](AGENTS.md) before changing the project. This guide covers the current local checkout, reviewed December 4, 2026. Source code, migrations, and package manifests take precedence over historical chats and older documentation. Verify the target branch, deployment, and Supabase schema separately.
+Read this file and [AGENTS.md](AGENTS.md) before changing the project. This guide is the single living context and status document for the repository, updated December 5, 2026 (`dev` at `56f2614`, `master` at `8ba0386`). Source code, migrations, and package manifests take precedence over historical chats and older documentation. Verify the target branch, deployment, and Supabase schema separately.
 
 ## 1. Project overview
 
@@ -82,6 +82,7 @@ The CRM UI calls exported Start functions, so use the function and its validator
 
 - CRM `POST /api/public/v1/leads` and `OPTIONS`, in `src/routes/api/public/v1/leads.ts`. External website intake uses `x-api-key`, optional `x-idempotency-key` or `idempotency-key`, and JSON validated by `publicLeadSchema`. Success is 201 for creation or 200 for duplicate/replay. The write uses `save_website_inquiry`; request limits and validation errors have distinct HTTP statuses.
 - CRM `GET /api/internal/household-refresh`, `GET /api/internal/parcel-fuel-refresh`, and `GET /api/internal/monthly-household-refresh/:slot` are cron endpoints. They require the `CRON_SECRET` bearer. UI does not call them.
+- CRM `POST/GET/DELETE /api/mcp` is a stateless Streamable HTTP MCP endpoint for Claude custom connectors, protected by OAuth 2.1 PKCE (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/api/oauth/register`, `/api/oauth/authorize`, `/api/oauth/token`, and `/auth/mcp-consent`). Actions run under the signed-in user's Supabase bearer token with RLS and org membership checks (no `SUPABASE_SERVICE_ROLE_KEY`, no delete tools). Supports `list_workspaces`, `search_contacts`, `list_tasks`, `add_task`, and `update_task`. Set `MCP_OAUTH_SECRET` in production (falls back to `CRON_SECRET` if unset).
 - Python `POST /draft` in `services/proposal-engine/app.py` accepts the engine bearer and JSON `action`, base64 `pdf`, and `inspected_sha256` plus `intake` for generation. CRM accepts PDFs up to 4 MB and verifies response schema, reviewed PDF hash, and selected option. `inspect` returns a load report. `generate` returns an engineering draft.
 - Customer Portal `POST /api/auth` signs in, `DELETE /api/auth` clears the session, and `GET /api/portal` loads granted projects via a server-read session cookie. Installer Portal uses Next server actions for sign-in/out and checks its session and linked account through `lib/portal-auth.ts`.
 
@@ -107,11 +108,11 @@ The CRM UI calls exported Start functions, so use the function and its validator
 
 | Area | Status in checkout |
 | --- | --- |
-| Property Explorer and sales | Implemented compact toolbar, saved parcel assignment fallback, outreach polygon tint, due-first queue, unit-aware assignment, and direct conversion. Main files: `property-explorer.tsx`, `household-sales.tsx`, `household-sales.functions.ts`, `parcels.server.ts`. Synthetic browser checks passed. Live 619 Gorham St assignment and Mapbox rendering remain unverified |
+| Property Explorer and sales | Implemented compact toolbar, saved parcel assignment fallback, outreach polygon tint, due-first queue, unit-aware assignment, direct conversion, and 320px match-count/legend layout fixes. Main files: `property-explorer.tsx`, `household-sales.tsx`, `household-sales.functions.ts`, `parcels.server.ts`. Synthetic browser checks passed. Live 619 Gorham St assignment and Mapbox rendering remain unverified |
 | Leads and installation | Implemented shared list/export filters, shared CSV row validation, scoped note refresh, stage-specific workflow handling and won-after-signing behavior. Main files: `leads.functions.ts`, `workflow.functions.ts`, `workflow.server.ts`, `leads/$leadId.tsx`. Real Drive automation is optional and rollout remains unverified |
-| Proposals | Standard builder exists. Saved agreements render and print only after the proposal and settings load for the current workspace. Python engineering drafts were locally exercised. Live draft persistence and ductless verification remain open |
+| Proposals | Standard builder exists. Saved agreements render and print only after the proposal and settings load for the current workspace and proposal ID. Python engineering drafts were locally exercised. Live draft persistence and ductless verification remain open |
 | Customers and Users | Portal controls and mobile list layouts exist in `customers.tsx`, `team.tsx`, and `portal-accounts.tsx`. Customer Portal can read granted projects. Installer authentication exists, and live installer job assignments are missing |
-| Verification | Latest recorded CRM run before this context update passed 558 tests, TypeScript, and production build. Prior synthetic checks covered 320, 390, and 1440 px. This document does not establish live deployment or database status |
+| Verification | Latest pushed run (`dev` `56f2614` / `master` `8ba0386`) passed 561 tests (93 files), `typecheck`, `check:security` (162 server functions), production `build`, and synthetic Playwright mobile QA (`scripts/check-mobile-layouts.mjs` across 320–1440 px, Property Explorer, Sales Explorer, Incoming Inquiries, New Lead). Repo-wide `bun run lint` still reports pre-existing Prettier CRLF/formatting issues. This document does not establish live deployment or database status |
 
 ## 10. Next tasks and dependencies
 
