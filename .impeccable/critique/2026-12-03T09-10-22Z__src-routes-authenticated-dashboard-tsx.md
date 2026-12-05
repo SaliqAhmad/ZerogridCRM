@@ -2,7 +2,7 @@
 target: Dashboard
 total_score: 28
 max_score: 40
-na_heuristics: 
+na_heuristics:
 p0_count: 0
 p1_count: 1
 target_identity: "file:C:\\Users\\imsal\\OneDrive\\Pictures\\Wesbsitee\\zerogrid\\ZerogridCRM\\src\\routes\\_authenticated\\dashboard.tsx"
@@ -12,7 +12,7 @@ timestamp: 2026-12-03T09-10-22Z
 slug: src-routes-authenticated-dashboard-tsx
 closed: true
 ---
-Method: dual-agent (A: dashboard_third_design · B: dashboard_third_detector)
+Method: dual-agent (A: dashboard_third_design Â· B: dashboard_third_detector)
 
 # Dashboard critique
 
@@ -38,14 +38,14 @@ Method: dual-agent (A: dashboard_third_design · B: dashboard_third_detector)
 
 The Schedule is built around contractor work. It ties overdue items to households, ownership, and actual installation deadlines. The phone shows two overdue items first and keeps the full queue under View all. Workflows now hands off its selected stage to the Leads filter. Overview consolidates repeated counts and labels unavailable panels in plain language.
 
-The bundled source detector reported one existing `side-tab` warning at `src/routes/_authenticated/dashboard.tsx:792` for an accent paired with explicit status text. No findings were returned for the calendar or metrics components. Both assessments used current route components and synthetic records in independent Chromium runs at 390 × 844 and 1440 × 900. They verified the five tabs, the overdue dialog, calendar agenda focus restoration, the stage-filter handoff and Back, and the assigned-task retry.
+The bundled source detector reported one existing `side-tab` warning at `src/routes/_authenticated/dashboard.tsx:792` for an accent paired with explicit status text. No findings were returned for the calendar or metrics components. Both assessments used current route components and synthetic records in independent Chromium runs at 390 Ã— 844 and 1440 Ã— 900. They verified the five tabs, the overdue dialog, calendar agenda focus restoration, the stage-filter handoff and Back, and the assigned-task retry.
 
 ## Priority issues
 
-1. **P1 · Partial task data can look complete.** The operations query takes only the oldest 100 open tasks and uses an empty array when the task query fails. Needs attention, Due today and Upcoming can present missing tasks as an all-clear. Distinguish incomplete task coverage from a genuine empty state beside the affected counts. The lower score for system status reflects newly reviewed behavior. Evidence: `src/lib/orgs.functions.ts:248`, `src/lib/orgs.functions.ts:305`. Suggested command `$impeccable harden Dashboard task coverage`.
-2. **P2 · Date selection is below the first phone viewport.** At 390 × 844 with five overdue items, the Calendar heading starts near y=651 and the week grid follows below the fold. “All team members” clips in the filter. Keep overdue work first and give the calendar more room by tightening its surrounding controls and the preview. Evidence: `src/components/app/dashboard-calendar.tsx:303`. Suggested command `$impeccable adapt Dashboard Schedule`.
-3. **P2 · Schedule selections reset after leaving the tab.** Date, person, work type, and week/month live inside the Calendar component. Preserve the working selection across tab and record navigation so returning users can resume where they left off. Evidence: `src/components/app/dashboard-calendar.tsx:105`, `src/routes/_authenticated/dashboard.tsx:208`. Suggested command `$impeccable harden Dashboard Schedule state`.
-4. **P2 · Personal work sits below the Overview analytics.** My assigned tasks follows metrics, outreach, charts, and activity. Give users looking for their own next action a direct path from Schedule or Due today. Evidence: `src/routes/_authenticated/dashboard.tsx:618`. Suggested command `$impeccable layout Dashboard personal work`.
+1. **P1 Â· Partial task data can look complete.** The operations query takes only the oldest 100 open tasks and uses an empty array when the task query fails. Needs attention, Due today and Upcoming can present missing tasks as an all-clear. Distinguish incomplete task coverage from a genuine empty state beside the affected counts. The lower score for system status reflects newly reviewed behavior. Evidence: `src/lib/orgs.functions.ts:248`, `src/lib/orgs.functions.ts:305`. Suggested command `$impeccable harden Dashboard task coverage`.
+2. **P2 Â· Date selection is below the first phone viewport.** At 390 Ã— 844 with five overdue items, the Calendar heading starts near y=651 and the week grid follows below the fold. â€œAll team membersâ€ clips in the filter. Keep overdue work first and give the calendar more room by tightening its surrounding controls and the preview. Evidence: `src/components/app/dashboard-calendar.tsx:303`. Suggested command `$impeccable adapt Dashboard Schedule`.
+3. **P2 Â· Schedule selections reset after leaving the tab.** Date, person, work type, and week/month live inside the Calendar component. Preserve the working selection across tab and record navigation so returning users can resume where they left off. Evidence: `src/components/app/dashboard-calendar.tsx:105`, `src/routes/_authenticated/dashboard.tsx:208`. Suggested command `$impeccable harden Dashboard Schedule state`.
+4. **P2 Â· Personal work sits below the Overview analytics.** My assigned tasks follows metrics, outreach, charts, and activity. Give users looking for their own next action a direct path from Schedule or Due today. Evidence: `src/routes/_authenticated/dashboard.tsx:618`. Suggested command `$impeccable layout Dashboard personal work`.
 
 ## Cognitive load and personas
 

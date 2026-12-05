@@ -2,7 +2,7 @@
 target: Dashboard
 total_score: 25
 max_score: 40
-na_heuristics: 
+na_heuristics:
 p0_count: 0
 p1_count: 3
 target_identity: "file:C:\\Users\\imsal\\OneDrive\\Pictures\\Wesbsitee\\zerogrid\\ZerogridCRM\\src\\routes\\_authenticated\\dashboard.tsx"
@@ -12,11 +12,11 @@ timestamp: 2026-12-03T07-44-34Z
 slug: src-routes-authenticated-dashboard-tsx
 closed: true
 ---
-Method: dual-agent (A: design_review · B: detector_review)
+Method: dual-agent (A: design_review Â· B: detector_review)
 
 # Dashboard critique
 
-## Design health · 25/40 (Acceptable)
+## Design health Â· 25/40 (Acceptable)
 
 | Heuristic | Score | Key observation |
 | --- | ---: | --- |
@@ -46,11 +46,11 @@ The independent detector reported one `side-tab` warning in `src/routes/_authent
 
 ## Priority issues
 
-1. **P1 — Calendar failure resembles an empty schedule.** A failed request leaves the grid without due indicators. Users must open a date to find the error and retry. Show a calendar-level status and retry beside the Calendar heading. Suggested command `$impeccable harden Dashboard`. Evidence: `src/components/app/dashboard-calendar.tsx:463`.
-2. **P1 — Mobile Schedule delays overdue work.** At 390 × 844, Needs attention starts around 726 px down and the first overdue title is only partly visible. Put a compact overdue and due-today summary with direct access above the calendar using existing counts. Suggested command `$impeccable adapt Dashboard`. Evidence: `src/components/app/dashboard-calendar.tsx:518`.
-3. **P1 — Upcoming overstates the horizon.** The interface says “7–14 days,” while the server caps task and workflow lists at seven days. Label it “Next 7 days” and ensure its empty state covers both item types. Suggested command `$impeccable clarify Dashboard`. Evidence: `src/routes/_authenticated/dashboard.tsx:259`, `src/lib/orgs.functions.ts:450`, `src/lib/orgs.functions.ts:559`.
-4. **P2 — Calendar filter scope is unclear.** Choosing Workflows as the work type leaves overdue tasks visible beside the filtered calendar. Place these controls visibly within Calendar or label their scope explicitly. Suggested command `$impeccable clarify Dashboard`. Evidence: `src/components/app/dashboard-calendar.tsx:317`.
-5. **P2 — Section titles are missing from heading navigation.** Overview and Workflows use styled card titles for several sections. Render them as semantic headings so users can navigate directly to Pipeline distribution and the workflow tracker. Suggested command `$impeccable audit Dashboard`. Evidence: `src/routes/_authenticated/dashboard.tsx:341`, `src/routes/_authenticated/dashboard.tsx:906`, `src/components/ui/card.tsx:23`.
+1. **P1 â€” Calendar failure resembles an empty schedule.** A failed request leaves the grid without due indicators. Users must open a date to find the error and retry. Show a calendar-level status and retry beside the Calendar heading. Suggested command `$impeccable harden Dashboard`. Evidence: `src/components/app/dashboard-calendar.tsx:463`.
+2. **P1 â€” Mobile Schedule delays overdue work.** At 390 Ã— 844, Needs attention starts around 726 px down and the first overdue title is only partly visible. Put a compact overdue and due-today summary with direct access above the calendar using existing counts. Suggested command `$impeccable adapt Dashboard`. Evidence: `src/components/app/dashboard-calendar.tsx:518`.
+3. **P1 â€” Upcoming overstates the horizon.** The interface says â€œ7â€“14 days,â€ while the server caps task and workflow lists at seven days. Label it â€œNext 7 daysâ€ and ensure its empty state covers both item types. Suggested command `$impeccable clarify Dashboard`. Evidence: `src/routes/_authenticated/dashboard.tsx:259`, `src/lib/orgs.functions.ts:450`, `src/lib/orgs.functions.ts:559`.
+4. **P2 â€” Calendar filter scope is unclear.** Choosing Workflows as the work type leaves overdue tasks visible beside the filtered calendar. Place these controls visibly within Calendar or label their scope explicitly. Suggested command `$impeccable clarify Dashboard`. Evidence: `src/components/app/dashboard-calendar.tsx:317`.
+5. **P2 â€” Section titles are missing from heading navigation.** Overview and Workflows use styled card titles for several sections. Render them as semantic headings so users can navigate directly to Pipeline distribution and the workflow tracker. Suggested command `$impeccable audit Dashboard`. Evidence: `src/routes/_authenticated/dashboard.tsx:341`, `src/routes/_authenticated/dashboard.tsx:906`, `src/components/ui/card.tsx:23`.
 
 ## Cognitive load and user journeys
 
@@ -58,7 +58,7 @@ Moderate cognitive load. Three checklist gaps are visual priority, visible choic
 
 ## Minor observations
 
-At 390 px, “All team members” clips in its select. Overview repeats Open, Won, and New metrics. Repeated urgency styling on every Due today row weakens the cue within that list.
+At 390 px, â€œAll team membersâ€ clips in its select. Overview repeats Open, Won, and New metrics. Repeated urgency styling on every Due today row weakens the cue within that list.
 
 ## Questions to consider
 
