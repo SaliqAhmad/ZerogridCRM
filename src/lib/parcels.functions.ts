@@ -336,7 +336,10 @@ export const getParcelAssessorRecord = createServerFn({ method: "GET" })
 export const listPropertyProspects = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) =>
-    orgInput.extend({ page: z.number().int().min(1).default(1) }).parse(input),
+    orgInput.extend({
+      page: z.number().int().min(1).default(1),
+      residentialOnly: z.boolean().optional(),
+    }).parse(input),
   )
   .handler(
     async ({
@@ -345,14 +348,12 @@ export const listPropertyProspects = createServerFn({ method: "GET" })
     }): Promise<{ prospects: PropertyProspect[]; unavailable: boolean; total: number }> => {
       await requireParcelAccess(context.supabase, context.userId, data.orgId);
       const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
-      const {
-        data: rows,
-        error,
-        count,
-      } = await crm
+      let query = crm
         .from("property_prospects")
         .select(columns, { count: "exact" })
-        .eq("org_id", data.orgId)
+        .eq("org_id", data.orgId);
+      if (data.residentialOnly) query = query.eq("snapshot->properties->>category", "residential");
+      const { data: rows, error, count } = await query
         .order("created_at", { ascending: false })
         .range((data.page - 1) * 50, data.page * 50 - 1);
       if (error) {

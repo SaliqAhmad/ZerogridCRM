@@ -67,7 +67,7 @@ type Props = {
   fitLabel?: string;
   onFit?: () => void;
   collection: ParcelCollection;
-  matchingParcels: ParcelCollection | null;
+  matchingParcels: ParcelCollection;
   overviewMarkers: TownMapMarkers;
   outreachMarkers: TownMapMarkers;
   outreachColors: Record<string, string>;
@@ -201,7 +201,8 @@ function installBuildingMarkers(map: mapboxgl.Map) {
       "icon-allow-overlap": true,
       "icon-ignore-placement": true,
     },
-    paint: { "icon-opacity-transition": { duration: 0, delay: 0 } },
+    // Keep the source active for matching buildings to residential parcels.
+    paint: { "icon-opacity": 0 },
   });
   map.addSource(filteredMarkersSource, { type: "geojson", data: empty });
   map.addLayer({
@@ -209,7 +210,6 @@ function installBuildingMarkers(map: mapboxgl.Map) {
     type: "circle",
     minzoom: PARCEL_MIN_ZOOM,
     source: filteredMarkersSource,
-    layout: { visibility: "none" },
     paint: {
       "circle-radius": 6,
       "circle-color": ["get", "fill"],
@@ -314,26 +314,24 @@ export default function MapboxPropertyMap(props: Props) {
   const syncMarkers = useRef<(() => void) | null>(null);
   const matchingOverlay = useMemo(
     () =>
-      props.matchingParcels
-        ? mapboxParcelOverlay(props.matchingParcels, props.estimateStatus, props.parcelColors)
-        : null,
+      mapboxParcelOverlay(props.matchingParcels, props.estimateStatus, props.parcelColors),
     [props.matchingParcels, props.estimateStatus, props.parcelColors],
   );
   const matchBuildings = useMemo(
     () =>
-      matchingOverlay?.features.length
+      matchingOverlay.features.length
         ? createBuildingMarkerMatcher(matchingOverlay, props.stageColor)
         : null,
     [matchingOverlay, props.stageColor],
   );
-  const markerInputs = useRef({ filtered: matchingOverlay !== null, matchBuildings });
+  const buildingMatcher = useRef(matchBuildings);
 
   useLayoutEffect(() => {
     current.current = { props, overlay, parcelByFootprint };
   }, [props, overlay, parcelByFootprint]);
 
   useLayoutEffect(() => {
-    markerInputs.current = { filtered: matchingOverlay !== null, matchBuildings };
+    buildingMatcher.current = matchBuildings;
     syncMarkers.current?.();
   }, [matchingOverlay, matchBuildings]);
 
@@ -381,29 +379,10 @@ export default function MapboxPropertyMap(props: Props) {
     instance.on("moveend", publishViewport);
     instance.on("resize", publishViewport);
     let buildingSource: string | undefined;
-    let filtered = false;
-    let baseDotsHidden = false;
     let markerSignature = "";
     const updateMarkers = () => {
       if (!buildingSource || !instance.getLayer(filteredMarkerLayer)) return;
-      const { filtered: hasFilter, matchBuildings: findMatchingBuildings } = markerInputs.current;
-      const showingOverview =
-        instance.getZoom() < PARCEL_MIN_ZOOM &&
-        current.current.props.overviewMarkers.features.length > 0;
-      const hideBase = hasFilter || showingOverview;
-      if (hideBase !== baseDotsHidden) {
-        baseDotsHidden = hideBase;
-        instance.setPaintProperty(markerLayer, "icon-opacity", hideBase ? 0 : 1);
-      }
-      if (hasFilter !== filtered) {
-        filtered = hasFilter;
-        instance.setLayoutProperty(
-          filteredMarkerLayer,
-          "visibility",
-          filtered ? "visible" : "none",
-        );
-      }
-      if (!hasFilter) return;
+      const findMatchingBuildings = buildingMatcher.current;
       const data =
         instance.getZoom() >= PARCEL_MIN_ZOOM && findMatchingBuildings
           ? findMatchingBuildings(
@@ -429,8 +408,6 @@ export default function MapboxPropertyMap(props: Props) {
         if (!instance.getLayer(markerLayer)) {
           buildingSource = installBuildingMarkers(instance);
           markerSignature = "";
-          filtered = false;
-          baseDotsHidden = false;
         }
         instance.getSource<GeoJSONSource>(overviewSource)?.setData(active.props.overviewMarkers);
         instance.getSource<GeoJSONSource>(outreachLayer)?.setData(active.props.outreachMarkers);
@@ -457,9 +434,7 @@ export default function MapboxPropertyMap(props: Props) {
       const layer =
         wideView && current.current.props.overviewMarkers.features.length
           ? overviewLayer
-          : markerInputs.current.filtered
-            ? filteredMarkerLayer
-            : markerLayer;
+          : filteredMarkerLayer;
       const layers = [outreachLayer, layer].filter((id) => instance.getLayer(id));
       if (!layers.length) return undefined;
       const direct = instance.queryRenderedFeatures([x, y], { layers })[0];

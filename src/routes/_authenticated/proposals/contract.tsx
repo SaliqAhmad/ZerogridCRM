@@ -11,7 +11,7 @@ import { useWorkspace } from "@/components/app/workspace";
 import { Button } from "@/components/ui/button";
 
 const searchSchema = z.object({
-  proposalId: z.string().optional(),
+  proposalId: z.string().optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/_authenticated/proposals/contract")({

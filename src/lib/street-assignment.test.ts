@@ -119,3 +119,23 @@ it("routes a map selection through the same assignment and fingerprint checks", 
   expect(map).toEqual(typed);
   expect(mocks.map).toHaveBeenCalledWith(1, "selected", expect.any(AbortSignal));
 });
+
+it("keeps nonresidential assessments out of the residential street preview", async () => {
+  const data = result();
+  const mixedUse = data.collection.features[0]!.properties;
+  mixedUse.category = "commercial";
+  mixedUse.useDescription = "Mixed use";
+  mixedUse.residentialArea = 1000;
+  mocks.fetch.mockResolvedValue(data);
+  mocks.rpc.mockResolvedValue({ data: [], error: null });
+
+  const scoped = await loadStreetAssignment("org", { ...request, residentialOnly: true });
+  const unscoped = await loadStreetAssignment("org", request);
+  expect(scoped.unitReview).toBe(1);
+  expect(unscoped.unitReview).toBe(2);
+  expect(scoped.targets.map(({ address }) => address)).toEqual([
+    "2 Pilot Street",
+    "4 Pilot Street",
+    "5 Pilot Street",
+  ]);
+});

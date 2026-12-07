@@ -584,6 +584,7 @@ export const listAssignedMapProperties = createServerFn({ method: "GET" })
         owner: z.union([crmUuid(), z.literal("mine")]),
         stage: z.enum(PARCEL_CRM_STAGES),
         queue: z.boolean().optional(),
+        residentialOnly: z.boolean().optional(),
       })
       .parse(raw),
   )
@@ -689,11 +690,19 @@ export const listAssignedMapProperties = createServerFn({ method: "GET" })
             if (feature.properties.key) parcels.set(feature.properties.key, feature);
       }
     }
+    if (data.residentialOnly) {
+      for (const [key, parcel] of parcels) {
+        if (parcel.properties.category !== "residential") parcels.delete(key);
+      }
+    }
+    const visibleRecords = data.residentialOnly
+      ? records.filter(({ id }) => [...(linkedKeys.get(id) ?? [])].some((key) => parcels.has(key)))
+      : records;
     return {
       parcels: [...parcels.values()],
       records: prioritizeDueFollowups(
-        records,
-        records.length
+        visibleRecords,
+        visibleRecords.length
           ? await dueHouseholdFollowups(supabase, data.orgId, owner)
           : new Set<string>(),
       ).map(({ id, name, address, is_prelead, followupDue, property_unit, outreach_status }) => ({
@@ -800,10 +809,12 @@ const streetSearch = {
   town: z.string().trim().min(1).max(100),
   street: z.string().trim().min(2).max(200),
   magicKey: z.string().max(500).optional(),
+  residentialOnly: z.boolean().optional(),
 };
 const streetParcel = {
   objectId: z.number().int().positive(),
   expectedFootprint: z.string().min(1).max(300),
+  residentialOnly: z.boolean().optional(),
 };
 const streetInput = z.union([org.extend(streetParcel), org.extend(streetSearch)]);
 const assignmentConfirmation = {

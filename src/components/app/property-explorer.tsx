@@ -69,6 +69,7 @@ import { HOUSEHOLD_MAP_STATUS, OUTREACH_LABELS, type OutreachStatus } from "@/li
 import { getPropertyAssignments, getTownHouseholdStatuses, getTownMapMatches, listAssignedMapProperties } from "@/lib/household-sales.functions";
 import type { ParcelHoverLocation, ParcelHoverTarget } from "./property-explorer/parcel-hover-details";
 import { mapboxHoverParcel } from "./property-explorer/mapbox-property-map-data";
+import { isResidentialParcel, residentialAddressNotice, residentialExplorerResult } from "./property-explorer/residential";
 import {
   collectTownMapMatches,
   isMapPointInBounds,
@@ -89,7 +90,6 @@ import {
   parcelDisplayCollection,
   singleParcelSelection,
   type AddressSuggestion,
-  type ParcelCategory,
   type ParcelCollection,
   type ParcelFeature,
   type ParcelProperties,
@@ -115,10 +115,12 @@ import {
   mapboxToken,
   municipalityOptions,
   parcelSearchOptions,
+  townNeighborhoodBounds,
 } from "./property-explorer/startup";
 const MapCanvas = lazy(loadMapCanvas);
 const MapboxPropertyMap = lazy(loadMapboxMap);
 const RESULT_PAGE_SIZE = 50;
+const category = "residential";
 const empty: ParcelCollection = { type: "FeatureCollection", features: [] };
 const noMunicipalities: NonNullable<Awaited<ReturnType<typeof getParcelMunicipalities>>> = [];
 const currencyFormat = new Intl.NumberFormat("en-US", {
@@ -139,7 +141,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
   const fetchQueue = useServerFn(listAssignedMapProperties);
   const queue = useQuery({
     queryKey: ["property-assignments", orgId, "sales-map-queue"],
-    queryFn: ({ signal }) => fetchQueue({ data: { orgId, owner: "mine", stage: "prelead", queue: true }, signal }),
+    queryFn: ({ signal }) => fetchQueue({ data: { orgId, owner: "mine", stage: "prelead", queue: true, residentialOnly: true }, signal }),
     enabled: !management && hasPermission("inbox.view"),
     retry: false,
     staleTime: 30_000,
@@ -185,14 +187,13 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
   const fetchEstimateStatus = useServerFn(getEstimateMapStatus);
   const fetchAssignments = useServerFn(getPropertyAssignments);
   const [hoverTarget, setHoverParcel] = useState<ParcelHoverTarget | ParcelHoverLocation | null>(null);
-  const [category, setCategory] = useState<ParcelCategory>("all");
   const [panelOpen, setPanelOpen] = useState(false);
-  const [mapColor, setMapColor] = useState<"default" | "property" | "fuel">("default");
+  const [mapColor, setMapColor] = useState<"default" | "fuel">("default");
   const colorByFuel = mapColor === "fuel";
   const [activeFuels, setActiveFuels] = useState<ParcelFuel[]>([]);
   const [visibleResultCount, setVisibleResultCount] = useState(RESULT_PAGE_SIZE);
   const fuelFilterActive = activeFuels.length > 0;
-  const localFiltersActive = category !== "all" || fuelFilterActive;
+  const localFiltersActive = fuelFilterActive;
   const townFiltersActive = localFiltersActive || crmActive;
   const fuelMode = colorByFuel || fuelFilterActive;
   const resultsToggle = useRef<HTMLButtonElement>(null);
@@ -213,6 +214,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
   const boundaries = individualTown;
   const boundariesError = !town && boundaries.isError;
   const townBounds = useMemo(() => (town ? mapGeometryBounds(town.geometry) : null), [town]);
+  const townNeighborhood = useMemo(() => (town ? townNeighborhoodBounds(town) : null), [town]);
   const [streetReady, setStreetReady] = useState<boolean | null>(null);
   const overviewRoadArea = townBounds && roadViewport(townBounds, 10);
   const [fallbackArea, setFallbackArea] = useState<ReturnType<typeof roadViewport>>(null);
@@ -265,8 +267,8 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
       lockedResult?.scope?.bounds ??
       (lockedResult ? parcelCollectionBounds(lockedResult.collection) : null) ??
       mapTownFocus ??
-      townBounds,
-    [lockedResult, mapTownFocus, townBounds],
+      townNeighborhood,
+    [lockedResult, mapTownFocus, townNeighborhood],
   );
   const mapboxDetailBounds = useMemo(() => (focus ? parcelBounds(focus) : null), [focus]);
   const [pendingSaved, setPendingSaved] = useState<PropertyProspect | null>(null);
@@ -343,21 +345,17 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
     const timer = window.setTimeout(() => setSettledWideArea(wideAreaBounds), 180);
     return () => window.clearTimeout(timer);
   }, [wideAreaBounds]);
-  const needsNearbyParcels =
-    !useMapbox ||
-    searchScope === "area" ||
-    (panelOpen && view === "area") ||
-    localFiltersActive ||
-    mapColor !== "default" ||
-    crmActive;
   const { query: nearby, bounds: nearbyBounds } = useNearbyParcels(
     orgId,
     townId,
-    needsNearbyParcels ? parcelViewport : null,
+    parcelViewport,
     townBounds,
     startingNeighborhood ? INITIAL_PARCEL_BOUNDS : null,
   );
-  const nearbyFeatures = nearby.data?.collection.features ?? empty.features;
+  const nearbyFeatures = useMemo(
+    () => nearby.data?.collection.features.filter(isResidentialParcel) ?? empty.features,
+    [nearby.data],
+  );
   const townFeatures = useMemo(
     () =>
       entryParcel &&
@@ -384,19 +382,13 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
       : activeQuery?.mode === "property"
         ? searchPropertyTown
         : null;
-  const selectPointResult = useCallback(
-    (result: ParcelResult) => {
-      if (view !== "point" || !pointFootprint) return result;
-      const matches = result.collection.features.filter(
-        ({ properties }) => properties.footprint === pointFootprint,
-      );
-      return { ...result, collection: { ...result.collection, features: matches } };
-    },
+  const selectResidentialResult = useCallback(
+    (result: ParcelResult) => residentialExplorerResult(result, view === "point" ? pointFootprint : undefined),
     [view, pointFootprint],
   );
   const results = useQuery({
     ...parcelSearchOptions(fetchParcels, orgId, activeQuery, queryTown, pointHint),
-    select: selectPointResult,
+    select: selectResidentialResult,
     enabled: Boolean(activeQuery),
   });
   useEffect(() => {
@@ -408,6 +400,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
         .townId;
     if (!matchedTown) return;
     if (searchQuery?.mode === "search" || searchQuery?.mode === "town") {
+      if (!result.collection.features.length && result.notice && !result.scope) return;
       if (matchedTown !== townId) {
         setViewport(null);
         setFallbackArea(null);
@@ -416,12 +409,17 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
       setEntryParcel(null);
       setLockedResult(result);
       setMapTownFocus(null);
-      setShowWholeTown(!result.scope);
       if (searchQuery.mode === "town" && !result.scope && !result.collection.features.length) {
+        setShowWholeTown(false);
+        setSearchScope("area");
+        setFocusRequest((n) => n + 1);
+        setViewport(null);
+        setFallbackArea(null);
         setView("area");
         setPanelOpen(false);
-      } else if (result.collection.features.length > 0) {
-        setPanelOpen(true);
+      } else {
+        setShowWholeTown(!result.scope);
+        if (result.collection.features.length > 0) setPanelOpen(true);
       }
     } else if (matchedTown === townId && searchQuery?.mode === "property") {
       if (result.scope) setLockedResult(result);
@@ -445,7 +443,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
   ]);
   const saved = useQuery({
     queryKey: ["property-prospects", orgId, savedPage],
-    queryFn: () => fetchSaved({ data: { orgId, page: savedPage } }),
+    queryFn: () => fetchSaved({ data: { orgId, page: savedPage, residentialOnly: true } }),
     enabled: townId !== null,
     staleTime: 60_000,
     retry: false,
@@ -554,7 +552,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
     fuelFeatures,
     neighborhood,
     fuelMode,
-    needsNearbyParcels,
+    true,
     selected?.properties.key,
   );
   const fuelState = {
@@ -579,6 +577,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
       hoverLocation ? snapshotHint(...hoverLocation.coordinates) : undefined,
     ),
     enabled: hoverPointQuery !== null,
+    select: residentialExplorerResult,
   });
   const hoverPointFeatures = hoverLocation
     ? (hoverPoint.data?.collection.features ?? empty.features)
@@ -691,18 +690,17 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
   const fuelRows = fuelFilterActive ? fuel.rows : undefined;
   const fuelSelection = useMemo(() => new Set(activeFuels), [activeFuels]);
   const filterProperty = useCallback(
-    ({ properties }: ParcelFeature) =>
-      (category === "all" || properties.category === category) &&
+    (parcel: ParcelFeature) =>
+      isResidentialParcel(parcel) &&
       (!fuelFilterActive ||
         (fuelDataAvailable &&
           matchesParcelFuel(
             fuelSelection,
-            (properties.key && fuelRows?.get(properties.key)?.fuel) || "unknown",
-            filterFuels?.[properties.footprint],
+            (parcel.properties.key && fuelRows?.get(parcel.properties.key)?.fuel) || "unknown",
+            filterFuels?.[parcel.properties.footprint],
           ))) &&
-      (!crmActive || Boolean(properties.key && crm.matches.has(properties.key))),
+      (!crmActive || Boolean(parcel.properties.key && crm.matches.has(parcel.properties.key))),
     [
-      category,
       fuelFilterActive,
       fuelDataAvailable,
       fuelSelection,
@@ -848,13 +846,11 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
         geometry: { type: "Point", coordinates: location },
         properties: {
           footprint, count,
-          fill: fuelMode
-            ? FUEL_STYLES[fuel].color
-            : townFiltersActive || mapColor !== "default" ? PARCEL_COLORS[category] : "#c6f279",
+          fill: fuelMode ? FUEL_STYLES[fuel].color : PARCEL_COLORS[category],
           outline: stageColor ?? "#173c2b",
         },
       })),
-    }), [mapOverview, fuelMode, mapColor, stageColor, townFiltersActive],
+    }), [mapOverview, fuelMode, stageColor],
   );
   const townMatch = useMemo(
     () => viewport && mapOverview ? pickTownMapMatch(mapOverview.points, viewport.bounds) : null,
@@ -936,7 +932,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
   ]);
   useEffect(
     () => setVisibleResultCount(RESULT_PAGE_SIZE),
-    [townId, view, category, activeFuels, owner, stage],
+    [townId, view, activeFuels, owner, stage],
   );
   const selectionResult = !results.isFetching && results.isSuccess ? results.data : null;
   // Explicit address searches may open a parcel hidden by a visual filter.
@@ -1119,7 +1115,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
     setView("area");
     setTownId(nextTownId);
     setMapTownFocus(center ? [center[0], center[1], center[0], center[1]] : null);
-    setShowWholeTown(true);
+    setShowWholeTown(false);
     setFocusRequest((n) => n + 1);
     setViewport(null);
     setFallbackArea(null);
@@ -1187,6 +1183,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
     }
     const suggestedTown = suggestion?.kind === "town" ? Number(suggestion.magicKey.split(":")[1]) : null;
     if (suggestedTown && Number.isInteger(suggestedTown) && suggestedTown <= 351 && suggestedTown > 0) {
+      setSearchScope("area");
       browseTown(suggestedTown);
       return;
     }
@@ -1206,6 +1203,15 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
           ? await getExactParcel({ data: { orgId, townId: id, text: address } })
           : null;
         if (request !== searchRequest.current) return;
+        if (parcel && !isResidentialParcel(parcel)) {
+          closeResults();
+          setLockedResult(null);
+          setEntryParcel(null);
+          setSearchQuery(null);
+          setView("area");
+          setSearchError(residentialAddressNotice([parcel]));
+          return;
+        }
         if (parcel?.properties.townId) {
           browseTown(parcel.properties.townId);
           setEntryParcel(parcel);
@@ -1236,7 +1242,10 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
     ...savedAssessmentOptions(selectedProperties),
     enabled: Boolean(selectedProperties?.townId && selectedProperties.key && !selectedProperties.savedAssessment),
   });
-  const p = savedSelection.data?.properties ?? selectedProperties;
+  const currentAssessment = savedSelection.data;
+  const p = currentAssessment && isResidentialParcel(currentAssessment)
+    ? currentAssessment.properties
+    : selectedProperties;
   const selectedAssessor = useParcelAssessor(orgId, p, false);
   useSyncAssessorFuel(orgId, p?.townId, selectedAssessor.data);
   const mapFuel = p?.key ? fuel.rows.get(p.key) : undefined;
@@ -1265,8 +1274,9 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
     view === "search" && !searching
       ? results.isError
         ? userErrorMessage(results.error, "We couldn’t complete the property search. Try again.")
-        : results.isSuccess && !results.data.townId && !results.data.collection.features.length
-          ? (results.data.notice ?? "No matching properties found.")
+        : results.isSuccess && !results.data.collection.features.length &&
+            (searchQuery?.mode !== "town" || results.data.notice)
+          ? (results.data.notice ?? "No residential properties found.")
           : ""
       : "";
   const searchStatus =
@@ -1299,11 +1309,6 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
     filterFocusRequested.current = false;
   };
   const filterChips = [
-    ...(category === "all" ? [] : [{
-      id: "category",
-      label: mapLabel(category.toUpperCase()),
-      clear: () => setCategory("all"),
-    }]),
     ...activeFuels.map((fuel) => ({
       id: fuel,
       label: FUEL_STYLES[fuel].label,
@@ -1324,7 +1329,6 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
   const canClearFilters = localFiltersActive || (management && owner !== "all") || stage !== "all";
   const clearMapFilters = () => {
     filterFocusRequested.current = false;
-    setCategory("all");
     setActiveFuels([]);
     setOwnerFilter("all");
     setStageFilter("all");
@@ -1332,7 +1336,6 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
     setFuelMatchFootprint(null);
     setNeighborhoodFuelMatches(null);
   };
-  const matchingMarkers = filtersActive || mapColor !== "default";
   const markerParcels = crm.error ? empty : collection;
   const coversArea = Boolean(nearbyBounds && parcelViewport &&
     isMapPointInBounds([parcelViewport[0], parcelViewport[1]], nearbyBounds) &&
@@ -1351,7 +1354,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
       false,
       parcelViewport,
     );
-  }, [localAreaCanCount, parcelViewport, nearbyFeatures, category, activeFuels, fuelRows, crmActive, crm.matches]);
+  }, [localAreaCanCount, parcelViewport, nearbyFeatures, activeFuels, fuelRows, crmActive, crm.matches]);
   const matchesPending = localAreaSearch
     ? !nearby.isError && !crm.error && (
       !coversArea || nearby.isPending || nearby.isPlaceholderData || crm.pending ||
@@ -1482,7 +1485,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
       ) : queue.data?.records.length ? (
         <AssignmentNavigator records={queue.data.records} activeId={activeAssignment} onOpen={openAssignment} allowStart />
       ) : (
-        <p className="text-xs text-muted-foreground">No active pre-leads assigned to you.</p>
+        <p className="text-xs text-muted-foreground">No residential pre-leads assigned to you.</p>
       )}
     </section>
   );
@@ -1513,6 +1516,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
           town={searchQuery.town}
           street={searchQuery.term}
           magicKey={searchQuery.magicKey}
+          residentialOnly
         />
       )}
       {lockedResult?.scope && view !== "area" && (
@@ -1659,6 +1663,9 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
                   </Button>
                 </div>
               </form>
+              <p className="col-span-full px-2 pt-1 text-xs text-muted-foreground @min-[54rem]:row-start-2">
+                Residential properties
+              </p>
               {mapReady && (
                 <div className="col-start-2 row-start-2 flex items-center @min-[54rem]:row-start-1" role="group" aria-label="Property search actions">
                   <ExplorerPropertyFilters
@@ -1668,15 +1675,6 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
                       setFuelMatchFootprint(null);
                       setNeighborhoodFuelMatches(null);
                       setActiveFuels(next);
-                    }}
-                    category={category}
-                    onCategory={(next) => {
-                      if (next !== category) {
-                        filterFocusRequested.current = true;
-                        setFuelMatchFootprint(null);
-                        setNeighborhoodFuelMatches(null);
-                      }
-                      setCategory(next);
                     }}
                     owner={owner}
                     onOwner={(next) => {
@@ -1875,7 +1873,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
               )}
             </div>
           )}
-          {!localAreaSearch && needsNearbyParcels && nearby.isError && zoomedIn && (
+          {!localAreaSearch && nearby.isError && zoomedIn && (
             <div
               role="alert"
               className="pointer-events-auto w-fit rounded-xl border bg-card px-3 py-2 text-xs shadow-sm"
@@ -1928,14 +1926,14 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
                     basemap={basemap}
                     onBasemapChange={setBasemap}
                     collection={mapboxCollection}
-                    matchingParcels={matchingMarkers ? markerParcels : null}
+                    matchingParcels={markerParcels}
                     overviewMarkers={overviewMarkers}
                     outreachMarkers={outreachMarkers}
                     outreachColors={outreachColors}
                     stageColor={stageColor}
                     estimateStatus={mapEstimateStatus}
                     parcelColors={fuelColors}
-                    townLoading={!matchesPending && needsNearbyParcels && zoomedIn && !nearby.data && !nearby.isError}
+                    townLoading={!matchesPending && zoomedIn && !nearby.data && !nearby.isError}
                     selectedFootprint={
                       visibleSelected?.properties.footprint ??
                       (view === "point"
@@ -1965,16 +1963,13 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
                     townOnly
                     showPropertyMarkers
                     {...(fitMap ? { fitLabel, onFit: fitMap } : {})}
-                    colorPropertyMarkers={matchingMarkers}
+                    colorPropertyMarkers
                     markerStageColor={stageColor}
                     outreachMarkers={outreachMarkers}
                     outreachColors={outreachColors}
                     {...(town ? { townBoundary: town } : {})}
                     initialFocus={searchFocus}
                     fitWholeTown={showWholeTown}
-                    focusTownParcels={
-                      !mapTownFocus && !activeScope && !lockedResult?.collection.features.length
-                    }
                     streetBasemap
                     onStreetReady={setStreetReady}
                     {...(streetReady === false && fallbackRoads.data
@@ -1999,7 +1994,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
                     onBrowse={browseTown}
                     {...(fuelColors ? { parcelColors: fuelColors } : {})}
                     {...(colorByFuel ? { parcelFuels: mapFuels } : {})}
-                    restrictToVisible={filtersActive}
+                    restrictToVisible
                     {...(crmPreview ? { crmPreview } : {})}
                     onHoverParcel={setHoverParcel}
                     onViewport={onViewport}
@@ -2032,7 +2027,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
                 <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 px-3 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
                   <Layers className="size-3.5" aria-hidden="true" /> Legend
                   <span className="hidden text-muted-foreground sm:inline">
-                    · {fuelMode ? "Heating fuel" : outreachMarkers.features.length ? "Outreach status" : matchingMarkers ? "Property type" : "Building markers"}
+                    · {fuelMode ? "Heating fuel" : outreachMarkers.features.length ? "Outreach status" : "Residential properties"}
                   </span>
                 </summary>
                 {overviewMarkers.features.some(({ properties }) => properties.count > 1) && (
@@ -2049,7 +2044,6 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
                     onChange={(event) => setMapColor(event.target.value as typeof mapColor)}
                   >
                     <option value="default">Default</option>
-                    <option value="property">Property type</option>
                     <option value="fuel">Heating fuel</option>
                   </select>
                 </label>
@@ -2061,7 +2055,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
                 <ul className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border p-2.5 text-xs">
                   {(fuelMode
                     ? Object.values(FUEL_STYLES).map(({ label, color }) => [label, color] as const)
-                    : Object.entries(PARCEL_COLORS)
+                    : [["Residential", PARCEL_COLORS.residential] as const]
                   ).map(([label, color]) => (
                     <li key={label} className="flex items-center gap-1.5 capitalize">
                       <span

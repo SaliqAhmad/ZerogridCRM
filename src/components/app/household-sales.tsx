@@ -424,7 +424,7 @@ export function AssignExplorerHousehold({
             )}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {property.street?.trim() && property.town?.trim() && property.townId && (
-                <AssignStreet objectId={property.objectId} expectedFootprint={property.footprint} />
+                <AssignStreet objectId={property.objectId} expectedFootprint={property.footprint} residentialOnly />
               )}
               <Button
                 size="sm"

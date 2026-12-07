@@ -87,7 +87,6 @@ type Props = {
   townBoundary?: MunicipalityFeature;
   initialFocus?: MapBounds | null;
   fitWholeTown?: boolean;
-  focusTownParcels?: boolean;
   townId: number | null;
   parcelColors?: Record<string, string>;
   parcelFuels?: Record<string, ParcelFuel>;
@@ -345,7 +344,6 @@ export default function ParcelMapCanvas(props: Props) {
     [townBoundary],
   );
   const fitWholeTown = props.fitWholeTown;
-  const focusTownParcels = props.focusTownParcels;
   const neighborhoodCenter = useMemo(() => {
     if (!townBoundary || !townBounds) return null;
     const pilot =
@@ -463,22 +461,19 @@ export default function ParcelMapCanvas(props: Props) {
     bounds: MapBounds;
     request: number;
     wholeTown: boolean;
-    townParcels: boolean;
   }>(null);
   useLayoutEffect(() => {
     const bounds = (fitWholeTown ? townBounds : initialFocus) ?? townBounds;
     if (!size || !bounds) return;
     const previous = lastSearchFocus.current;
     const wholeTown = Boolean(fitWholeTown);
-    const townParcels = Boolean(focusTownParcels);
     if (
       previous?.request === props.focusRequest &&
       previous.bounds === bounds &&
-      previous.wholeTown === wholeTown &&
-      previous.townParcels === townParcels
+      previous.wholeTown === wholeTown
     )
       return;
-    lastSearchFocus.current = { bounds, request: props.focusRequest, wholeTown, townParcels };
+    lastSearchFocus.current = { bounds, request: props.focusRequest, wholeTown };
     overview.current = false;
     hideHover();
     const fit = mapFit(bounds, size, fitWholeTown ? 24 : 30, 17);
@@ -486,8 +481,8 @@ export default function ParcelMapCanvas(props: Props) {
       fitWholeTown
         ? fit
         : {
-            center: (townParcels && neighborhoodCenter) || fit.center,
-            zoom: Math.max(townParcels ? PARCEL_MIN_ZOOM + 0.75 : PARCEL_MIN_ZOOM, fit.zoom),
+            center: fit.center,
+            zoom: Math.max(PARCEL_MIN_ZOOM, fit.zoom),
           },
       true,
       false,
@@ -501,8 +496,6 @@ export default function ParcelMapCanvas(props: Props) {
     size,
     update,
     hideHover,
-    focusTownParcels,
-    neighborhoodCenter,
   ]);
 
   const panelOpen = useRef(props.panelOpen);
@@ -1044,7 +1037,7 @@ export default function ParcelMapCanvas(props: Props) {
       (!props.restrictToVisible || hit.parcel) &&
       (hit.parcel || props.scope || (camera.current?.zoom ?? 0) >= PARCEL_MIN_ZOOM)
     ) {
-      props.onPoint(...hit.location);
+      props.onPoint(...hit.location, hit.parcel?.properties.footprint);
     }
   };
 

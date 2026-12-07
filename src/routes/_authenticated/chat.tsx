@@ -6,8 +6,8 @@ import { useWorkspace } from "@/components/app/workspace";
 
 export const Route = createFileRoute("/_authenticated/chat")({
   validateSearch: z.object({
-    room: crmUuid().optional(),
-    mentions: z.boolean().optional(),
+    room: crmUuid().optional().catch(undefined),
+    mentions: z.boolean().optional().catch(undefined),
   }),
   head: () => ({ meta: [{ title: "Chat — Servn CRM" }, { name: "robots", content: "noindex" }] }),
   component: ChatPage,

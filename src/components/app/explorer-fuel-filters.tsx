@@ -4,12 +4,9 @@ import { SlidersHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { FUEL_STYLES, type ParcelFuel } from "@/lib/parcel-fuel";
-import { PARCEL_CATEGORIES, type ParcelCategory } from "@/lib/parcels";
 import type { ParcelCrmStage } from "@/lib/parcel-crm-filter";
 
 export function ExplorerPropertyFilters({
-  category,
-  onCategory,
   owner,
   onOwner,
   stage,
@@ -20,8 +17,6 @@ export function ExplorerPropertyFilters({
   fuels,
   onFuels,
 }: {
-  category: ParcelCategory;
-  onCategory: (value: ParcelCategory) => void;
   owner: string;
   onOwner: (value: string) => void;
   stage: ParcelCrmStage;
@@ -33,7 +28,7 @@ export function ExplorerPropertyFilters({
   onFuels: (value: ParcelFuel[]) => void;
 }) {
   const count =
-    Number(category !== "all") + Number(management && owner !== "all") + Number(stage !== "all") +
+    Number(management && owner !== "all") + Number(stage !== "all") +
     Number(fuels.length > 0);
   const [open, setOpen] = useState(false);
   const filterId = useId();
@@ -70,7 +65,6 @@ export function ExplorerPropertyFilters({
             variant="ghost"
             disabled={!count}
             onClick={() => {
-              onCategory("all");
               if (management && owner !== "all") onOwner("all");
               onStage("all");
               onFuels([]);
@@ -86,23 +80,6 @@ export function ExplorerPropertyFilters({
           >
             <X className="size-4" />
           </Button>
-        </div>
-        <div>
-          <label htmlFor={`${filterId}-type`} className="block text-sm font-medium">
-            Property type
-          </label>
-          <select
-            id={`${filterId}-type`}
-            value={category}
-            onChange={(event) => onCategory(event.target.value as ParcelCategory)}
-            className="field mt-1 min-h-11 capitalize"
-          >
-            {PARCEL_CATEGORIES.map((value) => (
-              <option key={value} value={value}>
-                {value === "all" ? "All property types" : value}
-              </option>
-            ))}
-          </select>
         </div>
         <fieldset className="grid gap-3 rounded-md border p-3 sm:grid-cols-2">
           <legend className="px-1 text-sm font-medium">CRM records</legend>

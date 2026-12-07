@@ -28,12 +28,12 @@ import { queryParcels } from "@/lib/parcels.functions";
 import { searchLocation, singleParcelSelection, type ParcelFeature } from "@/lib/parcels";
 
 const searchSchema = z.object({
-  intake: crmUuid().optional(),
-  household: crmUuid().optional(),
-  inquiry: crmUuid().optional(),
-  parcel: z.coerce.number().int().positive().optional(),
-  key: z.string().min(1).max(250).optional(),
-  from: z.enum(["properties", "inquiries", "evaluations", "assigned"]).optional(),
+  intake: crmUuid().optional().catch(undefined),
+  household: crmUuid().optional().catch(undefined),
+  inquiry: crmUuid().optional().catch(undefined),
+  parcel: z.coerce.number().int().positive().optional().catch(undefined),
+  key: z.string().min(1).max(250).optional().catch(undefined),
+  from: z.enum(["properties", "inquiries", "evaluations", "assigned"]).optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/_authenticated/property-evaluation")({

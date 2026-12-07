@@ -190,12 +190,13 @@ it("degrades gracefully for unapplied schema and scopes paginated reads", async 
   vi.mocked(getSupabaseAdmin).mockReturnValue(
     f.client as unknown as ReturnType<typeof getSupabaseAdmin>,
   );
-  await expect(call(listPropertyProspects, { orgId, page: 2 })).resolves.toEqual({
+  await expect(call(listPropertyProspects, { orgId, page: 2, residentialOnly: true })).resolves.toEqual({
     prospects: [],
     unavailable: true,
     total: 0,
   });
   expect(f.q.eq).toHaveBeenCalledWith("org_id", orgId);
+  expect(f.q.eq).toHaveBeenCalledWith("snapshot->properties->>category", "residential");
   expect(f.q.range).toHaveBeenCalledWith(50, 99);
 });
 it("does not suppress real storage errors", async () => {

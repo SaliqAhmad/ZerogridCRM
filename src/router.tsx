@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
+import { PageLoadError } from "@/components/app/page-load-error";
 import { routeTree } from "./routeTree.gen";
 
 export const getRouter = () => {
@@ -16,6 +17,7 @@ export const getRouter = () => {
   const router = createRouter({
     routeTree,
     context: { queryClient },
+    defaultErrorComponent: PageLoadError,
     scrollRestoration: true,
     scrollToTopSelectors: ["#workspace-content"],
     defaultPreload: "intent",
