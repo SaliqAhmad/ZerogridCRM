@@ -1,3 +1,4 @@
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { userErrorMessage } from "@/lib/user-error";
 import { useWorkspace } from "./workspace";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
@@ -171,7 +172,6 @@ export function OwnerSelect({
 export function NewLeadDialog({ orgId }: { orgId: string }) {
   const { isAdmin, session, hasPermission } = useWorkspace();
   const [open, setOpen] = useState(false);
-  const [details, setDetails] = useState(false);
   const [addressSearch, setAddressSearch] = useState("");
   const [workflow, setWorkflow] = useState("general_rebates");
   const [lookingUp, setLookingUp] = useState(false);
@@ -203,7 +203,6 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
 
   function resetDraft() {
     lookupId.current++;
-    setDetails(false);
     setAddressSearch("");
     setWorkflow("general_rebates");
     setLookingUp(false);
@@ -214,19 +213,21 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
   async function pickAddress(suggestion: AddressSuggestion) {
     const request = ++lookupId.current;
     setAddressSearch(suggestion.text);
+    form.setValue("address", suggestion.text, { shouldDirty: true });
     setLookingUp(true);
     setLookupError("");
     try {
       const property = await lookup({ data: { orgId, ...suggestion } });
       if (request !== lookupId.current) return;
-      form.setValue("address", property?.address || suggestion.text);
-      form.setValue("name", property?.name.slice(0, 160) ?? "");
-      form.setValue("estimated_value", property?.estimatedValue ?? undefined);
-      setDetails(true);
+      form.setValue("address", property?.address || suggestion.text, { shouldDirty: true });
+      if (property?.name) form.setValue("name", property.name.slice(0, 160), { shouldDirty: true });
+      if (property?.estimatedValue !== undefined && property?.estimatedValue !== null) {
+        form.setValue("estimated_value", property.estimatedValue, { shouldDirty: true });
+      }
     } catch {
       if (request === lookupId.current)
         setLookupError(
-          "Could not load property details. Try another match or enter the address manually.",
+          "Could not autofill property details. You can continue entering the lead manually below.",
         );
     } finally {
       if (request === lookupId.current) setLookingUp(false);
@@ -273,84 +274,64 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
         <DialogHeader>
           <DialogTitle>New lead</DialogTitle>
           <DialogDescription>
-            {details
-              ? "Confirm the contact details, owner, and workflow."
-              : "Start with the property address."}
+            {hasPermission("inbox.view")
+              ? "Search a property to autofill, or enter lead details directly below."
+              : "Enter the lead contact details, owner, and workflow."}
           </DialogDescription>
         </DialogHeader>
-        {!details && (
-          <div className="space-y-3">
-            {hasPermission("inbox.view") && (
-              <>
-                <Label htmlFor="parcel-search">Property address</Label>
-                <ParcelAddressSearch
-                  orgId={orgId}
-                  inline
-                  value={addressSearch}
-                  onPick={(suggestion) => void pickAddress(suggestion)}
-                  onChange={(value) => {
-                    lookupId.current++;
-                    setLookingUp(false);
-                    setLookupError("");
-                    setAddressSearch(value);
-                  }}
-                />
-              </>
-            )}
+        {hasPermission("inbox.view") && (
+          <div className="space-y-2">
+            <Label htmlFor="parcel-search">Autofill from property (optional)</Label>
+            <ParcelAddressSearch
+              orgId={orgId}
+              inline
+              value={addressSearch}
+              placeholder="Search address to autofill…"
+              onPick={(suggestion) => void pickAddress(suggestion)}
+              onChange={(value) => {
+                lookupId.current++;
+                setLookingUp(false);
+                setLookupError("");
+                setAddressSearch(value);
+                form.setValue("address", value, { shouldDirty: true });
+              }}
+            />
             {lookingUp && (
-              <p role="status" className="text-sm text-muted-foreground">
-                Loading property details…
-              </p>
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
+              >
+                <LoadingSpinner className="size-4 shrink-0" />
+                <span>Loading property details…</span>
+              </div>
             )}
             {lookupError && (
               <p role="alert" className="text-sm text-destructive">
                 {lookupError}
               </p>
             )}
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                lookupId.current++;
-                setLookingUp(false);
-                form.setValue("address", addressSearch);
-                setDetails(true);
-              }}
-            >
-              Enter address manually
-            </Button>
           </div>
         )}
-        {details && (
-          <>
-            <form
-              id="new-lead-form"
-              className="space-y-4"
-              onSubmit={form.handleSubmit((values) => {
-                if (workflow) mutation.mutate(values);
-              })}
-              noValidate
-            >
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Label htmlFor="address">Property address</Label>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={mutation.isPending}
-                    onClick={resetDraft}
-                  >
-                    Change property
-                  </Button>
-                </div>
-                <Input id="address" maxLength={300} {...form.register("address")} />
-                {form.formState.errors.address ? (
-                  <p className="text-sm text-destructive">
-                    {form.formState.errors.address.message}
-                  </p>
-                ) : null}
-              </div>
+        <form
+          id="new-lead-form"
+          className="space-y-4"
+          onSubmit={form.handleSubmit((values) => {
+            if (workflow) mutation.mutate(values);
+          })}
+          noValidate
+        >
+          <div className="space-y-2">
+            <Label htmlFor="address">Property address</Label>
+            <Input
+              id="address"
+              maxLength={300}
+              disabled={lookingUp}
+              {...form.register("address")}
+            />
+            {form.formState.errors.address ? (
+              <p className="text-sm text-destructive">{form.formState.errors.address.message}</p>
+            ) : null}
+          </div>
               <div className="space-y-2">
                 <Label htmlFor="name">Name</Label>
                 <Input id="name" maxLength={160} {...form.register("name")} />
@@ -458,12 +439,14 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
               )}
             </form>
             <DialogFooter>
-              <Button type="submit" form="new-lead-form" disabled={mutation.isPending || !workflow}>
+              <Button
+                type="submit"
+                form="new-lead-form"
+                disabled={mutation.isPending || lookingUp || !workflow}
+              >
                 {mutation.isPending ? "Saving…" : "Create lead"}
               </Button>
             </DialogFooter>
-          </>
-        )}
       </DialogContent>
     </Dialog>
   );

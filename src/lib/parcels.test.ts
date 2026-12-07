@@ -12,8 +12,32 @@ import {
   normalizeAddressSuggestions,
   parcelCollectionBounds,
   singleParcelSelection,
+  mergeParcelAssessment,
 } from "./parcels";
 import { makeParcelScope } from "./parcel-scope";
+
+it("retains map assessment facts when a saved catalog has blank details", () => {
+  const selected = normalizeParcelResponse(response()).collection.features[0]!.properties;
+  Object.assign(selected, {
+    owner: "Recorded owner", yearBuilt: 1900, residentialArea: 1500,
+    mailingAddress: "12 Main St", savedAssessment: { heatingType: "Forced air" },
+  });
+  const saved = {
+    ...selected, owner: "  ", yearBuilt: null, residentialArea: null,
+    mailingAddress: "", assessedValue: 0,
+    savedAssessment: { fuel: "gas" as const },
+  };
+  expect(mergeParcelAssessment(selected, saved)).toMatchObject({
+    owner: "Recorded owner", yearBuilt: 1900, residentialArea: 1500,
+    mailingAddress: "12 Main St", assessedValue: 0,
+    savedAssessment: { heatingType: "Forced air", fuel: "gas" },
+  });
+  expect(mergeParcelAssessment(selected, { ...saved, owner: "Updated owner" })?.owner)
+    .toBe("Updated owner");
+  expect(mergeParcelAssessment(selected, { ...saved, key: "another-household" }))
+    .toBe(selected);
+  expect(mergeParcelAssessment(selected, undefined)).toBe(selected);
+});
 
 const polygon = {
   type: "Polygon",

@@ -15,7 +15,7 @@ export type Task = {
   lead_name: string;
   can_open_lead: boolean;
   title: string;
-  due_date: string;
+  due_date: string | null;
   assigned_to: string | null;
   assignee_ids: string[];
   unread_assigned_at?: string;
@@ -48,7 +48,7 @@ function mapTask(row: Record<string, unknown>): Task {
     lead_name: lead?.name ?? (row["lead_id"] ? "Linked lead or project" : "Standalone task"),
     can_open_lead: Boolean(lead),
     title: row["title"] as string,
-    due_date: row["due_date"] as string,
+    due_date: (row["due_date"] as string | null) ?? null,
     assigned_to: (row["assigned_to"] as string | null) ?? null,
     assignee_ids: taskAssignees(row as Parameters<typeof taskAssignees>[0]),
     status: row["status"] as Task["status"],
@@ -120,6 +120,7 @@ export const listMyTasks = createServerFn({ method: "GET" })
         scope: z.enum(["mine", "team"]).default("mine"),
         today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         taskId: crmUuid().optional(),
+        includeCompleted: z.boolean().optional(),
       })
       .parse(input),
   )
@@ -127,17 +128,27 @@ export const listMyTasks = createServerFn({ method: "GET" })
     async ({
       data,
       context,
-    }): Promise<{ overdue: Task[]; today: Task[]; upcoming: Task[]; unavailable: boolean }> => {
+    }): Promise<{
+      overdue: Task[];
+      today: Task[];
+      upcoming: Task[];
+      unscheduled: Task[];
+      completed: Task[];
+      unavailable: boolean;
+    }> => {
       const { supabase, userId } = context;
       await requireOrgMembership(supabase, userId, data.orgId);
-      const load = (multi: boolean, taskId?: string) => {
+      const load = (multi: boolean, taskId?: string, status: "open" | "done" = "open") => {
         let q = supabase
           .from("lead_tasks")
           .select(multi ? MULTI_COLUMNS : TASK_COLUMNS)
           .eq("org_id", data.orgId)
-          .eq("status", "open")
-          .order("due_date", { ascending: true })
+          .order(status === "done" ? "completed_at" : "due_date", {
+            ascending: status !== "done",
+            nullsFirst: false,
+          })
           .limit(200);
+        if (!taskId) q = q.eq("status", status);
         if (data.scope === "mine")
           q = multi ? q.contains("assignee_ids", [userId]) : q.eq("assigned_to", userId);
         return taskId ? q.eq("id", taskId) : q;
@@ -147,7 +158,14 @@ export const listMyTasks = createServerFn({ method: "GET" })
       const { data: rows, error } = result;
       if (error) {
         if (tableMissing(error.message))
-          return { overdue: [], today: [], upcoming: [], unavailable: true };
+          return {
+            overdue: [],
+            today: [],
+            upcoming: [],
+            unscheduled: [],
+            completed: [],
+            unavailable: true,
+          };
         throw new Error("Could not load tasks");
       }
       const tasks = ((rows ?? []) as unknown as Record<string, unknown>[]).map(mapTask);
@@ -156,6 +174,17 @@ export const listMyTasks = createServerFn({ method: "GET" })
         if (missingTaskAssignees(target.error)) target = await load(false, data.taskId);
         if (target.error) throw new Error("Could not load the linked task");
         tasks.push(...(target.data as unknown as Record<string, unknown>[]).map(mapTask));
+      }
+      if (data.includeCompleted) {
+        let done = await load(true, undefined, "done");
+        if (missingTaskAssignees(done.error)) done = await load(false, undefined, "done");
+        if (done.error) throw new Error("Could not load completed tasks");
+        const seen = new Set(tasks.map((task) => task.id));
+        tasks.push(
+          ...((done.data ?? []) as unknown as Record<string, unknown>[])
+            .map(mapTask)
+            .filter((task) => !seen.has(task.id)),
+        );
       }
       if (data.scope === "mine" && tasks.length) {
         const { data: notices } = await supabase
@@ -177,9 +206,15 @@ export const listMyTasks = createServerFn({ method: "GET" })
         }
       }
       return {
-        overdue: tasks.filter((t) => t.due_date < data.today),
-        today: tasks.filter((t) => t.due_date === data.today),
-        upcoming: tasks.filter((t) => t.due_date > data.today),
+        overdue: tasks.filter(
+          (t) => t.status === "open" && t.due_date !== null && t.due_date < data.today,
+        ),
+        today: tasks.filter((t) => t.status === "open" && t.due_date === data.today),
+        upcoming: tasks.filter(
+          (t) => t.status === "open" && t.due_date !== null && t.due_date > data.today,
+        ),
+        unscheduled: tasks.filter((t) => t.status === "open" && t.due_date === null),
+        completed: tasks.filter((t) => t.status === "done"),
         unavailable: false,
       };
     },
@@ -315,6 +350,10 @@ export const createTask = createServerFn({ method: "POST" })
       result = await insert(false);
     }
     const { error } = result;
+    if (error?.code === "23502" && /due_date/i.test(error.message ?? ""))
+      throw new Error(
+        "Tasks without deadlines require database migration 0057. Set a deadline until it is applied.",
+      );
     if (
       !data.leadId &&
       (error?.code === "23502" || /lead does not belong to org/i.test(error?.message ?? ""))
@@ -333,7 +372,7 @@ export const createTask = createServerFn({ method: "POST" })
           lead_id: data.leadId,
           actor_id: userId,
           event_type: "task_created",
-          description: `Task added: ${data.task.title} (due ${data.task.due_date})`,
+          description: `Task added: ${data.task.title}${data.task.due_date ? ` (due ${data.task.due_date})` : " (no deadline)"}`,
           metadata: { assignee_ids: assignees },
         });
     return { ok: true };
@@ -376,7 +415,14 @@ export const setTaskDone = createServerFn({ method: "POST" })
 export const updateTask = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) =>
-    z.object({ orgId: crmUuid(), taskId: crmUuid(), task: taskInputSchema }).parse(input),
+    z
+      .object({
+        orgId: crmUuid(),
+        taskId: crmUuid(),
+        task: taskInputSchema,
+        status: z.enum(["open", "done"]).optional(),
+      })
+      .parse(input),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -384,10 +430,26 @@ export const updateTask = createServerFn({ method: "POST" })
     const assignees = [
       ...new Set(data.task.assignee_ids ?? (data.task.assigned_to ? [data.task.assigned_to] : [])),
     ];
+    let statusChange: { status: "open" | "done"; completed_at: string | null } | undefined;
+    if (data.status) {
+      const current = await supabase
+        .from("lead_tasks")
+        .select("status,completed_at")
+        .eq("org_id", data.orgId)
+        .eq("id", data.taskId)
+        .maybeSingle();
+      if (current.error || !current.data) throw new Error("Could not load the task");
+      if (current.data.status !== data.status)
+        statusChange = {
+          status: data.status,
+          completed_at: data.status === "done" ? new Date().toISOString() : null,
+        };
+    }
     const update = (multi: boolean) =>
       supabase
         .from("lead_tasks")
         .update({
+          ...statusChange,
           title: data.task.title,
           due_date: data.task.due_date,
           ...(seesAllHouseholds(access)
@@ -406,6 +468,10 @@ export const updateTask = createServerFn({ method: "POST" })
       result = await update(false);
     }
     const { data: row, error } = result;
+    if (error?.code === "23502" && /due_date/i.test(error.message ?? ""))
+      throw new Error(
+        "Tasks without deadlines require database migration 0057. Set a deadline until it is applied.",
+      );
     if (error?.code === "23514") throw new Error("Select active members of this workspace.");
     if (error || !row) throw new Error("Could not save the task");
     if (row["lead_id"])
@@ -415,8 +481,8 @@ export const updateTask = createServerFn({ method: "POST" })
           org_id: data.orgId,
           lead_id: row["lead_id"] as string,
           actor_id: userId,
-          event_type: "task_updated",
-          description: `Task updated: ${data.task.title} (due ${data.task.due_date})`,
+          event_type: statusChange?.status === "done" ? "task_completed" : "task_updated",
+          description: `Task updated: ${data.task.title}${data.task.due_date ? ` (due ${data.task.due_date})` : " (no deadline)"}`,
           metadata: seesAllHouseholds(access) ? { assignee_ids: assignees } : {},
         });
     return { ok: true };

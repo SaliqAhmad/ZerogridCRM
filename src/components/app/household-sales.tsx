@@ -567,11 +567,16 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
   const trainingUnavailable = report.data.trainingUnavailable;
   return (
     <div className="space-y-5">
-      <section className="min-w-0 space-y-3 rounded-xl border bg-card p-4">
+      <section className="min-w-0 space-y-2.5 rounded-xl border bg-card p-3 sm:space-y-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">Household outreach</h2>
+          <h2 className="text-base font-semibold sm:text-lg">Household outreach</h2>
           {!full && (
-            <Button variant="outline" size="sm" asChild>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 px-2.5 text-xs sm:h-9 sm:px-3 sm:text-sm"
+              asChild
+            >
               <Link to="/inbox" search={{ view: "performance" }}>
                 View all performance
               </Link>
@@ -591,11 +596,82 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
           />
         )}
         <p className="text-xs text-muted-foreground">
-          {report.data.total} salesperson(s) · Current assignments and recorded outreach. Counts
-          reflect logged activity; conversion credit starts at rollout.
+          {report.data.total} salesperson(s) · Current assignments and recorded outreach.
+          <span className="hidden sm:inline">
+            {" "}
+            Counts reflect logged activity; conversion credit starts at rollout.
+          </span>
         </p>
-        <div className="max-h-[30rem] overflow-auto">
-          <table className="mobile-record-cards w-full text-left text-sm">
+        <div className="space-y-2.5 md:hidden">
+          {report.data.rows.map((r) => {
+            const trainingBadge = compactTrainingLabel(r.training);
+            const metrics = [
+              ["Assigned", r.assigned],
+              ["Contacted", r.contacted],
+              ["Visited", r.visited],
+              ["Reached", r.hits],
+              ["Follow-ups", r.followups],
+              ["Interested", r.interested],
+              ["Converted", r.converted],
+            ] as const;
+            return (
+              <div
+                key={r.user_id}
+                className="rounded-xl border border-border/80 bg-muted/15 p-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <Link
+                    to="/inbox"
+                    search={{ view: "assigned", owner: r.user_id }}
+                    className="flex min-w-0 items-center gap-2 text-sm font-semibold underline-offset-4 hover:underline"
+                  >
+                    <ProfileAvatar
+                      name={r.profile.name}
+                      path={r.profile.avatarPath}
+                      className="size-7 shrink-0"
+                    />
+                    <span className="truncate">{r.profile.name}</span>
+                  </Link>
+                  {trainingUnavailable || !r.training || !trainingBadge ? (
+                    <span className="text-xs text-muted-foreground">—</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setInspectMember({
+                          name: r.profile.name,
+                          subtitle: "Salesperson training progress",
+                          summary: r.training!,
+                        })
+                      }
+                      className="inline-flex shrink-0 items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      <Badge
+                        variant="secondary"
+                        className={`cursor-pointer whitespace-nowrap text-[11px] hover:opacity-85 ${trainingBadge.tone}`}
+                      >
+                        {trainingBadge.label}
+                      </Badge>
+                    </button>
+                  )}
+                </div>
+                <div className="mt-2 grid grid-cols-4 gap-1.5">
+                  {metrics.map(([label, val]) => (
+                    <div
+                      key={label}
+                      className="rounded-lg border border-border/60 bg-card px-2 py-1"
+                    >
+                      <p className="text-xs font-semibold tabular-nums text-foreground">{val}</p>
+                      <p className="truncate text-[10px] text-muted-foreground">{label}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div className="hidden max-h-[30rem] overflow-auto md:block">
+          <table className="w-full text-left text-sm">
             <thead className="sticky top-0 bg-card">
               <tr>
                 {[

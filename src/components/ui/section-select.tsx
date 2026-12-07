@@ -8,12 +8,14 @@ export function SectionSelect({
   onChange,
   children,
   className,
+  selectClassName,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   children: ReactNode;
   className?: string;
+  selectClassName?: string;
 }) {
   return (
     <div className={cn("relative min-w-0", className)}>
@@ -21,7 +23,10 @@ export function SectionSelect({
         aria-label={label}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="min-h-11 w-full appearance-none rounded-lg border border-border bg-card py-2 pr-10 pl-3 text-base font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className={cn(
+          "min-h-11 w-full appearance-none rounded-lg border border-border bg-card py-2 pr-10 pl-3 text-base font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+          selectClassName,
+        )}
       >
         {children}
       </select>
