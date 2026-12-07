@@ -43,6 +43,7 @@ import {
 } from "@/lib/chat.functions";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { SectionSelect } from "@/components/ui/section-select";
 import { Input } from "@/components/ui/input";
 import {
   ContextMenu,
@@ -238,29 +239,14 @@ export function ChatWorkspace({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden md:flex-row">
-      <aside className="shrink-0 border-b border-border bg-background px-3 py-2 md:w-60 md:overflow-y-auto md:border-r md:border-b-0 md:px-4 md:py-5">
-        <div className="flex items-center gap-2">
-          <h1 className="hidden flex-1 pl-2 text-sm font-semibold md:block">Channels</h1>
-          <select
-            aria-label="Chat room"
-            value={selectedRoom ?? ""}
-            onChange={(e) => setSelectedRoom(e.target.value || null)}
-            className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-2 text-sm md:hidden"
-          >
-            {selectedRoom && !activeRoom && (
-              <option value={selectedRoom}>Unavailable channel</option>
-            )}
-            {channels.map((room) => (
-              <option key={room.id ?? "general"} value={room.id ?? ""}>
-                {room.name.toLowerCase() === "support" ? "Support (shared)" : room.name}
-              </option>
-            ))}
-          </select>
+      <aside className="hidden md:flex md:w-64 md:shrink-0 md:flex-col md:border-r md:border-border md:bg-card/40">
+        <div className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
+          <h1 className="text-sm font-semibold tracking-tight">Channels</h1>
           {channelAdmin && (
             <Button
               size="icon"
               variant="ghost"
-              className="rounded-lg"
+              className="size-9 rounded-lg"
               title="New channel"
               aria-label="New channel"
               aria-haspopup="dialog"
@@ -270,35 +256,37 @@ export function ChatWorkspace({
             </Button>
           )}
         </div>
-        {canManageRooms && !workspace.data.channelManagementAvailable && (
-          <p className="mt-2 px-2 text-xs text-muted-foreground">
-            Channel management requires database migration 0054.
-          </p>
-        )}
-        <nav aria-label="Chat channels" className="mt-3 hidden space-y-1 md:block">
-          {channels.map((room) => (
-            <button
-              type="button"
-              key={room.id ?? "general"}
-              aria-current={room.id === selectedRoom ? "true" : undefined}
-              className={cn(
-                "flex min-h-10 w-full items-center gap-2.5 rounded-lg border border-transparent px-2.5 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                room.id === selectedRoom &&
-                  "border-primary/10 bg-brand-soft font-semibold text-primary",
-              )}
-              onClick={() => setSelectedRoom(room.id)}
-            >
-              {room.membersOnly ? (
-                <LockKeyhole className="size-4 shrink-0" aria-label="Selected members" />
-              ) : (
-                <Hash className="size-4 shrink-0" aria-hidden="true" />
-              )}
-              <span className="truncate">
-                {room.name.toLowerCase() === "support" ? "Support (shared)" : room.name}
-              </span>
-            </button>
-          ))}
-        </nav>
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+          {canManageRooms && !workspace.data.channelManagementAvailable && (
+            <p className="mb-2 px-2 text-xs text-muted-foreground">
+              Channel management requires database migration 0054.
+            </p>
+          )}
+          <nav aria-label="Chat channels" className="space-y-1">
+            {channels.map((room) => (
+              <button
+                type="button"
+                key={room.id ?? "general"}
+                aria-current={room.id === selectedRoom ? "true" : undefined}
+                className={cn(
+                  "flex min-h-10 w-full items-center gap-2.5 rounded-lg border border-transparent px-2.5 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  room.id === selectedRoom &&
+                    "border-primary/10 bg-brand-soft font-semibold text-primary",
+                )}
+                onClick={() => setSelectedRoom(room.id)}
+              >
+                {room.membersOnly ? (
+                  <LockKeyhole className="size-4 shrink-0" aria-label="Selected members" />
+                ) : (
+                  <Hash className="size-4 shrink-0" aria-hidden="true" />
+                )}
+                <span className="truncate">
+                  {room.name.toLowerCase() === "support" ? "Support (shared)" : room.name}
+                </span>
+              </button>
+            ))}
+          </nav>
+        </div>
         <AlertDialog
           open={Boolean(roomAction && activeRoom)}
           onOpenChange={(open) => {
@@ -371,6 +359,39 @@ export function ChatWorkspace({
           {...{ orgId, userId, roomId, roomName }}
           people={eligiblePeople}
           membersOnly={activeRoom?.membersOnly === true}
+          mobileRoomSwitcher={
+            <div className="flex min-w-0 flex-1 items-center gap-1 md:hidden">
+              <SectionSelect
+                label="Chat room"
+                value={selectedRoom ?? ""}
+                onChange={(value) => setSelectedRoom(value || null)}
+                className="min-w-0 flex-1"
+                selectClassName="rounded-lg border-transparent bg-muted/50 py-1.5 pr-8 pl-2.5 text-sm font-semibold hover:bg-muted"
+              >
+                {selectedRoom && !activeRoom && (
+                  <option value={selectedRoom}>Unavailable channel</option>
+                )}
+                {channels.map((room) => (
+                  <option key={room.id ?? "general"} value={room.id ?? ""}>
+                    {room.name.toLowerCase() === "support" ? "Support (shared)" : room.name}
+                  </option>
+                ))}
+              </SectionSelect>
+              {channelAdmin && (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="size-11 shrink-0 rounded-lg"
+                  title="New channel"
+                  aria-label="New channel"
+                  aria-haspopup="dialog"
+                  onClick={(event) => openChannelDialog("create", event.currentTarget)}
+                >
+                  <Plus />
+                </Button>
+              )}
+            </div>
+          }
           channelActions={
             <>
               <ChannelRoster
@@ -704,6 +725,7 @@ function Conversation({
   people,
   initialMentionsOnly,
   membersOnly,
+  mobileRoomSwitcher,
   channelActions,
 }: {
   orgId: string;
@@ -713,6 +735,7 @@ function Conversation({
   people: ChatPerson[];
   initialMentionsOnly: boolean;
   membersOnly: boolean;
+  mobileRoomSwitcher: ReactNode;
   channelActions: ReactNode;
 }) {
   const listMessages = useServerFn(listChatMessages);
@@ -817,9 +840,10 @@ function Conversation({
       aria-label={roomName + " conversation"}
       className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 md:px-6">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="hidden size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground sm:grid">
+      <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-3 py-1.5 md:px-6">
+        {mobileRoomSwitcher}
+        <div className="hidden min-w-0 items-center gap-2.5 md:flex">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
             {membersOnly ? (
               <LockKeyhole className="size-4" aria-hidden="true" />
             ) : (
@@ -827,13 +851,13 @@ function Conversation({
             )}
           </span>
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold sm:text-base" title={roomName}>
+            <h2 className="truncate text-base font-semibold" title={roomName}>
               {roomName}
             </h2>
             {membersOnly && <p className="text-xs text-muted-foreground">Selected members</p>}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
           <Button
             variant="ghost"
             className={cn(
@@ -856,6 +880,23 @@ function Conversation({
           {channelActions}
         </div>
       </header>
+      {mentionsOnly && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-brand-soft/60 px-3 py-1.5 text-xs text-primary md:px-6">
+          <span className="font-medium">Showing messages that mention you</span>
+          <button
+            type="button"
+            className="min-h-8 shrink-0 rounded-md px-2 font-semibold underline hover:no-underline"
+            onClick={() => {
+              pinned.current = true;
+              beforeLoad.current = null;
+              setAtBottom(true);
+              setMentionsOnly(false);
+            }}
+          >
+            Show all
+          </button>
+        </div>
+      )}
       <div className="relative min-h-0 flex-1 bg-background/60">
         <div
           ref={viewport}
@@ -950,7 +991,6 @@ function Conversation({
         {(!atBottom || viewingHistory) && (
           <Button
             variant="outline"
-            size="icon"
             aria-label="Back to latest message"
             title="Back to latest message"
             onClick={() => {
@@ -958,9 +998,10 @@ function Conversation({
               viewport.current?.focus({ preventScroll: true });
               void history.refetch();
             }}
-            className="absolute right-4 bottom-4 size-11 rounded-full bg-card text-primary shadow-md transition-colors md:right-6"
+            className="absolute right-4 bottom-4 h-10 gap-1.5 rounded-full bg-card px-3.5 text-xs font-semibold text-primary shadow-md transition-colors md:right-6"
           >
-            <ArrowDown aria-hidden="true" />
+            <ArrowDown className="size-3.5" aria-hidden="true" />
+            <span>Latest</span>
           </Button>
         )}
       </div>
@@ -1083,8 +1124,8 @@ function MessageBubble({
         message.deletedAt
           ? "bg-muted italic text-muted-foreground"
           : mine
-            ? "border-primary/10 bg-brand-soft text-primary"
-            : "bg-card",
+            ? "border-primary/15 bg-brand-soft text-primary"
+            : "border-border/80 bg-card shadow-2xs",
         !compact && (mine ? "rounded-tr-md" : "rounded-tl-md"),
         mentioned && "border-primary/40",
       )}
@@ -1129,12 +1170,26 @@ function MessageBubble({
         ))}
       <div
         className={cn(
-          "flex min-w-0 max-w-full flex-col sm:max-w-[min(85%,42rem)]",
+          "flex min-w-0 max-w-[85%] flex-col sm:max-w-[min(78%,40rem)]",
           mine ? "items-end" : "items-start",
         )}
       >
         {!compact && (
-          <span className="mb-1 px-1 text-xs font-semibold [overflow-wrap:anywhere]">{author}</span>
+          <div
+            className={cn(
+              "mb-1 flex flex-wrap items-baseline gap-x-2 px-1",
+              mine && "justify-end",
+            )}
+          >
+            <span className="text-xs font-semibold [overflow-wrap:anywhere]">{author}</span>
+            <time
+              className="text-[11px] tabular-nums text-muted-foreground"
+              dateTime={message.createdAt}
+              title={createdAt.toLocaleString()}
+            >
+              {timeLabel.format(createdAt)}
+            </time>
+          </div>
         )}
         <div className="group/message flex min-w-0 max-w-full items-start gap-1.5">
           {showActions && (
@@ -1221,20 +1276,19 @@ function MessageBubble({
             bubble
           )}
         </div>
-        <div
-          className={cn(
-            "mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 px-1 text-xs text-muted-foreground",
-            mine && "justify-end",
-          )}
-        >
-          <time dateTime={message.createdAt} title={createdAt.toLocaleString()}>
-            {timeLabel.format(createdAt)}
-          </time>
-          {message.editedAt && !message.deletedAt && (
-            <span title={new Date(message.editedAt).toLocaleString()}>Edited</span>
-          )}
-          {mentioned && <span className="font-medium text-foreground">Mentioned you</span>}
-        </div>
+        {((message.editedAt && !message.deletedAt) || mentioned) && (
+          <div
+            className={cn(
+              "mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 px-1 text-[11px] text-muted-foreground",
+              mine && "justify-end",
+            )}
+          >
+            {message.editedAt && !message.deletedAt && (
+              <span title={new Date(message.editedAt).toLocaleString()}>Edited</span>
+            )}
+            {mentioned && <span className="font-medium text-foreground">Mentioned you</span>}
+          </div>
+        )}
       </div>
     </article>
   );
@@ -1374,7 +1428,7 @@ function Composer({
   }
 
   return (
-    <div className="shrink-0 border-t border-border bg-card px-3 py-3 md:px-6">
+    <div className="shrink-0 border-t border-border bg-card px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6 md:py-3">
       <form
         onSubmit={submit}
         className="relative mx-auto max-w-4xl space-y-2"

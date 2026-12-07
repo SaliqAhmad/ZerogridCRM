@@ -408,7 +408,12 @@ export function CustomerPortalAccess({ orgId, customer }: { orgId: string; custo
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="sm" aria-label={`Portal access for ${customer.name}`}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="min-h-11 px-3 sm:min-h-8 sm:border-transparent sm:bg-transparent sm:px-2.5 sm:shadow-none sm:hover:bg-accent"
+          aria-label={`Portal access for ${customer.name}`}
+        >
           <ShieldCheck aria-hidden="true" />
           Portal access
         </Button>
