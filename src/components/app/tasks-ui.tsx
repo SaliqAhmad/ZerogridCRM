@@ -31,6 +31,16 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import {
+  AlertDialog,
+  AlertDialogTrigger,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+} from "@/components/ui/alert-dialog";
 import { useOrgMembers } from "@/components/app/leads-ui";
 import { AssigneeAvatars, type AssigneeIdentity } from "@/components/app/assignee-avatars";
 import type { AssignableMember } from "@/lib/team.functions";
@@ -41,13 +51,19 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import {
+  getDeadlineBadgeClasses,
+  getDeadlineRowClasses,
+  type DeadlineRulesConfig,
+} from "@/lib/workflow";
 
 /** Local calendar date (YYYY-MM-DD) for the viewer's time zone. */
 export function todayLocal(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-export function formatDue(date: string): string {
+export function formatDue(date: string | null): string {
+  if (!date) return "No deadline";
   return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
@@ -318,11 +334,15 @@ export function TaskRows({
   orgId,
   showLead = true,
   isOverdue,
+  showDueStatus = false,
+  deadlineRules,
 }: {
   tasks: Task[];
   orgId: string;
   showLead?: boolean;
+  showDueStatus?: boolean;
   isOverdue?: (task: Task) => boolean;
+  deadlineRules?: DeadlineRulesConfig | undefined;
 }) {
   const { session } = useWorkspace();
   const { directory } = useTaskMembers(
@@ -335,8 +355,10 @@ export function TaskRows({
       task={task}
       orgId={orgId}
       showLead={showLead}
+      showDueStatus={showDueStatus}
       overdue={isOverdue?.(task) ?? false}
       assignees={taskAssigneeIdentities(task.assignee_ids, directory, session)}
+      deadlineRules={deadlineRules}
     />
   ));
 }
@@ -346,13 +368,17 @@ function TaskRow({
   orgId,
   showLead,
   overdue,
+  showDueStatus,
   assignees,
+  deadlineRules,
 }: {
   task: Task;
   orgId: string;
   showLead: boolean;
   overdue: boolean;
+  showDueStatus: boolean;
   assignees: AssigneeIdentity[];
+  deadlineRules?: DeadlineRulesConfig | undefined;
 }) {
   const { hasPermission } = useWorkspace();
   const canEdit = hasPermission("leads.edit");
@@ -365,6 +391,16 @@ function TaskRow({
   useEffect(() => {
     if (target) row.current?.scrollIntoView({ block: "nearest" });
   }, [target]);
+  const dueSeverity = (() => {
+    if (!overdue) return "warning" as const;
+    if (!task.due_date) return "overdue" as const;
+    const todayDate = new Date(`${todayLocal()}T00:00:00`);
+    const dueDate = new Date(`${task.due_date}T00:00:00`);
+    const daysLate = Math.round((todayDate.getTime() - dueDate.getTime()) / 86_400_000);
+    return daysLate >= (deadlineRules?.severeThresholdDays ?? 5)
+      ? ("critical" as const)
+      : ("overdue" as const);
+  })();
   return (
     <li
       ref={row}
@@ -372,6 +408,9 @@ function TaskRow({
       className={cn(
         "group grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-start gap-x-2 gap-y-1 py-2.5 text-sm md:flex md:gap-3",
         target && "rounded-md bg-accent",
+        showDueStatus &&
+          "border-l-4 px-3 py-3 sm:px-4 grid md:grid grid-cols-[2rem_minmax(0,1fr)_2.75rem] md:grid-cols-[2rem_minmax(0,1fr)_auto_2.75rem] items-center gap-x-3",
+        showDueStatus && getDeadlineRowClasses(dueSeverity, deadlineRules),
       )}
     >
       <Checkbox
@@ -379,12 +418,16 @@ function TaskRow({
         disabled={!canEdit || mutation.isPending}
         onCheckedChange={(v) => mutation.mutate({ taskId: task.id, done: v === true })}
         aria-label={done ? "Mark as open" : "Mark as done"}
-        className="mt-0.5 size-7 justify-self-center md:size-4"
+        className={cn(
+          "mt-0.5 size-7 justify-self-center md:size-4",
+          showDueStatus && "mt-0 size-5 md:size-5",
+        )}
       />
       <div className="min-w-0 flex-1">
         <p
           className={cn(
             "font-medium [overflow-wrap:anywhere]",
+            showDueStatus && "font-semibold",
             done && "text-muted-foreground line-through",
           )}
         >
@@ -395,49 +438,128 @@ function TaskRow({
             </Badge>
           )}
         </p>
-        <p className="text-xs text-muted-foreground">
-          {showLead && task.lead_id && task.can_open_lead ? (
-            <>
-              <Link
-                to="/leads/$leadId"
-                params={{ leadId: task.lead_id }}
-                className="hover:underline"
-              >
-                {task.lead_name}
-              </Link>{" "}
-            </>
-          ) : null}
-          {showLead && !task.can_open_lead && task.lead_name}
-          {!task.assignee_ids.length && "Unassigned"}
-        </p>
-        {task.assignee_ids.length > 0 && (
-          <div className="mt-0.5">
-            <AssigneeAvatars people={assignees} />
-          </div>
-        )}
+        <div
+          className={cn(
+            "text-xs text-muted-foreground",
+            showDueStatus && "mt-0.5 flex flex-wrap items-center gap-x-2",
+          )}
+        >
+          <span>
+            {showLead && task.lead_id && task.can_open_lead ? (
+              <>
+                <Link
+                  to="/leads/$leadId"
+                  params={{ leadId: task.lead_id }}
+                  className="hover:underline"
+                >
+                  {task.lead_name}
+                </Link>{" "}
+              </>
+            ) : null}
+            {showLead && !task.can_open_lead && task.lead_name}
+            {!task.assignee_ids.length && "Unassigned"}
+          </span>
+          {task.assignee_ids.length > 0 && (
+            <div className="mt-0.5">
+              <AssigneeAvatars people={assignees} />
+            </div>
+          )}
+        </div>
       </div>
       <span
         className={cn(
           "col-start-2 row-start-2 shrink-0 text-xs",
-          overdue ? "font-medium text-destructive" : "text-muted-foreground",
+          showDueStatus && "justify-self-start md:col-start-3 md:row-start-1 md:justify-self-end",
+          showDueStatus
+            ? cn(
+                "rounded-full border px-2 py-0.5 font-semibold",
+                getDeadlineBadgeClasses(dueSeverity, deadlineRules),
+              )
+            : overdue
+              ? "font-medium text-destructive"
+              : "text-muted-foreground",
         )}
       >
-        {formatDue(task.due_date)}
+        {showDueStatus
+          ? overdue
+            ? `Overdue · ${formatDue(task.due_date)}`
+            : "Due today"
+          : formatDue(task.due_date)}
       </span>
       <Button
         variant="ghost"
         size="icon"
-        className="col-start-3 row-start-1 size-11 shrink-0 md:-my-1 md:size-7"
+        className={cn(
+          "col-start-3 row-start-1 size-11 shrink-0 md:-my-1 md:size-7",
+          showDueStatus && "md:col-start-4 md:my-0 md:size-11",
+        )}
         aria-label="Edit task"
         disabled={!canEdit}
         onClick={() => setEditing(true)}
       >
         <Pencil className="h-3.5 w-3.5" />
       </Button>
+      {done && canEdit && <CompletedTaskDelete task={task} orgId={orgId} />}
       {editing ? (
         <EditTaskDialog task={task} orgId={orgId} onClose={() => setEditing(false)} />
       ) : null}
     </li>
+  );
+}
+
+function CompletedTaskDelete({ task, orgId }: { task: Task; orgId: string }) {
+  const [open, setOpen] = useState(false);
+  const remove = useServerFn(deleteTask);
+  const refresh = useRefreshTaskViews(orgId);
+  const mutation = useMutation({
+    mutationFn: () => remove({ data: { orgId, taskId: task.id } }),
+    onSuccess: () => {
+      setOpen(false);
+      refresh();
+      toast.success("Completed task deleted");
+    },
+    onError: (error) =>
+      toast.error(userErrorMessage(error, "Could not delete the task. Try again.")),
+  });
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(value) => {
+        if (!mutation.isPending) setOpen(value);
+      }}
+    >
+      <AlertDialogTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="col-start-3 row-start-2 size-11 shrink-0 text-muted-foreground hover:text-destructive md:-my-1 md:size-7"
+          aria-label={`Delete completed task: ${task.title}`}
+          title="Delete completed task"
+        >
+          <Trash2 className="size-3.5" aria-hidden="true" />
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete completed task?</AlertDialogTitle>
+          <AlertDialogDescription>
+            “{task.title}” will be permanently removed.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={mutation.isPending}>Cancel</AlertDialogCancel>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={mutation.isPending}
+            onClick={() => mutation.mutate()}
+          >
+            {mutation.isPending ? "Deleting…" : "Delete task"}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 
@@ -459,7 +581,8 @@ function EditTaskDialog({
   const save = useServerFn(updateTask);
   const remove = useServerFn(deleteTask);
   const [title, setTitle] = useState(task.title);
-  const [due, setDue] = useState(task.due_date);
+  const [due, setDue] = useState(task.due_date ?? "");
+  const [status, setStatus] = useState(task.status);
   const [assignee, setAssignee] = useState(task.assignee_ids);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -469,9 +592,10 @@ function EditTaskDialog({
         data: {
           orgId,
           taskId: task.id,
+          status,
           task: {
             title: title.trim(),
-            due_date: due,
+            due_date: due || null,
             assignee_ids: canAssign ? assignee : [session.userId],
           },
         },
@@ -508,7 +632,7 @@ function EditTaskDialog({
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (title.trim() && due && (assignee.length || !canAssign)) saveMutation.mutate();
+            if (title.trim() && (assignee.length || !canAssign)) saveMutation.mutate();
           }}
         >
           <div className="space-y-1.5">
@@ -521,8 +645,20 @@ function EditTaskDialog({
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="task-due">Due date</Label>
+            <Label htmlFor="task-due">Deadline (optional)</Label>
             <Input id="task-due" type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="task-status">Status</Label>
+            <select
+              id="task-status"
+              className="field min-h-11"
+              value={status}
+              onChange={(event) => setStatus(event.target.value as Task["status"])}
+            >
+              <option value="open">Open</option>
+              <option value="done">Completed</option>
+            </select>
           </div>
           <TaskAssigneePicker
             orgId={orgId}
@@ -564,7 +700,7 @@ function EditTaskDialog({
             )}
             <Button
               type="submit"
-              disabled={busy || !title.trim() || !due || (canAssign && !assignee.length)}
+              disabled={busy || !title.trim() || (canAssign && !assignee.length)}
             >
               Save
             </Button>
@@ -601,7 +737,7 @@ export function CreateTaskForm({
   const add = useServerFn(createTask);
   const refreshTaskViews = useRefreshTaskViews(orgId);
   const [title, setTitle] = useState("");
-  const [due, setDue] = useState(todayLocal());
+  const [due, setDue] = useState("");
   const [assignee, setAssignee] = useState<string[]>([session.userId]);
 
   const mutation = useMutation({
@@ -610,7 +746,7 @@ export function CreateTaskForm({
         data: {
           orgId,
           leadId: fixedLeadId ?? (linked ? (target?.id ?? null) : null),
-          task: { title: title.trim(), due_date: due, assignee_ids: assignee },
+          task: { title: title.trim(), due_date: due || null, assignee_ids: assignee },
         },
       }),
     onSuccess: () => {
@@ -624,11 +760,7 @@ export function CreateTaskForm({
   });
 
   const ready =
-    title.trim() &&
-    due &&
-    assignee.length &&
-    (fixedLeadId || !linked || target) &&
-    !mutation.isPending;
+    title.trim() && assignee.length && (fixedLeadId || !linked || target) && !mutation.isPending;
   return (
     <form
       className="space-y-4"
@@ -711,8 +843,8 @@ export function CreateTaskForm({
       </label>
       <div className="space-y-4">
         <label className="grid gap-1 text-sm font-medium">
-          Due date
-          <Input required type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+          Deadline (optional)
+          <Input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
         </label>
         <TaskAssigneePicker
           orgId={orgId}
@@ -842,7 +974,9 @@ export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string
                   tasks={data.tasks}
                   orgId={orgId}
                   showLead={false}
-                  isOverdue={(task) => task.status === "open" && task.due_date < today}
+                  isOverdue={(task) =>
+                    task.status === "open" && Boolean(task.due_date && task.due_date < today)
+                  }
                 />
               </ul>
             ) : (

@@ -145,7 +145,10 @@ export const orgSettingsSchema = z.object({
 export const taskInputSchema = z
   .object({
     title: z.string().trim().min(1, "Title is required").max(200),
-    due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a due date"),
+    due_date: z.iso
+      .date()
+      .nullish()
+      .transform((value) => value ?? null),
     assigned_to: crmUuid().optional().or(z.literal("")),
     assignee_ids: z.array(crmUuid()).max(50).optional(),
   })

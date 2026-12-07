@@ -88,6 +88,7 @@ import {
   parcelBounds,
   parcelDisplayCollection,
   singleParcelSelection,
+  mergeParcelAssessment,
   type AddressSuggestion,
   type ParcelCategory,
   type ParcelCollection,
@@ -1236,7 +1237,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
     ...savedAssessmentOptions(selectedProperties),
     enabled: Boolean(selectedProperties?.townId && selectedProperties.key && !selectedProperties.savedAssessment),
   });
-  const p = savedSelection.data?.properties ?? selectedProperties;
+  const p = mergeParcelAssessment(selectedProperties, savedSelection.data?.properties);
   const selectedAssessor = useParcelAssessor(orgId, p, false);
   useSyncAssessorFuel(orgId, p?.townId, selectedAssessor.data);
   const mapFuel = p?.key ? fuel.rows.get(p.key) : undefined;

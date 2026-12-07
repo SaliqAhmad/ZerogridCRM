@@ -557,10 +557,10 @@ function LeadsPage() {
                           ) ?? stages[0];
                         const rowHighlightClass =
                           lead.status === "lost" || lead.status === "won"
-                            ? getDeadlineRowClasses("normal")
+                            ? getDeadlineRowClasses("normal", workflowConfig.deadlines)
                             : deadline?.rowClass ||
                               (deadline
-                                ? getDeadlineRowClasses(deadline.severity)
+                                ? getDeadlineRowClasses(deadline.severity, workflowConfig.deadlines)
                                 : "hover:bg-muted/40 transition-colors");
 
                         return (

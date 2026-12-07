@@ -198,6 +198,28 @@ export type ParcelProperties = {
   };
 };
 export type ParcelFeature = Feature<Polygon | MultiPolygon, ParcelProperties>;
+
+/** Saved map catalogs can omit facts already present in the selected assessment. */
+export function mergeParcelAssessment(
+  selected: ParcelProperties | undefined,
+  saved: ParcelProperties | undefined,
+): ParcelProperties | undefined {
+  if (!selected) return saved;
+  if (!saved || !selected.key || selected.key !== saved.key) return selected;
+  const facts = Object.fromEntries(
+    Object.entries(saved).filter(([, value]) =>
+      value !== null && value !== undefined && (typeof value !== "string" || value.trim() !== ""),
+    ),
+  );
+  return {
+    ...selected,
+    ...facts,
+    ...(selected.savedAssessment || saved.savedAssessment
+      ? { savedAssessment: { ...selected.savedAssessment, ...saved.savedAssessment } }
+      : {}),
+  };
+}
+
 export type PropertyCard = {
   properties: Pick<
     ParcelProperties,

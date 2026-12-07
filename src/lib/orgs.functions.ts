@@ -16,6 +16,7 @@ import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { getUserRoleAndPermissions } from "./roles.server";
 import { resolveOrgTheme } from "@/lib/theme";
 import { WORKSPACE_DEVELOPER_ROLE_NAME, type PermissionKey } from "@/lib/permissions";
+import type { RoleTesting } from "./role-testing";
 import {
   calculateStageDeadline,
   DEFAULT_INSTALLATION_STAGES,
@@ -24,6 +25,7 @@ import {
   workflowOptions,
   type WorkflowType,
   resolveWorkflowConfig,
+  type DeadlineRulesConfig,
   type OrgWorkflowConfig,
 } from "@/lib/workflow";
 import {
@@ -32,6 +34,7 @@ import {
 } from "@/lib/workflow.server";
 
 export type Membership = {
+  roleTesting?: RoleTesting;
   org_id: string;
   role: OrgRole;
   custom_role?: string;
@@ -105,7 +108,8 @@ export const getSessionSummary = createServerFn({ method: "GET" })
             .maybeSingle();
           return {
             org_id: row["org_id"] as string,
-            role: row["role"] as OrgRole,
+            role: access.baseRole,
+            ...(access.roleTesting ? { roleTesting: access.roleTesting } : {}),
             custom_role: roleDef.id,
             role_name: effectivePermissions.includes("api_keys.manage")
               ? WORKSPACE_DEVELOPER_ROLE_NAME
@@ -189,6 +193,7 @@ export type DashboardOperations = {
   activeInstallations: DashboardActionItem[];
   pendingFollowups: DashboardActionItem[];
   stageDistribution: InstallationStageSummary[];
+  deadlineRules?: DeadlineRulesConfig;
 };
 
 export type DashboardData = {
@@ -436,7 +441,7 @@ export const getDashboard = createServerFn({ method: "GET" })
               ? "critical"
               : deadlineInfo.isOverdue
                 ? "overdue"
-                : deadlineInfo.daysRemaining !== null && deadlineInfo.daysRemaining <= 7
+                : deadlineInfo.severity === "warning"
                   ? "warning"
                   : "normal",
           dueDate: deadlineInfo.dueDate,
@@ -519,7 +524,8 @@ export const getDashboard = createServerFn({ method: "GET" })
       }));
       const assignedUser = assignees[0] ?? null;
 
-      const taskDue = task["due_date"] as string;
+      const taskDue = task["due_date"] as string | null;
+      if (!taskDue) continue;
       const taskDueTime = new Date(`${taskDue}T00:00:00Z`).getTime();
       const diffDays = Math.round((taskDueTime - todayTime) / 86_400_000);
 
@@ -545,7 +551,9 @@ export const getDashboard = createServerFn({ method: "GET" })
             ? "critical"
             : diffDays < 0
               ? "overdue"
-              : "warning",
+              : diffDays <= workflowConfig.deadlines.warningThresholdDays
+                ? "warning"
+                : "normal",
         dueDate: taskDue,
         dueDateFormatted,
         daysRemaining: diffDays,
@@ -633,6 +641,7 @@ export const getDashboard = createServerFn({ method: "GET" })
       activeInstallations,
       pendingFollowups,
       stageDistribution,
+      deadlineRules: workflowConfig.deadlines,
     };
 
     return {

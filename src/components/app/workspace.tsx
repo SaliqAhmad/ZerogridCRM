@@ -37,6 +37,7 @@ import { WorkspaceSearch } from "./workspace-search";
 import { WorkspaceNotifications } from "./workspace-notifications";
 import { NAV } from "./workspace-navigation-items";
 import { WorkspaceNavigation } from "./workspace-navigation";
+import { RoleTestSwitch } from "./role-test-switch";
 
 type WorkspaceValue = {
   session: SessionSummary;
@@ -412,6 +413,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-2">
+              {activeOrg.roleTesting && (
+                <RoleTestSwitch testing={activeOrg.roleTesting} orgId={activeOrg.org_id} userId={session.userId} />
+              )}
               <WorkspaceSearch key={activeOrg.org_id} orgId={activeOrg.org_id} />
               <WorkspaceNotifications
                 key={`notifications:${activeOrg.org_id}:${session.userId}`}

@@ -761,6 +761,10 @@ export const createLead = createServerFn({ method: "POST" })
       payload.assigned_to || userId,
     );
     const admin = getSupabaseAdmin();
+    const duplicateId = await findDuplicateLead(admin, data.orgId, payload.email, payload.phone);
+    if (duplicateId) {
+      throw new Error("A lead with this email or phone number already exists.");
+    }
     const config = await getOrgWorkflowConfig(admin, data.orgId);
     if (!configuredWorkflow(config, data.workflowType))
       throw new Error("Choose a configured workflow.");
@@ -807,6 +811,19 @@ export const updateLead = createServerFn({ method: "POST" })
 
     const payload = data.lead;
     await requireLeadRecord(supabase, userId, data.orgId, data.leadId);
+    const admin = getSupabaseAdmin();
+    const emailDup = payload.email
+      ? await findDuplicateLead(admin, data.orgId, payload.email, null)
+      : null;
+    if (emailDup && emailDup !== data.leadId) {
+      throw new Error("A lead with this email or phone number already exists.");
+    }
+    const phoneDup = payload.phone
+      ? await findDuplicateLead(admin, data.orgId, null, payload.phone)
+      : null;
+    if (phoneDup && phoneDup !== data.leadId) {
+      throw new Error("A lead with this email or phone number already exists.");
+    }
     if (access.role === "admin" && payload.assigned_to === "") {
       const { data: current, error } = await supabase
         .from("leads")

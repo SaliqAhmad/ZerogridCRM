@@ -8,6 +8,8 @@ import {
 } from "@/lib/permissions";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { isWorkspaceDev, workspaceSuperAdmins } from "./super-admin.server";
+import { getRequestHeader } from "@tanstack/react-start/server";
+import { applyTestRole, roleTestingEnabled, ROLE_TEST_COOKIE, type RoleTesting } from "./role-testing";
 
 export type OrgAccessConfig = {
   custom_roles: RoleDefinition[];
@@ -184,6 +186,7 @@ export async function getUserRoleAndPermissions(
   roleDef: RoleDefinition;
   permissions: PermissionKey[];
   baseRole: "admin" | "sales";
+  roleTesting?: RoleTesting;
 }> {
   const [{ data: member }, config] = await Promise.all([
     supabase
@@ -199,7 +202,13 @@ export async function getUserRoleAndPermissions(
     throw new Error("User is not a member of this organization");
   }
 
-  return resolveMemberAccess(config, orgId, userId, member);
+  const access = resolveMemberAccess(config, orgId, userId, member);
+  const enabled = roleTestingEnabled(process.env["NODE_ENV"], process.env["SUPABASE_URL"]);
+  const cookie = enabled
+    ? getRequestHeader("cookie")?.split(";").map((part) => part.trim())
+        .find((part) => part.startsWith(`${ROLE_TEST_COOKIE}=`))?.slice(ROLE_TEST_COOKIE.length + 1)
+    : undefined;
+  return applyTestRole(access, config.custom_roles, orgId, userId, cookie, enabled);
 }
 
 /** Resolves active owners using one membership query and one workspace access configuration. */

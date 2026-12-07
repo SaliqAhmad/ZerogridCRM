@@ -70,13 +70,15 @@ function WorkspaceTasks({
   const taskId = hash.startsWith("task-") ? crmUuid().safeParse(hash.slice(5)).data : undefined;
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["tasks", orgId, scope, today, taskId],
-    queryFn: () => fetchTasks({ data: { orgId, scope, today, taskId } }),
+    queryFn: () => fetchTasks({ data: { orgId, scope, today, taskId, includeCompleted: true } }),
     staleTime: 60_000,
     refetchInterval: 30_000,
   });
   const unread =
     scope === "mine" && data
-      ? [...data.overdue, ...data.today, ...data.upcoming].filter((task) => task.unread_assigned_at)
+      ? [...data.overdue, ...data.today, ...data.upcoming, ...data.unscheduled].filter(
+          (task) => task.unread_assigned_at,
+        )
       : [];
   const markReadMutation = useMutation({
     mutationFn: () =>
@@ -110,7 +112,9 @@ function WorkspaceTasks({
           <div className="flex flex-wrap items-center gap-2">
             <Tabs value={scope} onValueChange={(v) => setScope(v as "mine" | "team")}>
               <TabsList mobileRail aria-label="Task scope">
-                <TabsTrigger value="mine" className="motion-reduce:transition-none">My tasks</TabsTrigger>
+                <TabsTrigger value="mine" className="motion-reduce:transition-none">
+                  My tasks
+                </TabsTrigger>
                 <TabsTrigger value="team" className="motion-reduce:transition-none">
                   {teamAccess ? "Whole team" : "Accessible tasks"}
                 </TabsTrigger>
@@ -162,25 +166,41 @@ function WorkspaceTasks({
           />
         ) : data?.unavailable ? (
           <EmptyState title="Tasks aren't set up yet" description={TASKS_UNAVAILABLE} />
-        ) : data && data.overdue.length + data.today.length + data.upcoming.length === 0 ? (
+        ) : data &&
+          data.overdue.length +
+            data.today.length +
+            data.upcoming.length +
+            data.unscheduled.length +
+            data.completed.length ===
+            0 ? (
           <EmptyState
-            title={scope === "mine" ? "No open tasks assigned to you" : "No open tasks in this view"}
+            title={
+              scope === "mine" ? "No open tasks assigned to you" : "No open tasks in this view"
+            }
             description={
               canCreate
                 ? "Create a standalone task or link one to a lead or installation project."
                 : "Your open assignments will appear here."
             }
-            action={canCreate ? (
-              <Button className="min-h-11" variant="outline" onClick={() => setCreating(true)}>
-                Create a task
-              </Button>
-            ) : undefined}
+            action={
+              canCreate ? (
+                <Button className="min-h-11" variant="outline" onClick={() => setCreating(true)}>
+                  Create a task
+                </Button>
+              ) : undefined
+            }
           />
         ) : data ? (
-          <div className="grid gap-3 md:gap-6 lg:grid-cols-3">
-            <TaskGroup title="Overdue" tasks={data.overdue} orgId={orgId} overdue />
-            <TaskGroup title="Today" tasks={data.today} orgId={orgId} />
-            <TaskGroup title="Upcoming" tasks={data.upcoming} orgId={orgId} />
+          <div className="space-y-4 md:space-y-6">
+            <div className="grid gap-3 md:gap-6 lg:grid-cols-3">
+              <TaskGroup title="Overdue" tasks={data.overdue} orgId={orgId} overdue />
+              <TaskGroup title="Today" tasks={data.today} orgId={orgId} />
+              <TaskGroup title="Upcoming" tasks={data.upcoming} orgId={orgId} />
+            </div>
+            {data.unscheduled.length > 0 && (
+              <TaskGroup title="No deadline" tasks={data.unscheduled} orgId={orgId} />
+            )}
+            <TaskGroup title="Completed" tasks={data.completed} orgId={orgId} alwaysVisible />
           </div>
         ) : null}
       </div>
@@ -193,14 +213,16 @@ function TaskGroup({
   tasks,
   orgId,
   overdue,
+  alwaysVisible,
 }: {
   title: string;
   tasks: Task[];
   orgId: string;
   overdue?: boolean;
+  alwaysVisible?: boolean;
 }) {
   return (
-    <Card className={tasks.length ? "" : "hidden md:block"}>
+    <Card className={tasks.length || alwaysVisible ? "" : "hidden md:block"}>
       <CardHeader className="p-4 md:p-6">
         <CardTitle className="text-base">
           {title}{" "}
