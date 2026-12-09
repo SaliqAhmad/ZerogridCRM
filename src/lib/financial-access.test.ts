@@ -50,10 +50,11 @@ it("removes Team and API Key permissions from Sales, including previously saved 
   expect(hasPermission(sales, "inbox.view")).toBe(true);
   expect(
     hasPermission(
-      DEFAULT_ROLES.find((role) => role.id === "manager"),
+      DEFAULT_ROLES.find((role) => role.id === "admin"),
       "team.view",
     ),
   ).toBe(true);
+  expect(DEFAULT_ROLES.some((role) => role.id === "manager" || role.id === "viewer")).toBe(false);
   expect(
     hasPermission(
       DEFAULT_ROLES.find((role) => role.id === "admin"),

@@ -192,28 +192,6 @@ export const DEFAULT_ROLES: [RoleDefinition, ...RoleDefinition[]] = [
     color: "bg-purple-500/15 text-purple-700 border-purple-500/30",
   },
   {
-    id: "manager",
-    name: "Manager",
-    description:
-      "Can manage pipeline, leads, team invitations, and generate proposals. Cannot edit system settings or wholesale catalog.",
-    isSystem: false,
-    baseRole: "sales",
-    permissions: [
-      "leads.view",
-      "leads.create",
-      "leads.edit",
-      "leads.delete",
-      "inbox.view",
-      "inbox.qualify",
-      "team.view",
-      "team.invite",
-      "settings.view",
-      "proposals.view",
-      "proposals.create",
-    ],
-    color: "bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/30",
-  },
-  {
     id: "sales",
     name: "Sales",
     description:
@@ -230,26 +208,20 @@ export const DEFAULT_ROLES: [RoleDefinition, ...RoleDefinition[]] = [
     ],
     color: "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30",
   },
-  {
-    id: "viewer",
-    name: "Viewer",
-    description: "Read-only access to view leads, team members, and the dashboard.",
-    isSystem: false,
-    baseRole: "sales",
-    permissions: ["leads.view", "inbox.view", "team.view"],
-    color: "bg-slate-500/15 text-slate-700 dark:text-slate-400 border-slate-500/30",
-  },
 ];
+
+const REMOVED_BUILTIN_ROLE_IDS = new Set(["manager", "viewer"]);
 
 export function resolveOrgRoles(customRoles?: RoleDefinition[] | null): RoleDefinition[] {
   if (!customRoles || customRoles.length === 0) {
     return DEFAULT_ROLES;
   }
 
-  const existingIds = new Set(customRoles.map((r) => r.id));
+  const filtered = customRoles.filter((r) => !REMOVED_BUILTIN_ROLE_IDS.has(r.id));
+  const existingIds = new Set(filtered.map((r) => r.id));
   const merged: RoleDefinition[] = [];
 
-  for (const r of customRoles) {
+  for (const r of filtered) {
     if (r.id === "super_admin") {
       merged.push(DEFAULT_ROLES.find((role) => role.id === "super_admin")!);
     } else if (r.id === "admin" || r.baseRole === "admin") {
@@ -258,11 +230,6 @@ export function resolveOrgRoles(customRoles?: RoleDefinition[] | null): RoleDefi
     } else if (r.id === "sales") {
       const perms = new Set(r.permissions);
       perms.add("proposals.view");
-      merged.push({ ...r, permissions: Array.from(perms) });
-    } else if (r.id === "manager") {
-      const perms = new Set(r.permissions);
-      perms.add("proposals.view");
-      perms.add("proposals.create");
       merged.push({ ...r, permissions: Array.from(perms) });
     } else {
       merged.push(r);

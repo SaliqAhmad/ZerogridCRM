@@ -193,8 +193,8 @@ it("keeps the owner and outreach filters across pages and promotes a due househo
   const orgId = "11111111-1111-4111-8111-111111111111";
   const owner = "22222222-2222-4222-8222-222222222222";
   vi.mocked(requireOrgMembership).mockResolvedValue({
-    role: "sales",
-    customRoleId: "manager",
+    role: "admin",
+    customRoleId: "admin",
   } as Awaited<ReturnType<typeof requireOrgMembership>>);
   const leads = {
     select: vi.fn().mockReturnThis(),

@@ -934,7 +934,7 @@ export function AssignedHouseholds({
   const { activeOrg, isAdmin, hasPermission, session } = useWorkspace();
   const orgId = activeOrg.org_id;
   const [archived, setArchived] = useState(false);
-  const broad = isAdmin || activeOrg.custom_role === "manager"; // Server always enforces the effective scope.
+  const broad = isAdmin; // Server always enforces the effective scope.
   const navigate = useNavigate();
   const client = useQueryClient();
   const loadNavigation = useServerFn(listAssignmentNavigation);

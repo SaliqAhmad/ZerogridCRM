@@ -6,10 +6,10 @@ import {
   successfulContact,
 } from "./household-sales";
 import { householdAssignmentEligibility } from "./properties/household";
-it("reserves all-household visibility for administrative roles and Manager", () => {
+it("reserves all-household visibility for administrative roles", () => {
   expect(seesAllHouseholds({ role: "admin", customRoleId: "super_admin" })).toBe(true);
-  expect(seesAllHouseholds({ role: "sales", customRoleId: "manager" })).toBe(true);
-  for (const customRoleId of ["sales", "viewer", "custom_sales"])
+  expect(seesAllHouseholds({ role: "admin", customRoleId: "admin" })).toBe(true);
+  for (const customRoleId of ["sales", "custom_sales"])
     expect(seesAllHouseholds({ role: "sales", customRoleId })).toBe(false);
 });
 it("distinguishes a reached household from attempts", () => {

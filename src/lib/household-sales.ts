@@ -34,8 +34,8 @@ export function householdOutcome(record: { is_prelead: boolean; outreach_status?
 export function canMoveHouseholdToLeads(status: unknown) {
   return status === "interested";
 }
-export function seesAllHouseholds(access: { customRoleId: string; role: string }) {
-  return access.role === "admin" || access.customRoleId === "manager";
+export function seesAllHouseholds(access: { customRoleId?: string; role: string }) {
+  return access.role === "admin";
 }
 export function successfulContact(type: string, outcome: string) {
   return (

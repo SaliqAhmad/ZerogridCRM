@@ -493,8 +493,18 @@ it("stops immediately when permission resolution fails", async () => {
   await expect(requireParcelAccess(client, "user", "org", true)).rejects.toThrow("denied");
   expect(client.from).not.toHaveBeenCalled();
 });
-it("does not grant default sales writes if legacy role resolution fell back after a settings read error", async () => {
-  const client = membership("today", "active", { member_roles: { user: "viewer" } });
+it("does not grant default sales writes if a custom role has read-only permissions", async () => {
+  const client = membership("today", "active", {
+    member_roles: { user: "readonly" },
+    custom_roles: [
+      {
+        id: "readonly",
+        name: "Read-only",
+        baseRole: "sales",
+        permissions: ["leads.view", "inbox.view"],
+      },
+    ],
+  });
   await expect(requireParcelAccess(client, "user", "org", true)).rejects.toThrow("permission");
   await expect(requireParcelAccess(client, "user", "org", false)).resolves.toBeUndefined();
 });

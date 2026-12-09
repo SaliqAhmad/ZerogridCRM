@@ -246,7 +246,7 @@ function resolveMemberAccess(
   const roleDef: RoleDefinition =
     config.custom_roles.find((r) => r.id === assignedRoleId) ||
     DEFAULT_ROLES.find((r) => r.id === member.role) ||
-    DEFAULT_ROLES.find((r) => r.id === "viewer")!;
+    DEFAULT_ROLES.find((r) => r.id === "sales")!;
 
   const effectivePermissions = memberPermissions(
     config,

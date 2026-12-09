@@ -137,7 +137,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
   const { activeOrg, hasPermission, isAdmin } = useWorkspace();
   const [assignmentBasket, setAssignmentBasket] = useState<AssignmentSelection[]>([]);
   const orgId = activeOrg.org_id;
-  const management = isAdmin || activeOrg.custom_role === "manager";
+  const management = isAdmin;
   const fetchQueue = useServerFn(listAssignedMapProperties);
   const queue = useQuery({
     queryKey: ["property-assignments", orgId, "sales-map-queue"],

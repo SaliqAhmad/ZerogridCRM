@@ -165,13 +165,13 @@ const PropertyExplorer = lazy(() => import("@/components/app/property-explorer")
 function PreLeadsPage() {
   const { activeOrg, hasPermission, isAdmin } = useWorkspace();
   const {
-    view = isAdmin || activeOrg.custom_role === "manager" ? "properties" : "assigned",
+    view = isAdmin ? "properties" : "assigned",
     record,
     owner,
     householdSearch,
     householdStatus,
   } = Route.useSearch();
-  const management = isAdmin || activeOrg.custom_role === "manager";
+  const management = isAdmin;
   const canView = hasPermission("inbox.view");
   const canViewEvaluations = hasPermission("proposals.view");
   const orgId = activeOrg.org_id;

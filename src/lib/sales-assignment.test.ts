@@ -50,8 +50,6 @@ describe("pre-lead assignment eligibility", () => {
     ["admin", "super_admin", false],
     ["super_admin", "sales", true],
     ["admin", "sales", true],
-    ["super_admin", "manager", false],
-    ["super_admin", "viewer", false],
   ])("%s assigning to %s is allowed = %s", (actorRole, roleId, allowed) => {
     expect(
       canAssignPreLeadTo(actorRole, {
