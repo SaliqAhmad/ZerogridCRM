@@ -1104,7 +1104,7 @@ export default function ParcelMapCanvas(props: Props) {
         </p>
       )}
       <div
-        className={`absolute right-3 flex flex-col gap-1.5 ${props.showPropertyMarkers ? "bottom-[calc(var(--property-map-inset,0px)+2rem)]" : "top-3"}`}
+        className={`absolute right-3 flex flex-col gap-1.5 ${props.showPropertyMarkers ? "max-sm:hidden" : ""} ${props.showPropertyMarkers ? "bottom-[calc(var(--property-map-inset,0px)+2rem)]" : "top-3"}`}
       >
         <Button
           type="button"

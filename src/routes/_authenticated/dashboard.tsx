@@ -1454,9 +1454,10 @@ function MyTasksCard({
   taskCoverageNotice: ReactNode;
   deadlineRules?: DeadlineRulesConfig | undefined;
 }) {
+  const { session } = useWorkspace();
   const fetchTasks = useServerFn(listMyTasks);
   const { data, isPending, isError, isFetching, refetch } = useQuery({
-    queryKey: ["tasks", orgId, "mine", today],
+    queryKey: ["tasks", orgId, "mine", today, session.userId],
     queryFn: () => fetchTasks({ data: { orgId, scope: "mine", today } }),
   });
   const overdue = data?.overdue ?? [];

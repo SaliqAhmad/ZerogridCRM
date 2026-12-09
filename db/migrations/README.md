@@ -10,7 +10,7 @@ All schema changes ship as additive SQL files in `db/migrations/` and are applie
 - **Production / Source (`tqpvesfcjtiyrvvuqpqq`):** `0001`–`0057` applied **except** `0048_parcel_heating_systems.sql` and `0053_engine_proposal_drafts.sql`. Live `training_attempts` also includes `email_status`, `email_recipients`, and `email_error`.
 - **Test Clone (`avumegvzummyfhzpkklk`):** 1-to-1 schema + data clone of `tqpvesfcjtiyrvvuqpqq` (created 2026-12-07). `0001`–`0057` applied **except** `0048_parcel_heating_systems.sql` and `0053_engine_proposal_drafts.sql`.
 
-## Migration Inventory (60 files)
+## Migration Inventory (62 files)
 
 | File | Main Objects / Purpose | Prod (`tqpvesfcjtiyrvvuqpqq`) | Test (`avumegvzummyfhzpkklk`) |
 | --- | --- | --- | --- |
@@ -74,6 +74,8 @@ All schema changes ship as additive SQL files in `db/migrations/` and are applie
 | `0055_won_lead_estimate_values.sql` | `capture_won_lead_estimate_value` trigger & backfill | Applied | Applied |
 | `0056_portal_access.sql` | `portal_accounts`, `portal_lead_access`, `validate_portal_lead_org` | Applied | Applied |
 | `0057_optional_task_deadlines.sql` | Drops `NOT NULL` on `lead_tasks.due_date` | Applied | Applied |
+| `0058_retire_manager_and_viewer_roles.sql` | Removes legacy workspace role definitions and assignments, revokes outstanding invitations for those roles, and drops their SQL grants | Pending | Pending |
+| `0059_personal_sales_tasks.sql` | Limits Sales task access to their assigned tasks and keeps task audit titles in the admin timeline. Apply after 0058 | Pending | Pending |
 
 ## Updating This Ledger
 
@@ -81,3 +83,7 @@ Whenever you add a new `db/migrations/00XX_*.sql` file or run a pending migratio
 
 1. Add the new filename (never reusing a prefix if avoidable, or listing the full filename here) with its involved tables/functions.
 2. Mark `Pending` until executed in that environment's SQL Editor, then update to `Applied`.
+
+## Application-only changes · 2026-12-08
+
+Street map selection and freehand lasso reuse the existing household assignment RPCs. Explicit whole-building assignments use `leads.property_unit = 'building'`; individual apartments retain `unit:<identifier>` and single-family properties retain `single`. No SQL migration is required or was applied for this change. Existing unit records remain separate.

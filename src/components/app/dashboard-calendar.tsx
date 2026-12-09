@@ -164,6 +164,8 @@ export function DashboardCalendar({
       "calendar",
       session.userId,
       activeOrg.custom_role,
+      activeOrg.role,
+      [...(activeOrg.permissions ?? [])].sort().join(","),
       month,
     ],
     queryFn: () => fetchCalendar({ data: { orgId: activeOrg.org_id, month } }),
@@ -174,8 +176,7 @@ export function DashboardCalendar({
   const calendarFailed = calendar.isError;
   const calendarRetrying = calendar.isFetching;
   const calendarTasksUnavailable = data?.tasksUnavailable;
-  const canViewTeam =
-    data?.canViewTeam ?? ["admin", "super_admin"].includes(activeOrg.custom_role ?? "");
+  const canViewTeam = data?.canViewTeam ?? false;
   const selectedMember = canViewTeam ? (selection.calendarMember ?? "all") : "all";
   const byDate = new Map<string, CalendarWorkItem[]>();
   const identities = new Map((data?.people ?? []).map((person) => [person.id, person]));

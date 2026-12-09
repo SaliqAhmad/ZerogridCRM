@@ -248,7 +248,7 @@ Content-Type: application/json
               </li>
               <li>
                 Name plus email or phone is required. New submissions appear under Pre-Leads →
-                Incoming inquiries as Website Inquiry. An optional source such as “Google Ads” is
+                Households as Website Inquiry. An optional source such as “Google Ads” is
                 recorded in the activity timeline.
               </li>
             </ul>

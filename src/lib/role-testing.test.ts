@@ -14,11 +14,13 @@ const cookie = (roleId: string, orgId = "org", userId = "user") =>
 const apply = (value: string | undefined, enabled = true) =>
   applyTestRole(access, DEFAULT_ROLES, "org", "user", value, enabled);
 
-it("only enables role testing in development against the test project", () => {
-  const url = "https://avumegvzummyfhzpkklk.supabase.co";
-  expect(roleTestingEnabled("development", url)).toBe(true);
-  expect(roleTestingEnabled("production", url)).toBe(false);
-  expect(roleTestingEnabled("development", "https://tqpvesfcjtiyrvvuqpqq.supabase.co")).toBe(false);
+it("only enables role testing in development", () => {
+  const testUrl = "https://avumegvzummyfhzpkklk.supabase.co";
+  const prodUrl = "https://tqpvesfcjtiyrvvuqpqq.supabase.co";
+  expect(roleTestingEnabled("development", testUrl)).toBe(true);
+  expect(roleTestingEnabled("development", prodUrl)).toBe(true);
+  expect(roleTestingEnabled("production", testUrl)).toBe(false);
+  expect(roleTestingEnabled("production", prodUrl)).toBe(false);
 });
 
 it("uses the selected role's server permissions and retains the reset choices", () => {

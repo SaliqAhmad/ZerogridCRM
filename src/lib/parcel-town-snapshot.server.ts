@@ -1,3 +1,4 @@
+import { normalizeStreet, makeParcelScope } from "./parcel-scope";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
@@ -222,5 +223,26 @@ export async function readTownParcelSnapshot(townId: number): Promise<TownParcel
     checkedAt: data.checked_at,
     fiscalYearMin: data.fiscal_year_min,
     fiscalYearMax: data.fiscal_year_max,
+  };
+}
+
+/** Complete street selection from a published catalog, without live road-service dependency. */
+export async function readStoredStreet(townId: number, text: string) {
+  const catalog = await readStoredPropertyCatalog(townId);
+  if (!catalog) return null;
+  const street = normalizeStreet(text);
+  const rows = catalog.rows.filter((row) => normalizeStreet(row[3]) === street);
+  if (!rows.length) return null;
+  const features = [];
+  for (let offset = 0; offset < rows.length; offset += 12) {
+    const matches = await Promise.all(rows.slice(offset, offset + 12).map((row) => readCatalogAssessmentMatch(townId, catalog.version, row)));
+    if (matches.some((match) => !match)) throw new Error("Saved street data is incomplete. Retry loading the street.");
+    features.push(...matches.map((match) => match!.feature));
+  }
+  const collection = { type: "FeatureCollection" as const, features };
+  return {
+    collection, townId, truncated: false, retrievedAt: new Date().toISOString(),
+    scope: makeParcelScope("street", `${street}, ${features[0]!.properties.town}`, collection),
+    notice: "Showing properties from the saved street catalog. Select markers or use the lasso to assign them.",
   };
 }

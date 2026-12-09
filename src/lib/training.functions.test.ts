@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { requireOrgMembership } from "@/lib/org.server";
+import { getOrgAccessConfig } from "@/lib/roles.server";
+import { TRAINING_COURSES } from "./training-courses";
 import {
   getTeamTrainingSummary,
   getTrainingOverview,
@@ -12,8 +14,8 @@ vi.mock("@tanstack/react-start", () => ({
     let validate = (value: unknown) => value;
     const chain = {
       middleware: () => chain,
-      validator: (fn: typeof validate) => {
-        validate = fn;
+      validator: (validator: typeof validate | { parse: typeof validate }) => {
+        validate = typeof validator === "function" ? validator : (value) => validator.parse(value);
         return chain;
       },
       handler: (fn: (input: unknown) => unknown) => (args: { data: unknown; context: unknown }) =>
@@ -116,5 +118,70 @@ describe("training server functions", () => {
         context,
       }),
     ).rejects.toThrow(/Missing required permission: team\.view/);
+  });
+
+  it("summarizes each member's attempts in one pass and retains historical course scores", async () => {
+    const otherId = "33333333-3333-4333-8333-333333333333";
+    const course = TRAINING_COURSES[0]!;
+    const readAttemptOwner = vi.fn((id: string) => id);
+    const attempt = (id: string, owner: string, score: number, submittedAt: string) => ({
+      id,
+      get user_id() {
+        return readAttemptOwner(owner);
+      },
+      course_id: course.id,
+      course_version: "previous",
+      passed: score >= 80,
+      score_percent: score,
+      submitted_at: submittedAt,
+    });
+    vi.mocked(requireOrgMembership).mockResolvedValueOnce({
+      role: "admin",
+    } as Awaited<ReturnType<typeof requireOrgMembership>>);
+    vi.mocked(getOrgAccessConfig).mockResolvedValue({ custom_roles: [], member_roles: {} });
+    vi.mocked(getSupabaseAdmin).mockReturnValue(
+      makeAdminMock({
+        organization_members: {
+          data: [
+            { user_id: userId, role: "sales" },
+            { user_id: otherId, role: "sales" },
+          ],
+        },
+        profiles: { data: [] },
+        training_progress: {
+          data: [
+            {
+              user_id: userId,
+              course_id: course.id,
+              course_version: course.version,
+              viewed_modules: { [course.modules[0]!.id]: true },
+            },
+          ],
+        },
+        training_attempts: {
+          data: [
+            attempt("latest", userId, 60, "2026-12-03"),
+            attempt("other", otherId, 100, "2026-12-02"),
+            attempt("passed", userId, 90, "2026-12-01"),
+          ],
+        },
+      }) as unknown as ReturnType<typeof getSupabaseAdmin>,
+    );
+
+    const run = getTeamTrainingSummary as unknown as (
+      args: Parameters<Handler>[0],
+    ) => ReturnType<typeof getTeamTrainingSummary>;
+    const result = await run({ data: { orgId }, context });
+    const summary = result.members.find((member) => member.userId === userId);
+    expect(summary?.courses[course.id]).toMatchObject({
+      modulesCompleted: 1,
+      attemptsCount: 2,
+      passesCount: 1,
+      bestScorePercent: 90,
+      latestScorePercent: 60,
+    });
+    expect(summary?.recentAttempts.map(({ id }) => id)).toEqual(["latest", "passed"]);
+    expect(result.members.find((member) => member.userId === otherId)?.totalAttempts).toBe(1);
+    expect(readAttemptOwner).toHaveBeenCalledTimes(3);
   });
 });

@@ -1,3 +1,4 @@
+import { seesAllHouseholds } from "./household-sales";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
@@ -5,7 +6,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { activityActorProfile, loadActivityProfiles } from "./activity-actors.server";
 import { leadPlacementFilter, withLeadPlacement } from "./lead-placement";
 import { requireOrgMembership } from "./org.server";
-import { missingTaskAssignees, taskAssignees } from "./tasks.functions";
+import { filterTasksByAssignee, missingTaskAssignees, taskAssignees } from "./tasks.functions";
 import { crmUuid } from "./validation";
 import { calculateStageDeadline, resolveWorkflowConfig, stagesForWorkflow } from "./workflow";
 import type { LeadWorkflowRecord } from "./workflow.server";
@@ -29,7 +30,7 @@ export const getDashboardCalendar = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     const { orgId, month } = data;
     const access = await requireOrgMembership(supabase, userId, orgId, "leads.view");
-    const canViewTeam = ["admin", "super_admin"].includes(access.customRoleId);
+    const canViewTeam = seesAllHouseholds(access);
     const admin = getSupabaseAdmin();
     const reader = canViewTeam ? admin : supabase;
     const monthStart = `${month}-01`;
@@ -40,7 +41,7 @@ export const getDashboardCalendar = createServerFn({ method: "GET" })
       const items: CalendarWorkItem[] = [];
       const pageSize = 200;
       const load = (offset: number, multi: boolean) => {
-        let query = reader
+        const query = reader
           .from("lead_tasks")
           .select(
             "id, lead_id, title, due_date, assigned_to, leads(name, deleted_at)" +
@@ -52,12 +53,7 @@ export const getDashboardCalendar = createServerFn({ method: "GET" })
           .lte("due_date", monthEnd)
           .order("id")
           .range(offset, offset + pageSize - 1);
-        if (!canViewTeam) {
-          query = multi
-            ? query.contains("assignee_ids", [userId])
-            : query.eq("assigned_to", userId);
-        }
-        return query;
+        return canViewTeam ? query : filterTasksByAssignee(query, multi, userId);
       };
 
       let multi = true;

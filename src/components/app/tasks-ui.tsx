@@ -1018,11 +1018,11 @@ function TaskCoowners({ orgId, leadId }: { orgId: string; leadId: string }) {
 }
 
 export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string }) {
-  const { hasPermission, isAdmin } = useWorkspace();
+  const { hasPermission, isAdmin, session } = useWorkspace();
   const canEdit = hasPermission("leads.edit");
   const fetchTasks = useServerFn(listLeadTasks);
   const { data, isPending, isError, refetch } = useQuery({
-    queryKey: ["lead-tasks", orgId, leadId],
+    queryKey: ["lead-tasks", orgId, leadId, session.userId, isAdmin],
     queryFn: () => fetchTasks({ data: { orgId, leadId } }),
   });
 

@@ -2,6 +2,8 @@ import { expect, it } from "vitest";
 import {
   canMoveHouseholdToLeads,
   householdOutcome,
+  isInquiryLead,
+  parseInquiryDetails,
   seesAllHouseholds,
   successfulContact,
 } from "./household-sales";
@@ -62,4 +64,29 @@ it("marks conversion distinctly and enables household qualification only after i
   expect(householdOutcome({ is_prelead: true })).toBe("not_contacted");
   expect(canMoveHouseholdToLeads("interested")).toBe(true);
   expect(canMoveHouseholdToLeads("follow_up")).toBe(false);
+});
+
+it("parses structured website inquiry tags and client notes", () => {
+  expect(
+    parseInquiryDetails(
+      "[Inquiry Type: Heat Pump] [Average Monthly Bill: $300]\nClient Notes: Looking for 3 zones",
+    ),
+  ).toEqual({
+    tags: ["Inquiry Type: Heat Pump", "Average Monthly Bill: $300"],
+    text: "Looking for 3 zones",
+  });
+  expect(parseInquiryDetails(null)).toEqual({ tags: [], text: "" });
+  expect(isInquiryLead("website")).toBe(true);
+  expect(isInquiryLead("property-explorer")).toBe(false);
+});
+
+it("suggests statuses from successful contact without replacing a sales decision", async () => {
+  const { suggestedOutreachStatus } = await import("./household-sales");
+  expect(suggestedOutreachStatus("not_contacted", "call", "No answer")).toBe("not_contacted");
+  expect(suggestedOutreachStatus("not_contacted", "text", "Sent")).toBe("not_contacted");
+  expect(suggestedOutreachStatus("not_contacted", "call", "Answered")).toBe("contacted");
+  expect(suggestedOutreachStatus("not_contacted", "text", "Replied")).toBe("contacted");
+  expect(suggestedOutreachStatus("contacted", "visit", "Completed")).toBe("visited");
+  for (const status of ["follow_up", "interested", "not_interested"] as const)
+    expect(suggestedOutreachStatus(status, "visit", "Completed")).toBe(status);
 });

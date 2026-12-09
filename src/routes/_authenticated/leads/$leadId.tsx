@@ -196,7 +196,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
   const [lostReason, setLostReason] = useState("");
 
   const { data, isPending, isFetching, isError, fetchStatus, refetch } = useQuery({
-    queryKey: ["lead", activeOrg.org_id, leadId],
+    queryKey: ["lead", activeOrg.org_id, leadId, session.userId, activeOrg.role, activeOrg.custom_role],
     queryFn: () => fetchLead({ data: { orgId: activeOrg.org_id, leadId } }),
   });
   const checkManualJ = useServerFn(syncManualJTestDrive);

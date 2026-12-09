@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from fastapi.testclient import TestClient
 
-from app import app
+from app import app, equipment_inventory
 from saving_engine.pricing import capped_installed_price
 
 
@@ -22,3 +22,9 @@ def test_pricing_uses_market_position_margin_and_ceiling():
     assert capped_installed_price(1_100_000, low, high) == (2_350_000, False)
     assert capped_installed_price(1_400_000, low, high) == (2_545_455, False)
     assert capped_installed_price(2_000_000, low, high) == (3_000_000, True)
+
+
+def test_drafts_reuse_the_bundled_equipment_inventory():
+    first = equipment_inventory()
+    assert first.by_id
+    assert equipment_inventory() is first

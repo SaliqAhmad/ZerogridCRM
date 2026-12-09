@@ -52,6 +52,7 @@ function TasksPage() {
     <WorkspaceTasks
       key={activeOrg.org_id + session.userId + (activeOrg.custom_role ?? activeOrg.role)}
       orgId={activeOrg.org_id}
+      userId={session.userId}
       canCreate={hasPermission("leads.edit")}
       teamAccess={seesAllHouseholds({
         role: activeOrg.role,
@@ -62,15 +63,18 @@ function TasksPage() {
 }
 function WorkspaceTasks({
   orgId,
+  userId,
   canCreate,
   teamAccess,
 }: {
   orgId: string;
+  userId: string;
   canCreate: boolean;
   teamAccess: boolean;
 }) {
   const [creating, setCreating] = useState(false);
-  const [scope, setScope] = useState<"mine" | "team">("mine");
+  const [selectedScope, setScope] = useState<"mine" | "team">("mine");
+  const scope = teamAccess ? selectedScope : "mine";
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const searchId = useId();
@@ -88,7 +92,7 @@ function WorkspaceTasks({
     setSearch("");
   }
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["tasks", orgId, scope, today, taskId],
+    queryKey: ["tasks", orgId, scope, today, taskId, userId, teamAccess],
     queryFn: () => fetchTasks({ data: { orgId, scope, today, taskId, includeCompleted: true } }),
     staleTime: 60_000,
     refetchInterval: 30_000,
@@ -138,19 +142,26 @@ function WorkspaceTasks({
       <StickyPageHeader className="border-b border-border">
         <div className="mx-auto max-w-7xl px-4 py-2 md:px-6 md:py-3 lg:px-8">
           <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap lg:gap-3">
-            <h1 className="sr-only shrink-0 font-display text-2xl md:not-sr-only lg:text-3xl">
-              Tasks
-            </h1>
-            <SectionSelect
-              label="Task scope"
-              value={scope}
-              onChange={(value) => setScope(value === "team" ? "team" : "mine")}
-              className="mr-auto flex-1 sm:flex-none"
-              selectClassName="rounded-md border-transparent bg-muted/45 pr-8 pl-2 text-sm font-medium hover:bg-muted"
+            <h1
+              className={cn(
+                "shrink-0 font-display text-xl lg:text-3xl",
+                teamAccess ? "sr-only md:not-sr-only" : "mr-auto",
+              )}
             >
-              <option value="mine">My tasks</option>
-              <option value="team">{teamAccess ? "Whole team" : "All visible"}</option>
-            </SectionSelect>
+              {teamAccess ? "Tasks" : "My tasks"}
+            </h1>
+            {teamAccess && (
+              <SectionSelect
+                label="Task scope"
+                value={scope}
+                onChange={(value) => setScope(value === "team" ? "team" : "mine")}
+                className="mr-auto flex-1 sm:flex-none"
+                selectClassName="rounded-md border-transparent bg-muted/45 pr-8 pl-2 text-sm font-medium hover:bg-muted"
+              >
+                <option value="mine">My tasks</option>
+                <option value="team">Whole team</option>
+              </SectionSelect>
+            )}
             <Button
               ref={searchTrigger}
               type="button"

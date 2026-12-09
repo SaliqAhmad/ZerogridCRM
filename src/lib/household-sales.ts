@@ -44,3 +44,51 @@ export function successfulContact(type: string, outcome: string) {
     (type === "visit" && outcome === "Completed")
   );
 }
+
+const INQUIRY_TAG_PATTERN =
+  /\[(Inquiry Type|Average Monthly Bill|Property Type|System Interest): ([^\]]+)\]/g;
+
+/** Separates structured intake tags and client notes saved on website inquiries. */
+export function parseInquiryDetails(notes: string | null) {
+  if (!notes) return { tags: [] as string[], text: "" };
+  const tags: string[] = [];
+  const remainingLines: string[] = [];
+  for (const line of notes.split("\n")) {
+    const matches = line.match(INQUIRY_TAG_PATTERN);
+    if (matches) {
+      for (const m of matches) tags.push(m.replace(/^\[|\]$/g, ""));
+    }
+    remainingLines.push(line.replace(INQUIRY_TAG_PATTERN, "").trim());
+  }
+  const text = remainingLines
+    .join("\n")
+    .trim()
+    .replace(/^Client Notes:\s*/i, "")
+    .trim();
+  return { tags, text };
+}
+
+export function isInquiryLead(source: string | null | undefined) {
+  return (
+    source === "website" ||
+    source === "csv-import" ||
+    source === "pre-lead" ||
+    source === "import"
+  );
+}
+
+export const OUTREACH_HELP: Record<OutreachStatus, string> = {
+  not_contacted: "No conversation yet. Unanswered calls and messages sent stay here.",
+  contacted: "You spoke by phone or received a reply.",
+  visited: "You completed an in-person conversation or visit.",
+  follow_up: "Contact this household again on the date you choose. A task will be created for its assigned salesperson.",
+  interested: "The household wants to proceed. You can now move it to Leads.",
+  not_interested: "The household declined. Keep the record and its history for reference.",
+};
+
+export function suggestedOutreachStatus(current: OutreachStatus, type: string, outcome: string): OutreachStatus {
+  if (current !== "not_contacted" && current !== "contacted") return current;
+  if (type === "visit" && outcome === "Completed") return "visited";
+  if (current === "not_contacted" && successfulContact(type, outcome)) return "contacted";
+  return current;
+}

@@ -4,17 +4,10 @@ import { z } from "zod";
 import { seesAllHouseholds } from "@/lib/household-sales";
 import { requireOrgMembership } from "@/lib/org.server";
 import { requireLeadRecord } from "@/lib/record-access.server";
+import { filterTasksByAssignee, missingTaskAssignees } from "@/lib/tasks.functions";
 import { crmUuid } from "@/lib/validation";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-function missingTaskAssignees(error: { code?: string; message?: string } | null) {
-  return (
-    !!error &&
-    ["42703", "PGRST204"].includes(error.code ?? "") &&
-    /assignee_ids/i.test(error.message ?? "")
-  );
-}
 
 function escapeIlike(value: string): string {
   return value.replace(/[\\%_]/g, "\\$&");
@@ -193,7 +186,7 @@ export function createCrmMcpServer(
             .limit(limit);
           if (status !== "all") q = q.eq("status", status);
           if (effectiveScope === "mine") {
-            q = multi ? q.contains("assignee_ids", [userId]) : q.eq("assigned_to", userId);
+            q = filterTasksByAssignee(q, multi, userId);
           }
           if (lead_id) q = q.eq("lead_id", lead_id);
           if (due_before) q = q.lte("due_date", due_before);
@@ -326,7 +319,7 @@ export function createCrmMcpServer(
         }
 
         const orgId = await resolveOrgId(supabase, userId, org_id);
-        await requireOrgMembership(supabase, userId, orgId, "leads.edit");
+        const access = await requireOrgMembership(supabase, userId, orgId, "leads.edit");
 
         const updates: Record<string, unknown> = {};
         if (title !== undefined) updates["title"] = title;
@@ -336,13 +329,19 @@ export function createCrmMcpServer(
           updates["completed_at"] = status === "done" ? new Date().toISOString() : null;
         }
 
-        const { data, error } = await supabase
-          .from("lead_tasks")
-          .update(updates)
-          .eq("org_id", orgId)
-          .eq("id", task_id)
-          .select("id, title, due_date, status, completed_at, lead_id")
-          .maybeSingle();
+        const update = (multi: boolean) => {
+          const query = supabase
+            .from("lead_tasks")
+            .update(updates)
+            .eq("org_id", orgId)
+            .eq("id", task_id);
+          return (seesAllHouseholds(access) ? query : filterTasksByAssignee(query, multi, userId))
+            .select("id, title, due_date, status, completed_at, lead_id")
+            .maybeSingle();
+        };
+        let result = await update(true);
+        if (missingTaskAssignees(result.error)) result = await update(false);
+        const { data, error } = result;
 
         if (error || !data) {
           throw new Error("Could not update the task. Check task_id and your permissions.");

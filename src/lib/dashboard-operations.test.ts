@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { getDashboard } from "./orgs.functions";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
+import { requireOrgMembership } from "./org.server";
 
 vi.mock("@tanstack/react-start", () => ({
   createServerFn: () => {
@@ -14,10 +15,7 @@ vi.mock("@tanstack/react-start", () => ({
 }));
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
-vi.mock("./org.server", () => ({
-  requireOrgMembership: vi.fn(async () => ({ customRoleId: "admin" })),
-}));
-vi.mock("./record-access.server", () => ({ crmReadClient: vi.fn() }));
+vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
 vi.mock("./activity-actors.server", () => ({
   loadActivityProfiles: vi.fn(async () => new Map()),
   activityActorProfile: vi.fn(),
@@ -29,6 +27,7 @@ const task = (id: number, due_date: string) => ({
   title: "Task " + id,
   lead_id: null,
   leads: null,
+  assignee_ids: id === 211 ? ["teammate", "member"] : ["teammate"],
 });
 const tasks = [
   ...Array.from({ length: 210 }, (_, id) => task(id, "2026-12-02")),
@@ -37,8 +36,9 @@ const tasks = [
   task(213, "2026-12-11"),
 ];
 
-function fakeClient(failAfter?: number) {
+function fakeClient(failAfter?: number, schemaError = false) {
   return {
+    rpc: vi.fn(async () => ({ error: schemaError ? { code: "PGRST202" } : null })),
     from: vi.fn((table: string) => {
       let rows = table === "lead_tasks" ? tasks : [];
       let error: { code: string; message: string } | null = null;
@@ -47,6 +47,11 @@ function fakeClient(failAfter?: number) {
         eq: () => query,
         is: () => query,
         or: () => query,
+        not: () => query,
+        contains: (_column: string, ids: string[]) => {
+          rows = rows.filter((row) => ids.every((id) => row.assignee_ids.includes(id)));
+          return query;
+        },
         order: () => query,
         limit: (count: number) => {
           rows = rows.slice(0, count);
@@ -72,35 +77,67 @@ function fakeClient(failAfter?: number) {
   };
 }
 
-async function load(failAfter?: number) {
-  const supabase = fakeClient(failAfter);
+async function load(failAfter?: number, role: "admin" | "sales" = "admin", schemaError = false) {
+  const supabase = fakeClient(failAfter, schemaError);
+  const admin = fakeClient();
+  vi.mocked(requireOrgMembership)
+    .mockClear()
+    .mockResolvedValue({
+      customRoleId: role,
+      role,
+    } as Awaited<ReturnType<typeof requireOrgMembership>>);
   vi.mocked(getSupabaseAdmin).mockReturnValue(
-    supabase as unknown as ReturnType<typeof getSupabaseAdmin>,
+    admin as unknown as ReturnType<typeof getSupabaseAdmin>,
   );
   const handler = getDashboard as unknown as (input: {
     data: { orgId: string; today: string };
     context: { supabase: typeof supabase; userId: string };
   }) => ReturnType<typeof getDashboard>;
-  return (
-    await handler({
-      data: { orgId: "area", today: "2026-12-03" },
-      context: { supabase, userId: "member" },
-    })
-  ).operations;
+  const result = await handler({
+    data: { orgId: "area", today: "2026-12-03" },
+    context: { supabase, userId: "member" },
+  });
+  return { operations: result.operations, supabase, admin };
 }
 
 it("counts later pages of overdue, due-today and upcoming tasks", async () => {
-  const operations = await load();
+  const { operations } = await load();
   expect(operations.counts).toMatchObject({ overdue: 210, dueToday: 1, upcoming: 1 });
   expect(operations).toMatchObject({ tasksIncomplete: false });
 });
 
 it("marks a failed task query as incomplete even if it loaded no tasks", async () => {
-  const operations = await load(0);
+  const { operations } = await load(0);
   expect(operations).toMatchObject({ tasksIncomplete: true, overdueItems: [] });
 });
 
 it("keeps tasks from successful pages when a later request fails", async () => {
-  const operations = await load(200);
+  const { operations } = await load(200);
   expect(operations).toMatchObject({ tasksIncomplete: true, counts: { overdue: 200 } });
+});
+
+it.each(["admin", "sales"] as const)(
+  "resolves %s access once and keeps dashboard reads under RLS",
+  async (role) => {
+    const { supabase, admin } = await load(undefined, role);
+    expect(requireOrgMembership).toHaveBeenCalledExactlyOnceWith(
+      supabase,
+      "member",
+      "area",
+      "leads.view",
+    );
+    if (role === "sales") expect(supabase.rpc).toHaveBeenCalledExactlyOnceWith("crm_access_ready");
+    else expect(supabase.rpc).not.toHaveBeenCalled();
+    expect(supabase.from).toHaveBeenCalledWith("leads");
+    expect(admin.from).toHaveBeenCalledExactlyOnceWith("organizations");
+  },
+);
+
+it("fails closed for sales when assigned-household access is unavailable", async () => {
+  await expect(load(undefined, "sales", true)).rejects.toThrow("migration 0026");
+});
+
+it("only counts assigned tasks for Sales even if the database exposes other tasks", async () => {
+  const { operations } = await load(undefined, "sales");
+  expect(operations.counts).toMatchObject({ overdue: 0, dueToday: 1, upcoming: 0 });
 });

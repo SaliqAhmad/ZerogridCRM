@@ -1,14 +1,19 @@
 import { crmUuid } from "@/lib/validation";
-import { crmReadClient } from "./record-access.server";
+import { requireCrmReadAccess } from "./record-access.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { requireOrgMembership } from "@/lib/org.server";
 import { LEAD_STATUSES, type LeadStatus, type OrgRole, type OrgTheme } from "@/lib/schemas";
 import { calculatePipelineValue, isOpenLeadStatus } from "@/lib/pipeline";
 import { leadPlacementFilter, withLeadPlacement } from "./lead-placement";
 import { loadActivityProfiles, activityActorProfile } from "@/lib/activity-actors.server";
-import { missingTaskAssignees, taskAssignees } from "@/lib/tasks.functions";
+import {
+  filterTasksByAssignee,
+  missingTaskAssignees,
+  TASK_ACTIVITY_FILTER,
+  taskAssignees,
+} from "@/lib/tasks.functions";
+import { seesAllHouseholds } from "./household-sales";
 import { dashboardActivityLead } from "@/lib/dashboard-activity";
 import { dashboardDay } from "@/lib/dashboard-date";
 import { activityDetails } from "@/lib/lead-activity";
@@ -243,9 +248,9 @@ export const getDashboard = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }): Promise<DashboardData> => {
     const { supabase, userId } = context;
-    const access = await requireOrgMembership(supabase, userId, data.orgId, "leads.view");
-    await crmReadClient(supabase, userId, data.orgId);
+    const access = await requireCrmReadAccess(supabase, userId, data.orgId, "leads.view");
     const financial = access.customRoleId === "super_admin";
+    const canViewTeam = seesAllHouseholds(access);
     const now = new Date();
     const todayStr = data.today ?? dashboardDay(now);
     const todayTime = new Date(`${todayStr}T00:00:00Z`).getTime();
@@ -255,8 +260,8 @@ export const getDashboard = createServerFn({ method: "GET" })
     const loadTasks = async () => {
       const pageSize = 200;
       const rows = [];
-      const query = (offset: number, multi: boolean) =>
-        supabase
+      const query = (offset: number, multi: boolean) => {
+        const tasks = supabase
           .from("lead_tasks")
           .select(
             "id, lead_id, title, due_date, assigned_to, status, leads(name, status, phone, email)" +
@@ -266,8 +271,10 @@ export const getDashboard = createServerFn({ method: "GET" })
           .eq("status", "open")
           .lte("due_date", taskCutoff)
           .order("due_date", { ascending: true })
-          .order("id")
-          .range(offset, offset + pageSize - 1);
+          .order("id");
+        const scoped = canViewTeam ? tasks : filterTasksByAssignee(tasks, multi, userId);
+        return scoped.range(offset, offset + pageSize - 1);
+      };
       let multi = true;
       for (let offset = 0; ; offset += pageSize) {
         let page = await query(offset, multi);
@@ -280,27 +287,29 @@ export const getDashboard = createServerFn({ method: "GET" })
         if (page.data.length < pageSize) return { rows, incomplete: false };
       }
     };
+    const recentActivities = supabase
+      .from("lead_activities")
+      .select(
+        "id, lead_id, actor_id, event_type, description, metadata, created_at, leads(name, deleted_at)",
+      )
+      .eq("org_id", data.orgId)
+      .order("created_at", { ascending: false })
+      .limit(10);
     const [leadsRes, tasksRes, orgThemeRes, recentRes] = await Promise.all([
-      withLeadPlacement((legacy) =>
-        supabase
+      withLeadPlacement((legacy) => {
+        const leads = supabase
           .from("leads")
           .select(
             "id, name, status, estimated_value, source, service_type, created_at, phone, email, assigned_to",
           )
           .eq("org_id", data.orgId)
           .is("deleted_at", null)
-          .or(leadPlacementFilter("pipeline", "all", legacy)),
-      ),
+          .or(leadPlacementFilter("pipeline", "all", legacy));
+        return canViewTeam ? leads : leads.eq("assigned_to", userId);
+      }),
       loadTasks(),
       getSupabaseAdmin().from("organizations").select("theme").eq("id", data.orgId).maybeSingle(),
-      supabase
-        .from("lead_activities")
-        .select(
-          "id, lead_id, actor_id, event_type, description, metadata, created_at, leads(name, deleted_at)",
-        )
-        .eq("org_id", data.orgId)
-        .order("created_at", { ascending: false })
-        .limit(10),
+      canViewTeam ? recentActivities : recentActivities.not("event_type", "in", TASK_ACTIVITY_FILTER),
     ]);
 
     if (leadsRes.error) {

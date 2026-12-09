@@ -140,3 +140,13 @@ it("blocks unauthorized inquiry deletion and excludes stale or reassigned record
   expect(audit.insert).not.toHaveBeenCalled();
   await expect(async () => run("inquiry", "delete")).rejects.toThrow("separate selection");
 });
+
+it("stores the household archive reason with its archive timestamp", async () => {
+  from.mockReturnValueOnce(updateInquiries).mockReturnValueOnce(audit);
+  updatedInquiries.mockResolvedValueOnce({ data: [{ id }], error: null });
+  await (bulkCrmAction as unknown as (a: unknown) => Promise<unknown>)({
+    data: { orgId, action: "archive", archiveReason: "Outside Service Territory", targets: [{ kind: "inquiry", id }] },
+    context: { supabase: {}, userId: "actor" },
+  });
+  expect(updateInquiries.update).toHaveBeenCalledWith({ deleted_at: expect.any(String), lost_reason: "Outside Service Territory" });
+});

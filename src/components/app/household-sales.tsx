@@ -1,4 +1,6 @@
+import { suggestedOutreachStatus, OUTREACH_HELP } from "@/lib/household-sales";
 import { preLeadEstimateGenerationEnabled } from "@/lib/prelead-estimates";
+import { cn } from "@/lib/utils";
 import { userErrorMessage } from "@/lib/user-error";
 import { PendingLabel, PreLeadLoading } from "./prelead-feedback";
 import { useRefreshSales } from "./use-sales-refresh";
@@ -12,8 +14,24 @@ import {
   ArrowRight,
   Calculator,
   CheckCircle2,
+  ChevronDown,
+  Clock,
+  Download,
   Eye,
+  FileSpreadsheet,
+  Globe,
   GraduationCap,
+  Home,
+  Mail,
+  MapPin,
+  Minus,
+  MoreHorizontal,
+  Phone,
+  Search,
+  ListFilter,
+  UsersRound,
+  Archive,
+  Upload,
   UserRoundPlus,
 } from "lucide-react";
 import { countLabel } from "@/lib/count-label";
@@ -25,6 +43,29 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { downloadCsv, ImportLeadsDialog } from "./lead-csv";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
@@ -39,6 +80,7 @@ import { useOrgMembers } from "./leads-ui";
 import { ProfileAvatar } from "./profile-avatar";
 import { AssigneeAvatars } from "./assignee-avatars";
 import {
+  getHouseholdPropertyDetails,
   getPropertyAssignments,
   listSalesHouseholds,
   listAssignmentNavigation,
@@ -46,17 +88,28 @@ import {
   updateHouseholdOutreach,
   getSalesPerformance,
 } from "@/lib/household-sales.functions";
-import { getLeadConversionPreview, logLeadActivity, qualifyWebsiteLead } from "@/lib/leads.functions";
+import { bulkCrmAction } from "@/lib/bulk-actions.functions";
+import {
+  exportLeads,
+  getLeadConversionPreview,
+  logLeadActivity,
+  qualifyWebsiteLead,
+} from "@/lib/leads.functions";
+import { assessorHeatingType, parcelFuelLabel } from "@/lib/parcel-fuel";
+import { FuelIcon } from "./fuel-icon";
+import { useParcelAssessor } from "./use-parcel-assessor";
 import {
   canMoveHouseholdToLeads,
   householdOutcome,
   HOUSEHOLD_MAP_STATUS,
+  isInquiryLead,
   OUTREACH_STATUSES,
   OUTREACH_LABELS,
+  parseInquiryDetails,
   type OutreachStatus,
 } from "@/lib/household-sales";
 import { leadContactFields } from "@/lib/schemas";
-import { ACTIVITY_TYPES, ACTIVITY_OUTCOMES, type ActivityInput } from "@/lib/lead-activity";
+import { ACTIVITY_OUTCOMES, type ActivityInput } from "@/lib/lead-activity";
 import type { ParcelProperties } from "@/lib/parcels";
 import { TRAINING_COURSES } from "@/lib/training-courses";
 import type { MemberTrainingSummary } from "@/lib/training-types";
@@ -74,20 +127,33 @@ export function AssignHouseholds({
   address,
   primary = false,
   reviewSelection,
+  className,
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
 }: {
   leadIds?: string[];
-  properties?: { objectId: number; key: string; unit?: string }[];
+  properties?: { objectId: number; key: string; unit?: string; wholeBuilding?: boolean }[];
   onDone?: () => void;
-  label?: string;
+  label?: ReactNode;
   address?: string;
   primary?: boolean;
   reviewSelection?: AssignmentSelection[];
+  className?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 }) {
   const { activeOrg, isAdmin } = useWorkspace();
   const orgId = activeOrg.org_id;
   const count = leadIds.length + (reviewSelection?.length ?? properties.length);
-  const [open, setOpen] = useState(false),
+  const [internalOpen, setInternalOpen] = useState(false),
     [owners, setOwners] = useState<string[]>([]);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean) => {
+    setInternalOpen(next);
+    onOpenChange?.(next);
+  };
   const [review, setReview] = useState<AssignmentSelection[]>([]);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const unitInput = useRef<HTMLInputElement>(null);
@@ -131,19 +197,21 @@ export function AssignHouseholds({
         setOpen(value);
       }}
     >
-      <DialogTrigger asChild>
-        <Button
-          size="sm"
-          variant={primary ? "default" : "outline"}
-          disabled={!count}
-          className="min-h-11"
-        >
-          <UserRoundPlus className="size-4" aria-hidden="true" />
-          {label ?? (count > 1 ? `Assign ${count} households` : "Assign owner")}
-        </Button>
-      </DialogTrigger>
+      {!hideTrigger && (
+        <DialogTrigger asChild>
+          <Button
+            size="sm"
+            variant={primary ? "default" : "outline"}
+            disabled={!count}
+            className={cn("min-h-11", className)}
+          >
+            <UserRoundPlus className="size-4" aria-hidden="true" />
+            {label ?? (count > 1 ? `Assign ${count} households` : "Assign owner")}
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:max-h-[92dvh] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:data-[state=open]:slide-in-from-bottom-4 max-sm:data-[state=closed]:slide-out-to-bottom-4 max-sm:data-[state=open]:zoom-in-100 max-sm:data-[state=closed]:zoom-out-100"
         onOpenAutoFocus={(event) => {
           if (!reviewSelection) return;
           event.preventDefault();
@@ -266,8 +334,6 @@ export type AssignmentSelection = {
 };
 export function AssignExplorerHousehold({
   property,
-  basket,
-  setBasket,
   saveAction,
   activeAssignment,
 }: {
@@ -279,7 +345,6 @@ export function AssignExplorerHousehold({
 }) {
   const { isAdmin, activeOrg, hasPermission } = useWorkspace();
   const headingId = useId();
-  const [batchUnit, setBatchUnit] = useState("");
   const fetchAssignments = useServerFn(getPropertyAssignments);
   const assignments = useQuery({
     queryKey: ["property-assignments", activeOrg.org_id, property.key],
@@ -298,8 +363,6 @@ export function AssignExplorerHousehold({
     address: property.address,
     requiresUnit: multifamily,
   };
-  const unitLabel = multifamily ? batchUnit.trim() : "";
-  const batchSelection = { ...selection, unit: unitLabel };
   const canEstimate =
     preLeadEstimateGenerationEnabled &&
     hasPermission("inbox.qualify") &&
@@ -307,24 +370,38 @@ export function AssignExplorerHousehold({
     hasPermission("proposals.create");
   const rows = assignments.data ?? [];
   const matchingHousehold = rows.find((row) => row.property_unit === unitKey("single", ""));
-  const visibleHouseholds = multifamily || !eligibility
-    ? rows
-    : rows.filter((row) => row.property_unit === unitKey("single", ""));
+  const visibleHouseholds =
+    multifamily || !eligibility
+      ? rows
+      : rows.filter((row) => row.property_unit === unitKey("single", ""));
   const estimateInquiry =
     matchingHousehold?.is_prelead && matchingHousehold.status !== "lost"
       ? matchingHousehold.id
       : null;
   const hasOwner = visibleHouseholds.some((row) => row.assigned_to);
-  const alreadySelected = basket.some(
-    (item) => item.key === selection.key && item.unit === unitLabel,
+  const hasStreetAction = Boolean(
+    isAdmin && eligibility && property.street?.trim() && property.town?.trim() && property.townId,
+  );
+  const hasFooterActions = Boolean(
+    (isAdmin && eligibility) || hasStreetAction || saveAction || (canEstimate && eligibility),
   );
   return (
-    <section aria-labelledby={headingId} className="space-y-2.5">
-      <div className="space-y-2">
-        <h3 id={headingId} className="text-sm font-semibold">
-          CRM status and owner
-        </h3>
-        <div aria-live="polite" className="mt-1 space-y-1 text-xs text-muted-foreground">
+    <section
+      aria-labelledby={headingId}
+      className="space-y-3 rounded-xl border border-border bg-card p-3.5 shadow-xs"
+    >
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 id={headingId} className="text-sm font-semibold">
+            CRM status and owner
+          </h3>
+          {visibleHouseholds.length === 0 && !assignments.isPending && !assignments.isError && (
+            <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+              Unassigned
+            </span>
+          )}
+        </div>
+        <div aria-live="polite" className="space-y-2 text-xs text-muted-foreground">
           {assignments.isPending || (assignments.isFetching && assignments.isError) ? (
             <PreLeadLoading
               compact
@@ -343,24 +420,49 @@ export function AssignExplorerHousehold({
               </button>
             </p>
           ) : visibleHouseholds.length ? (
-            visibleHouseholds.map((row) => (
-              <div key={row.id} className={`flex flex-wrap items-center gap-2 rounded-md p-2 ${row.id === activeAssignment ? "bg-accent" : ""}`}>
-                <span className="rounded-full border bg-card px-2 py-1 font-medium text-foreground">
-                  {row.is_prelead ? "Pre-Lead" : "Lead"}
-                  {row.property_unit?.startsWith("unit:") &&
-                    ` · Unit ${row.property_unit.slice(5)}`}
-                </span>
-                {row.assigned_to ? (
-                  <AssigneeAvatars label="Owner" people={[{ ...row.owner, id: row.assigned_to }]} />
-                ) : (
-                  <span>Unassigned</span>
-                )}
-                <HouseholdStatus record={row} />
-                {!activeAssignment && row.assigned_to && row.status !== "lost" && (
-                  <HouseholdRecordActions record={row} />
-                )}
-              </div>
-            ))
+            <div className="space-y-2">
+              {visibleHouseholds.map((row) => (
+                <div
+                  key={row.id}
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 px-3 py-2.5 ${
+                    row.id === activeAssignment ? "bg-accent/35" : "bg-muted/25"
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    {row.assigned_to ? (
+                      <>
+                        <AssigneeAvatars
+                          label="Owner"
+                          people={[{ ...row.owner, id: row.assigned_to }]}
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-medium text-foreground">
+                            {row.owner.name}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {row.is_prelead ? "Pre-Lead" : "Lead"}
+                            {row.property_unit === "building" && " · Whole building"}
+                            {row.property_unit?.startsWith("unit:") &&
+                              ` · Unit ${row.property_unit.slice(5)}`}
+                          </p>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-foreground">Unassigned</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {row.is_prelead ? "Pre-Lead" : "Lead"}
+                          {row.property_unit === "building" && " · Whole building"}
+                          {row.property_unit?.startsWith("unit:") &&
+                            ` · Unit ${row.property_unit.slice(5)}`}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                  <HouseholdStatus record={row} />
+                </div>
+              ))}
+            </div>
           ) : (
             <p>No visible CRM record for this property.</p>
           )}
@@ -372,118 +474,53 @@ export function AssignExplorerHousehold({
           here.
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        {eligibility && <AssignHouseholds
-          {...(multifamily ? { reviewSelection: [selection] } : { properties: [selection] })}
-          address={property.address}
-          label={hasOwner && !multifamily ? "Change owner" : "Assign owner"}
-          primary={isAdmin}
-        />}
-        {saveAction}
-        {canEstimate && eligibility && (
-          <Button
-            size="sm"
-            variant={!isAdmin || hasOwner ? "default" : "outline"}
-            className="min-h-11"
-            asChild
-          >
-            <Link
-              to="/property-evaluation"
-              search={
-                estimateInquiry
-                  ? { inquiry: estimateInquiry, from: "properties" }
-                  : { parcel: property.objectId, key: property.key, from: "properties" }
-              }
+      {hasFooterActions && (
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-3">
+          {eligibility && (
+            <AssignHouseholds
+              properties={[{ ...selection, wholeBuilding: multifamily }]}
+              address={property.address}
+              label={hasOwner && !multifamily ? "Change owner" : "Assign owner"}
+              primary={isAdmin}
+              className="h-9 min-h-9 px-2.5 text-xs"
+            />
+          )}
+          {hasStreetAction && (
+            <AssignStreet
+              objectId={property.objectId}
+              expectedFootprint={property.footprint}
+              residentialOnly
+              prefetch
+              className="h-9 min-h-9 px-2.5 text-xs"
+            />
+          )}
+          {saveAction}
+          {canEstimate && eligibility && (
+            <Button
+              size="sm"
+              variant={!isAdmin || hasOwner ? "default" : "outline"}
+              className="h-9 min-h-9 px-2.5 text-xs"
+              asChild
             >
-              <Calculator className="size-4" aria-hidden="true" />
-              {multifamily && !estimateInquiry ? "Estimate building" : "Estimate property"}
-            </Link>
-          </Button>
-        )}
-      </div>
-      {isAdmin && !eligibility && (
-        <p className="text-xs text-muted-foreground">Assignment requires recorded residential use.</p>
-      )}
-      {isAdmin && eligibility && (
-        <details className="border-t">
-          <summary className="min-h-11 cursor-pointer py-3 text-xs font-medium">
-            More actions{basket.length > 0 && ` · ${basket.length} in batch`}
-          </summary>
-          <div className="space-y-2 pb-2">
-            {multifamily && (
-              <label className="block text-xs font-medium">
-                Unit to add to batch
-                <Input
-                  className="mt-1"
-                  value={batchUnit}
-                  maxLength={80}
-                  onChange={(event) => setBatchUnit(event.target.value)}
-                  placeholder="Enter unit"
-                />
-              </label>
-            )}
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              {property.street?.trim() && property.town?.trim() && property.townId && (
-                <AssignStreet objectId={property.objectId} expectedFootprint={property.footprint} residentialOnly />
-              )}
-              <Button
-                size="sm"
-                variant="ghost"
-                className="min-h-11"
-                disabled={(multifamily && !unitLabel) || alreadySelected || basket.length >= 100}
-                onClick={() => setBasket((items) => [...items, batchSelection])}
+              <Link
+                to="/property-evaluation"
+                search={
+                  estimateInquiry
+                    ? { inquiry: estimateInquiry, from: "properties" }
+                    : { parcel: property.objectId, key: property.key, from: "properties" }
+                }
               >
-                {alreadySelected ? "Added to batch" : "Add to assignment batch"}
-              </Button>
-              {rows.some((row) => row.assigned_to) && (
-                <Link
-                  to="/inbox"
-                  search={{ view: "assigned" }}
-                  className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium underline-offset-4 hover:underline"
-                >
-                  View households <ArrowRight className="size-3.5" aria-hidden="true" />
-                </Link>
-              )}
-            </div>
-            {!!basket.length && (
-              <details className="rounded-lg border bg-card px-3">
-                <summary className="min-h-11 cursor-pointer py-3 text-xs font-medium">
-                  Assignment batch · {basket.length} {countLabel(basket.length, "household")}
-                </summary>
-                <div className="space-y-2 pb-3">
-                  <ul className="space-y-1 text-xs">
-                    {basket.map((item, index) => (
-                      <li
-                        key={`${item.key}:${item.unit}`}
-                        className="flex items-center justify-between gap-2"
-                      >
-                        <span className="min-w-0 break-words">
-                          {item.address} {item.unit}
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="min-h-11"
-                          aria-label={`Remove ${item.address}${item.unit ? ` ${item.unit}` : ""} from assignment batch`}
-                          onClick={() =>
-                            setBasket((items) => items.filter((_, position) => index !== position))
-                          }
-                        >
-                          Remove
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                  <AssignHouseholds
-                    properties={basket}
-                    label={`Assign batch (${basket.length})`}
-                    onDone={() => setBasket([])}
-                  />
-                </div>
-              </details>
-            )}
-          </div>
-        </details>
+                <Calculator className="size-3.5" aria-hidden="true" />
+                {multifamily && !estimateInquiry ? "Estimate building" : "Estimate property"}
+              </Link>
+            </Button>
+          )}
+        </div>
+      )}
+      {isAdmin && !eligibility && (
+        <p className="text-xs text-muted-foreground">
+          Assignment requires recorded residential use.
+        </p>
       )}
     </section>
   );
@@ -529,13 +566,23 @@ function compactTrainingLabel(training: MemberTrainingSummary | null | undefined
 }
 
 export function SalesPerformance({ full = false }: { full?: boolean }) {
+  const { activeOrg, session } = useWorkspace();
+  return (
+    <WorkspaceSalesPerformance
+      key={JSON.stringify([activeOrg.org_id, session.userId, activeOrg.role, activeOrg.custom_role])}
+      full={full}
+    />
+  );
+}
+
+function WorkspaceSalesPerformance({ full }: { full: boolean }) {
   const [page, setPage] = useState(1),
     [search, setSearch] = useState(""),
     [inspectMember, setInspectMember] = useState<InspectableTrainingMember | null>(null);
-  const { activeOrg } = useWorkspace();
+  const { activeOrg, session } = useWorkspace();
   const fetch = useServerFn(getSalesPerformance);
   const report = useQuery({
-    queryKey: ["sales-performance", activeOrg.org_id, page, full, search],
+    queryKey: ["sales-performance", activeOrg.org_id, session.userId, activeOrg.role, activeOrg.custom_role, page, full, search],
     queryFn: () => fetch({ data: { orgId: activeOrg.org_id, page, size: full ? 25 : 5, search } }),
     refetchInterval: 30_000,
     retry: false,
@@ -564,12 +611,12 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
         </p>
       </section>
     );
-  const trainingUnavailable = report.data.trainingUnavailable;
+  const { canViewTeam, trainingUnavailable } = report.data;
   return (
     <div className="space-y-5">
       <section className="min-w-0 space-y-2.5 rounded-xl border bg-card p-3 sm:space-y-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold sm:text-lg">Household outreach</h2>
+          <h2 className="text-base font-semibold sm:text-lg">{canViewTeam ? "Household outreach" : "My household outreach"}</h2>
           {!full && (
             <Button
               variant="outline"
@@ -578,12 +625,12 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
               asChild
             >
               <Link to="/inbox" search={{ view: "performance" }}>
-                View all performance
+                {canViewTeam ? "View all performance" : "View my performance"}
               </Link>
             </Button>
           )}
         </div>
-        {full && (
+        {full && canViewTeam && (
           <input
             className="field max-w-sm"
             aria-label="Search salespeople"
@@ -596,7 +643,7 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
           />
         )}
         <p className="text-xs text-muted-foreground">
-          {report.data.total} salesperson(s) · Current assignments and recorded outreach.
+          {canViewTeam ? `${report.data.total} salesperson(s) · Current assignments and recorded outreach.` : "Your current assignments and recorded outreach."}
           <span className="hidden sm:inline">
             {" "}
             Counts reflect logged activity; conversion credit starts at rollout.
@@ -615,10 +662,7 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
               ["Converted", r.converted],
             ] as const;
             return (
-              <div
-                key={r.user_id}
-                className="rounded-xl border border-border/80 bg-muted/15 p-2.5"
-              >
+              <div key={r.user_id} className="rounded-xl border border-border/80 bg-muted/15 p-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <Link
                     to="/inbox"
@@ -767,7 +811,7 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
             </tbody>
           </table>
         </div>
-        {full && (
+        {full && canViewTeam && (
           <div className="flex items-center justify-between gap-2">
             <Button variant="outline" disabled={page === 1} onClick={() => setPage((p) => p - 1)}>
               Previous
@@ -783,7 +827,7 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
           </div>
         )}
         {!report.data.rows.length && (
-          <p className="text-sm text-muted-foreground">No joined salespersons to report yet.</p>
+          <p className="text-sm text-muted-foreground">{canViewTeam ? "No joined salespersons to report yet." : "Your performance is unavailable."}</p>
         )}
       </section>
 
@@ -792,7 +836,7 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <GraduationCap className="size-5 text-primary" aria-hidden="true" />
-              <h2 className="text-lg font-semibold">Sales training &amp; certifications</h2>
+              <h2 className="text-lg font-semibold">{canViewTeam ? "Sales training & certifications" : "My training & certifications"}</h2>
             </div>
             <Button variant="outline" size="sm" asChild>
               <Link to="/training">Open Training</Link>
@@ -807,7 +851,7 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
           ) : (
             <>
               <p className="text-xs text-muted-foreground">
-                Live module completion and quiz results per salesperson across Mass Save courses.
+                {canViewTeam ? "Live module completion and quiz results per salesperson across Mass Save courses." : "Your module completion and quiz results across Mass Save courses."}
               </p>
               <div className="max-h-[30rem] overflow-auto">
                 <table className="mobile-record-cards w-full text-left text-sm">
@@ -922,30 +966,64 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
     </div>
   );
 }
+type HouseholdStatusFilter = OutreachStatus | "converted" | "";
+
 export function AssignedHouseholds({
   initialOwner,
   initialSearch = "",
   initialStatus = "",
+  initialRecord,
 }: {
   initialOwner?: string | undefined;
   initialSearch?: string | undefined;
-  initialStatus?: OutreachStatus | "converted" | "" | undefined;
+  initialStatus?: HouseholdStatusFilter | undefined;
+  initialRecord?: string | undefined;
 }) {
   const { activeOrg, isAdmin, hasPermission, session } = useWorkspace();
   const orgId = activeOrg.org_id;
   const [archived, setArchived] = useState(false);
-  const broad = isAdmin; // Server always enforces the effective scope.
+  const [importOpen, setImportOpen] = useState(false);
+  const [assignTarget, setAssignTarget] = useState<{ id: string; address: string } | null>(null);
+  const [outreachTarget, setOutreachTarget] = useState<HouseholdActionRecord | null>(null);
+  const [moveTarget, setMoveTarget] = useState<{
+    record: HouseholdActionRecord;
+    direct: boolean;
+  } | null>(null);
+  const [detailsTarget, setDetailsTarget] = useState<
+    | (HouseholdActionRecord & {
+        is_prelead: boolean;
+        source?: string | null;
+        address?: string | null;
+        email?: string | null;
+        phone?: string | null;
+        notes?: string | null;
+        assigned_to?: string | null;
+        created_at?: string;
+      })
+    | null
+  >(null);
+  const [archiveReason, setArchiveReason] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<HouseholdActionRecord | null>(null);
+  const broad = isAdmin || activeOrg.custom_role === "manager"; // Server always enforces the effective scope.
   const navigate = useNavigate();
   const client = useQueryClient();
+  const refresh = useRefreshSales();
   const loadNavigation = useServerFn(listAssignmentNavigation);
+  const runExport = useServerFn(exportLeads);
+  const runBulk = useServerFn(bulkCrmAction);
   const [page, setPage] = useState(1),
     [search, setSearch] = useState(initialSearch),
     [owner, setOwner] = useState(initialOwner ?? ""),
-    [status, setStatus] = useState<OutreachStatus | "converted" | "">(initialStatus);
+    [status, setStatus] = useState<HouseholdStatusFilter>(initialStatus),
+    [recordId, setRecordId] = useState<string | undefined>(initialRecord);
   const [selected, setSelected] = useState<string[]>([]);
   const fetch = useServerFn(listSalesHouseholds);
+  const canAssign = isAdmin;
+  const canCreate = hasPermission("leads.create");
+  const canDelete = hasPermission("leads.delete");
+  const canBulk = canAssign || canDelete;
   const reviewContext: AssignmentNavigation | undefined =
-    !broad || owner
+    owner !== "unassigned" && (!broad || owner)
       ? {
           owner: broad ? owner : "mine",
           ...(search ? { search } : {}),
@@ -971,132 +1049,326 @@ export function AssignedHouseholds({
     onError: (error) =>
       toast.error(userErrorMessage(error, "We couldn’t save the household change. Try again.")),
   });
+  const exportMutation = useMutation({
+    mutationFn: () =>
+      runExport({
+        data: {
+          orgId,
+          mode: "inbox",
+          inboxTab: "pending",
+          ...(search ? { search } : {}),
+        },
+      }),
+    onSuccess: ({ csv, count }) => {
+      downloadCsv(`zerogrid-households-${new Date().toISOString().slice(0, 10)}.csv`, csv);
+      toast.success(`Exported ${count} ${countLabel(count, "lead")}`);
+    },
+    onError: () => toast.error("Could not export leads"),
+  });
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) =>
+      runBulk({
+        data: {
+          orgId,
+          action: "archive",
+          ...(archiveReason.trim() ? { archiveReason: archiveReason.trim() } : {}),
+          targets: [{ kind: "inquiry", id }],
+        },
+      }),
+    onSuccess: (_res, id) => {
+      toast.success("Pre-lead archived.");
+      setDeleteTarget(null);
+      if (detailsTarget?.id === id) setDetailsTarget(null);
+      refresh(orgId, id);
+    },
+    onError: (err) =>
+      toast.error(userErrorMessage(err, "We couldn’t archive this pre-lead. Try again.")),
+  });
   const { data: members } = useOrgMembers(orgId);
   const query = useQuery({
-    queryKey: ["sales-households", orgId, session.userId, page, search, owner, status],
+    queryKey: ["sales-households", orgId, session.userId, page, search, owner, status, recordId],
     queryFn: () =>
       fetch({
-        data: { orgId, page, search, ...(owner ? { owner } : {}), ...(status ? { status } : {}) },
+        data: {
+          orgId,
+          page,
+          search,
+          ...(owner ? { owner } : {}),
+          ...(status ? { status } : {}),
+          ...(recordId ? { record: recordId } : {}),
+        },
       }),
     enabled: !archived,
     retry: false,
     refetchInterval: 30_000,
   });
+  const headerUtilities = (
+    <div className="flex flex-wrap items-center gap-2">
+      {!broad && (
+        <Button size="sm" variant="outline" className="min-h-11 sm:min-h-9 md:hidden" asChild>
+          <Link to="/tasks">My tasks</Link>
+        </Button>
+      )}
+      {reviewContext && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-9"
+          disabled={startReview.isPending}
+          onClick={() => startReview.mutate(reviewContext)}
+        >
+          <PendingLabel pending={startReview.isPending} label="Opening assignments…">
+            Start review
+          </PendingLabel>
+        </Button>
+      )}
+      {canCreate ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9 gap-1.5"
+              disabled={exportMutation.isPending}
+            >
+              <FileSpreadsheet className="size-3.5" aria-hidden="true" />
+              <span>{exportMutation.isPending ? "Exporting…" : "Import / Export"}</span>
+              <ChevronDown className="size-3.5 opacity-60" aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuItem onClick={() => setImportOpen(true)}>
+              <Upload className="size-4" aria-hidden="true" />
+              <span>Import CSV</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={exportMutation.isPending}
+              onClick={() => exportMutation.mutate()}
+            >
+              <Download className="size-4" aria-hidden="true" />
+              <span>Export CSV</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-9 gap-1.5"
+          disabled={exportMutation.isPending}
+          onClick={() => exportMutation.mutate()}
+        >
+          <Download className="size-3.5" aria-hidden="true" />
+          <span>{exportMutation.isPending ? "Exporting…" : "Export CSV"}</span>
+        </Button>
+      )}
+      {canDelete && (
+        <TooltipProvider delayDuration={150}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                size="icon"
+                variant="outline"
+                className="size-9 shrink-0"
+                aria-label="Archive"
+                onClick={() => {
+                  setArchived(true);
+                  setSelected([]);
+                }}
+              >
+                <Archive className="size-4" aria-hidden="true" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Archive</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      )}
+    </div>
+  );
   if (archived)
     return (
-      <div className="space-y-3 p-4">
-        <Button variant="outline" onClick={() => setArchived(false)}>
-          Back to active households
-        </Button>
-        <ArchivedLeads orgId={orgId} preleads />
-      </div>
+      <ArchivedLeads
+        orgId={orgId}
+        preleads
+        householdArchive
+        onBack={() => setArchived(false)}
+        backLabel="Back to households"
+      />
     );
+  const rows = query.data?.rows ?? [];
+  const allRowsSelected = rows.length > 0 && rows.every((r) => selected.includes(r.id));
+  const someRowsSelected = !allRowsSelected && rows.some((r) => selected.includes(r.id));
   return (
-    <div className="space-y-4 p-4 pb-20 md:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold">
-            {broad ? "Household assignments" : "My households"}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            {broad
-              ? "Review ownership and outreach across your team."
-              : "Open an assigned household to record outreach or work on its estimate."}
-          </p>
+    <div className="mx-auto max-w-7xl space-y-4 p-4 pb-20 md:p-5">
+      <div className="flex flex-col gap-2 max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:items-center lg:flex-row lg:items-center lg:justify-between">
+        <div className="max-sm:contents sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-1.5">
+          <div className="relative col-span-3 min-w-0 sm:w-64">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              className="h-8 rounded-md border-border bg-card pl-8 text-xs shadow-none focus-visible:ring-2"
+              aria-label="Search households"
+              placeholder="Search households…"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setRecordId(undefined);
+                setPage(1);
+                setSelected([]);
+              }}
+            />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size="icon"
+                  variant={status ? "default" : "outline"}
+                  className="size-8"
+                  title="Filter by status"
+                  aria-label={`Filter by status${status ? ": " + status : ""}`}
+                >
+                  <ListFilter className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
+                <DropdownMenuLabel>Status</DropdownMenuLabel>
+                <DropdownMenuRadioGroup
+                  value={status}
+                  onValueChange={(value) => {
+                    setStatus(value as HouseholdStatusFilter);
+                    setPage(1);
+                    setSelected([]);
+                  }}
+                >
+                  <DropdownMenuRadioItem value="">All statuses</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="converted">Converted</DropdownMenuRadioItem>
+                  {OUTREACH_STATUSES.map((value) => (
+                    <DropdownMenuRadioItem key={value} value={value}>
+                      {OUTREACH_LABELS[value]}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {broad && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    size="icon"
+                    variant={owner ? "default" : "outline"}
+                    className="size-8"
+                    title="Filter by owner"
+                    aria-label="Filter by owner"
+                  >
+                    <UsersRound className="size-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
+                  <DropdownMenuLabel>Owner</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup
+                    value={owner}
+                    onValueChange={(value) => {
+                      setOwner(value);
+                      setPage(1);
+                      setSelected([]);
+                    }}
+                  >
+                    <DropdownMenuRadioItem value="">All owners</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="unassigned">Unassigned</DropdownMenuRadioItem>
+                    {members
+                      ?.filter((member) => member.status === "active")
+                      .map((member) => (
+                        <DropdownMenuRadioItem key={member.user_id} value={member.user_id}>
+                          {member.full_name || member.email}
+                        </DropdownMenuRadioItem>
+                      ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
         </div>
-        {!broad && (
-          <Button variant="outline" className="min-h-11 md:hidden" asChild>
-            <Link to="/tasks">My tasks</Link>
-          </Button>
-        )}
-        {reviewContext && (
+        <div className="max-sm:contents sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 lg:shrink-0 lg:justify-end">
+          {!query.isPending && !query.isError && !query.data?.unavailable && (
+            <p className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
+              {query.data.total.toLocaleString()} {countLabel(query.data.total, "household")} · Page{" "}
+              {page}
+            </p>
+          )}
+          <div className="hidden sm:block">{headerUtilities}</div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="icon"
+                variant="outline"
+                className="size-9 sm:hidden"
+                aria-label="More household actions"
+              >
+                <MoreHorizontal className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48 sm:hidden">
+              {canCreate && (
+                <DropdownMenuItem onClick={() => setImportOpen(true)}>
+                  <Upload className="size-4" />
+                  Import CSV
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem
+                disabled={exportMutation.isPending}
+                onClick={() => exportMutation.mutate()}
+              >
+                <Download className="size-4" />
+                {exportMutation.isPending ? "Exporting…" : "Export CSV"}
+              </DropdownMenuItem>
+              {canDelete && (
+                <DropdownMenuItem
+                  onClick={() => {
+                    setArchived(true);
+                    setSelected([]);
+                  }}
+                >
+                  <Archive className="size-4" />
+                  Archive
+                </DropdownMenuItem>
+              )}
+              {!broad && (
+                <DropdownMenuItem asChild>
+                  <Link to="/tasks">My tasks</Link>
+                </DropdownMenuItem>
+              )}
+              {reviewContext && (
+                <DropdownMenuItem
+                  disabled={startReview.isPending}
+                  onClick={() => startReview.mutate(reviewContext)}
+                >
+                  Start review
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+
+      {recordId && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
+          <span>Showing selected household record.</span>
           <Button
+            type="button"
             size="sm"
             variant="outline"
-            disabled={startReview.isPending}
-            onClick={() => startReview.mutate(reviewContext)}
+            className="h-7 px-2.5 text-xs"
+            onClick={() => setRecordId(undefined)}
           >
-            <PendingLabel pending={startReview.isPending} label="Opening assignments…">
-              Start review
-            </PendingLabel>
+            Show all households
           </Button>
-        )}
-        {hasPermission("leads.delete") && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              setArchived(true);
-              setSelected([]);
-            }}
-          >
-            Archived households
-          </Button>
-        )}
-        {selected.length > 0 && (
-          <AssignHouseholds leadIds={selected} onDone={() => setSelected([])} />
-        )}
-        {hasPermission("leads.delete") && (
-          <BulkActions
-            orgId={orgId}
-            targets={selected.map((id) => ({ kind: "lead", id }))}
-            actions={["archive"]}
-            onDone={() => setSelected([])}
-          />
-        )}
-      </div>
-      <div className="grid gap-2 sm:flex sm:flex-wrap">
-        <input
-          className="field w-full sm:max-w-sm"
-          aria-label="Search households"
-          placeholder="Search household name or address"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setPage(1);
-            setSelected([]);
-          }}
-        />
-        <select
-          className="field w-full sm:max-w-xs"
-          aria-label="Outreach status"
-          value={status}
-          onChange={(e) => {
-            setStatus(e.target.value as OutreachStatus | "converted" | "");
-            setPage(1);
-            setSelected([]);
-          }}
-        >
-          <option value="">All outreach statuses</option>
-          <option value="converted">Converted</option>
-          {OUTREACH_STATUSES.map((x) => (
-            <option key={x} value={x}>
-              {OUTREACH_LABELS[x]}
-            </option>
-          ))}
-        </select>
-        {broad && (
-          <select
-            className="field w-full sm:max-w-xs"
-            aria-label="Assigned owner"
-            value={owner}
-            onChange={(e) => {
-              setOwner(e.target.value);
-              setPage(1);
-              setSelected([]);
-            }}
-          >
-            <option value="">All owners</option>
-            {members
-              ?.filter((m) => m.status === "active")
-              .map((m) => (
-                <option key={m.user_id} value={m.user_id}>
-                  {m.full_name || m.email}
-                </option>
-              ))}
-          </select>
-        )}
-      </div>
+        </div>
+      )}
+
       {query.isPending || (query.isFetching && query.isError) ? (
         <PreLeadLoading title="Loading households…" paused={query.fetchStatus === "paused"} />
       ) : query.isError ? (
@@ -1112,112 +1384,323 @@ export function AssignedHouseholds({
         <p>Apply migration 0026 to enable household tracking.</p>
       ) : (
         <>
-          <p className="text-xs text-muted-foreground">
-            {query.data.total} household(s) · Page {page}
-          </p>
-          {!query.data.rows.length && (
-            <p className="rounded-xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
-              No households match this view. An Admin can assign incoming inquiries or properties
-              from Explorer.
-            </p>
+          {!rows.length && (
+            <div className="rounded-xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
+              {search || status || owner
+                ? "No households match these filters."
+                : "No households yet. An Admin can assign properties from Property Explorer, import a CSV, or receive website inquiries."}
+            </div>
           )}
-          {(isAdmin || hasPermission("leads.delete")) && !!query.data.rows.length && (
-            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={query.data.rows.every((r) => selected.includes(r.id))}
-                onChange={(e) =>
-                  setSelected(e.target.checked ? query.data.rows.map((r) => r.id) : [])
-                }
-              />
-              Select this page
-            </label>
-          )}
-          <div className="space-y-2">
-            {query.data.rows.map((row) => (
-              <article
-                key={row.id}
-                className="flex flex-col gap-3 rounded-xl border bg-card p-4 md:flex-row md:flex-wrap md:items-center md:justify-between"
-              >
-                <div className="flex min-w-0 flex-1 items-start gap-3">
-                  {(isAdmin || hasPermission("leads.delete")) && (
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${row.name}`}
-                      className="mt-1 size-4 shrink-0 accent-primary"
-                      checked={selected.includes(row.id)}
-                      onChange={(e) =>
-                        setSelected((ids) =>
-                          e.target.checked ? [...ids, row.id] : ids.filter((id) => id !== row.id),
-                        )
-                      }
+
+          {canBulk &&
+            !!rows.length &&
+            (selected.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 shadow-xs">
+                <label className="inline-flex h-8 cursor-pointer items-center gap-2 text-xs font-medium">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-primary"
+                    checked={allRowsSelected}
+                    ref={(el) => {
+                      if (el) el.indeterminate = someRowsSelected;
+                    }}
+                    onChange={(e) => setSelected(e.target.checked ? rows.map((r) => r.id) : [])}
+                  />
+                  <span>{selected.length} selected</span>
+                </label>
+                <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                  {canAssign && (
+                    <AssignHouseholds
+                      leadIds={selected}
+                      label={`Assign (${selected.length})`}
+                      className="h-8 min-h-8 px-2.5 text-xs"
+                      onDone={() => setSelected([])}
                     />
                   )}
-                  <div className="min-w-0">
-                    <h3 className="flex flex-wrap items-baseline gap-x-2 gap-y-1 break-words font-semibold">
-                      <span className="min-w-0">{row.name}</span>
-                      {row.property_unit?.startsWith("unit:") && row.property_unit.slice(5) && (
-                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">
-                          Unit {row.property_unit.slice(5)}
-                        </span>
-                      )}
-                    </h3>
-                    <p className="break-words text-sm text-muted-foreground">{row.address}</p>
-                    <p className="break-all text-xs text-muted-foreground">
-                      {[row.email, row.phone].filter(Boolean).join(" · ")}
-                    </p>
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                      {row.assigned_to ? (
-                        <AssigneeAvatars
-                          label="Owner"
-                          people={[{ ...row.owner, id: row.assigned_to }]}
+                  {canDelete && (
+                    <BulkActions
+                      compact
+                      orgId={orgId}
+                      targets={selected.map((id) => ({ kind: "lead", id }))}
+                      actions={["archive"]}
+                      onDone={() => setSelected([])}
+                    />
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center px-1">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-primary"
+                    checked={allRowsSelected}
+                    ref={(el) => {
+                      if (el) el.indeterminate = someRowsSelected;
+                    }}
+                    onChange={(e) => setSelected(e.target.checked ? rows.map((r) => r.id) : [])}
+                  />
+                  Select page
+                </label>
+              </div>
+            ))}
+
+          <div className="space-y-2.5">
+            {rows.map((row) => {
+              const { tags, text } = parseInquiryDetails(row.notes);
+              const directInquiry = isInquiryLead(row.source);
+              const interested = canMoveHouseholdToLeads(row.outreach_status);
+              const canQualify = row.is_prelead && hasPermission("inbox.qualify");
+              const canMoveDirect = directInquiry && Boolean(row.email || row.phone);
+              const canMove = canQualify && (interested || canMoveDirect);
+              const canEdit = hasPermission("leads.edit");
+              const canEstimate =
+                preLeadEstimateGenerationEnabled &&
+                row.is_prelead &&
+                hasPermission("proposals.view");
+              const showInlineAssign = canAssign && !row.assigned_to;
+              const overflowItems = {
+                changeOwner: canAssign && Boolean(row.assigned_to),
+                estimate: canEstimate,
+                remove: row.is_prelead && canDelete,
+              };
+              const hasOverflow =
+                overflowItems.changeOwner || overflowItems.estimate || overflowItems.remove;
+              return (
+                <article
+                  key={row.id}
+                  className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3.5 shadow-xs transition-colors hover:border-border/80 sm:p-4"
+                >
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      {canBulk && (
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${row.name}`}
+                          className="mt-1 size-4 shrink-0 accent-primary"
+                          checked={selected.includes(row.id)}
+                          onChange={(e) =>
+                            setSelected((ids) =>
+                              e.target.checked
+                                ? [...ids, row.id]
+                                : ids.filter((id) => id !== row.id),
+                            )
+                          }
                         />
-                      ) : (
-                        <span>Unassigned</span>
                       )}
-                      <HouseholdStatus record={row} />
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setDetailsTarget(row)}
+                            className="break-words text-left font-semibold text-foreground hover:underline"
+                          >
+                            {row.propertyOwner || row.name}
+                          </button>
+                          <HouseholdStatus record={row} />
+                          {row.source === "website" ? (
+                            <Badge
+                              variant="outline"
+                              className="gap-1 border-primary/25 bg-brand-soft py-0 text-[10px] font-medium text-primary"
+                            >
+                              <Globe className="size-3" aria-hidden="true" />
+                              Website Inquiry
+                            </Badge>
+                          ) : directInquiry ? (
+                            <Badge
+                              variant="outline"
+                              className="bg-muted/50 py-0 text-[10px] font-medium text-muted-foreground"
+                            >
+                              Imported
+                            </Badge>
+                          ) : null}
+                          {row.property_unit?.startsWith("unit:") && row.property_unit.slice(5) && (
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">
+                              Unit {row.property_unit.slice(5)}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-muted-foreground">
+                          {row.address && (
+                            <span className="inline-flex min-w-0 items-center gap-1 break-words">
+                              <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
+                              {row.address}
+                            </span>
+                          )}
+                          {row.email && (
+                            <a
+                              href={`mailto:${row.email}`}
+                              className="inline-flex items-center gap-1 break-all hover:text-foreground hover:underline"
+                            >
+                              <Mail className="size-3.5 shrink-0" aria-hidden="true" />
+                              {row.email}
+                            </a>
+                          )}
+                          {row.phone && (
+                            <a
+                              href={`tel:${row.phone}`}
+                              className="inline-flex items-center gap-1 hover:text-foreground hover:underline"
+                            >
+                              <Phone className="size-3.5 shrink-0" aria-hidden="true" />
+                              {row.phone}
+                            </a>
+                          )}
+                          {row.assigned_to ? (
+                            <AssigneeAvatars
+                              label="Owner"
+                              people={[{ ...row.owner, id: row.assigned_to }]}
+                            />
+                          ) : (
+                            <span className="inline-flex items-center rounded-md border border-dashed border-border px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                              Unassigned
+                            </span>
+                          )}
+                          <span className="inline-flex items-center gap-1 text-[11px] tabular-nums text-muted-foreground">
+                            <Clock className="size-3 shrink-0" aria-hidden="true" />
+                            {formatDate(row.created_at)}
+                          </span>
+                        </div>
+
+                        {(tags.length > 0 || text) && (
+                          <div className="space-y-1.5 rounded-lg border border-border/60 bg-muted/35 p-2.5 text-xs">
+                            {tags.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {tags.map((tag, i) => (
+                                  <span
+                                    key={i}
+                                    className="inline-flex items-center rounded-md border border-border/60 bg-card px-2 py-0.5 text-[11px] font-medium text-foreground/85"
+                                  >
+                                    {tag}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {text && (
+                              <p className="whitespace-pre-line leading-relaxed text-foreground/90">
+                                {text}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5 lg:shrink-0 lg:justify-end lg:border-t-0 lg:pt-0">
+                      {(showInlineAssign || canEdit || canMove) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {showInlineAssign && (
+                            <Button
+                              size="sm"
+                              className="h-8 gap-1.5 px-2.5 text-xs"
+                              onClick={() =>
+                                setAssignTarget({ id: row.id, address: row.address || row.name })
+                              }
+                            >
+                              <UserRoundPlus className="size-3.5" aria-hidden="true" />
+                              Assign owner
+                            </Button>
+                          )}
+                          {canEdit && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 px-2.5 text-xs"
+                              onClick={() => setOutreachTarget(row)}
+                            >
+                              Record outreach
+                            </Button>
+                          )}
+                          {canMove && (
+                            <Button
+                              size="sm"
+                              className="h-8 px-2.5 text-xs"
+                              onClick={() => setMoveTarget({ record: row, direct: !interested })}
+                            >
+                              Move to Leads
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                      {(showInlineAssign || canEdit || canMove) && (
+                        <span
+                          className="hidden h-4 w-px bg-border/80 lg:block"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <div className="ml-auto flex items-center gap-1 lg:ml-0">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                          onClick={() => setDetailsTarget(row)}
+                        >
+                          Details
+                        </Button>
+                        {hasOverflow && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                                aria-label={`More actions for ${row.name}`}
+                              >
+                                <MoreHorizontal className="size-4" aria-hidden="true" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-44">
+                              {overflowItems.changeOwner && (
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    setAssignTarget({
+                                      id: row.id,
+                                      address: row.address || row.name,
+                                    })
+                                  }
+                                >
+                                  <UserRoundPlus className="size-4" aria-hidden="true" />
+                                  <span>Change owner</span>
+                                </DropdownMenuItem>
+                              )}
+                              {overflowItems.estimate && (
+                                <DropdownMenuItem asChild>
+                                  <Link
+                                    to="/property-evaluation"
+                                    search={{ inquiry: row.id, from: "assigned" }}
+                                  >
+                                    <Calculator className="size-4" aria-hidden="true" />
+                                    <span>
+                                      {hasPermission("proposals.create")
+                                        ? "Estimate property"
+                                        : "Open estimate"}
+                                    </span>
+                                  </Link>
+                                </DropdownMenuItem>
+                              )}
+                              {overflowItems.remove && (
+                                <DropdownMenuItem
+                                  className="text-destructive focus:text-destructive"
+                                  onClick={() => {
+                                    setArchiveReason("");
+                                    setDeleteTarget(row);
+                                  }}
+                                >
+                                  <Archive className="size-4" aria-hidden="true" />
+                                  <span>Archive</span>
+                                </DropdownMenuItem>
+                              )}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2 border-t pt-3 md:flex md:flex-wrap md:border-0 md:pt-0">
-                  {row.status !== "lost" && <HouseholdRecordActions record={row} />}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="whitespace-normal max-md:min-h-11"
-                    asChild
-                  >
-                    <Link
-                      to="/leads/$leadId"
-                      params={{ leadId: row.id }}
-                      search={reviewContext ? { assignment: reviewContext } : {}}
-                    >
-                      Details & history
-                    </Link>
-                  </Button>
-                  {preLeadEstimateGenerationEnabled &&
-                    row.is_prelead &&
-                    hasPermission("proposals.view") && (
-                      <Button
-                        size="sm"
-                        variant={hasPermission("proposals.create") ? "default" : "outline"}
-                        className="whitespace-normal max-md:min-h-11"
-                        asChild
-                      >
-                        <Link
-                          to="/property-evaluation"
-                          search={{ inquiry: row.id, from: "assigned" }}
-                        >
-                          <Calculator className="size-4" aria-hidden="true" />
-                          {hasPermission("proposals.create")
-                            ? "Estimate property"
-                            : "Open estimate"}
-                        </Link>
-                      </Button>
-                    )}
-                </div>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
           <div className="flex justify-between">
             <Button
@@ -1243,6 +1726,132 @@ export function AssignedHouseholds({
           </div>
         </>
       )}
+      {canCreate && (
+        <ImportLeadsDialog
+          orgId={orgId}
+          title="Import Pre-Leads from CSV"
+          defaultSource="pre-lead"
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          hideTrigger
+        />
+      )}
+      {assignTarget && (
+        <AssignHouseholds
+          key={assignTarget.id}
+          leadIds={[assignTarget.id]}
+          address={assignTarget.address}
+          open
+          hideTrigger
+          onOpenChange={(open) => {
+            if (!open) setAssignTarget(null);
+          }}
+          onDone={() => setAssignTarget(null)}
+        />
+      )}
+      {outreachTarget && (
+        <HouseholdOutreachDialog
+          key={outreachTarget.id}
+          target={outreachTarget}
+          onMove={
+            hasPermission("inbox.qualify") &&
+            rows.find((row) => row.id === outreachTarget.id)?.is_prelead
+              ? () => {
+                  setMoveTarget({
+                    record: { ...outreachTarget, outreach_status: "interested" },
+                    direct: false,
+                  });
+                  setOutreachTarget(null);
+                }
+              : undefined
+          }
+          onClose={() => setOutreachTarget(null)}
+        />
+      )}
+      {moveTarget && (
+        <MoveHouseholdDialog
+          key={moveTarget.record.id}
+          target={moveTarget.record}
+          direct={moveTarget.direct}
+          onClose={() => setMoveTarget(null)}
+        />
+      )}
+      {detailsTarget && (
+        <PreLeadDetailsDialog
+          key={detailsTarget.id}
+          target={detailsTarget}
+          reviewContext={reviewContext}
+          onClose={() => setDetailsTarget(null)}
+          onOutreach={
+            hasPermission("leads.edit")
+              ? () => {
+                  const target = detailsTarget;
+                  setDetailsTarget(null);
+                  setOutreachTarget(target);
+                }
+              : undefined
+          }
+          onMove={
+            detailsTarget.is_prelead &&
+            hasPermission("inbox.qualify") &&
+            (canMoveHouseholdToLeads(detailsTarget.outreach_status) ||
+              (isInquiryLead(detailsTarget.source) &&
+                Boolean(detailsTarget.email || detailsTarget.phone)))
+              ? () => {
+                  const target = detailsTarget;
+                  const interested = canMoveHouseholdToLeads(target.outreach_status);
+                  setDetailsTarget(null);
+                  setMoveTarget({ record: target, direct: !interested });
+                }
+              : undefined
+          }
+        />
+      )}
+      <AlertDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open && !deleteMutation.isPending) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Archive {deleteTarget?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This pre-lead will move to Archive, where you can select it to restore or permanently
+              delete.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor="household-archive-reason">
+              Reason for archiving{" "}
+              <span className="font-normal text-muted-foreground">(optional)</span>
+            </Label>
+            <Input
+              id="household-archive-reason"
+              placeholder="Add a reason…"
+              maxLength={500}
+              disabled={deleteMutation.isPending}
+              value={archiveReason}
+              onChange={(event) => setArchiveReason(event.target.value)}
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteMutation.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleteMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={(e) => {
+                e.preventDefault();
+                if (deleteTarget) deleteMutation.mutate(deleteTarget.id);
+              }}
+            >
+              <PendingLabel pending={deleteMutation.isPending} label="Archiving…">
+                Archive pre-lead
+              </PendingLabel>
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -1253,46 +1862,97 @@ type HouseholdActionRecord = {
   outreach_status?: string | null | undefined;
 };
 
-export function HouseholdStatus({ record }: {
+export function HouseholdStatus({
+  record,
+}: {
   record: { is_prelead: boolean; outreach_status: unknown };
 }) {
   const outcome = householdOutcome(record);
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full border bg-card px-2 py-1 text-xs text-foreground">
-      <span aria-hidden="true" className="size-2 rounded-full" style={{ background: HOUSEHOLD_MAP_STATUS[outcome] }} />
+      <span
+        aria-hidden="true"
+        className="size-2 rounded-full"
+        style={{ background: HOUSEHOLD_MAP_STATUS[outcome] }}
+      />
       {outcome === "converted" ? "Converted" : OUTREACH_LABELS[outcome]}
     </span>
   );
 }
 
-export function HouseholdRecordActions({ record }: {
+export function HouseholdRecordActions({
+  record,
+  allowDirectQualify = false,
+}: {
   record: HouseholdActionRecord & { is_prelead: boolean };
+  allowDirectQualify?: boolean;
 }) {
   const { hasPermission } = useWorkspace();
   const [action, setAction] = useState<"outreach" | "move" | null>(null);
-  const close = () => setAction(null);
+  const [savedInterested, setSavedInterested] = useState(false);
+  const close = () => {
+    setAction(null);
+    setSavedInterested(false);
+  };
+  const interested = canMoveHouseholdToLeads(record.outreach_status);
+  const canMove =
+    record.is_prelead && hasPermission("inbox.qualify") && (interested || allowDirectQualify);
   return (
     <>
       {hasPermission("leads.edit") && (
-        <Button size="sm" variant="outline" className="min-h-11" onClick={() => setAction("outreach")}>
+        <Button
+          size="sm"
+          variant="outline"
+          className="min-h-11 sm:min-h-9"
+          onClick={() => setAction("outreach")}
+        >
           Record outreach
         </Button>
       )}
-      {record.is_prelead && hasPermission("inbox.qualify") && canMoveHouseholdToLeads(record.outreach_status) && (
-        <Button size="sm" className="min-h-11" onClick={() => setAction("move")}>
+      {canMove && (
+        <Button size="sm" className="min-h-11 sm:min-h-9" onClick={() => setAction("move")}>
           Move to Leads
         </Button>
       )}
-      {record.is_prelead && hasPermission("inbox.qualify") && !canMoveHouseholdToLeads(record.outreach_status) && (
-        <p className="basis-full self-center text-xs text-muted-foreground">Mark Interested to move to Leads.</p>
+      {record.is_prelead && hasPermission("inbox.qualify") && !canMove && (
+        <p className="basis-full self-center text-xs text-muted-foreground">
+          Mark Interested to move to Leads.
+        </p>
       )}
-      {action === "outreach" && <HouseholdOutreachDialog target={record} onClose={close} />}
-      {action === "move" && <MoveHouseholdDialog target={record} onClose={close} />}
+      {action === "outreach" && (
+        <HouseholdOutreachDialog
+          target={record}
+          onClose={close}
+          onMove={
+            record.is_prelead && hasPermission("inbox.qualify")
+              ? () => {
+                  setSavedInterested(true);
+                  setAction("move");
+                }
+              : undefined
+          }
+        />
+      )}
+      {action === "move" && (
+        <MoveHouseholdDialog
+          target={record}
+          direct={!(interested || savedInterested)}
+          onClose={close}
+        />
+      )}
     </>
   );
 }
 
-function MoveHouseholdDialog({ target, onClose }: { target: HouseholdActionRecord; onClose: () => void }) {
+function MoveHouseholdDialog({
+  target,
+  direct = false,
+  onClose,
+}: {
+  target: HouseholdActionRecord;
+  direct?: boolean;
+  onClose: () => void;
+}) {
   const { activeOrg } = useWorkspace();
   const navigate = useNavigate();
   const orgId = activeOrg.org_id;
@@ -1302,6 +1962,7 @@ function MoveHouseholdDialog({ target, onClose }: { target: HouseholdActionRecor
   const [workflow, setWorkflow] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [note, setNote] = useState("");
   const [formError, setFormError] = useState("");
   const preview = useQuery({
     queryKey: ["lead-conversion-preview", orgId, target.id, "household"],
@@ -1309,64 +1970,147 @@ function MoveHouseholdDialog({ target, onClose }: { target: HouseholdActionRecor
     retry: false,
   });
   const choices = preview.data?.workflows ?? [];
-  const selected = workflow || choices.find(({ id }) => id === "general_rebates")?.id || choices[0]?.id || "";
+  const selected =
+    workflow || choices.find(({ id }) => id === "general_rebates")?.id || choices[0]?.id || "";
   const move = useMutation({
     mutationFn: (contact?: { email?: string | undefined; phone?: string | undefined }) =>
-      qualify({ data: {
-        orgId, leadId: target.id, workflowType: selected, household: true,
-        ...(contact ? { contact } : {}),
-      } }),
+      qualify({
+        data: direct
+          ? {
+              orgId,
+              leadId: target.id,
+              workflowType: selected,
+              ...(note.trim() ? { notes: note.trim() } : {}),
+            }
+          : {
+              orgId,
+              leadId: target.id,
+              workflowType: selected,
+              household: true,
+              ...(contact ? { contact } : {}),
+            },
+      }),
     onSuccess: () => {
       onClose();
       refresh(orgId, target.id);
       toast.success("Household moved to Leads.", {
-        action: { label: "View lead", onClick: () => void navigate({ to: "/leads/$leadId", params: { leadId: target.id } }) },
+        action: {
+          label: "View lead",
+          onClick: () => void navigate({ to: "/leads/$leadId", params: { leadId: target.id } }),
+        },
       });
     },
-    onError: (error) => setFormError(userErrorMessage(error, "Could not move this household. Try again.")),
+    onError: (error) =>
+      setFormError(userErrorMessage(error, "Could not move this household. Try again.")),
   });
   return (
-    <Dialog open onOpenChange={(open) => { if (!open && !move.isPending) onClose(); }}>
-      <DialogContent>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !move.isPending) onClose();
+      }}
+    >
+      <DialogContent className="max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:max-h-[92dvh] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:data-[state=open]:slide-in-from-bottom-4 max-sm:data-[state=closed]:slide-out-to-bottom-4 max-sm:data-[state=open]:zoom-in-100 max-sm:data-[state=closed]:zoom-out-100">
         <DialogHeader>
           <DialogTitle>Move to Leads</DialogTitle>
-          <DialogDescription>{target.name} will enter the selected workflow as Qualified.</DialogDescription>
+          <DialogDescription>
+            {target.name} will enter the selected workflow as Qualified.
+          </DialogDescription>
         </DialogHeader>
-        {preview.isPending ? <PreLeadLoading compact title="Loading workflows…" /> : preview.isError ? (
+        {preview.isPending ? (
+          <PreLeadLoading compact title="Loading workflows…" />
+        ) : preview.isError ? (
           <div role="alert" className="space-y-2">
             <p>Could not load workflows for this household.</p>
-            <Button type="button" variant="outline" onClick={() => void preview.refetch()}>Retry</Button>
+            <Button type="button" variant="outline" onClick={() => void preview.refetch()}>
+              Retry
+            </Button>
           </div>
         ) : (
-          <form className="space-y-4" onSubmit={(event) => {
-            event.preventDefault();
-            if (!selected || move.isPending) return;
-            setFormError("");
-            if (preview.data.hasContact) { move.mutate(undefined); return; }
-            const contact = leadContactFields.safeParse({ email, phone });
-            if (!contact.success || (!contact.data.email && !contact.data.phone)) {
-              setFormError(contact.success ? "Enter an email or phone number." : contact.error.issues[0]?.message ?? "Check the contact details.");
-              return;
-            }
-            move.mutate(contact.data);
-          }}>
-            <label className="block text-sm">Installation workflow
-              <select className="field mt-1" value={selected} disabled={move.isPending} onChange={(event) => setWorkflow(event.target.value)}>
-                {choices.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!selected || move.isPending) return;
+              setFormError("");
+              if (direct || preview.data.hasContact) {
+                move.mutate(undefined);
+                return;
+              }
+              const contact = leadContactFields.safeParse({ email, phone });
+              if (!contact.success || (!contact.data.email && !contact.data.phone)) {
+                setFormError(
+                  contact.success
+                    ? "Enter an email or phone number."
+                    : (contact.error.issues[0]?.message ?? "Check the contact details."),
+                );
+                return;
+              }
+              move.mutate(contact.data);
+            }}
+          >
+            <label className="block text-sm">
+              Installation workflow
+              <select
+                className="field mt-1"
+                value={selected}
+                disabled={move.isPending}
+                onChange={(event) => setWorkflow(event.target.value)}
+              >
+                {choices.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
               </select>
             </label>
-            {!preview.data.hasContact && (
+            {direct && (
+              <div className="space-y-1.5">
+                <Label htmlFor="household-qual-note">Qualification notes (optional)</Label>
+                <Textarea
+                  id="household-qual-note"
+                  rows={3}
+                  placeholder="Notes on customer requirements, home thermal profile, or sizing..."
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  disabled={move.isPending}
+                />
+              </div>
+            )}
+            {!direct && !preview.data.hasContact && (
               <fieldset className="space-y-2" disabled={move.isPending}>
                 <legend className="text-sm font-medium">Add an email or phone</legend>
-                <label className="block text-sm">Email <Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-                <label className="block text-sm">Phone <Input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
+                <label className="block text-sm">
+                  Email{" "}
+                  <Input
+                    type="email"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                  />
+                </label>
+                <label className="block text-sm">
+                  Phone{" "}
+                  <Input
+                    type="tel"
+                    value={phone}
+                    onChange={(event) => setPhone(event.target.value)}
+                  />
+                </label>
               </fieldset>
             )}
-            {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
+            {formError && (
+              <p role="alert" className="text-sm text-destructive">
+                {formError}
+              </p>
+            )}
             <DialogFooter>
-              <Button type="button" variant="outline" disabled={move.isPending} onClick={onClose}>Cancel</Button>
+              <Button type="button" variant="outline" disabled={move.isPending} onClick={onClose}>
+                Cancel
+              </Button>
               <Button type="submit" disabled={!selected || move.isPending}>
-                <PendingLabel pending={move.isPending} label="Moving to Leads…">Move to Leads</PendingLabel>
+                <PendingLabel pending={move.isPending} label="Moving to Leads…">
+                  Move to Leads
+                </PendingLabel>
               </Button>
             </DialogFooter>
           </form>
@@ -1376,142 +2120,491 @@ function MoveHouseholdDialog({ target, onClose }: { target: HouseholdActionRecor
   );
 }
 
-function HouseholdOutreachDialog({
-  target,
-  onClose,
+const propertyCurrency = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 0,
+});
+
+function NotRecorded() {
+  return (
+    <span className="inline-flex items-center gap-1 font-normal text-muted-foreground/80">
+      <Minus className="size-3 shrink-0 opacity-70" aria-hidden="true" />
+      <span>Not recorded</span>
+    </span>
+  );
+}
+
+function PropertyDetailCell({
+  label,
+  value,
+  wide = false,
 }: {
-  target: HouseholdActionRecord;
+  label: string;
+  value: ReactNode | null | undefined;
+  wide?: boolean;
+}) {
+  return (
+    <div className={wide ? "col-span-2" : undefined}>
+      <dt className="text-[11px] font-medium text-muted-foreground">{label}</dt>
+      <dd className="mt-1 break-words text-[13px] font-medium leading-snug text-foreground">
+        {value ?? <NotRecorded />}
+      </dd>
+    </div>
+  );
+}
+
+function PreLeadDetailsDialog({
+  target,
+  reviewContext,
+  onClose,
+  onOutreach,
+  onMove,
+}: {
+  target: HouseholdActionRecord & {
+    is_prelead: boolean;
+    source?: string | null | undefined;
+    address?: string | null | undefined;
+    email?: string | null | undefined;
+    phone?: string | null | undefined;
+    notes?: string | null | undefined;
+    created_at?: string | undefined;
+  };
+  reviewContext?: AssignmentNavigation | undefined;
   onClose: () => void;
+  onOutreach?: (() => void) | undefined;
+  onMove?: (() => void) | undefined;
 }) {
   const { activeOrg } = useWorkspace();
   const orgId = activeOrg.org_id;
-  const [next, setNext] = useState<OutreachStatus>(OUTREACH_STATUSES.find((status) => status === target.outreach_status) ?? "not_contacted"),
-    [note, setNote] = useState(""),
-    [date, setDate] = useState("");
-  const [activity, setActivity] = useState<ActivityInput["type"]>("call"),
-    [outcome, setOutcome] = useState("Answered");
+  const loadDetails = useServerFn(getHouseholdPropertyDetails);
+  const query = useQuery({
+    queryKey: ["household-property-details", orgId, target.id],
+    queryFn: () => loadDetails({ data: { orgId, leadId: target.id } }),
+    retry: false,
+  });
+  const lead = query.data?.lead;
+  const parcel = query.data?.parcel ?? null;
+  const p = parcel?.properties;
+  const assessor = useParcelAssessor(orgId, p);
+  const fuel = query.data?.fuel;
+  const prepared = p?.savedAssessment;
+  const { tags, text } = parseInquiryDetails(lead?.notes ?? target.notes ?? null);
+  const displayAddress = lead?.address ?? target.address ?? p?.address;
+  const contactEmail = lead?.email ?? target.email;
+  const contactPhone = lead?.phone ?? target.phone;
+  const heatingFuel = prepared?.fuel ?? fuel?.fuel ?? "unknown";
+  const heatingSystem =
+    prepared?.heatingType ??
+    fuel?.heating_type ??
+    (prepared?.municipal
+      ? assessorHeatingType({ status: "found", record: prepared.municipal })
+      : null) ??
+    (assessor.data ? assessorHeatingType(assessor.data) : null) ??
+    null;
+  const lotSizeText =
+    p?.lotSize && p.lotSize > 0
+      ? `${p.lotSize.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${p.lotUnits?.trim() || "ac"}`
+      : null;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="flex max-h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:max-h-[92dvh] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:data-[state=open]:slide-in-from-bottom-4 max-sm:data-[state=closed]:slide-out-to-bottom-4 max-sm:data-[state=open]:zoom-in-100 max-sm:data-[state=closed]:zoom-out-100">
+        <DialogHeader className="border-b border-border px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2 pr-6">
+            <DialogTitle className="text-base font-semibold">
+              {p?.owner?.trim() || lead?.name || target.name}
+            </DialogTitle>
+            <HouseholdStatus
+              record={{
+                is_prelead: target.is_prelead,
+                outreach_status: target.outreach_status,
+              }}
+            />
+            {(lead?.source ?? target.source) === "website" && (
+              <Badge
+                variant="outline"
+                className="gap-1 border-primary/25 bg-brand-soft py-0 text-[10px] font-medium text-primary"
+              >
+                <Globe className="size-3" aria-hidden="true" />
+                Website Inquiry
+              </Badge>
+            )}
+          </div>
+          <DialogDescription className="text-xs">
+            {p
+              ? [p.address, p.town, "MA", p.zip].filter(Boolean).join(", ")
+              : displayAddress || "Property details"}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-[5px] text-xs">
+          {(contactEmail || contactPhone || tags.length > 0 || text) && (
+            <div className="grid gap-1.5 rounded-xl border border-border bg-muted/30 p-3">
+              {(contactEmail || contactPhone) && (
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+                  {contactEmail && (
+                    <a
+                      href={`mailto:${contactEmail}`}
+                      className="inline-flex items-center gap-1.5 hover:text-foreground hover:underline"
+                    >
+                      <Mail className="size-3.5 shrink-0" aria-hidden="true" />
+                      {contactEmail}
+                    </a>
+                  )}
+                  {contactPhone && (
+                    <a
+                      href={`tel:${contactPhone}`}
+                      className="inline-flex items-center gap-1.5 hover:text-foreground hover:underline"
+                    >
+                      <Phone className="size-3.5 shrink-0" aria-hidden="true" />
+                      {contactPhone}
+                    </a>
+                  )}
+                </div>
+              )}
+              {(tags.length > 0 || text) && (
+                <div
+                  className={cn(
+                    "space-y-1.5",
+                    (contactEmail || contactPhone) && "mt-1 border-t border-border/60 pt-2",
+                  )}
+                >
+                  {tags.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {tags.map((tag, i) => (
+                        <span
+                          key={i}
+                          className="rounded-md border border-border/60 bg-card px-2 py-0.5 text-[11px] font-medium text-foreground"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {text && <p className="whitespace-pre-line text-foreground/90">{text}</p>}
+                </div>
+              )}
+            </div>
+          )}
+
+          {query.isPending ? (
+            <PreLeadLoading compact title="Loading property details…" />
+          ) : query.isError ? (
+            <p role="alert" className="text-destructive">
+              Could not load property details.
+            </p>
+          ) : p ? (
+            <section className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+              <header className="flex items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-2.5">
+                <div className="flex items-center gap-2">
+                  <Home className="size-4 text-muted-foreground" aria-hidden="true" />
+                  <h3 className="text-sm font-semibold">Property details</h3>
+                </div>
+                {p.propertyId && (
+                  <span className="text-[11px] tabular-nums text-muted-foreground">
+                    Parcel {p.propertyId}
+                  </span>
+                )}
+              </header>
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 p-3 sm:gap-x-6 sm:gap-y-4 sm:p-4">
+                <PropertyDetailCell
+                  label="Use"
+                  value={p.useDescription?.trim() || p.category || null}
+                />
+                <PropertyDetailCell
+                  label="Units"
+                  value={p.units && p.units > 0 ? String(p.units) : null}
+                />
+                <PropertyDetailCell
+                  label="Year built"
+                  value={p.yearBuilt && p.yearBuilt > 0 ? String(p.yearBuilt) : null}
+                />
+                <PropertyDetailCell
+                  label="Residential area"
+                  value={
+                    p.residentialArea && p.residentialArea > 0
+                      ? `${p.residentialArea.toLocaleString("en-US")} sq ft`
+                      : null
+                  }
+                />
+                <PropertyDetailCell label="Lot size" value={lotSizeText} />
+                <PropertyDetailCell label="Heating system" value={heatingSystem} />
+                <PropertyDetailCell
+                  label="Heating fuel"
+                  value={
+                    heatingFuel === "unknown" ? null : (
+                      <span className="inline-flex items-center gap-1.5">
+                        <FuelIcon fuel={heatingFuel} className="size-3.5 shrink-0" />
+                        <span>{parcelFuelLabel(heatingFuel)}</span>
+                      </span>
+                    )
+                  }
+                />
+                <PropertyDetailCell
+                  label={`Assessed value${p.fiscalYear ? ` · FY ${p.fiscalYear}` : ""}`}
+                  value={p.assessedValue == null ? null : propertyCurrency.format(p.assessedValue)}
+                />
+                <PropertyDetailCell label="Recorded owner" value={p.owner?.trim() || null} />
+                <PropertyDetailCell
+                  label="Owner mailing address"
+                  value={p.mailingAddress?.trim() || null}
+                  wide
+                />
+              </dl>
+            </section>
+          ) : (
+            <div className="flex items-center gap-2 rounded-xl border border-dashed border-border bg-card p-4 text-muted-foreground">
+              <Minus className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+              <span>
+                {query.data?.parcelError
+                  ? "Could not reach the parcel assessor record right now."
+                  : "No parcel assessment is linked to this household yet."}
+              </span>
+            </div>
+          )}
+        </div>
+
+        <DialogFooter className="border-t border-border px-4 py-3 max-sm:flex-row max-sm:flex-wrap max-sm:[&>button]:flex-1">
+          {!target.is_prelead && (
+            <Button asChild type="button" size="sm" variant="ghost">
+              <Link
+                to="/leads/$leadId"
+                params={{ leadId: target.id }}
+                search={reviewContext ? { assignment: reviewContext } : {}}
+                onClick={onClose}
+              >
+                Open in Leads
+              </Link>
+            </Button>
+          )}
+          {onOutreach && (
+            <Button type="button" size="sm" variant="outline" onClick={onOutreach}>
+              Record outreach
+            </Button>
+          )}
+          {onMove && (
+            <Button type="button" size="sm" onClick={onMove}>
+              Move to Leads
+            </Button>
+          )}
+          <Button type="button" size="sm" variant="outline" onClick={onClose}>
+            Close
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function HouseholdOutreachDialog({
+  target,
+  onClose,
+  onMove,
+}: {
+  target: HouseholdActionRecord;
+  onClose: () => void;
+  onMove?: (() => void) | undefined;
+}) {
+  const { activeOrg } = useWorkspace();
+  const orgId = activeOrg.org_id;
+  const initialStatus =
+    OUTREACH_STATUSES.find((status) => status === target.outreach_status) ?? "not_contacted";
+  const [next, setNext] = useState<OutreachStatus>(initialStatus);
+  const [note, setNote] = useState("");
+  const [date, setDate] = useState("");
+  const [activity, setActivity] = useState<ActivityInput["type"] | "status">("status");
+  const [outcome, setOutcome] = useState("");
+  const activitySaved = useRef(false);
+  const [partialSave, setPartialSave] = useState(false);
   const update = useServerFn(updateHouseholdOutreach);
   const log = useServerFn(logLeadActivity);
   const refresh = useRefreshSales();
+  const changeActivity = (type: ActivityInput["type"] | "status", result: string) => {
+    setActivity(type);
+    setOutcome(result);
+    if (type !== "status") setNext((current) => suggestedOutreachStatus(current, type, result));
+  };
   const mutation = useMutation({
-    mutationFn: () =>
-      update({
+    mutationFn: async (_moveToSales: boolean = false) => {
+      if (activity !== "status" && !activitySaved.current) {
+        await log({
+          data: { orgId, leadId: target.id, activity: { type: activity, outcome, note } },
+        });
+        activitySaved.current = true;
+        setPartialSave(true);
+        refresh(orgId, target.id);
+      }
+      await update({
         data: {
           orgId,
           leadId: target.id,
           status: next,
-          note,
-          ...(date ? { followup: `${date}T12:00:00Z` } : {}),
+          note: activity === "status" ? note : "",
+          ...(next === "follow_up" && date ? { followup: `${date}T12:00:00Z` } : {}),
         },
-      }),
-    onSuccess: () => {
-      onClose();
-      refresh(orgId, target.id);
-      toast.success("Outreach updated.");
+      });
     },
-    onError: (e) =>
-      toast.error(userErrorMessage(e, "We couldn’t save the household change. Try again.")),
-  });
-  const contact = useMutation({
-    mutationFn: () =>
-      log({ data: { orgId, leadId: target.id, activity: { type: activity, outcome, note } } }),
-    onSuccess: () => {
+    onSuccess: (_result, moveToSales) => {
       refresh(orgId, target.id);
-      toast.success("Activity recorded.");
+      toast.success("Outreach saved.");
+      if (moveToSales && onMove) onMove();
+      else onClose();
     },
-    onError: (e) =>
-      toast.error(userErrorMessage(e, "We couldn’t save the household change. Try again.")),
+    onError: (error) => toast.error(userErrorMessage(error, "Could not save outreach. Try again.")),
   });
+  const locked = mutation.isPending || partialSave;
   return (
-      <Dialog
-        open
-        onOpenChange={(open) => {
-          if (!open && !mutation.isPending && !contact.isPending) onClose();
-        }}
-      >
-        <DialogContent className="max-h-[90dvh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Outreach · {target?.name}</DialogTitle>
-            <DialogDescription>
-              Log successful contact separately from the current outreach status. Activity history
-              preserves who performed each action.
-            </DialogDescription>
-          </DialogHeader>
-          <label className="text-sm">
-            Notes
-            <textarea
-              className="field mt-1"
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !mutation.isPending) onClose();
+      }}
+    >
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:max-h-[92dvh] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:data-[state=open]:slide-in-from-bottom-4 max-sm:data-[state=closed]:slide-out-to-bottom-4 max-sm:data-[state=open]:zoom-in-100 max-sm:data-[state=closed]:zoom-out-100">
+        <DialogHeader>
+          <DialogTitle>Update household</DialogTitle>
+          <DialogDescription>
+            {target.name} · Current status: {OUTREACH_LABELS[initialStatus]}
+          </DialogDescription>
+        </DialogHeader>
+        <fieldset disabled={locked} className="space-y-4 disabled:opacity-70">
+          <fieldset className="space-y-2">
+            <legend className="mb-2 text-sm font-medium">Where does this household stand?</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {OUTREACH_STATUSES.map((status) => (
+                <label
+                  key={status}
+                  className={`flex cursor-pointer items-center gap-2 rounded-lg border p-3 text-sm max-sm:gap-1.5 max-sm:p-2.5 max-sm:text-xs transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${next === status ? "border-primary bg-brand-soft font-semibold" : "border-border bg-card hover:bg-muted/50"}`}
+                >
+                  <input
+                    type="radio"
+                    className="size-4 shrink-0 accent-primary"
+                    name="household-outreach-status"
+                    disabled={
+                      status === "not_contacted" &&
+                      activity !== "status" &&
+                      suggestedOutreachStatus("not_contacted", activity, outcome) !==
+                        "not_contacted"
+                    }
+                    value={status}
+                    checked={next === status}
+                    onChange={() => setNext(status)}
+                    aria-describedby="outreach-status-help"
+                  />
+                  {OUTREACH_LABELS[status]}
+                </label>
+              ))}
+            </div>
+            <p id="outreach-status-help" className="text-xs leading-relaxed text-muted-foreground">
+              {OUTREACH_HELP[next]}
+            </p>
+          </fieldset>
+          {next === "follow_up" && (
+            <label className="block space-y-1.5 text-sm font-medium">
+              <span>Follow-up date</span>
+              <Input
+                type="date"
+                required
+                disabled={mutation.isPending}
+                value={date}
+                onChange={(event) => setDate(event.target.value)}
+              />
+            </label>
+          )}
+          <label className="block space-y-1.5 text-sm font-medium">
+            <span>
+              Notes <span className="font-normal text-muted-foreground">(optional)</span>
+            </span>
+            <Textarea
               value={note}
               maxLength={500}
-              onChange={(e) => setNote(e.target.value)}
+              placeholder="What should the team know?"
+              onChange={(event) => setNote(event.target.value)}
             />
           </label>
-          <fieldset className="space-y-2 rounded-lg border p-3">
-            <legend className="px-1 text-sm font-medium">Log a contact attempt or visit</legend>
-            <div className="flex gap-2">
-              <select
-                aria-label="Activity type"
-                className="field"
-                value={activity}
-                onChange={(e) => {
-                  const t = e.target.value as ActivityInput["type"];
-                  setActivity(t);
-                  setOutcome(ACTIVITY_OUTCOMES[t][0]);
-                }}
-              >
-                {ACTIVITY_TYPES.map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-              <select
-                aria-label="Activity outcome"
-                className="field"
-                value={outcome}
-                onChange={(e) => setOutcome(e.target.value)}
-              >
-                {ACTIVITY_OUTCOMES[activity].map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
+          <details className="rounded-lg border px-3 py-2">
+            <summary className="cursor-pointer text-sm font-medium">
+              Add a call, text or visit{" "}
+              <span className="font-normal text-muted-foreground">(optional)</span>
+            </summary>
+            <div className="mt-3 space-y-3">
+              <label className="block space-y-1.5 text-sm font-medium">
+                <span>Contact method</span>
+                <select
+                  className="field"
+                  value={activity}
+                  onChange={(event) => changeActivity(event.target.value as typeof activity, "")}
+                >
+                  <option value="status">No activity to record</option>
+                  <option value="call">Phone call</option>
+                  <option value="text">Text message</option>
+                  <option value="visit">Door knock / visit</option>
+                </select>
+              </label>
+              {activity !== "status" && (
+                <label className="block space-y-1.5 text-sm font-medium">
+                  <span>Contact result</span>
+                  <select
+                    className="field"
+                    value={outcome}
+                    onChange={(event) => changeActivity(activity, event.target.value)}
+                  >
+                    <option value="" disabled>
+                      Choose a result
+                    </option>
+                    {ACTIVITY_OUTCOMES[activity].map((result) => (
+                      <option key={result} value={result}>
+                        {result === "Completed" ? "Spoke in person" : result}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <p className="text-xs text-muted-foreground">
+                This adds to contact history. The status selected above is what the team will see.
+              </p>
             </div>
-            <Button variant="outline" disabled={contact.isPending} onClick={() => contact.mutate()}>
-              <PendingLabel pending={contact.isPending} label="Saving activity…">
-                Save activity
-              </PendingLabel>
-            </Button>
-          </fieldset>
-          <label className="text-sm">
-            Current status
-            <select
-              className="field mt-1"
-              value={next}
-              onChange={(e) => setNext(e.target.value as OutreachStatus)}
+          </details>
+        </fieldset>
+
+        {partialSave && mutation.isError && (
+          <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm">
+            The activity was recorded, but the status was not saved. Retry below to finish without
+            recording the activity twice.
+          </p>
+        )}
+        <DialogFooter className="max-sm:flex-row max-sm:flex-wrap max-sm:[&>button]:min-h-11 max-sm:[&>button]:flex-1">
+          <Button variant="outline" disabled={mutation.isPending} onClick={onClose}>
+            Close
+          </Button>
+          {next === "interested" && onMove && (
+            <Button
+              variant="outline"
+              disabled={mutation.isPending || (activity !== "status" && !outcome)}
+              onClick={() => mutation.mutate(true)}
             >
-              {OUTREACH_STATUSES.map((x) => (
-                <option key={x} value={x}>
-                  {OUTREACH_LABELS[x]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-sm">
-            Next follow-up (required for Follow-Up Required)
-            <input
-              type="date"
-              className="field mt-1"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-            />
-          </label>
+              Move to sales <ArrowRight className="size-4" />
+            </Button>
+          )}
           <Button
-            disabled={mutation.isPending || (next === "follow_up" && !date)}
-            onClick={() => mutation.mutate()}
+            disabled={
+              mutation.isPending ||
+              (activity !== "status" && !outcome) ||
+              (next === "follow_up" && !date)
+            }
+            onClick={() => mutation.mutate(false)}
           >
-            <PendingLabel pending={mutation.isPending} label="Saving status…">
-              Save status
+            <PendingLabel pending={mutation.isPending} label="Saving outreach…">
+              {partialSave && mutation.isError ? "Retry status update" : "Save update"}
             </PendingLabel>
           </Button>
-        </DialogContent>
-      </Dialog>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

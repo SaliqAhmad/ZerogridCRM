@@ -656,4 +656,39 @@ input[type="number"]::-webkit-outer-spin-button {
     animation: none;
     transition: none;
   }
+  .zg-spinner-ring {
+    animation-duration: 4s;
+  }
+  .zg-spinner-arc {
+    animation-duration: 3s;
+  }
+}
+
+@keyframes zg-spinner-rotate {
+  100% {
+    transform: rotate(360deg);
+  }
+}
+@keyframes zg-spinner-dash {
+  0% {
+    stroke-dasharray: 0 150;
+    stroke-dashoffset: 0;
+  }
+  47.5% {
+    stroke-dasharray: 42 150;
+    stroke-dashoffset: -16;
+  }
+  95%,
+  100% {
+    stroke-dasharray: 42 150;
+    stroke-dashoffset: -59;
+  }
+}
+.zg-spinner-ring {
+  transform-origin: center;
+  animation: zg-spinner-rotate 1.8s linear infinite;
+}
+.zg-spinner-arc {
+  stroke-linecap: round;
+  animation: zg-spinner-dash 1.35s ease-in-out infinite;
 }

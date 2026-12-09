@@ -37,7 +37,6 @@ import { WorkspaceSearch } from "./workspace-search";
 import { WorkspaceNotifications } from "./workspace-notifications";
 import { NAV } from "./workspace-navigation-items";
 import { WorkspaceNavigation } from "./workspace-navigation";
-import { RoleTestSwitch } from "./role-test-switch";
 
 type WorkspaceValue = {
   session: SessionSummary;
@@ -88,10 +87,20 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     // unauthorized reply). Treat anything without a memberships list as "no session"
     // so the shell shows its loading state instead of crashing.
     queryFn: async () => {
-      const result = (await fetchSession()) as Partial<
+      let result = (await fetchSession().catch(() => null)) as Partial<
         Awaited<ReturnType<typeof fetchSession>>
       > | null;
-      if (!result || !Array.isArray(result.memberships)) return null;
+      if (!result || !Array.isArray(result.memberships)) {
+        const refreshed = await supabase.auth.refreshSession().catch(() => null);
+        if (refreshed?.data.session) {
+          result = (await fetchSession()) as Partial<
+            Awaited<ReturnType<typeof fetchSession>>
+          > | null;
+        }
+      }
+      if (!result || !Array.isArray(result.memberships)) {
+        throw new Error("Your workspace session could not be loaded. Please sign in again.");
+      }
       return result as Awaited<ReturnType<typeof fetchSession>>;
     },
     staleTime: 30_000,
@@ -280,7 +289,18 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     [session, activeOrg, isAdmin, checkPermission, permissions, setActiveOrg],
   );
 
-  if (isError) {
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen bg-background">
+        <div className="hidden w-64 border-r border-sidebar-border bg-sidebar md:block" />
+        <div className="flex flex-1 items-center justify-center p-8">
+          <CircularLoader size="lg" message="Loading workspace..." />
+        </div>
+      </div>
+    );
+  }
+
+  if (isError || !session) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-4">
         <div className="max-w-md text-center space-y-4">
@@ -296,17 +316,6 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               Sign out
             </Button>
           </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (isLoading || !session) {
-    return (
-      <div className="flex min-h-screen bg-background">
-        <div className="hidden w-64 border-r border-sidebar-border bg-sidebar md:block" />
-        <div className="flex flex-1 items-center justify-center p-8">
-          <CircularLoader size="lg" message="Loading workspace..." />
         </div>
       </div>
     );
@@ -413,10 +422,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              {activeOrg.roleTesting && (
-                <RoleTestSwitch testing={activeOrg.roleTesting} orgId={activeOrg.org_id} userId={session.userId} />
-              )}
-              <WorkspaceSearch key={activeOrg.org_id} orgId={activeOrg.org_id} />
+              <WorkspaceSearch
+                key={activeOrg.org_id}
+                orgId={activeOrg.org_id}
+                accessSignature={accessSignature}
+              />
               <WorkspaceNotifications
                 key={`notifications:${activeOrg.org_id}:${session.userId}`}
                 orgId={activeOrg.org_id}

@@ -1,6 +1,14 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { taskInputSchema } from "./schemas";
-import { createTask, listMyTasks, updateTask } from "./tasks.functions";
+import {
+  createTask,
+  deleteTask,
+  getMyTaskCount,
+  listLeadTasks,
+  listMyTasks,
+  setTaskDone,
+  updateTask,
+} from "./tasks.functions";
 import { requireOrgMembership } from "./org.server";
 
 vi.mock("@tanstack/react-start", () => ({
@@ -8,8 +16,8 @@ vi.mock("@tanstack/react-start", () => ({
     let parse = (value: unknown) => value;
     const builder = {
       middleware: () => builder,
-      validator: (validator: typeof parse) => {
-        parse = validator;
+      validator: (validator: typeof parse | { parse: typeof parse }) => {
+        parse = typeof validator === "function" ? validator : (value) => validator.parse(value);
         return builder;
       },
       handler:
@@ -41,6 +49,7 @@ function client(results: unknown[]) {
       "in",
       "insert",
       "update",
+      "delete",
     ])
       query[name] = vi.fn(() => query);
     query["maybeSingle"] = vi.fn(async () => result);
@@ -60,10 +69,84 @@ beforeEach(() => {
   } as Awaited<ReturnType<typeof requireOrgMembership>>);
 });
 
+function asSales() {
+  vi.mocked(requireOrgMembership).mockResolvedValueOnce({
+    role: "sales",
+    customRoleId: "sales",
+  } as Awaited<ReturnType<typeof requireOrgMembership>>);
+}
+
+it("filters Sales team, completed, and deep-linked task queries to the signed-in assignee", async () => {
+  asSales();
+  const { supabase, queries } = client([{ data: [] }, { data: [] }, { data: [] }]);
+  await call(
+    listMyTasks,
+    { orgId, scope: "team", today: "2026-12-07", taskId, includeCompleted: true },
+    supabase,
+  );
+  expect(queries).toHaveLength(3);
+  for (const query of queries)
+    expect(query["contains"]).toHaveBeenCalledWith("assignee_ids", [userId]);
+  expect(queries[1]!["eq"]).toHaveBeenCalledWith("id", taskId);
+});
+
+it("filters Sales lead tasks by assignee on current and legacy schemas", async () => {
+  asSales();
+  const { supabase, queries } = client([
+    { error: { code: "42703", message: "assignee_ids does not exist" } },
+    { data: [] },
+  ]);
+  await call(listLeadTasks, { orgId, leadId: taskId }, supabase);
+  expect(queries[0]!["contains"]).toHaveBeenCalledWith("assignee_ids", [userId]);
+  expect(queries[1]!["eq"]).toHaveBeenCalledWith("assigned_to", userId);
+  expect(queries[1]!["eq"]).toHaveBeenCalledWith("lead_id", taskId);
+});
+
+it.each([
+  [setTaskDone, { done: true }],
+  [updateTask, { task }],
+  [deleteTask, {}],
+] as const)(
+  "scopes a Sales task mutation to its assignee even with legacy RLS",
+  async (handler, input) => {
+    asSales();
+    const { supabase, queries } = client([{ data: null, error: null }]);
+    await expect(call(handler, { orgId, taskId, ...input }, supabase)).rejects.toThrow();
+    expect(queries[0]!["eq"]).toHaveBeenCalledWith("id", taskId);
+    expect(queries[0]!["contains"]).toHaveBeenCalledWith("assignee_ids", [userId]);
+  },
+);
+
 it("accepts an optional deadline and rejects invalid dates", () => {
   expect(taskInputSchema.parse(task).due_date).toBeNull();
   expect(taskInputSchema.parse({ title: task.title, assignee_ids: [userId] }).due_date).toBeNull();
   expect(taskInputSchema.safeParse({ ...task, due_date: "2026-02-30" }).success).toBe(false);
+});
+
+it("starts reading the task badge's unread count while the assigned count is pending", async () => {
+  let finishAssigned!: (result: { count: number }) => void;
+  const assigned = new Promise<{ count: number }>((resolve) => {
+    finishAssigned = resolve;
+  });
+  const { supabase, queries } = client([assigned, { count: 2 }]);
+
+  const badge = call(getMyTaskCount, { orgId }, supabase);
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const startedWhileAssignedPending = queries[1]?.["then"]?.mock.calls.length;
+  finishAssigned({ count: 4 });
+  await expect(badge).resolves.toEqual({ count: 4, unread: 2 });
+  expect(startedWhileAssignedPending).toBe(1);
+  expect(queries[1]!["eq"]).toHaveBeenCalledWith("user_id", userId);
+});
+
+it("counts tasks on the legacy assignee column when the array column is missing", async () => {
+  const { supabase, queries } = client([
+    { error: { code: "42703", message: "assignee_ids does not exist" } },
+    { count: 1 },
+    { count: 3 },
+  ]);
+  await expect(call(getMyTaskCount, { orgId }, supabase)).resolves.toEqual({ count: 3, unread: 1 });
+  expect(queries[2]!["eq"]).toHaveBeenCalledWith("assigned_to", userId);
 });
 
 it("separates open undated tasks and completed tasks without putting either in due queues", async () => {
