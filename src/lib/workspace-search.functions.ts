@@ -8,6 +8,7 @@ import { estimateSchemaUnavailable } from "./household-estimates.server";
 import { leadPlacementFilter, withLeadPlacement } from "./lead-placement";
 import { getUserRoleAndPermissions } from "./roles.server";
 import { getOrgProposals } from "./proposals.server";
+import { filterTasksByAssignee, missingTaskAssignees } from "./tasks.functions";
 
 export type WorkspaceSearchResult = {
   kind: "lead" | "inquiry" | "task" | "proposal" | "evaluation";
@@ -26,7 +27,12 @@ export const searchWorkspace = createServerFn({ method: "GET" })
   .handler(async ({ data, context }): Promise<WorkspaceSearchResult[]> => {
     const { supabase, userId } = context;
     const { orgId, term } = data;
-    const { permissions } = await getUserRoleAndPermissions(supabase, orgId, userId, true);
+    const { permissions, baseRole } = await getUserRoleAndPermissions(
+      supabase,
+      orgId,
+      userId,
+      true,
+    );
     const pattern = `%${term.replace(/[\\%_]/g, "\\$&")}%`;
     const quoted = `"${pattern.replace(/[\\"]/g, "\\$&")}"`;
     const filters = (fields: string[]) =>
@@ -52,14 +58,19 @@ export const searchWorkspace = createServerFn({ method: "GET" })
       }));
     };
     const lookupTasks = async (): Promise<WorkspaceSearchResult[]> => {
-      const result = await supabase
-        .from("lead_tasks")
-        .select("id,title,lead_id,leads(name,deleted_at)")
-        .eq("org_id", orgId)
-        .eq("status", "open")
-        .ilike("title", pattern)
-        .order("due_date")
-        .limit(7);
+      const load = (multi: boolean) => {
+        const query = supabase
+          .from("lead_tasks")
+          .select("id,title,lead_id,leads(name,deleted_at)")
+          .eq("org_id", orgId)
+          .eq("status", "open")
+          .ilike("title", pattern)
+          .order("due_date")
+          .limit(7);
+        return baseRole === "admin" ? query : filterTasksByAssignee(query, multi, userId);
+      };
+      let result = await load(true);
+      if (missingTaskAssignees(result.error)) result = await load(false);
       if (estimateSchemaUnavailable(result.error)) return [];
       if (result.error) throw new Error("Could not search tasks.");
       return (result.data ?? [])

@@ -23,9 +23,11 @@ import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedTasksRouteImport } from './routes/_authenticated/tasks'
 import { Route as AuthenticatedTeamRouteImport } from './routes/_authenticated/team'
 import { Route as AuthenticatedTrainingRouteImport } from './routes/_authenticated/training'
+import { Route as ApiMcpRouteImport } from './routes/api/mcp'
 import { Route as AuthIndexRouteImport } from './routes/auth/index'
 import { Route as AuthAcceptInviteRouteImport } from './routes/auth/accept-invite'
 import { Route as AuthForgotPasswordRouteImport } from './routes/auth/forgot-password'
+import { Route as AuthMcpConsentRouteImport } from './routes/auth/mcp-consent'
 import { Route as AuthResetPasswordRouteImport } from './routes/auth/reset-password'
 import { Route as AuthenticatedLeadsIndexRouteImport } from './routes/_authenticated/leads/index'
 import { Route as AuthenticatedLeadsLeadIdRouteImport } from './routes/_authenticated/leads/$leadId'
@@ -35,6 +37,9 @@ import { Route as AuthenticatedProposalsCatalogRouteImport } from './routes/_aut
 import { Route as AuthenticatedProposalsContractRouteImport } from './routes/_authenticated/proposals/contract'
 import { Route as ApiInternalHouseholdRefreshRouteImport } from './routes/api/internal/household-refresh'
 import { Route as ApiInternalParcelFuelRefreshRouteImport } from './routes/api/internal/parcel-fuel-refresh'
+import { Route as ApiOauthAuthorizeRouteImport } from './routes/api/oauth/authorize'
+import { Route as ApiOauthRegisterRouteImport } from './routes/api/oauth/register'
+import { Route as ApiOauthTokenRouteImport } from './routes/api/oauth/token'
 import { Route as ApiInternalMonthlyHouseholdRefreshSlotRouteImport } from './routes/api/internal/monthly-household-refresh.$slot'
 import { Route as ApiPublicV1LeadsRouteImport } from './routes/api/public/v1/leads'
 
@@ -108,6 +113,11 @@ const AuthenticatedTrainingRoute = AuthenticatedTrainingRouteImport.update({
   path: '/training',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ApiMcpRoute = ApiMcpRouteImport.update({
+  id: '/api/mcp',
+  path: '/api/mcp',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthIndexRoute = AuthIndexRouteImport.update({
   id: '/auth/',
   path: '/auth/',
@@ -121,6 +131,11 @@ const AuthAcceptInviteRoute = AuthAcceptInviteRouteImport.update({
 const AuthForgotPasswordRoute = AuthForgotPasswordRouteImport.update({
   id: '/auth/forgot-password',
   path: '/auth/forgot-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthMcpConsentRoute = AuthMcpConsentRouteImport.update({
+  id: '/auth/mcp-consent',
+  path: '/auth/mcp-consent',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthResetPasswordRoute = AuthResetPasswordRouteImport.update({
@@ -175,6 +190,21 @@ const ApiInternalParcelFuelRefreshRoute =
     path: '/api/internal/parcel-fuel-refresh',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiOauthAuthorizeRoute = ApiOauthAuthorizeRouteImport.update({
+  id: '/api/oauth/authorize',
+  path: '/api/oauth/authorize',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOauthRegisterRoute = ApiOauthRegisterRouteImport.update({
+  id: '/api/oauth/register',
+  path: '/api/oauth/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOauthTokenRoute = ApiOauthTokenRouteImport.update({
+  id: '/api/oauth/token',
+  path: '/api/oauth/token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiInternalMonthlyHouseholdRefreshSlotRoute =
   ApiInternalMonthlyHouseholdRefreshSlotRouteImport.update({
     id: '/api/internal/monthly-household-refresh/$slot',
@@ -201,8 +231,10 @@ export interface FileRoutesByFullPath {
   '/tasks': typeof AuthenticatedTasksRoute
   '/team': typeof AuthenticatedTeamRoute
   '/training': typeof AuthenticatedTrainingRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/auth/accept-invite': typeof AuthAcceptInviteRoute
   '/auth/forgot-password': typeof AuthForgotPasswordRoute
+  '/auth/mcp-consent': typeof AuthMcpConsentRoute
   '/auth/reset-password': typeof AuthResetPasswordRoute
   '/auth/': typeof AuthIndexRoute
   '/leads/$leadId': typeof AuthenticatedLeadsLeadIdRoute
@@ -211,6 +243,9 @@ export interface FileRoutesByFullPath {
   '/proposals/contract': typeof AuthenticatedProposalsContractRoute
   '/api/internal/household-refresh': typeof ApiInternalHouseholdRefreshRoute
   '/api/internal/parcel-fuel-refresh': typeof ApiInternalParcelFuelRefreshRoute
+  '/api/oauth/authorize': typeof ApiOauthAuthorizeRoute
+  '/api/oauth/register': typeof ApiOauthRegisterRoute
+  '/api/oauth/token': typeof ApiOauthTokenRoute
   '/leads/': typeof AuthenticatedLeadsIndexRoute
   '/proposals/': typeof AuthenticatedProposalsIndexRoute
   '/api/internal/monthly-household-refresh/$slot': typeof ApiInternalMonthlyHouseholdRefreshSlotRoute
@@ -230,8 +265,10 @@ export interface FileRoutesByTo {
   '/tasks': typeof AuthenticatedTasksRoute
   '/team': typeof AuthenticatedTeamRoute
   '/training': typeof AuthenticatedTrainingRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/auth/accept-invite': typeof AuthAcceptInviteRoute
   '/auth/forgot-password': typeof AuthForgotPasswordRoute
+  '/auth/mcp-consent': typeof AuthMcpConsentRoute
   '/auth/reset-password': typeof AuthResetPasswordRoute
   '/auth': typeof AuthIndexRoute
   '/leads/$leadId': typeof AuthenticatedLeadsLeadIdRoute
@@ -240,6 +277,9 @@ export interface FileRoutesByTo {
   '/proposals/contract': typeof AuthenticatedProposalsContractRoute
   '/api/internal/household-refresh': typeof ApiInternalHouseholdRefreshRoute
   '/api/internal/parcel-fuel-refresh': typeof ApiInternalParcelFuelRefreshRoute
+  '/api/oauth/authorize': typeof ApiOauthAuthorizeRoute
+  '/api/oauth/register': typeof ApiOauthRegisterRoute
+  '/api/oauth/token': typeof ApiOauthTokenRoute
   '/leads': typeof AuthenticatedLeadsIndexRoute
   '/proposals': typeof AuthenticatedProposalsIndexRoute
   '/api/internal/monthly-household-refresh/$slot': typeof ApiInternalMonthlyHouseholdRefreshSlotRoute
@@ -261,8 +301,10 @@ export interface FileRoutesById {
   '/_authenticated/tasks': typeof AuthenticatedTasksRoute
   '/_authenticated/team': typeof AuthenticatedTeamRoute
   '/_authenticated/training': typeof AuthenticatedTrainingRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/auth/accept-invite': typeof AuthAcceptInviteRoute
   '/auth/forgot-password': typeof AuthForgotPasswordRoute
+  '/auth/mcp-consent': typeof AuthMcpConsentRoute
   '/auth/reset-password': typeof AuthResetPasswordRoute
   '/auth/': typeof AuthIndexRoute
   '/_authenticated/leads/$leadId': typeof AuthenticatedLeadsLeadIdRoute
@@ -271,6 +313,9 @@ export interface FileRoutesById {
   '/_authenticated/proposals/contract': typeof AuthenticatedProposalsContractRoute
   '/api/internal/household-refresh': typeof ApiInternalHouseholdRefreshRoute
   '/api/internal/parcel-fuel-refresh': typeof ApiInternalParcelFuelRefreshRoute
+  '/api/oauth/authorize': typeof ApiOauthAuthorizeRoute
+  '/api/oauth/register': typeof ApiOauthRegisterRoute
+  '/api/oauth/token': typeof ApiOauthTokenRoute
   '/_authenticated/leads/': typeof AuthenticatedLeadsIndexRoute
   '/_authenticated/proposals/': typeof AuthenticatedProposalsIndexRoute
   '/api/internal/monthly-household-refresh/$slot': typeof ApiInternalMonthlyHouseholdRefreshSlotRoute
@@ -292,8 +337,10 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/team'
     | '/training'
+    | '/api/mcp'
     | '/auth/accept-invite'
     | '/auth/forgot-password'
+    | '/auth/mcp-consent'
     | '/auth/reset-password'
     | '/auth/'
     | '/leads/$leadId'
@@ -302,6 +349,9 @@ export interface FileRouteTypes {
     | '/proposals/contract'
     | '/api/internal/household-refresh'
     | '/api/internal/parcel-fuel-refresh'
+    | '/api/oauth/authorize'
+    | '/api/oauth/register'
+    | '/api/oauth/token'
     | '/leads/'
     | '/proposals/'
     | '/api/internal/monthly-household-refresh/$slot'
@@ -321,8 +371,10 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/team'
     | '/training'
+    | '/api/mcp'
     | '/auth/accept-invite'
     | '/auth/forgot-password'
+    | '/auth/mcp-consent'
     | '/auth/reset-password'
     | '/auth'
     | '/leads/$leadId'
@@ -331,6 +383,9 @@ export interface FileRouteTypes {
     | '/proposals/contract'
     | '/api/internal/household-refresh'
     | '/api/internal/parcel-fuel-refresh'
+    | '/api/oauth/authorize'
+    | '/api/oauth/register'
+    | '/api/oauth/token'
     | '/leads'
     | '/proposals'
     | '/api/internal/monthly-household-refresh/$slot'
@@ -351,8 +406,10 @@ export interface FileRouteTypes {
     | '/_authenticated/tasks'
     | '/_authenticated/team'
     | '/_authenticated/training'
+    | '/api/mcp'
     | '/auth/accept-invite'
     | '/auth/forgot-password'
+    | '/auth/mcp-consent'
     | '/auth/reset-password'
     | '/auth/'
     | '/_authenticated/leads/$leadId'
@@ -361,6 +418,9 @@ export interface FileRouteTypes {
     | '/_authenticated/proposals/contract'
     | '/api/internal/household-refresh'
     | '/api/internal/parcel-fuel-refresh'
+    | '/api/oauth/authorize'
+    | '/api/oauth/register'
+    | '/api/oauth/token'
     | '/_authenticated/leads/'
     | '/_authenticated/proposals/'
     | '/api/internal/monthly-household-refresh/$slot'
@@ -370,12 +430,17 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  ApiMcpRoute: typeof ApiMcpRoute
   AuthAcceptInviteRoute: typeof AuthAcceptInviteRoute
   AuthForgotPasswordRoute: typeof AuthForgotPasswordRoute
+  AuthMcpConsentRoute: typeof AuthMcpConsentRoute
   AuthResetPasswordRoute: typeof AuthResetPasswordRoute
   AuthIndexRoute: typeof AuthIndexRoute
   ApiInternalHouseholdRefreshRoute: typeof ApiInternalHouseholdRefreshRoute
   ApiInternalParcelFuelRefreshRoute: typeof ApiInternalParcelFuelRefreshRoute
+  ApiOauthAuthorizeRoute: typeof ApiOauthAuthorizeRoute
+  ApiOauthRegisterRoute: typeof ApiOauthRegisterRoute
+  ApiOauthTokenRoute: typeof ApiOauthTokenRoute
   ApiInternalMonthlyHouseholdRefreshSlotRoute: typeof ApiInternalMonthlyHouseholdRefreshSlotRoute
   ApiPublicV1LeadsRoute: typeof ApiPublicV1LeadsRoute
 }
@@ -480,6 +545,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedTrainingRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/mcp': {
+      id: '/api/mcp'
+      path: '/api/mcp'
+      fullPath: '/api/mcp'
+      preLoaderRoute: typeof ApiMcpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/auth/': {
       id: '/auth/'
       path: '/auth'
@@ -499,6 +571,13 @@ declare module '@tanstack/react-router' {
       path: '/auth/forgot-password'
       fullPath: '/auth/forgot-password'
       preLoaderRoute: typeof AuthForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth/mcp-consent': {
+      id: '/auth/mcp-consent'
+      path: '/auth/mcp-consent'
+      fullPath: '/auth/mcp-consent'
+      preLoaderRoute: typeof AuthMcpConsentRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth/reset-password': {
@@ -562,6 +641,27 @@ declare module '@tanstack/react-router' {
       path: '/api/internal/parcel-fuel-refresh'
       fullPath: '/api/internal/parcel-fuel-refresh'
       preLoaderRoute: typeof ApiInternalParcelFuelRefreshRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/oauth/authorize': {
+      id: '/api/oauth/authorize'
+      path: '/api/oauth/authorize'
+      fullPath: '/api/oauth/authorize'
+      preLoaderRoute: typeof ApiOauthAuthorizeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/oauth/register': {
+      id: '/api/oauth/register'
+      path: '/api/oauth/register'
+      fullPath: '/api/oauth/register'
+      preLoaderRoute: typeof ApiOauthRegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/oauth/token': {
+      id: '/api/oauth/token'
+      path: '/api/oauth/token'
+      fullPath: '/api/oauth/token'
+      preLoaderRoute: typeof ApiOauthTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/internal/monthly-household-refresh/$slot': {
@@ -629,12 +729,17 @@ const AuthenticatedRouteRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  ApiMcpRoute: ApiMcpRoute,
   AuthAcceptInviteRoute: AuthAcceptInviteRoute,
   AuthForgotPasswordRoute: AuthForgotPasswordRoute,
+  AuthMcpConsentRoute: AuthMcpConsentRoute,
   AuthResetPasswordRoute: AuthResetPasswordRoute,
   AuthIndexRoute: AuthIndexRoute,
   ApiInternalHouseholdRefreshRoute: ApiInternalHouseholdRefreshRoute,
   ApiInternalParcelFuelRefreshRoute: ApiInternalParcelFuelRefreshRoute,
+  ApiOauthAuthorizeRoute: ApiOauthAuthorizeRoute,
+  ApiOauthRegisterRoute: ApiOauthRegisterRoute,
+  ApiOauthTokenRoute: ApiOauthTokenRoute,
   ApiInternalMonthlyHouseholdRefreshSlotRoute:
     ApiInternalMonthlyHouseholdRefreshSlotRoute,
   ApiPublicV1LeadsRoute: ApiPublicV1LeadsRoute,

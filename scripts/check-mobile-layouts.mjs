@@ -39,7 +39,7 @@ const session = {
     },
   ],
 };
-const explorerParcels = ["Gas", "Oil", "Unknown"].map((label, index) => ({
+const explorerParcels = ["Gas", "Oil", "Unknown", "Shop"].map((label, index) => ({
   type: "Feature",
   id: index + 1,
   geometry: {
@@ -57,12 +57,12 @@ const explorerParcels = ["Gas", "Oil", "Unknown"].map((label, index) => ({
     objectId: index + 1,
     key: "qa-" + index,
     footprint: "footprint-" + index,
-    address: label + " Test Street",
+    address: index === 3 ? "20 Test Street" : label + " Test Street",
     town: "Chelmsford",
     townId: 56,
     street: "Test Street",
-    category: index === 1 ? "commercial" : "residential",
-    useDescription: "Single family",
+    category: index === 3 ? "commercial" : "residential",
+    useDescription: index === 3 ? "Commercial" : "Single family",
     propertyId: "test-" + index,
     assessedValue: 250000,
     yearBuilt: 1940,
@@ -243,6 +243,8 @@ const plugin = {
               return "export const listAssignedMapProperties=async({data})=>{window.qaAssignmentRequest=data;const gas=values.queryParcels.collection.features[0];const remote={...gas,properties:{...gas.properties,key:'qa-remote',footprint:'remote',objectId:44,address:'Remote Test Property'},geometry:{...gas.geometry,coordinates:gas.geometry.coordinates.map(r=>r.map(([x,y])=>[x-1,y]))}};return data.stage==='lead'?{parcels:[],records:[],geometryUnavailable:false}:{parcels:[gas,remote],records:[{id:'remote',name:'Remote assignment',isPrelead:true,followupDue:true,parcelKeys:['qa-remote']},{id:'gas',name:'Local assignment',isPrelead:true,followupDue:false,parcelKeys:['qa-0']},{id:'unmapped',name:'Unmapped assignment',isPrelead:true,followupDue:false,parcelKeys:[]}],geometryUnavailable:false};};";
             if (n === "queryParcels")
               return "export const queryParcels=async({data})=>data.query.mode==='search'?{...values.queryParcels,scope:{kind:'street',label:'QA Street, Chelmsford',footprints:values.queryParcels.collection.features.map(f=>f.properties.footprint)}}:values.queryParcels;";
+            if (n === "getExactPropertyParcel")
+              return "export const getExactPropertyParcel=async({data})=>values.queryParcels.collection.features.find(({properties})=>properties.address===data.text)??null;";
             if (n === "createLead")
               return "export const createLead=async({data})=>{ if(!window.qaLeadAttempt){ window.qaLeadAttempt=true; throw new Error('Your workspace access does not allow you to create this lead.'); } window.qaCreatedLead=data.lead; return {id:'qa-new-lead'}; };";
             return `export const ${n}=async()=>Object.hasOwn(values,${JSON.stringify(n)})?values[${JSON.stringify(n)}]:{};`;
@@ -533,6 +535,8 @@ try {
         ?.getAttribute("data-visible")
         ?.includes("Gas Test Street"),
     );
+    assert(!(await map.getAttribute("data-visible")).includes("20 Test Street"));
+    await page.getByText("Residential properties", { exact: true }).first().waitFor();
     await page.evaluate(() => window.qaPanExplorer());
     await page.getByLabel("Property search scope").selectOption("area");
     await page.getByLabel("Property search scope").selectOption("town");
@@ -574,18 +578,8 @@ try {
         document.querySelector('[data-testid="explorer-map"]')?.getAttribute("data-visible") ===
         "Unknown Test Street",
     );
-    const unknownBounds = await map.getAttribute("data-filter-bounds");
     await page.getByRole("button", { name: "Filters (1)" }).click();
-    await page.getByLabel("Property type", { exact: true }).selectOption("commercial");
-    await closeFilters();
-    await page
-      .getByText("No recorded matches in these results. Try including Unknown or clear the fuel filter.", {
-        exact: true,
-      })
-      .waitFor();
-    assert.equal(await map.getAttribute("data-filter-bounds"), unknownBounds);
-    await page.getByRole("button", { name: "Filters (2)" }).click();
-    await page.getByLabel("Property type", { exact: true }).selectOption("all");
+    assert.equal(await page.getByLabel("Property type", { exact: true }).count(), 0);
     await closeFilters();
     await panel.getByRole("button", { name: /Unknown Test Street/ }).click();
     await panel.getByRole("heading", { name: "Unknown Test Street", exact: true }).waitFor();
@@ -604,7 +598,7 @@ try {
     await page.getByRole("button", { name: "Filters (1)" }).click();
     await openFuels();
     await page.getByRole("checkbox", { name: "Unknown", exact: true }).uncheck();
-    await page.getByLabel("Property type", { exact: true }).selectOption("commercial");
+    await page.getByRole("checkbox", { name: "Oil", exact: true }).check();
     await closeFilters();
     await page.waitForFunction(() => {
       const parcelMap = document.querySelector('[data-testid="explorer-map"]');
@@ -647,6 +641,10 @@ try {
         .locator("#workspace-content")
         .evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
     );
+    await search.getByRole("combobox").fill("20 Test Street");
+    await search.getByRole("button", { name: "Search properties", exact: true }).click();
+    await page.getByRole("alert").filter({ hasText: "This address is classified as commercial." }).waitFor();
+    await panel.waitFor({ state: "hidden" });
     console.log(
       "PASS Property Explorer",
       width,

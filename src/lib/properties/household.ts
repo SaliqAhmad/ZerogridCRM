@@ -48,3 +48,10 @@ export function estimateHouseholdDefaults(
   if (unit || isMultifamily(p)) return { householdType: "unit", unit };
   return { householdType: p.useCode.trim() === "101" ? "single" : "", unit: "" };
 }
+
+// Whole-building prospects must not collide with individual apartments.
+export function assignmentUnitIdentity(eligibility: "household" | "unit", unit = "", wholeBuilding = false) {
+  if (eligibility === "unit" && wholeBuilding) return "building";
+  if (eligibility === "unit" && !canonicalUnit(unit)) throw new Error("Enter a unit identifier.");
+  return unitKey(unit ? "unit" : "single", unit);
+}

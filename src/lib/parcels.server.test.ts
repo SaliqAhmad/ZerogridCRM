@@ -1,3 +1,4 @@
+import { withSavedParcelAssessment } from "./parcel-fuel.server";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -21,8 +22,12 @@ import { resolveStreetScope } from "./parcel-scope.server";
 import { normalizeParcelResponse } from "./parcels";
 import { readStoredAssessmentByKey } from "./parcel-town-snapshot.server";
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
+vi.mock("./parcel-fuel.server", () => ({ withSavedParcelAssessment: vi.fn() }));
 vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
-vi.mock("./parcel-town-snapshot.server", () => ({ readStoredAssessmentByKey: vi.fn() }));
+vi.mock("./parcel-town-snapshot.server", () => ({
+  readStoredAssessmentByKey: vi.fn(),
+  readStoredStreet: vi.fn().mockResolvedValue(null),
+}));
 vi.mock("./parcel-scope.server", async (original) => ({
   ...(await original<typeof import("./parcel-scope.server")>()),
   resolveStreetScope: vi.fn(),
@@ -493,8 +498,18 @@ it("stops immediately when permission resolution fails", async () => {
   await expect(requireParcelAccess(client, "user", "org", true)).rejects.toThrow("denied");
   expect(client.from).not.toHaveBeenCalled();
 });
-it("does not grant default sales writes if legacy role resolution fell back after a settings read error", async () => {
-  const client = membership("today", "active", { member_roles: { user: "viewer" } });
+it("does not grant default sales writes if a custom role has read-only permissions", async () => {
+  const client = membership("today", "active", {
+    member_roles: { user: "readonly" },
+    custom_roles: [
+      {
+        id: "readonly",
+        name: "Read-only",
+        baseRole: "sales",
+        permissions: ["leads.view", "inbox.view"],
+      },
+    ],
+  });
   await expect(requireParcelAccess(client, "user", "org", true)).rejects.toThrow("permission");
   await expect(requireParcelAccess(client, "user", "org", false)).resolves.toBeUndefined();
 });
@@ -935,4 +950,14 @@ it("suggests statewide locations without a separate town lookup", async () => {
   expect(url.pathname).toContain("/suggest");
   expect(url.searchParams.get("text")).toBe("Heritage Dr, Woburn");
   expect(JSON.parse(url.searchParams.get("searchExtent")!).spatialReference.wkid).toBe(4326);
+});
+
+it("loads the same saved assessment facts as the map when household details are requested", async () => {
+  const key = '[347,"lot","26"]';
+  const feature = normalizeParcelResponse({ type: "FeatureCollection", features: [assignmentParcel(26)] }).collection.features[0]!;
+  const detailed = { ...feature, properties: { ...feature.properties, owner: "MARIA PICANCO", yearBuilt: 1900, residentialArea: 3067, assessedValue: 563400 } };
+  vi.mocked(readStoredAssessmentByKey).mockResolvedValueOnce({ feature, version: "current", chunk: 1 });
+  vi.mocked(withSavedParcelAssessment).mockResolvedValueOnce(detailed);
+  expect((await resolveHouseholdAssignmentParcels([key], true)).get(key)).toEqual(detailed);
+  expect(withSavedParcelAssessment).toHaveBeenCalledWith(feature, "current", 1);
 });

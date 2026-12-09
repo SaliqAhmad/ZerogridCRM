@@ -22,20 +22,20 @@ import { searchWorkspace, type WorkspaceSearchResult } from "@/lib/workspace-sea
 
 const groups = [
   ["lead", "Leads"],
-  ["inquiry", "Incoming inquiries"],
+  ["inquiry", "Households"],
   ["task", "Open tasks"],
   ["proposal", "Proposals"],
   ["evaluation", "Property estimates"],
 ] as const;
 
-export function WorkspaceSearch({ orgId }: { orgId: string }) {
+export function WorkspaceSearch({ orgId, accessSignature }: { orgId: string; accessSignature: string }) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
   const [term, setTerm] = useState("");
   const navigate = useNavigate();
   const search = useServerFn(searchWorkspace);
   const query = useQuery({
-    queryKey: ["workspace-search", orgId, term],
+    queryKey: ["workspace-search", orgId, term, accessSignature],
     queryFn: ({ signal }) => search({ data: { orgId, term }, signal }),
     enabled: open && term.length >= 2 && term === value.trim(),
     retry: false,
@@ -75,7 +75,7 @@ export function WorkspaceSearch({ orgId }: { orgId: string }) {
       });
     else if (result.kind === "task") void navigate({ to: "/tasks", hash: `task-${result.id}` });
     else if (result.kind === "inquiry")
-      void navigate({ to: "/inbox", search: { view: "inquiries", record: result.id } });
+      void navigate({ to: "/inbox", search: { view: "assigned", record: result.id } });
     else if (result.kind === "proposal")
       void navigate({ to: "/proposals/builder", search: { proposalId: result.id } });
     else if (result.kind === "evaluation")

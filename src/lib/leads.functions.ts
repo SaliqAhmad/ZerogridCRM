@@ -1,5 +1,6 @@
 import { leadListInputSchema as listInput } from "./lead-list-input";
-import { canMoveHouseholdToLeads } from "./household-sales";
+import { canMoveHouseholdToLeads, seesAllHouseholds } from "./household-sales";
+import { TASK_ACTIVITY_FILTER } from "./tasks.functions";
 import { preLeadEstimateGenerationEnabled } from "./prelead-estimates";
 import { findDuplicateLead } from "./lead-dedupe";
 import {
@@ -541,6 +542,15 @@ export const getLead = createServerFn({ method: "GET" })
 
     if (error || !lead) throw new Error("Lead not found");
 
+    const loadActivities = () => {
+      const query = supabase
+        .from("lead_activities")
+        .select("id, actor_id, event_type, description, metadata, created_at")
+        .eq("org_id", data.orgId)
+        .eq("lead_id", data.leadId)
+        .order("created_at", { ascending: false });
+      return seesAllHouseholds(access) ? query : query.not("event_type", "in", TASK_ACTIVITY_FILTER);
+    };
     const [
       { data: notes, error: notesError },
       { data: activities, error: activitiesError },
@@ -554,12 +564,7 @@ export const getLead = createServerFn({ method: "GET" })
         .eq("org_id", data.orgId)
         .eq("lead_id", data.leadId)
         .order("created_at", { ascending: false }),
-      supabase
-        .from("lead_activities")
-        .select("id, actor_id, event_type, description, metadata, created_at")
-        .eq("org_id", data.orgId)
-        .eq("lead_id", data.leadId)
-        .order("created_at", { ascending: false }),
+      loadActivities(),
       getLeadWorkflow(getSupabaseAdmin(), data.orgId, data.leadId, {
         withProposalCompletion: true,
         withInstallers: access.role === "admin",
@@ -761,6 +766,10 @@ export const createLead = createServerFn({ method: "POST" })
       payload.assigned_to || userId,
     );
     const admin = getSupabaseAdmin();
+    const duplicateId = await findDuplicateLead(admin, data.orgId, payload.email, payload.phone);
+    if (duplicateId) {
+      throw new Error("A lead with this email or phone number already exists.");
+    }
     const config = await getOrgWorkflowConfig(admin, data.orgId);
     if (!configuredWorkflow(config, data.workflowType))
       throw new Error("Choose a configured workflow.");
@@ -807,6 +816,19 @@ export const updateLead = createServerFn({ method: "POST" })
 
     const payload = data.lead;
     await requireLeadRecord(supabase, userId, data.orgId, data.leadId);
+    const admin = getSupabaseAdmin();
+    const emailDup = payload.email
+      ? await findDuplicateLead(admin, data.orgId, payload.email, null)
+      : null;
+    if (emailDup && emailDup !== data.leadId) {
+      throw new Error("A lead with this email or phone number already exists.");
+    }
+    const phoneDup = payload.phone
+      ? await findDuplicateLead(admin, data.orgId, null, payload.phone)
+      : null;
+    if (phoneDup && phoneDup !== data.leadId) {
+      throw new Error("A lead with this email or phone number already exists.");
+    }
     if (access.role === "admin" && payload.assigned_to === "") {
       const { data: current, error } = await supabase
         .from("leads")

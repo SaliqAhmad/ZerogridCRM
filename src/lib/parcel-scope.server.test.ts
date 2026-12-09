@@ -173,3 +173,12 @@ it("does not fall back to a guessed neighborhood if the exact street is missing"
     ),
   ).rejects.toThrow("No exact street boundary");
 });
+
+it("keeps exact street parcels selectable when the road service fails", async () => {
+  vi.stubGlobal("fetch", vi.fn()
+    .mockRejectedValueOnce(new Error("Road service unavailable"))
+    .mockResolvedValueOnce(response(collection([rawParcel(1), rawParcel(2, "other", 56, "OLD MAIN ST")]))));
+  const result = await resolveStreetScope("MAIN ST", "Chelmsford", { townId: 56, bounds: [-71.4, 42.5, -71.3, 42.7] }, signal());
+  expect(result.scope?.kind).toBe("street");
+  expect(result.collection.features.map((f) => f.properties.objectId)).toEqual([1]);
+});

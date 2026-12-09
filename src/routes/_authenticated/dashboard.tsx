@@ -12,7 +12,9 @@ import { z } from "zod";
 import {
   getDeadlineBadgeClasses,
   getDeadlineRowClasses,
+  getDeadlineTextClasses,
   WORKFLOW_LABELS,
+  type DeadlineRulesConfig,
   type WorkflowType,
 } from "@/lib/workflow";
 import { cn } from "@/lib/utils";
@@ -26,9 +28,12 @@ import {
   Layers,
   ListChecks,
   Phone,
+  Search,
+  SlidersHorizontal,
   Sparkles,
   UserCheck,
   Wrench,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -48,6 +53,8 @@ import { formatCurrency, formatDate } from "@/lib/active-org";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SectionSelect } from "@/components/ui/section-select";
 import {
@@ -189,21 +196,21 @@ function DashboardPage() {
   ) : null;
 
   return (
-    <div className="mx-auto max-w-[1600px] px-3 pt-3 pb-20 sm:px-6 sm:pt-5 lg:px-8">
+    <div className="mx-auto max-w-[1800px] px-3 pt-2 pb-24 sm:px-6 sm:pt-5 sm:pb-8 lg:px-8">
       <Tabs
         value={activeTab}
         onValueChange={(val) => setActiveTab(val as DashboardTab)}
         className="min-w-0"
       >
-        <header className="mb-4 flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
-          <div className="space-y-0.5">
+        <header className="mb-3 flex items-center justify-between gap-3 sm:mb-4 sm:flex-wrap sm:gap-x-5 sm:gap-y-2">
+          <div className="min-w-0 space-y-0.5">
             <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Dashboard</h1>
             <p className="text-sm text-muted-foreground">
               <time dateTime={today}>{dashboardDate.format(new Date(today))}</time>
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" className="min-h-11 bg-card sm:min-h-9" asChild>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button variant="outline" size="sm" className="hidden min-h-9 bg-card sm:inline-flex" asChild>
               <Link to="/tasks">
                 <ListChecks className="size-4" aria-hidden="true" />
                 My tasks
@@ -212,21 +219,11 @@ function DashboardPage() {
             <NewLeadDialog orgId={activeOrg.org_id} />
           </div>
         </header>
-        <SectionSelect
-          label="Dashboard sections"
-          value={activeTab}
-          onChange={(value) => setActiveTab(value as DashboardTab)}
-          className="mb-4 min-[400px]:hidden"
-        >
-          {dashboardTabs.map(({ value, label }) => (
-            <option key={value} value={value}>{label}</option>
-          ))}
-        </SectionSelect>
-        <div className="mb-4 hidden rounded-xl border bg-card p-1 min-[400px]:block">
+        <div className="mb-4 hidden rounded-xl border bg-card p-1 sm:block">
           <TabsList
             mobileRail
             aria-label="Dashboard sections"
-            className="flex h-auto w-full gap-0.5 border-0 bg-transparent p-0 md:grid md:grid-cols-5 md:gap-1"
+            className="flex h-auto w-full gap-0.5 border-0 md:h-auto bg-transparent p-0 md:grid md:grid-cols-5 md:gap-1"
           >
             {dashboardTabs.map(({ value, label, icon: Icon }) => (
               <TabsTrigger
@@ -257,6 +254,7 @@ function DashboardPage() {
                 items={operations?.overdueItems ?? []}
                 status={dashboardStatus}
                 taskCoverageNotice={taskCoverageNotice}
+                deadlineRules={operations?.deadlineRules}
               />
             }
           />
@@ -267,41 +265,18 @@ function DashboardPage() {
             (data && operations && (
               <>
                 {/* TAB 2: DUE TODAY */}
-                <TabsContent value="today" className="mt-4 space-y-4 focus-visible:outline-none">
-                  <MyTasksCard orgId={activeOrg.org_id} today={today} />
-                  <Card className="dashboard-panel overflow-hidden border-border shadow-xs">
-                    <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border bg-card/60 px-5 py-3.5">
-                      <div className="flex items-center gap-2">
-                        <p className="text-sm font-semibold text-foreground">
-                          {tasksIncomplete
-                            ? "Available work due today"
-                            : `${operations.counts.dueToday} ${countLabel(operations.counts.dueToday, "action")} scheduled for completion today`}
-                        </p>
-                      </div>
-                    </CardHeader>
-                    {taskCoverageNotice}
-                    <CardContent className="p-0">
-                      {operations.dueTodayItems.length === 0 ? (
-                        !tasksIncomplete && (
-                          <EmptyState
-                            icon={CheckCircle2}
-                            title="Nothing Due Today"
-                            description="No tasks or installation milestones scheduled for completion today."
-                          />
-                        )
-                      ) : (
-                        <ul className="divide-y divide-border">
-                          {operations.dueTodayItems.map((item) => (
-                            <ActionItemRow key={item.id} item={item} />
-                          ))}
-                        </ul>
-                      )}
-                    </CardContent>
-                  </Card>
+                <TabsContent value="today" className="mt-0 space-y-4 focus-visible:outline-none sm:mt-4">
+                  <MyTasksCard
+                    orgId={activeOrg.org_id}
+                    today={today}
+                    scheduledItems={operations.dueTodayItems}
+                    taskCoverageNotice={taskCoverageNotice}
+                    deadlineRules={operations.deadlineRules}
+                  />
                 </TabsContent>
 
                 {/* TAB 3: UPCOMING */}
-                <TabsContent value="upcoming" className="mt-4 focus-visible:outline-none">
+                <TabsContent value="upcoming" className="mt-0 focus-visible:outline-none sm:mt-4">
                   <Card className="dashboard-panel overflow-hidden border-border shadow-xs">
                     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border bg-card/60 px-5 py-3.5">
                       <div className="flex items-center gap-2">
@@ -328,7 +303,11 @@ function DashboardPage() {
                       ) : (
                         <ul className="divide-y divide-border">
                           {operations.upcomingItems.map((item) => (
-                            <ActionItemRow key={item.id} item={item} />
+                            <ActionItemRow
+                              key={item.id}
+                              item={item}
+                              deadlineRules={operations.deadlineRules}
+                            />
                           ))}
                         </ul>
                       )}
@@ -339,156 +318,31 @@ function DashboardPage() {
                 {/* TAB 4: ALL WORKFLOWS */}
                 <TabsContent
                   value="workflows"
-                  className="mt-4 space-y-5 focus-visible:outline-none"
+                  className="mt-0 space-y-4 focus-visible:outline-none sm:mt-4 sm:space-y-5"
                 >
                   {/* 8-Stage Progression Tracker */}
                   <StagePipelineTracker stages={operations.stageDistribution} />
 
                   {/* Active Installation Workflows List */}
-                  <Card className="dashboard-panel overflow-hidden border-border shadow-xs">
-                    <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border bg-card/60 p-4">
-                      <div className="min-w-0">
-                        <h2 className="flex items-center gap-2 text-base leading-none font-bold tracking-tight text-foreground">
-                          <Wrench className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                          Active Installation Pipelines ({operations.counts.activeInstallations})
-                        </h2>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          All leads currently progressing through heat pump electrification
-                          workflows.
-                        </p>
-                      </div>
-                    </CardHeader>
-                    <CardContent className="p-0">
-                      {operations.activeInstallations.length === 0 ? (
-                        <EmptyState
-                          icon={Wrench}
-                          title="No Active Installation Workflows"
-                          description="Leads appear here once they advance to an installation workflow stage."
-                        />
-                      ) : (
-                        <ul className="divide-y divide-border">
-                          {operations.activeInstallations.map((item) => (
-                            <ActionItemRow key={item.id} item={item} />
-                          ))}
-                        </ul>
-                      )}
-                    </CardContent>
-                  </Card>
+                  <ActiveInstallationsCard
+                    items={operations.activeInstallations}
+                    totalCount={operations.counts.activeInstallations}
+                    deadlineRules={operations.deadlineRules}
+                  />
                 </TabsContent>
 
                 {/* TAB 5: OVERVIEW & ANALYTICS */}
-                <TabsContent value="overview" className="mt-4 space-y-6 focus-visible:outline-none">
+                <TabsContent value="overview" className="mt-0 space-y-4 focus-visible:outline-none sm:mt-4 sm:space-y-6">
                   <DashboardOverviewMetrics totals={data.totals} />
                   <SalesPerformance />
 
                   {/* Pipeline Donut and Sources */}
                   <div className="grid gap-5 xl:grid-cols-[1.65fr_1fr]">
                     {/* Pipeline Overview Chart */}
-                    <Card className="dashboard-panel min-w-0">
-                      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0 p-5">
-                        <div>
-                          <h2 className="text-base leading-none font-semibold tracking-tight">
-                            Pipeline distribution
-                          </h2>
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            All leads by current status
-                          </p>
-                        </div>
-                        <Button variant="ghost" size="sm" asChild>
-                          <Link to="/leads">
-                            View leads
-                            <ArrowUpRight className="h-4 w-4 ml-1" />
-                          </Link>
-                        </Button>
-                      </CardHeader>
-                      <CardContent className="p-5 pt-0">
-                        <div className="flex flex-col items-center gap-6 sm:flex-row">
-                          <div className="relative h-40 w-40 shrink-0">
-                            <svg
-                              viewBox="0 0 160 160"
-                              className="h-full w-full -rotate-90"
-                              role="img"
-                              aria-label={`Pipeline distribution across ${data.totals.leads} ${countLabel(data.totals.leads, "lead")}`}
-                            >
-                              <circle
-                                cx="80"
-                                cy="80"
-                                r="64"
-                                fill="none"
-                                strokeWidth="16"
-                                className="stroke-muted"
-                              />
-                              {data.pipeline.map((row, index) => {
-                                const total = data.totals.leads;
-                                const share = total ? row.count / total : 0;
-                                const offset = total
-                                  ? data.pipeline
-                                      .slice(0, index)
-                                      .reduce((sum, item) => sum + item.count, 0) / total
-                                  : 0;
-                                return share > 0 ? (
-                                  <circle
-                                    key={row.status}
-                                    cx="80"
-                                    cy="80"
-                                    r="64"
-                                    fill="none"
-                                    pathLength="100"
-                                    strokeWidth="16"
-                                    strokeDasharray={`${Math.max(share * 100 - 0.7, 0)} ${100 - Math.max(share * 100 - 0.7, 0)}`}
-                                    strokeDashoffset={-offset * 100}
-                                    className={stageStyle[row.status]?.stroke ?? "stroke-primary"}
-                                  >
-                                    <title>
-                                      {row.status}: {row.count}
-                                    </title>
-                                  </circle>
-                                ) : null;
-                              })}
-                            </svg>
-                            <div className="absolute inset-0 flex flex-col items-center justify-center">
-                              <span className="text-3xl font-semibold tabular-nums">
-                                {data.totals.leads}
-                              </span>
-                              <span className="mt-0.5 text-xs text-muted-foreground">
-                                Total {countLabel(data.totals.leads, "lead")}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="w-full min-w-0 flex-1 space-y-2.5">
-                            {data.pipeline.map((row) => (
-                              <div key={row.status}>
-                                <div className="mb-1 flex items-center justify-between gap-3 text-xs">
-                                  <span className="flex items-center gap-2 capitalize text-muted-foreground">
-                                    <span
-                                      className={`h-2 w-2 rounded-full ${stageStyle[row.status]?.dot ?? "bg-primary"}`}
-                                    />
-                                    {row.status}
-                                  </span>
-                                  <span className="font-medium tabular-nums">
-                                    {row.count}
-                                    <span className="ml-2 text-muted-foreground">
-                                      {data.totals.leads
-                                        ? Math.round((row.count / data.totals.leads) * 100)
-                                        : 0}
-                                      %
-                                    </span>
-                                  </span>
-                                </div>
-                                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                                  <div
-                                    className={`h-full rounded-full ${stageStyle[row.status]?.bar ?? "bg-primary"}`}
-                                    style={{
-                                      width: `${data.totals.leads ? (row.count / data.totals.leads) * 100 : 0}%`,
-                                    }}
-                                  />
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
+                    <PipelineDistributionCard
+                      pipeline={data.pipeline}
+                      totalLeads={data.totals.leads}
+                    />
 
                     {/* Leads by source */}
                     <Card className="dashboard-panel min-w-0">
@@ -532,11 +386,11 @@ function DashboardPage() {
                   {/* Opportunities & Activity Section */}
                   <div className="grid items-start gap-5 xl:grid-cols-[1.65fr_1fr]">
                     <div className="min-w-0 space-y-5">
-                      {/* Top open opportunities */}
+                      {/* Top Leads */}
                       <Card className="dashboard-panel flex h-96 min-w-0 flex-col overflow-hidden">
                         <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 p-4">
                           <h2 className="text-base leading-none font-semibold tracking-tight">
-                            Top open opportunities
+                            Top Leads
                           </h2>
                           <Button asChild variant="ghost" size="sm">
                             <Link to="/leads" aria-label="View all leads">
@@ -553,7 +407,7 @@ function DashboardPage() {
                           className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-0"
                           tabIndex={0}
                           role="region"
-                          aria-label="Top open opportunities list"
+                          aria-label="Top Leads list"
                         >
                           {data.topLeads.length === 0 ? (
                             <p className="p-4 text-sm text-muted-foreground">No open leads yet.</p>
@@ -670,6 +524,52 @@ function DashboardPage() {
               </>
             )))}
       </Tabs>
+      <nav
+        aria-label="Dashboard sections"
+        className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 mx-auto max-w-[440px] rounded-[20px] border border-primary-foreground/10 bg-primary/95 p-1.5 shadow-[0_12px_32px_rgba(12,36,23,0.24)] backdrop-blur-md sm:hidden"
+      >
+        <div className="relative grid grid-cols-5 items-center">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 w-1/5 p-0.5 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+            style={{
+              transform: `translateX(${Math.max(0, dashboardTabs.findIndex((t) => t.value === activeTab)) * 100}%)`,
+            }}
+          >
+            <span className="block h-full w-full rounded-[14px] bg-brand-soft shadow-xs" />
+          </span>
+          {dashboardTabs.map(({ value, label, icon: Icon }) => {
+            const active = activeTab === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-label={label}
+                aria-current={active ? "page" : undefined}
+                onClick={() => setActiveTab(value)}
+                className={cn(
+                  "relative z-10 flex min-h-[50px] min-w-0 flex-col items-center justify-center gap-1 rounded-[14px] px-1 py-1.5 text-[10px] leading-tight select-none transition-colors duration-200 active:scale-95 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none",
+                  active
+                    ? "font-semibold text-foreground"
+                    : "font-medium text-primary-foreground/75 hover:text-primary-foreground",
+                )}
+              >
+                <Icon
+                  className={cn(
+                    "size-[18px] transition-transform duration-200 motion-reduce:transition-none",
+                    active && "-translate-y-px text-foreground",
+                  )}
+                  strokeWidth={active ? 2.1 : 1.75}
+                  aria-hidden="true"
+                />
+                <span className="whitespace-nowrap">
+                  {value === "today" ? "Today" : label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }
@@ -678,10 +578,12 @@ function DashboardAttention({
   items,
   status,
   taskCoverageNotice,
+  deadlineRules,
 }: {
   items: DashboardActionItem[];
   status: ReactNode;
   taskCoverageNotice: ReactNode;
+  deadlineRules?: DeadlineRulesConfig | undefined;
 }) {
   const [filter, setFilter] = useState<"all" | "task" | "workflow">("all");
   const filtered = filter === "all" ? items : items.filter((item) => item.type === filter);
@@ -701,7 +603,7 @@ function DashboardAttention({
       className="flex min-h-0 flex-col overflow-hidden"
       aria-labelledby="dashboard-attention-title"
     >
-      <div className="flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-2 border-b bg-muted/25 px-4 py-2">
+      <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-2 border-b bg-muted/25 px-3 py-2 sm:px-4">
         <div>
           <h2 id="dashboard-attention-title" className="text-sm font-semibold">
             Needs attention
@@ -720,7 +622,7 @@ function DashboardAttention({
               <Button
                 variant="ghost"
                 size="sm"
-                className="min-h-11 gap-1 px-2"
+                className="min-h-9 gap-1 px-2"
                 aria-label="View all overdue"
               >
                 View all
@@ -728,32 +630,47 @@ function DashboardAttention({
               </Button>
             </DialogTrigger>
             <DialogContent className="flex h-dvh max-h-dvh w-full max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-auto sm:max-h-[85dvh] sm:w-[calc(100%-2rem)] sm:max-w-3xl sm:rounded-xl sm:p-0">
-              <DialogHeader className="shrink-0 px-4 pt-5 pr-14 pb-3 sm:px-5 sm:pr-14">
-                <DialogTitle>Overdue work</DialogTitle>
-                <DialogDescription>{overdueCount}. Most overdue first.</DialogDescription>
+              <DialogHeader className="shrink-0 px-3 pt-3.5 pr-12 pb-2 sm:px-5 sm:pt-5 sm:pr-14 sm:pb-3">
+                <DialogTitle className="text-base sm:text-lg">Overdue work</DialogTitle>
+                <DialogDescription className="text-xs sm:text-sm">
+                  {overdueCount}. Most overdue first.
+                </DialogDescription>
               </DialogHeader>
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 pb-3 sm:px-5">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 pb-2 sm:px-5 sm:pb-3">
                 <div
                   role="group"
                   aria-label="Filter overdue work"
-                  className="flex flex-wrap gap-1 rounded-lg bg-muted p-1"
+                  className="flex flex-wrap gap-1 rounded-[14px] border border-border bg-card p-1 sm:rounded-lg sm:border-0 sm:bg-muted sm:p-1"
                 >
-                  {filters.map(({ value, label, count }) => (
-                    <Button
-                      key={value}
-                      type="button"
-                      size="sm"
-                      variant={filter === value ? "outline" : "ghost"}
-                      className="min-h-11 gap-1.5 px-2.5"
-                      aria-pressed={filter === value}
-                      onClick={() => setFilter(value)}
-                    >
-                      {label}
-                      <span className="rounded-full bg-muted px-1.5 text-[11px] tabular-nums">
-                        {count}
-                      </span>
-                    </Button>
-                  ))}
+                  {filters.map(({ value, label, count }) => {
+                    const active = filter === value;
+                    return (
+                      <Button
+                        key={value}
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className={cn(
+                          "min-h-8 gap-1.5 rounded-[10px] px-2.5 text-xs sm:min-h-11 sm:rounded-md sm:text-sm",
+                          active
+                            ? "bg-brand-soft font-semibold text-foreground shadow-xs hover:bg-brand-soft sm:border sm:border-border sm:bg-background sm:hover:bg-background"
+                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground sm:text-foreground sm:hover:bg-accent",
+                        )}
+                        aria-pressed={active}
+                        onClick={() => setFilter(value)}
+                      >
+                        {label}
+                        <span
+                          className={cn(
+                            "rounded-full px-1.5 text-[10px] tabular-nums sm:text-[11px]",
+                            active ? "bg-primary/15 text-foreground sm:bg-muted" : "bg-muted text-foreground",
+                          )}
+                        >
+                          {count}
+                        </span>
+                      </Button>
+                    );
+                  })}
                 </div>
                 <p role="status" className="sr-only">
                   {filtered.length} {countLabel(filtered.length, "item")}
@@ -764,12 +681,12 @@ function DashboardAttention({
                 role="region"
                 aria-label="Overdue results"
                 tabIndex={0}
-                className="min-h-0 overflow-y-auto overscroll-contain bg-muted/25 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5"
+                className="min-h-0 overflow-y-auto overscroll-contain bg-muted/25 px-2.5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5 sm:pt-3"
               >
                 {filtered.length ? (
                   <ul className="divide-y divide-border overflow-hidden rounded-lg border bg-card">
                     {filtered.map((item) => (
-                      <ActionItemRow key={item.id} item={item} />
+                      <ActionItemRow key={item.id} item={item} deadlineRules={deadlineRules} />
                     ))}
                   </ul>
                 ) : (
@@ -788,10 +705,10 @@ function DashboardAttention({
           <ul
             tabIndex={0}
             aria-label="Overdue items"
-            className="min-h-0 divide-y divide-border focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-md:[&>li:nth-child(n+3)]:hidden md:max-h-[clamp(12rem,36dvh,23rem)] md:overflow-y-auto md:overscroll-contain @min-[54rem]:max-h-none"
+            className="min-h-0 divide-y divide-border focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-md:[&>li:nth-child(n+6)]:hidden md:max-h-[clamp(12rem,36dvh,23rem)] md:overflow-y-auto md:overscroll-contain @min-[54rem]:max-h-none"
           >
             {items.map((item) => (
-              <ActionItemRow key={item.id} item={item} compact />
+              <ActionItemRow key={item.id} item={item} compact deadlineRules={deadlineRules} />
             ))}
           </ul>
         ) : !taskCoverageNotice ? (
@@ -808,9 +725,13 @@ function DashboardAttention({
 function ActionItemRow({
   item,
   compact = false,
+  uniform = false,
+  deadlineRules,
 }: {
   item: DashboardActionItem;
   compact?: boolean;
+  uniform?: boolean;
+  deadlineRules?: DeadlineRulesConfig | undefined;
 }) {
   const lateDays = item.daysRemaining == null ? null : Math.abs(item.daysRemaining);
   const isOverdue = item.status === "overdue";
@@ -835,30 +756,44 @@ function ActionItemRow({
     item.type === "task" ? "Task" : item.type === "workflow" ? "Workflow stage" : "Follow-up";
   const WorkIcon =
     item.type === "task" ? ListChecks : item.type === "workflow" ? Wrench : UserCheck;
-  const severity = item.severity === "today" ? "normal" : item.severity;
+  const severity = item.severity === "today" ? "warning" : item.severity;
   const rowTone =
     severity === "normal"
-      ? item.severity === "today"
-        ? "border-l-4 border-l-primary bg-brand-soft/40"
-        : "border-l-4 border-l-transparent"
-      : getDeadlineRowClasses(severity);
+      ? ""
+      : getDeadlineRowClasses(severity, deadlineRules).replace(/\bborder-l-(?:4|\S+)/g, "").trim();
   const deadlineTone =
-    severity === "normal" ? "border-border bg-card" : getDeadlineBadgeClasses(severity);
+    severity === "normal"
+      ? "border-border bg-card"
+      : getDeadlineBadgeClasses(severity, deadlineRules);
   const actionLabel = item.type === "task" ? "Open task" : "Open lead";
-  const deadline = compact ? (
+  const deadline = uniform ? (
+    <span
+      title={deadlineDetails}
+      className={cn(
+        "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold",
+        getDeadlineBadgeClasses(severity, deadlineRules),
+      )}
+    >
+      {deadlineLabel}
+    </span>
+  ) : compact ? (
     <ContextualHelp
       label={item.title + " deadline"}
       description={deadlineDetails}
       triggerText={deadlineLabel}
-      triggerClassName={
-        severity === "critical"
-          ? "text-rose-700 dark:text-rose-300"
-          : "text-amber-800 dark:text-amber-300"
-      }
+      triggerClassName={cn(
+        "text-[11px] font-medium",
+        getDeadlineTextClasses(severity, deadlineRules),
+      )}
     />
   ) : (
     <div className="flex min-w-0 items-center gap-0.5">
-      <span className={cn("rounded-full border px-2 py-0.5 text-xs font-semibold", deadlineTone)}>
+      <span
+        className={cn(
+          "rounded-full border px-1.5 py-px text-[10px] font-semibold sm:px-2 sm:py-0.5 sm:text-xs",
+          deadlineTone,
+        )}
+      >
         {deadlineLabel}
       </span>
       <ContextualHelp label={item.title + " deadline"} description={deadlineDetails} />
@@ -868,50 +803,54 @@ function ActionItemRow({
   return (
     <li
       className={cn(
-        "grid min-w-0 gap-1 px-3",
-        compact ? "grid-cols-[minmax(0,1fr)_auto] items-center py-1.5" : "py-2.5",
-        !compact && "sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-3 sm:px-4",
+        "grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 px-2.5 py-1.5 sm:gap-x-3 sm:px-4 sm:py-2.5",
         compact ? "hover:bg-muted/30" : rowTone,
       )}
     >
-      <div className={cn("flex min-w-0 items-start", compact ? "gap-2" : "gap-2.5")}>
-        <span
-          title={compact ? kind : undefined}
-          className={cn(
-            "mt-0.5 grid shrink-0 place-items-center",
-            !compact && "size-8 rounded-md border border-border bg-card text-muted-foreground",
-            compact &&
-              (item.type === "task"
-                ? "size-6 text-sky-800 dark:text-sky-200"
-                : "size-6 text-violet-800 dark:text-violet-200"),
-          )}
-        >
-          <WorkIcon className="size-4" aria-hidden="true" />
-        </span>
-        <div className="min-w-0 break-words">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <p className="text-sm font-semibold">{item.title}</p>
-            <span className={compact ? "sr-only" : "text-xs text-muted-foreground"}>{kind}</span>
-          </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-            <span className={compact ? undefined : "font-medium text-foreground"}>
-              {item.leadName}
-            </span>
-            {assignees.length ? <AssigneeAvatars people={assignees} /> : <span>Unassigned</span>}
-          </div>
-          {compact && deadline}
-        </div>
-      </div>
-      <div
+      <span
+        title={kind}
         className={cn(
-          compact ? "contents" : "flex flex-wrap items-center justify-between gap-1 sm:justify-end",
+          "grid size-7 shrink-0 place-items-center rounded-md border border-border/80 bg-card sm:size-8",
+          item.type === "task"
+            ? "text-sky-700 dark:text-sky-300"
+            : item.type === "workflow"
+              ? "text-violet-700 dark:text-violet-300"
+              : "text-muted-foreground",
         )}
       >
-        {!compact && deadline}
+        <WorkIcon className="size-3.5 sm:size-4" aria-hidden="true" />
+      </span>
+      <div className="min-w-0 break-words">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <p className="text-[13px] font-semibold leading-tight sm:text-sm">{item.title}</p>
+          <span className={compact ? "sr-only" : "hidden text-xs text-muted-foreground sm:inline"}>
+            {kind}
+          </span>
+        </div>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground sm:gap-x-2 sm:text-xs">
+          <span className={compact || uniform ? undefined : "font-medium text-foreground/85"}>
+            {item.leadName}
+          </span>
+          {assignees.length ? <AssigneeAvatars people={assignees} /> : <span>Unassigned</span>}
+          {compact ? (
+            <>
+              <span aria-hidden="true">·</span>
+              {deadline}
+            </>
+          ) : (
+            <div className="inline-flex items-center sm:hidden">{deadline}</div>
+          )}
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        {!compact && <div className="hidden sm:flex sm:items-center">{deadline}</div>}
         <Button
           variant="ghost"
-          size={compact ? "icon" : "sm"}
-          className={cn("min-h-11", compact && "min-w-11")}
+          size={compact || uniform ? "icon" : "sm"}
+          className={cn(
+            "size-7 shrink-0 p-0 sm:size-9",
+            !compact && !uniform && "sm:w-auto sm:px-2.5",
+          )}
           asChild
         >
           {!item.leadId || (item.type === "task" && item.canOpenLead === false) ? (
@@ -921,7 +860,8 @@ function ActionItemRow({
               aria-label={`Open task ${item.title}`}
               title={actionLabel}
             >
-              {compact ? <ArrowRight aria-hidden="true" /> : actionLabel}
+              {!compact && !uniform && <span className="hidden sm:inline">{actionLabel}</span>}
+              <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
           ) : (
             <Link
@@ -933,13 +873,395 @@ function ActionItemRow({
               }
               title={actionLabel}
             >
-              {!compact && actionLabel}
-              <ArrowRight aria-hidden="true" />
+              {!compact && !uniform && <span className="hidden sm:inline">{actionLabel}</span>}
+              <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
           )}
         </Button>
       </div>
     </li>
+  );
+}
+
+function PipelineDistributionCard({
+  pipeline,
+  totalLeads,
+}: {
+  pipeline: Array<{ status: string; count: number }>;
+  totalLeads: number;
+}) {
+  const [hoveredStatus, setHoveredStatus] = useState<string | null>(null);
+  const activeRow = hoveredStatus ? pipeline.find((row) => row.status === hoveredStatus) : null;
+  const activePercent =
+    activeRow && totalLeads ? Math.round((activeRow.count / totalLeads) * 100) : 0;
+
+  return (
+    <Card className="dashboard-panel min-w-0">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0 p-5">
+        <div>
+          <h2 className="text-base leading-none font-semibold tracking-tight">
+            Pipeline distribution
+          </h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {activeRow
+              ? `Showing ${activeRow.status} (${activeRow.count} of ${totalLeads} ${countLabel(totalLeads, "lead")})`
+              : "All leads by current status"}
+          </p>
+        </div>
+        <Button variant="ghost" size="sm" asChild>
+          <Link to="/leads">
+            View leads
+            <ArrowUpRight className="h-4 w-4 ml-1" />
+          </Link>
+        </Button>
+      </CardHeader>
+      <CardContent className="p-5 pt-0">
+        <div className="flex flex-col items-center gap-6 sm:flex-row">
+          <div className="relative h-40 w-40 shrink-0">
+            <svg
+              viewBox="0 0 160 160"
+              className="h-full w-full -rotate-90"
+              role="img"
+              aria-label={`Pipeline distribution across ${totalLeads} ${countLabel(totalLeads, "lead")}`}
+            >
+              <circle
+                cx="80"
+                cy="80"
+                r="64"
+                fill="none"
+                strokeWidth="16"
+                className="stroke-muted"
+              />
+              {pipeline.map((row, index) => {
+                const share = totalLeads ? row.count / totalLeads : 0;
+                const offset = totalLeads
+                  ? pipeline.slice(0, index).reduce((sum, item) => sum + item.count, 0) / totalLeads
+                  : 0;
+                if (share <= 0) return null;
+                const isActive = hoveredStatus === row.status;
+                const isDimmed = hoveredStatus !== null && !isActive;
+                return (
+                  <circle
+                    key={row.status}
+                    cx="80"
+                    cy="80"
+                    r="64"
+                    fill="none"
+                    pathLength="100"
+                    strokeWidth={isActive ? "20" : "16"}
+                    strokeDasharray={`${Math.max(share * 100 - 0.7, 0)} ${100 - Math.max(share * 100 - 0.7, 0)}`}
+                    strokeDashoffset={-offset * 100}
+                    onMouseEnter={() => setHoveredStatus(row.status)}
+                    onMouseLeave={() => setHoveredStatus(null)}
+                    className={cn(
+                      "transition-all duration-200",
+                      stageStyle[row.status]?.stroke ?? "stroke-primary",
+                      isDimmed && "opacity-35",
+                    )}
+                  >
+                    <title>
+                      {row.status}: {row.count} ({Math.round(share * 100)}%)
+                    </title>
+                  </circle>
+                );
+              })}
+            </svg>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+              <span className="text-3xl font-semibold tabular-nums">
+                {activeRow ? activeRow.count : totalLeads}
+              </span>
+              <span className="mt-0.5 text-xs capitalize text-muted-foreground">
+                {activeRow
+                  ? `${activeRow.status} · ${activePercent}%`
+                  : `Total ${countLabel(totalLeads, "lead")}`}
+              </span>
+            </div>
+          </div>
+          <div className="w-full min-w-0 flex-1 space-y-1">
+            {pipeline.map((row) => {
+              const isActive = hoveredStatus === row.status;
+              const isDimmed = hoveredStatus !== null && !isActive;
+              const pct = totalLeads ? Math.round((row.count / totalLeads) * 100) : 0;
+              return (
+                <div
+                  key={row.status}
+                  onMouseEnter={() => setHoveredStatus(row.status)}
+                  onMouseLeave={() => setHoveredStatus(null)}
+                  className={cn(
+                    "w-full rounded-lg px-2 py-1.5 transition-all",
+                    isActive && "bg-muted/60",
+                    isDimmed && "opacity-55",
+                  )}
+                >
+                  <div className="mb-1 flex items-center justify-between gap-3 text-xs">
+                    <span className="flex items-center gap-2 capitalize text-muted-foreground">
+                      <span
+                        className={`h-2 w-2 rounded-full ${stageStyle[row.status]?.dot ?? "bg-primary"}`}
+                      />
+                      <span className={cn(isActive && "font-semibold text-foreground")}>
+                        {row.status}
+                      </span>
+                    </span>
+                    <span className="font-medium tabular-nums">
+                      {row.count}
+                      <span className="ml-2 text-muted-foreground">{pct}%</span>
+                    </span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className={`h-full rounded-full transition-all duration-200 ${stageStyle[row.status]?.bar ?? "bg-primary"}`}
+                      style={{
+                        width: `${totalLeads ? (row.count / totalLeads) * 100 : 0}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function ActiveInstallationsCard({
+  items,
+  totalCount,
+  deadlineRules,
+}: {
+  items: DashboardActionItem[];
+  totalCount: number;
+  deadlineRules?: DeadlineRulesConfig | undefined;
+}) {
+  const pageSize = 10;
+  const [page, setPage] = useState(1);
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | DashboardActionItem["status"]>("all");
+  const [stageFilter, setStageFilter] = useState<string>("all");
+
+  const stageNames = Array.from(
+    new Set(items.map((item) => item.stageName || item.title).filter(Boolean)),
+  );
+  const searchTerm = query.trim().toLowerCase();
+  const filteredItems = items.filter((item) => {
+    if (statusFilter !== "all" && item.status !== statusFilter) return false;
+    if (stageFilter !== "all" && (item.stageName || item.title) !== stageFilter) return false;
+    if (!searchTerm) return true;
+    const ownerNames = [
+      item.assignedTo?.name,
+      ...(item.assignees ?? []).map((person) => person.name),
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return `${item.leadName} ${item.stageName || item.title} ${ownerNames}`
+      .toLowerCase()
+      .includes(searchTerm);
+  });
+
+  const activeFilterCount = (statusFilter !== "all" ? 1 : 0) + (stageFilter !== "all" ? 1 : 0);
+  const hasActiveControls = Boolean(searchTerm) || activeFilterCount > 0;
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const start = (currentPage - 1) * pageSize;
+  const visibleItems = filteredItems.slice(start, start + pageSize);
+
+  const clearFilters = () => {
+    setQuery("");
+    setStatusFilter("all");
+    setStageFilter("all");
+    setPage(1);
+  };
+
+  return (
+    <Card className="dashboard-panel overflow-hidden border-border shadow-xs">
+      <CardHeader className="flex flex-col gap-3 border-b border-border bg-card/60 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-2 text-base leading-none font-bold tracking-tight text-foreground">
+            <Wrench className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            Active Installation Pipelines (
+            {hasActiveControls ? `${filteredItems.length} of ${totalCount}` : totalCount})
+          </h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            All leads currently progressing through heat pump electrification workflows.
+          </p>
+        </div>
+        {items.length > 0 && (
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <div className="relative min-w-0 flex-1 sm:w-48 md:w-56">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search lead or stage…"
+                aria-label="Search active installation pipelines"
+                className="h-8 pl-8 pr-7 text-xs"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery("");
+                    setPage(1);
+                  }}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label="Filter active installation pipelines"
+                  className="h-8 shrink-0 gap-1.5 px-2.5 text-xs"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Filter</span>
+                  {activeFilterCount > 0 && (
+                    <Badge
+                      variant="secondary"
+                      className="h-4 min-w-4 rounded-full px-1 text-[10px] leading-none"
+                    >
+                      {activeFilterCount}
+                    </Badge>
+                  )}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-64 space-y-3 p-3">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold text-foreground">Schedule status</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ["all", "All"],
+                        ["overdue", "Overdue"],
+                        ["due_today", "Due today"],
+                        ["upcoming", "Upcoming"],
+                        ["pending", "On track"],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <Button
+                        key={value}
+                        type="button"
+                        size="sm"
+                        variant={statusFilter === value ? "default" : "outline"}
+                        className="h-7 px-2 text-xs"
+                        onClick={() => {
+                          setStatusFilter(value);
+                          setPage(1);
+                        }}
+                      >
+                        {label}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+                {stageNames.length > 1 && (
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-semibold text-foreground">Stage</p>
+                    <SectionSelect
+                      label="Stage"
+                      value={stageFilter}
+                      onChange={(value) => {
+                        setStageFilter(value);
+                        setPage(1);
+                      }}
+                    >
+                      <option value="all">All stages</option>
+                      {stageNames.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </SectionSelect>
+                  </div>
+                )}
+                {activeFilterCount > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 w-full text-xs"
+                    onClick={clearFilters}
+                  >
+                    Clear filters
+                  </Button>
+                )}
+              </PopoverContent>
+            </Popover>
+          </div>
+        )}
+      </CardHeader>
+      <CardContent className="p-0">
+        {items.length === 0 ? (
+          <EmptyState
+            icon={Wrench}
+            title="No Active Installation Workflows"
+            description="Leads appear here once they advance to an installation workflow stage."
+          />
+        ) : filteredItems.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
+            <p className="text-sm font-medium text-foreground">No matching installation pipelines</p>
+            <p className="text-xs text-muted-foreground">
+              Try a different search term or clear your active filters.
+            </p>
+            <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          </div>
+        ) : (
+          <>
+            <ul className="divide-y divide-border">
+              {visibleItems.map((item) => (
+                <ActionItemRow key={item.id} item={item} deadlineRules={deadlineRules} />
+              ))}
+            </ul>
+            {totalPages > 1 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-muted-foreground">
+                <span>
+                  Showing {start + 1}–{Math.min(start + pageSize, filteredItems.length)} of{" "}
+                  {filteredItems.length}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={currentPage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    Previous
+                  </Button>
+                  <span className="tabular-nums">
+                    Page {currentPage} of {totalPages}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={currentPage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -952,9 +1274,19 @@ function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }
   );
   const totalInWorkflow = activeStages.reduce((sum, s) => sum + s.count, 0);
 
+  const trackTabItems = current && types.length > 1
+    ? types.map((type) => ({
+        type,
+        label:
+          stages.find((s) => s.workflowType === type)?.workflowLabel ??
+          WORKFLOW_LABELS[type] ??
+          "Workflow",
+      }))
+    : [];
+
   return (
     <Card className="dashboard-panel">
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0 p-4">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2.5 space-y-0 p-3 sm:gap-3 sm:p-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="flex items-center gap-2 text-base leading-none font-bold tracking-tight">
@@ -968,32 +1300,54 @@ function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }
               {totalInWorkflow} in workflow
             </Badge>
           </div>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <p className="mt-0.5 hidden text-xs text-muted-foreground sm:block">
             {current
               ? (activeStages[0]?.workflowLabel ?? WORKFLOW_LABELS[current] ?? "Workflow")
               : "No workflow activity yet"}
           </p>
         </div>
-        <Button variant="ghost" size="sm" asChild>
-          <Link to="/leads">
-            View all leads
-            <ArrowUpRight className="h-4 w-4 ml-1" />
-          </Link>
-        </Button>
+        <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
+          <Button variant="ghost" size="sm" className="h-8 px-2 text-xs sm:h-9 sm:px-3 sm:text-sm" asChild>
+            <Link to="/leads">
+              View all leads
+              <ArrowUpRight className="ml-1 h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            </Link>
+          </Button>
+          {current && trackTabItems.length > 0 && (
+            <Tabs
+              value={current}
+              onValueChange={(value) => setSelected(value as typeof selected)}
+              className="sm:hidden"
+            >
+              <TabsList
+                aria-label="Installation workflow"
+                className="h-auto rounded-[12px] border border-border bg-card p-0.5"
+              >
+                {trackTabItems.map(({ type, label }) => (
+                  <TabsTrigger
+                    key={type}
+                    value={type}
+                    className="rounded-[9px] px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground data-[state=active]:bg-brand-soft data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-xs"
+                  >
+                    {type === "general_rebates" ? "Rebates" : label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          )}
+        </div>
       </CardHeader>
-      <CardContent className="p-4 pt-0">
-        {current && types.length > 1 && (
+      <CardContent className="p-3 pt-0 sm:p-4 sm:pt-0">
+        {current && trackTabItems.length > 0 && (
           <Tabs
             value={current}
             onValueChange={(value) => setSelected(value as typeof selected)}
-            className="mb-3"
+            className="mb-3 hidden sm:block"
           >
             <TabsList mobileRail aria-label="Installation workflow" className="h-auto flex-wrap">
-              {types.map((type) => (
+              {trackTabItems.map(({ type, label }) => (
                 <TabsTrigger key={type} value={type}>
-                  {stages.find((s) => s.workflowType === type)?.workflowLabel ??
-                    WORKFLOW_LABELS[type] ??
-                    "Workflow"}
+                  {label}
                 </TabsTrigger>
               ))}
             </TabsList>
@@ -1003,19 +1357,8 @@ function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }
           {activeStages.map((stage, idx) => {
             const hasLeads = stage.count > 0;
             const isCompleted = stage.isTerminal;
-            return (
-              <Link
-                key={stage.id}
-                to="/leads"
-                search={{ installationStage: stage.id }}
-                className={`relative flex flex-col justify-between rounded-xl border p-3 transition-all hover:shadow-xs ${
-                  hasLeads
-                    ? isCompleted
-                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-950 dark:text-emerald-100"
-                      : "border-primary/40 bg-brand-soft/80 hover:border-primary shadow-xs"
-                    : "border-border/60 bg-muted/20 opacity-70 hover:opacity-100"
-                }`}
-              >
+            const cardBody = (
+              <>
                 <div>
                   <div className="flex items-center justify-between text-[10px] font-semibold text-muted-foreground">
                     <span>Step {idx + 1}</span>
@@ -1041,8 +1384,32 @@ function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }
                   <span>
                     {hasLeads ? `${stage.count} ${countLabel(stage.count, "lead")}` : "0 leads"}
                   </span>
-                  <ChevronRight className="h-3 w-3 opacity-60" />
+                  {hasLeads && <ChevronRight className="h-3 w-3 opacity-60" />}
                 </div>
+              </>
+            );
+            if (!hasLeads) {
+              return (
+                <div
+                  key={stage.id}
+                  className="relative flex flex-col justify-between rounded-xl border border-border/60 bg-muted/20 p-3 opacity-70"
+                >
+                  {cardBody}
+                </div>
+              );
+            }
+            return (
+              <Link
+                key={stage.id}
+                to="/leads"
+                search={{ installationStage: stage.id }}
+                className={`relative flex flex-col justify-between rounded-xl border p-3 transition-all hover:shadow-xs ${
+                  isCompleted
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-950 dark:text-emerald-100"
+                    : "border-primary/40 bg-brand-soft/80 hover:border-primary shadow-xs"
+                }`}
+              >
+                {cardBody}
               </Link>
             );
           })}
@@ -1074,30 +1441,67 @@ function EmptyState({
   );
 }
 
-function MyTasksCard({ orgId, today }: { orgId: string; today: string }) {
+function MyTasksCard({
+  orgId,
+  today,
+  scheduledItems,
+  taskCoverageNotice,
+  deadlineRules,
+}: {
+  orgId: string;
+  today: string;
+  scheduledItems: DashboardActionItem[];
+  taskCoverageNotice: ReactNode;
+  deadlineRules?: DeadlineRulesConfig | undefined;
+}) {
+  const { session } = useWorkspace();
   const fetchTasks = useServerFn(listMyTasks);
   const { data, isPending, isError, isFetching, refetch } = useQuery({
-    queryKey: ["tasks", orgId, "mine", today],
+    queryKey: ["tasks", orgId, "mine", today, session.userId],
     queryFn: () => fetchTasks({ data: { orgId, scope: "mine", today } }),
   });
   const overdue = data?.overdue ?? [];
-  const due = [...overdue, ...(data?.today ?? [])];
+  const todayTasks = data?.today ?? [];
+  const assignedIds = new Set([...overdue, ...todayTasks].map((task) => `task-${task.id}`));
+  const additional = scheduledItems.filter(
+    (item) => item.type !== "task" || !assignedIds.has(item.id),
+  );
+  const todayCount = todayTasks.length + additional.length;
+  const hasWork = overdue.length > 0 || todayCount > 0;
   return (
-    <Card className="dashboard-panel">
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 p-4">
-        <h2 className="flex items-center gap-2 text-base leading-none font-semibold tracking-tight">
-          <ListChecks className="h-4 w-4 text-primary" />
-          My assigned tasks
-        </h2>
-        <Button asChild variant="ghost" size="sm">
-          <Link to="/tasks" aria-label="View all tasks">
-            <ArrowUpRight className="h-4 w-4" />
-          </Link>
-        </Button>
+    <Card className="dashboard-panel overflow-hidden">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 border-b p-3 sm:p-4">
+        <div>
+          <h2 className="flex items-center gap-2 text-base leading-none font-semibold tracking-tight">
+            <ListChecks className="h-4 w-4 text-primary" aria-hidden="true" />
+            My assigned tasks
+          </h2>
+          <p className="mt-1.5 hidden text-xs text-muted-foreground sm:block">
+            Your tasks and today’s scheduled work, in one place.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {overdue.length > 0 && (
+            <span className="rounded-full bg-destructive/10 px-2.5 py-1 text-xs font-semibold text-destructive">
+              {overdue.length} overdue
+            </span>
+          )}
+          {todayCount > 0 && (
+            <span className="rounded-full bg-brand-soft px-2.5 py-1 text-xs font-semibold">
+              {todayCount} due today
+            </span>
+          )}
+          <Button asChild variant="ghost" size="sm">
+            <Link to="/tasks" aria-label="View all tasks">
+              All tasks <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </Button>
+        </div>
       </CardHeader>
-      <CardContent className="max-h-60 overflow-y-auto p-4 pt-0">
+      {taskCoverageNotice}
+      <CardContent className="max-h-[36rem] overflow-y-auto p-0">
         {isError ? (
-          <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-4">
             <p role="alert" className="text-sm text-destructive">
               Could not load your assigned tasks.
             </p>
@@ -1111,30 +1515,30 @@ function MyTasksCard({ orgId, today }: { orgId: string; today: string }) {
             </Button>
           </div>
         ) : isPending ? (
-          <p role="status" className="text-sm text-muted-foreground">
+          <p role="status" className="p-4 text-sm text-muted-foreground">
             Loading assigned tasks…
           </p>
         ) : data?.unavailable ? (
-          <p className="text-sm text-muted-foreground">
+          <p className="p-4 text-sm text-muted-foreground">
             Assigned tasks are unavailable in this workspace.
           </p>
-        ) : due.length ? (
-          <>
-            {overdue.length > 0 && (
-              <p className="mb-2.5 text-xs font-semibold text-destructive">
-                {overdue.length} overdue {countLabel(overdue.length, "task")}
-              </p>
-            )}
-            <ul className="divide-y divide-border">
-              <TaskRows
-                tasks={due.slice(0, 6)}
-                orgId={orgId}
-                isOverdue={(task) => task.due_date < today}
-              />
-            </ul>
-          </>
-        ) : (
-          <p className="text-sm text-muted-foreground">Nothing due today.</p>
+        ) : null}
+        {hasWork && (
+          <ul className="divide-y divide-border" aria-label="Assigned tasks and scheduled work">
+            <TaskRows
+              tasks={[...overdue, ...todayTasks]}
+              orgId={orgId}
+              isOverdue={(task) => Boolean(task.due_date && task.due_date < today)}
+              showDueStatus
+              deadlineRules={deadlineRules}
+            />
+            {additional.map((item) => (
+              <ActionItemRow key={item.id} item={item} uniform deadlineRules={deadlineRules} />
+            ))}
+          </ul>
+        )}
+        {!hasWork && !isPending && !isError && !data?.unavailable && !taskCoverageNotice && (
+          <p className="p-4 text-sm text-muted-foreground">No overdue tasks or work due today.</p>
         )}
       </CardContent>
     </Card>

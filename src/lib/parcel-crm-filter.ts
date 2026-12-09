@@ -14,3 +14,8 @@ export function matchesParcelCrmFilter(
       (stage === "all" || row.is_prelead === (stage === "prelead")),
   );
 }
+
+// Parcel keys are JSON. PostgREST's quoted list syntax requires escaped quotes and backslashes.
+export function parcelKeyFilter(keys: string[]) {
+  return `(${keys.map((key) => `"${key.replace(/[\\"]/g, "\\$&")}"`).join(",")})`;
+}

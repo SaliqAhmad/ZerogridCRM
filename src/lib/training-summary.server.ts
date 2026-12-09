@@ -45,24 +45,32 @@ export function mapTrainingAttemptRow(row: Record<string, unknown>): TrainingAtt
   };
 }
 
-export function buildMemberTrainingSummary(
-  userId: string,
-  progressRows: Array<Record<string, unknown>>,
-  attemptRows: Array<Record<string, unknown>>,
+type TrainingRow = Record<string, unknown>;
+
+function groupTrainingRows(rows: TrainingRow[]) {
+  const byMember = new Map<string, TrainingRow[]>();
+  for (const row of rows) {
+    const userId = row["user_id"];
+    if (typeof userId !== "string") continue;
+    const memberRows = byMember.get(userId);
+    if (memberRows) memberRows.push(row);
+    else byMember.set(userId, [row]);
+  }
+  return byMember;
+}
+
+function buildMemberTrainingSummary(
+  progressRows: TrainingRow[],
+  attemptRows: TrainingRow[],
 ): MemberTrainingSummary {
-  const userAttempts = attemptRows
-    .filter((a) => a["user_id"] === userId)
-    .map(mapTrainingAttemptRow);
+  const userAttempts = attemptRows.map(mapTrainingAttemptRow);
 
   const courses: Record<string, MemberCourseTrainingStatus> = {};
   let certifiedCourses = 0;
 
   for (const course of TRAINING_COURSES) {
     const prog = progressRows.find(
-      (p) =>
-        p["user_id"] === userId &&
-        p["course_id"] === course.id &&
-        p["course_version"] === course.version,
+      (p) => p["course_id"] === course.id && p["course_version"] === course.version,
     );
     const viewed = (prog?.["viewed_modules"] as Record<string, boolean> | null) ?? {};
     const reviewModules = Array.isArray(prog?.["review_modules"])
@@ -100,17 +108,24 @@ export function buildMemberTrainingSummary(
   };
 }
 
+function emptyTrainingSummaries(unavailable: boolean) {
+  return {
+    unavailable,
+    memberSummary: () => buildMemberTrainingSummary([], []),
+    topicStats: [],
+  };
+}
+
 export async function loadOrgTrainingSummaries(
   orgId: string,
   userIds?: string[],
 ): Promise<{
   unavailable: boolean;
-  progressRows: Array<Record<string, unknown>>;
-  attemptRows: Array<Record<string, unknown>>;
+  memberSummary: (userId: string) => MemberTrainingSummary;
   topicStats: CourseTopicStat[];
 }> {
   if (userIds && userIds.length === 0) {
-    return { unavailable: false, progressRows: [], attemptRows: [], topicStats: [] };
+    return emptyTrainingSummaries(false);
   }
 
   const admin = getSupabaseAdmin();
@@ -135,13 +150,14 @@ export async function loadOrgTrainingSummaries(
   const [progressRes, attemptsRes] = await Promise.all([progressQuery, attemptsQuery]);
 
   if (isTrainingTableMissing(progressRes.error) || isTrainingTableMissing(attemptsRes.error)) {
-    return { unavailable: true, progressRows: [], attemptRows: [], topicStats: [] };
+    return emptyTrainingSummaries(true);
   }
   if (progressRes.error) throw new Error("Could not load team training progress.");
   if (attemptsRes.error) throw new Error("Could not load team quiz attempts.");
 
-  const progressRows = (progressRes.data ?? []) as Array<Record<string, unknown>>;
-  const attemptRows = (attemptsRes.data ?? []) as Array<Record<string, unknown>>;
+  const progressByMember = groupTrainingRows(progressRes.data ?? []);
+  const attemptRows: TrainingRow[] = attemptsRes.data ?? [];
+  const attemptsByMember = groupTrainingRows(attemptRows);
 
   const topicMap = new Map<
     string,
@@ -174,5 +190,13 @@ export async function loadOrgTrainingSummaries(
     }))
     .sort((a, b) => a.accuracyPercent - b.accuracyPercent);
 
-  return { unavailable: false, progressRows, attemptRows, topicStats };
+  return {
+    unavailable: false,
+    memberSummary: (userId) =>
+      buildMemberTrainingSummary(
+        progressByMember.get(userId) ?? [],
+        attemptsByMember.get(userId) ?? [],
+      ),
+    topicStats,
+  };
 }

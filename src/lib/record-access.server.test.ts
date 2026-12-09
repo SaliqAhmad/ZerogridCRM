@@ -37,11 +37,10 @@ it("uses RLS-bound reads for Sales and fails closed before the migration is inst
   rpc.mockResolvedValueOnce({ error: { code: "PGRST202" } });
   await expect(crmReadClient(client, "sales", "org")).rejects.toThrow("migration 0026");
 });
-it("permits broad reads for Admin and Manager without granting Sales a service client", async () => {
+it("permits broad reads for Admin without granting Sales a service client", async () => {
   for (const access of [
     { role: "admin", customRoleId: "super_admin" },
     { role: "admin", customRoleId: "admin" },
-    { role: "sales", customRoleId: "manager" },
   ]) {
     vi.mocked(requireOrgMembership).mockResolvedValueOnce(
       access as Awaited<ReturnType<typeof requireOrgMembership>>,

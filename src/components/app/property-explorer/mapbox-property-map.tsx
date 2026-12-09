@@ -1,9 +1,11 @@
+import { MapSelection } from "./map-selection";
+import type { ParcelFeature } from "@/lib/parcels";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import mapboxgl, { type FilterSpecification, type GeoJSONSource } from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import { booleanPointInPolygon } from "@turf/boolean-point-in-polygon";
 import type { GeoJSON } from "geojson";
-import { LocateFixed, Minus, Plus } from "lucide-react";
+import { LocateFixed, Map as MapIcon, Minus, Plus, Satellite } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { MASSACHUSETTS_BOUNDS, mapBoundsCenter, type MapBounds } from "@/lib/parcel-map-view";
@@ -61,13 +63,14 @@ const buildingFilter: FilterSpecification = [
 ];
 
 type Props = {
+  selection?: { features: ParcelFeature[]; selected: string[]; lasso: boolean; onSelect: (features: ParcelFeature[], toggle: boolean) => void; onFinish: () => void } | undefined;
   token: string;
   basemap: Basemap;
   onBasemapChange: (basemap: Basemap) => void;
   fitLabel?: string;
   onFit?: () => void;
   collection: ParcelCollection;
-  matchingParcels: ParcelCollection | null;
+  matchingParcels: ParcelCollection;
   overviewMarkers: TownMapMarkers;
   outreachMarkers: TownMapMarkers;
   outreachColors: Record<string, string>;
@@ -83,6 +86,7 @@ type Props = {
   filterBounds: MapBounds | null;
   wholeTown: boolean;
   showParcelZoom: boolean;
+  panelOpen?: boolean;
   focusRequest: number;
   onViewport: (bounds: MapBounds, zoom: number, filterFit?: boolean) => void;
   onPoint: (longitude: number, latitude: number, footprint?: string) => void;
@@ -154,7 +158,7 @@ function installLayers(map: mapboxgl.Map, overlay: GeoJSON, outline: GeoJSON) {
     id: "property-street-highlight",
     type: "line",
     source: streetSource,
-    paint: { "line-color": "#229568", "line-width": 3, "line-dasharray": [2, 1] },
+    paint: { "line-color": "#c6f279", "line-width": 4, "line-opacity": 0.95 },
   });
   map.addLayer({
     id: selectionLine,
@@ -201,7 +205,8 @@ function installBuildingMarkers(map: mapboxgl.Map) {
       "icon-allow-overlap": true,
       "icon-ignore-placement": true,
     },
-    paint: { "icon-opacity-transition": { duration: 0, delay: 0 } },
+    // Keep the source active for matching buildings to residential parcels.
+    paint: { "icon-opacity": 0 },
   });
   map.addSource(filteredMarkersSource, { type: "geojson", data: empty });
   map.addLayer({
@@ -209,7 +214,6 @@ function installBuildingMarkers(map: mapboxgl.Map) {
     type: "circle",
     minzoom: PARCEL_MIN_ZOOM,
     source: filteredMarkersSource,
-    layout: { visibility: "none" },
     paint: {
       "circle-radius": 6,
       "circle-color": ["get", "fill"],
@@ -260,8 +264,70 @@ function installBuildingMarkers(map: mapboxgl.Map) {
   return source;
 }
 
+
+function syncStreetPresentation(map: mapboxgl.Map, props: Props) {
+  if (!map.getLayer(parcelFill)) return;
+  map.setPaintProperty(
+    parcelFill,
+    "fill-color",
+    ["case", hasOutreach, ["get", "outreachColor"], ["get", "fill"]],
+  );
+  map.setPaintProperty(
+    parcelFill,
+    "fill-opacity",
+    ["case", hasOutreach, OUTREACH_MAP_STYLE.fillOpacity, 0.36],
+  );
+  if (map.getLayer("property-street-highlight")) {
+    map.setPaintProperty("property-street-highlight", "line-dasharray", undefined);
+    map.setPaintProperty("property-street-highlight", "line-color", "#c6f279");
+    map.setPaintProperty("property-street-highlight", "line-width", 4);
+    map.setPaintProperty("property-street-highlight", "line-opacity", 0.95);
+  }
+  if (map.getLayer("property-parcel-boundaries")) {
+    map.setPaintProperty("property-parcel-boundaries", "line-color", "#37594b");
+    map.setPaintProperty("property-parcel-boundaries", "line-opacity", 0.85);
+    map.setPaintProperty("property-parcel-boundaries", "line-width", 1);
+  }
+  const footprints = props.selection?.features.filter((feature) => props.selection?.selected.includes(feature.properties.key ?? "")).map((feature) => feature.properties.footprint) ?? [];
+  const outreachFootprints = props.outreachMarkers.features
+    .map((feature) => feature.properties?.["footprint"])
+    .filter((value): value is string => typeof value === "string");
+  if (map.getLayer(filteredMarkerLayer)) {
+    map.setFilter(
+      filteredMarkerLayer,
+      outreachFootprints.length
+        ? ["!", ["in", ["get", "footprint"], ["literal", outreachFootprints]]]
+        : null,
+    );
+    const chosen = ["in", ["get", "footprint"], ["literal", footprints]];
+    map.setPaintProperty(filteredMarkerLayer, "circle-radius", ["case", chosen, 8, 6]);
+    map.setPaintProperty(filteredMarkerLayer, "circle-color", ["case", chosen, "#c6f279", ["get", "fill"]]);
+    map.setPaintProperty(filteredMarkerLayer, "circle-stroke-width", ["case", chosen, 3, 2]);
+    map.setPaintProperty(filteredMarkerLayer, "circle-stroke-color", ["case", chosen, "#ffffff", ["get", "outline"]]);
+  }
+  if (map.getLayer(outreachLayer)) {
+    const chosen = ["in", ["get", "footprint"], ["literal", footprints]];
+    map.setPaintProperty(outreachLayer, "circle-radius", [
+      "case",
+      chosen,
+      8,
+      OUTREACH_MAP_STYLE.markerRadius,
+    ]);
+    map.setPaintProperty(outreachLayer, "circle-color", ["case", chosen, "#c6f279", ["get", "fill"]]);
+    map.setPaintProperty(outreachLayer, "circle-stroke-color", [
+      "case",
+      chosen,
+      "#ffffff",
+      ["get", "outline"],
+    ]);
+  }
+}
 const propertySheetInset = (map: mapboxgl.Map) =>
   window.matchMedia("(min-width: 64rem)").matches ? 0 : map.getContainer().clientHeight * 0.54;
+const desktopPanelInset = () =>
+  window.matchMedia("(min-width: 64rem)").matches
+    ? Math.min(464, Math.max(352, window.innerWidth * 0.31))
+    : 0;
 
 function fitMap(
   map: mapboxgl.Map,
@@ -276,7 +342,12 @@ function fitMap(
   );
   const camera = map.cameraForBounds(bounds, {
     padding: detail
-      ? { top: padding, right: padding, bottom: padding + propertySheetInset(map), left: padding }
+      ? {
+          top: padding,
+          right: padding + desktopPanelInset(),
+          bottom: padding + propertySheetInset(map),
+          left: padding,
+        }
       : padding,
     maxZoom: wholeTown ? 15 : filterFit ? 16.5 : 18,
   });
@@ -314,26 +385,24 @@ export default function MapboxPropertyMap(props: Props) {
   const syncMarkers = useRef<(() => void) | null>(null);
   const matchingOverlay = useMemo(
     () =>
-      props.matchingParcels
-        ? mapboxParcelOverlay(props.matchingParcels, props.estimateStatus, props.parcelColors)
-        : null,
+      mapboxParcelOverlay(props.matchingParcels, props.estimateStatus, props.parcelColors),
     [props.matchingParcels, props.estimateStatus, props.parcelColors],
   );
   const matchBuildings = useMemo(
     () =>
-      matchingOverlay?.features.length
+      matchingOverlay.features.length
         ? createBuildingMarkerMatcher(matchingOverlay, props.stageColor)
         : null,
     [matchingOverlay, props.stageColor],
   );
-  const markerInputs = useRef({ filtered: matchingOverlay !== null, matchBuildings });
+  const buildingMatcher = useRef(matchBuildings);
 
   useLayoutEffect(() => {
     current.current = { props, overlay, parcelByFootprint };
   }, [props, overlay, parcelByFootprint]);
 
   useLayoutEffect(() => {
-    markerInputs.current = { filtered: matchingOverlay !== null, matchBuildings };
+    buildingMatcher.current = matchBuildings;
     syncMarkers.current?.();
   }, [matchingOverlay, matchBuildings]);
 
@@ -342,6 +411,7 @@ export default function MapboxPropertyMap(props: Props) {
     let instance: mapboxgl.Map;
     try {
       instance = new mapboxgl.Map({
+        attributionControl: !window.matchMedia("(max-width: 639px)").matches,
         accessToken: props.token,
         container: container.current,
         center: mapBoundsCenter(current.current.props.viewBounds ?? MASSACHUSETTS_BOUNDS),
@@ -359,6 +429,7 @@ export default function MapboxPropertyMap(props: Props) {
       return;
     }
     map.current = instance;
+    if (window.matchMedia("(max-width: 639px)").matches) instance.addControl(new mapboxgl.AttributionControl({ compact: false }), "bottom-right");
     const resize = new ResizeObserver(() => instance.resize());
     resize.observe(container.current);
     instance.touchZoomRotate.disableRotation();
@@ -381,29 +452,10 @@ export default function MapboxPropertyMap(props: Props) {
     instance.on("moveend", publishViewport);
     instance.on("resize", publishViewport);
     let buildingSource: string | undefined;
-    let filtered = false;
-    let baseDotsHidden = false;
     let markerSignature = "";
     const updateMarkers = () => {
       if (!buildingSource || !instance.getLayer(filteredMarkerLayer)) return;
-      const { filtered: hasFilter, matchBuildings: findMatchingBuildings } = markerInputs.current;
-      const showingOverview =
-        instance.getZoom() < PARCEL_MIN_ZOOM &&
-        current.current.props.overviewMarkers.features.length > 0;
-      const hideBase = hasFilter || showingOverview;
-      if (hideBase !== baseDotsHidden) {
-        baseDotsHidden = hideBase;
-        instance.setPaintProperty(markerLayer, "icon-opacity", hideBase ? 0 : 1);
-      }
-      if (hasFilter !== filtered) {
-        filtered = hasFilter;
-        instance.setLayoutProperty(
-          filteredMarkerLayer,
-          "visibility",
-          filtered ? "visible" : "none",
-        );
-      }
-      if (!hasFilter) return;
+      const findMatchingBuildings = buildingMatcher.current;
       const data =
         instance.getZoom() >= PARCEL_MIN_ZOOM && findMatchingBuildings
           ? findMatchingBuildings(
@@ -429,12 +481,11 @@ export default function MapboxPropertyMap(props: Props) {
         if (!instance.getLayer(markerLayer)) {
           buildingSource = installBuildingMarkers(instance);
           markerSignature = "";
-          filtered = false;
-          baseDotsHidden = false;
         }
         instance.getSource<GeoJSONSource>(overviewSource)?.setData(active.props.overviewMarkers);
         instance.getSource<GeoJSONSource>(outreachLayer)?.setData(active.props.outreachMarkers);
         updateMarkers();
+        syncStreetPresentation(instance, active.props);
         const filter = footprintFilter(
           active.props.selectedFootprint ?? active.props.activeMatch ?? "",
         );
@@ -457,9 +508,7 @@ export default function MapboxPropertyMap(props: Props) {
       const layer =
         wideView && current.current.props.overviewMarkers.features.length
           ? overviewLayer
-          : markerInputs.current.filtered
-            ? filteredMarkerLayer
-            : markerLayer;
+          : filteredMarkerLayer;
       const layers = [outreachLayer, layer].filter((id) => instance.getLayer(id));
       if (!layers.length) return undefined;
       const direct = instance.queryRenderedFeatures([x, y], { layers })[0];
@@ -546,6 +595,13 @@ export default function MapboxPropertyMap(props: Props) {
     instance.on("click", ({ lngLat, point }) => {
       clearHover();
       const marker = markerAt(point) ?? parcelAt(point);
+      const selection = current.current.props.selection;
+      if (selection && marker) {
+        const footprint = marker.properties?.["footprint"];
+        const matches = selection.features.filter((feature) => feature.properties.footprint === footprint);
+        if (matches.length) selection.onSelect(matches, true);
+        return;
+      }
       const geometry = marker?.geometry;
       if (!geometry) return;
       const clicked: [number, number] = [lngLat.lng, lngLat.lat];
@@ -611,6 +667,10 @@ export default function MapboxPropertyMap(props: Props) {
   }, [overlay]);
 
   useEffect(() => {
+    if (map.current) syncStreetPresentation(map.current, current.current.props);
+  }, [props.streetOutline, props.selection, props.outreachMarkers]);
+
+  useEffect(() => {
     map.current?.getSource<GeoJSONSource>(streetSource)?.setData(props.streetOutline ?? empty);
   }, [props.streetOutline]);
 
@@ -645,10 +705,13 @@ export default function MapboxPropertyMap(props: Props) {
   const hoveredParcel = hover?.parcel ?? props.hoverPointProperty;
   return (
     <div className="relative h-full min-h-0 bg-muted">
-      <div className="absolute inset-0 [&_.mapboxgl-ctrl-bottom-left]:bottom-[var(--property-map-inset,0px)] [&_.mapboxgl-ctrl-bottom-right]:bottom-[var(--property-map-inset,0px)]">
+      <div
+        className={`absolute inset-0 [&_.mapboxgl-ctrl-bottom-left]:bottom-[var(--property-map-inset,0px)] [&_.mapboxgl-ctrl-bottom-right]:bottom-[var(--property-map-inset,0px)] ${props.panelOpen ? "[&_.mapboxgl-ctrl-bottom-right]:lg:right-[var(--property-panel-width)]" : ""}`}
+      >
         <div ref={container} className="size-full" />
       </div>
-      {hover && (
+      {props.selection && map.current && <MapSelection map={map.current} {...props.selection} />}
+      {hover && !props.selection && (
         <ParcelHoverCard point={hover.point} size={hover.size}>
           {hoveredParcel ? (
             <ParcelHoverDetails
@@ -666,7 +729,7 @@ export default function MapboxPropertyMap(props: Props) {
       {props.townLoading && (
         <p
           role="status"
-          className="pointer-events-none absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 whitespace-nowrap rounded-md border bg-card px-2 py-1 text-xs text-muted-foreground"
+          className={`pointer-events-none absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 whitespace-nowrap rounded-md border bg-card px-2 py-1 text-xs text-muted-foreground ${props.panelOpen ? "lg:left-[calc((100%-var(--property-panel-width))/2)]" : ""}`}
         >
           <LoadingSpinner className="size-3 motion-reduce:animate-none" />
           Loading nearby properties…
@@ -675,63 +738,69 @@ export default function MapboxPropertyMap(props: Props) {
       <div
         role="group"
         aria-label="Property map controls"
-        className="absolute right-3 bottom-[calc(var(--property-map-inset,0px)+1.25rem)] flex items-center gap-0.5 rounded-xl border bg-card p-0.5 shadow-md sm:bottom-[calc(var(--property-map-inset,0px)+2rem)]"
+        className={`absolute right-3 bottom-[calc(var(--property-map-inset,0px)+1.25rem)] max-sm:top-[19%] max-sm:bottom-auto max-sm:z-20 max-sm:aspect-square max-sm:rounded-full max-sm:p-0 max-sm:shadow-sm max-sm:opacity-55 max-sm:transition-opacity max-sm:hover:opacity-100 max-sm:focus-within:opacity-100 max-sm:active:opacity-100 motion-reduce:transition-none flex items-center gap-0.5 rounded-xl border bg-card p-0.5 shadow-sm sm:bottom-[calc(var(--property-map-inset,0px)+2rem)] ${props.panelOpen ? "max-lg:hidden lg:right-[calc(var(--property-panel-width)+0.75rem)]" : ""}`}
       >
         <Button
-          size="sm"
-          className="h-9 px-2.5 shadow-none"
-          variant={basemap === "streets" ? "secondary" : "ghost"}
-          aria-pressed={basemap === "streets"}
-          onClick={() => onBasemapChange("streets")}
-        >
-          Streets
-        </Button>
-        <Button
-          size="sm"
-          className="h-9 px-2.5 shadow-none"
-          variant={basemap === "satellite" ? "secondary" : "ghost"}
+          type="button"
+          size="icon"
+          className={`size-8 rounded-lg max-sm:size-9 max-sm:aspect-square max-sm:shrink-0 max-sm:rounded-full max-sm:touch-manipulation max-sm:transition-transform max-sm:active:scale-95 motion-reduce:transition-none ${basemap === "satellite" ? "max-sm:bg-brand-soft max-sm:text-primary" : ""}`}
+          variant="ghost"
           aria-pressed={basemap === "satellite"}
-          onClick={() => onBasemapChange("satellite")}
+          aria-label={
+            basemap === "satellite"
+              ? "Satellite view — switch to streets"
+              : "Streets view — switch to satellite"
+          }
+          title={
+            basemap === "satellite"
+              ? "Satellite (switch to Streets)"
+              : "Streets (switch to Satellite)"
+          }
+          onClick={() => onBasemapChange(basemap === "satellite" ? "streets" : "satellite")}
         >
-          Satellite
+          {basemap === "satellite" ? (
+            <Satellite className="size-3.5" aria-hidden="true" />
+          ) : (
+            <MapIcon className="size-3.5" aria-hidden="true" />
+          )}
         </Button>
-        <div className="ml-0.5 flex border-l pl-0.5">
+        <div className="hidden items-center border-l pl-0.5 sm:flex">
           {props.onFit && (
             <Button
               size="icon"
               variant="ghost"
-              className="size-11"
+              className="size-8 rounded-lg"
               aria-label={props.fitLabel}
               title={props.fitLabel}
               onClick={props.onFit}
             >
-              <LocateFixed aria-hidden="true" />
+              <LocateFixed className="size-3.5" aria-hidden="true" />
             </Button>
           )}
           <Button
             size="icon"
             variant="ghost"
-            className="size-9"
+            className="size-8 rounded-lg"
             aria-label="Zoom in"
             onClick={() => map.current?.zoomIn()}
           >
-            <Plus aria-hidden="true" />
+            <Plus className="size-3.5" aria-hidden="true" />
           </Button>
           <Button
             size="icon"
             variant="ghost"
-            className="size-9"
+            className="size-8 rounded-lg"
             aria-label="Zoom out"
             onClick={() => map.current?.zoomOut()}
           >
-            <Minus aria-hidden="true" />
+            <Minus className="size-3.5" aria-hidden="true" />
           </Button>
         </div>
       </div>
       {props.showParcelZoom && (
         <Button
           size="sm"
-          className="absolute bottom-[calc(var(--property-map-inset,0px)+5.25rem)] left-3 h-9"
+          className={`absolute bottom-[calc(var(--property-map-inset,0px)+5.25rem)] left-3 h-9 ${props.panelOpen ? "max-lg:hidden" : ""}`}
           onClick={() => map.current?.easeTo({ zoom: PARCEL_MIN_ZOOM + 0.5 })}
         >
           Zoom to parcels

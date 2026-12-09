@@ -4,14 +4,25 @@ import { requireOrgMembership } from "./org.server";
 import { seesAllHouseholds } from "./household-sales";
 
 export async function crmReadClient(client: SupabaseClient, userId: string, orgId: string) {
-  const access = await requireOrgMembership(client, userId, orgId);
-  if (seesAllHouseholds(access)) return getSupabaseAdmin();
-  const { error } = await client.rpc("crm_access_ready");
-  if (error)
-    throw new Error(
-      "Assigned-household access requires migration 0026. Ask an Admin to complete setup.",
-    );
-  return client;
+  const access = await requireCrmReadAccess(client, userId, orgId);
+  return seesAllHouseholds(access) ? getSupabaseAdmin() : client;
+}
+
+export async function requireCrmReadAccess(
+  client: SupabaseClient,
+  userId: string,
+  orgId: string,
+  requiredAuth?: Parameters<typeof requireOrgMembership>[3],
+) {
+  const access = await requireOrgMembership(client, userId, orgId, requiredAuth);
+  if (!seesAllHouseholds(access)) {
+    const { error } = await client.rpc("crm_access_ready");
+    if (error)
+      throw new Error(
+        "Assigned-household access requires migration 0026. Ask an Admin to complete setup.",
+      );
+  }
+  return access;
 }
 export async function requireLeadRecord(
   client: SupabaseClient,
@@ -78,9 +89,8 @@ export async function requireParcelAssignment(
   key: string,
   unit: string,
 ) {
-  const access = await requireOrgMembership(client, userId, orgId);
+  const access = await requireCrmReadAccess(client, userId, orgId);
   if (seesAllHouseholds(access)) return;
-  await crmReadClient(client, userId, orgId);
   const { data, error } = await client
     .from("leads")
     .select("id")

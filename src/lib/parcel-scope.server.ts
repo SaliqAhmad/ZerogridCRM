@@ -264,11 +264,13 @@ export async function resolveStreetScope(
 ): Promise<ParcelResult> {
   const name = normalizeStreet(street);
   const townName = town.trim().toUpperCase();
-  // The map needs both the road corridor and all parcels attributed to this street.
+  // Parcel membership defines selection; an unavailable road service must not discard it.
   const [corridor, result] = await Promise.all([
-    readStreetCorridor(name, townName, municipality.townId, signal),
+    readStreetCorridor(name, townName, municipality.townId, signal).catch(() => undefined),
     readStreetParcels(name, municipality.townId, signal),
   ]);
+  if (!corridor && !result.collection.features.length)
+    throw new SearchScopeError("No exact street boundary was found in this town. Choose a full street suggestion or search a specific property.");
   return {
     ...result,
     scope: makeParcelScope("street", `${name}, ${townName}`, result.collection, corridor),

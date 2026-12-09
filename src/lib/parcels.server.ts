@@ -1,3 +1,4 @@
+import { withSavedParcelAssessment } from "./parcel-fuel.server";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -22,8 +23,8 @@ import {
   normalizeAddressSuggestions,
 } from "./parcels";
 import { mapLabel } from "./parcel-map-view";
-import { TOWN_PARCEL_FIELDS } from "./parcel-town-snapshot";
-import { readStoredAssessmentByKey } from "./parcel-town-snapshot.server";
+import { parcelPilotTownId, TOWN_PARCEL_FIELDS } from "./parcel-town-snapshot";
+import { readStoredAssessmentByKey, readStoredStreet } from "./parcel-town-snapshot.server";
 import { matchedAddressFootprints, normalizeStreet } from "./parcel-scope";
 import {
   readStreetParcels,
@@ -274,14 +275,18 @@ export async function fetchUniqueParcelsByKeys(keys: readonly string[]) {
   return parcels;
 }
 
-export async function resolveHouseholdAssignmentParcels(keys: readonly string[]) {
+export async function resolveHouseholdAssignmentParcels(keys: readonly string[], details = false) {
   const uniqueKeys = [...new Set(keys)];
   const saved = await Promise.all(
     uniqueKeys.map(async (key) => {
       const identity = readParcelIdentity(key);
       if (!identity) return null;
       const match = await readStoredAssessmentByKey(identity[0], key).catch(() => null);
-      return match?.feature.properties.key === key ? ([key, match.feature] as const) : null;
+      if (match?.feature.properties.key !== key) return null;
+      const feature = details
+        ? await withSavedParcelAssessment(match.feature, match.version, match.chunk).catch(() => match.feature)
+        : match.feature;
+      return [key, feature] as const;
     }),
   );
   const parcels = new Map(saved.filter((match) => match !== null));
@@ -609,7 +614,9 @@ export async function fetchStreetForAssignment(street: string, town: string, sig
   const name = normalizeStreet(street);
   const townName = town.trim().toUpperCase();
   const cached = municipalities.get(townName);
-  let id = cached && cached.expires > Date.now() ? cached.value.townId : undefined;
+  let id =
+    parcelPilotTownId(town) ??
+    (cached && cached.expires > Date.now() ? cached.value.townId : undefined);
   if (!id) {
     const params = new URLSearchParams({
       f: "json",
@@ -630,6 +637,10 @@ export async function fetchStreetForAssignment(street: string, town: string, sig
     id = result.features[0]?.attributes.TOWN_ID;
   }
   if (!id) throw new Error("Choose a recorded street and town before assigning households.");
+  const stored = await readStoredStreet(id, name).catch(() => null);
+  if (stored?.collection.features.length) {
+    return { ...stored, label: `${name}, ${townName}` };
+  }
   const result = await readStreetParcels(name, id, signal);
   if (!result.collection.features.length)
     throw new Error(
@@ -637,6 +648,40 @@ export async function fetchStreetForAssignment(street: string, town: string, sig
     );
   return { ...result, label: `${name}, ${townName}` };
 }
+const pointMunicipalities = new Map<
+  string,
+  { expires: number; value: { id: number; name: string } | null }
+>();
+
+export async function findMunicipalityByPoint(
+  center: [number, number],
+  signal: AbortSignal,
+): Promise<{ id: number; name: string } | null> {
+  const lon = Number(center[0].toFixed(3));
+  const lat = Number(center[1].toFixed(3));
+  const cacheKey = `${lon},${lat}`;
+  const cached = pointMunicipalities.get(cacheKey);
+  if (cached && cached.expires > Date.now()) return cached.value;
+  const params = new URLSearchParams({
+    f: "json",
+    geometry: `${lon},${lat}`,
+    geometryType: "esriGeometryPoint",
+    inSR: "4326",
+    spatialRel: "esriSpatialRelIntersects",
+    outFields: "TOWN_ID,TOWN",
+    returnGeometry: "false",
+    resultRecordCount: "1",
+  });
+  const response = await fetch(`${MUNICIPALITY_SERVICE}/query?${params}`, { signal });
+  if (!response.ok) return null;
+  const data = municipalityNamesSchema.parse(await response.json());
+  const attr = data.features[0]?.attributes;
+  const value = attr ? { id: attr.TOWN_ID, name: attr.TOWN } : null;
+  if (pointMunicipalities.size > 200) pointMunicipalities.clear();
+  pointMunicipalities.set(cacheKey, { expires: Date.now() + 5 * 60_000, value });
+  return value;
+}
+
 export function isProspectSchemaMissing(error: { code?: string } | null) {
   return error?.code === "42P01" || error?.code === "PGRST205";
 }

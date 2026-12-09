@@ -15,7 +15,6 @@ import {
   type AssignedQuizItem,
 } from "@/lib/training-bank.server";
 import {
-  buildMemberTrainingSummary,
   isTrainingTableMissing,
   loadOrgTrainingSummaries,
   mapTrainingAttemptRow,
@@ -593,11 +592,7 @@ export const getTeamTrainingSummary = createServerFn({ method: "GET" })
       const isDev =
         roleDef?.id === "super_admin" && isWorkspaceDev(data.orgId, member.user_id, roleId);
 
-      const memberSummary = buildMemberTrainingSummary(
-        member.user_id,
-        summary.progressRows,
-        summary.attemptRows,
-      );
+      const memberSummary = summary.memberSummary(member.user_id);
 
       const email = profile?.email || "";
       const name = profile?.full_name || email || "Workspace member";

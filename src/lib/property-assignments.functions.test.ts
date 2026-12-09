@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import {
   filterMapPropertyAssignments,
   getPropertyAssignments,
+  getSalesPerformance,
   getTownHouseholdStatuses,
   listAssignedMapProperties,
   listAssignmentNavigation,
@@ -10,6 +11,7 @@ import { fetchParcelsByKeys } from "./parcels.server";
 import { matchesParcelCrmFilter } from "./parcel-crm-filter";
 import { prioritizeDueFollowups } from "./assignment-navigation";
 import { requireOrgMembership } from "./org.server";
+import { loadOrgTrainingSummaries } from "./training-summary.server";
 
 vi.mock("@tanstack/react-start", () => ({
   createServerFn: () => {
@@ -37,10 +39,58 @@ vi.mock("./parcels.server", () => ({
   requireParcelAccess: vi.fn(),
 }));
 vi.mock("./parcel-town-snapshot.server", () => ({ readTownMapOverview: vi.fn() }));
+vi.mock("./training-summary.server", () => ({
+  loadOrgTrainingSummaries: vi.fn(async () => ({ unavailable: true })),
+}));
 vi.mock("./activity-actors.server", () => ({
   loadActivityProfiles: async () => new Map([["sales", { name: "Riley", avatarPath: null }]]),
   activityActorProfile: (profiles: Map<string, { name: string }>, id: string) => profiles.get(id),
 }));
+
+it.each(["sales", "admin", "super_admin"] as const)(
+  "scopes the performance report and training lookup for %s",
+  async (roleId) => {
+    const orgId = "11111111-1111-4111-8111-111111111111";
+    const canViewTeam = roleId !== "sales";
+    const rows = [
+      { user_id: "sales", assigned: 1 },
+      { user_id: "other", assigned: 2 },
+    ];
+    const eq = vi.fn().mockResolvedValue({ data: rows, error: null });
+    const rpc = vi.fn((name: string) => {
+      if (name === "crm_sales_performance") return { eq };
+      if (name === "crm_sales_performance_page") return { data: { rows, total: 3 }, error: null };
+      return { data: true, error: null };
+    });
+    vi.mocked(requireOrgMembership).mockResolvedValueOnce({
+      role: canViewTeam ? "admin" : "sales",
+      customRoleId: roleId,
+    } as Awaited<ReturnType<typeof requireOrgMembership>>);
+    const run = getSalesPerformance as unknown as (
+      args: unknown,
+    ) => ReturnType<typeof getSalesPerformance>;
+    const result = await run({
+      data: { orgId, page: 2, search: "other" },
+      context: { supabase: { rpc }, userId: "sales" },
+    });
+    const visibleIds = canViewTeam ? ["sales", "other"] : ["sales"];
+    expect(result.canViewTeam).toBe(canViewTeam);
+    expect(result.total).toBe(canViewTeam ? 3 : 1);
+    expect(result.rows.map((row) => row.user_id)).toEqual(visibleIds);
+    expect(loadOrgTrainingSummaries).toHaveBeenLastCalledWith(orgId, visibleIds);
+    if (canViewTeam)
+      expect(rpc).toHaveBeenCalledWith("crm_sales_performance_page", {
+        p_org: orgId,
+        p_page: 2,
+        p_size: 5,
+        p_search: "other",
+      });
+    else {
+      expect(rpc).not.toHaveBeenCalledWith("crm_sales_performance_page", expect.anything());
+      expect(eq).toHaveBeenCalledExactlyOnceWith("user_id", "sales");
+    }
+  },
+);
 
 it("combines direct assignments and estimate/prospect links without returning unassigned Sales records", async () => {
   const orgId = "11111111-1111-4111-8111-111111111111";
@@ -153,8 +203,20 @@ it("combines unit outcomes and keeps town markers scoped to the salesperson", as
     order: vi.fn().mockReturnThis(),
     range: vi.fn().mockResolvedValue({
       data: [
-        { id: "a", assigned_to: userId, property_key: key, is_prelead: true, outreach_status: "interested" },
-        { id: "b", assigned_to: userId, property_key: key, is_prelead: true, outreach_status: "visited" },
+        {
+          id: "a",
+          assigned_to: userId,
+          property_key: key,
+          is_prelead: true,
+          outreach_status: "interested",
+        },
+        {
+          id: "b",
+          assigned_to: userId,
+          property_key: key,
+          is_prelead: true,
+          outreach_status: "visited",
+        },
         { id: "c", assigned_to: userId, property_key: other, is_prelead: false },
       ],
       error: null,
@@ -172,7 +234,9 @@ it("combines unit outcomes and keeps town markers scoped to the salesperson", as
   const run = getTownHouseholdStatuses as unknown as (args: unknown) => Promise<unknown>;
   const data = { orgId, townId: 347, owner: "mine", stage: "all", category: "all" };
   const context = { supabase: { from }, userId };
-  await expect(run({ data: { ...data, owner: "all" }, context })).rejects.toThrow("only filter their own assignments");
+  await expect(run({ data: { ...data, owner: "all" }, context })).rejects.toThrow(
+    "only filter their own assignments",
+  );
   expect(from).not.toHaveBeenCalled();
   const result = await run({ data, context });
   expect(leads.eq).toHaveBeenCalledWith("assigned_to", userId);
@@ -193,8 +257,8 @@ it("keeps the owner and outreach filters across pages and promotes a due househo
   const orgId = "11111111-1111-4111-8111-111111111111";
   const owner = "22222222-2222-4222-8222-222222222222";
   vi.mocked(requireOrgMembership).mockResolvedValue({
-    role: "sales",
-    customRoleId: "manager",
+    role: "admin",
+    customRoleId: "admin",
   } as Awaited<ReturnType<typeof requireOrgMembership>>);
   const leads = {
     select: vi.fn().mockReturnThis(),
@@ -227,7 +291,9 @@ it("keeps the owner and outreach filters across pages and promotes a due househo
   });
   expect(leads.eq).toHaveBeenCalledWith("assigned_to", owner);
   expect(leads.eq).toHaveBeenCalledWith("outreach_status", "follow_up");
-  expect(leads.or).toHaveBeenCalledWith('name.ilike."%Main%",address.ilike."%Main%"');
+  expect(leads.or).toHaveBeenCalledWith(
+    'name.ilike."%Main%",address.ilike."%Main%",email.ilike."%Main%",phone.ilike."%Main%"',
+  );
   expect(leads.range).toHaveBeenNthCalledWith(2, 250, 499);
   expect(queue).toHaveLength(251);
   expect(queue.slice(0, 2)).toEqual([
@@ -320,15 +386,28 @@ it("loads workspace assignments by owner and stage, resolving exact parcels whil
   });
   leads.range.mockResolvedValueOnce({
     data: [
-      { id: "unmapped", name: "Unmapped", address: null, is_prelead: true, property_key: null, property_unit: "unit:2", outreach_status: "interested" },
+      {
+        id: "unmapped",
+        name: "Unmapped",
+        address: null,
+        is_prelead: true,
+        property_key: null,
+        property_unit: "unit:2",
+        outreach_status: "interested",
+      },
     ],
     error: null,
   });
-  const queue = await run({ data: { orgId, owner: "mine", stage: "prelead", queue: true }, context });
+  const queue = await run({
+    data: { orgId, owner: "mine", stage: "prelead", queue: true },
+    context,
+  });
   expect(leads.neq).toHaveBeenCalledWith("status", "lost");
   expect(leads.eq).toHaveBeenCalledWith("is_prelead", true);
   expect(queue).toMatchObject({
     parcels: [],
-    records: [{ id: "unmapped", parcelKeys: [], unit: "unit:2", outcome: "interested", followupDue: true }],
+    records: [
+      { id: "unmapped", parcelKeys: [], unit: "unit:2", outcome: "interested", followupDue: true },
+    ],
   });
 });

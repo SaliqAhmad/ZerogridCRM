@@ -1,14 +1,19 @@
 import { crmUuid } from "@/lib/validation";
-import { crmReadClient } from "./record-access.server";
+import { requireCrmReadAccess } from "./record-access.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { requireOrgMembership } from "@/lib/org.server";
 import { LEAD_STATUSES, type LeadStatus, type OrgRole, type OrgTheme } from "@/lib/schemas";
 import { calculatePipelineValue, isOpenLeadStatus } from "@/lib/pipeline";
 import { leadPlacementFilter, withLeadPlacement } from "./lead-placement";
 import { loadActivityProfiles, activityActorProfile } from "@/lib/activity-actors.server";
-import { missingTaskAssignees, taskAssignees } from "@/lib/tasks.functions";
+import {
+  filterTasksByAssignee,
+  missingTaskAssignees,
+  TASK_ACTIVITY_FILTER,
+  taskAssignees,
+} from "@/lib/tasks.functions";
+import { seesAllHouseholds } from "./household-sales";
 import { dashboardActivityLead } from "@/lib/dashboard-activity";
 import { dashboardDay } from "@/lib/dashboard-date";
 import { activityDetails } from "@/lib/lead-activity";
@@ -16,6 +21,7 @@ import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { getUserRoleAndPermissions } from "./roles.server";
 import { resolveOrgTheme } from "@/lib/theme";
 import { WORKSPACE_DEVELOPER_ROLE_NAME, type PermissionKey } from "@/lib/permissions";
+import type { RoleTesting } from "./role-testing";
 import {
   calculateStageDeadline,
   DEFAULT_INSTALLATION_STAGES,
@@ -24,6 +30,7 @@ import {
   workflowOptions,
   type WorkflowType,
   resolveWorkflowConfig,
+  type DeadlineRulesConfig,
   type OrgWorkflowConfig,
 } from "@/lib/workflow";
 import {
@@ -32,6 +39,7 @@ import {
 } from "@/lib/workflow.server";
 
 export type Membership = {
+  roleTesting?: RoleTesting;
   org_id: string;
   role: OrgRole;
   custom_role?: string;
@@ -105,7 +113,8 @@ export const getSessionSummary = createServerFn({ method: "GET" })
             .maybeSingle();
           return {
             org_id: row["org_id"] as string,
-            role: row["role"] as OrgRole,
+            role: access.baseRole,
+            ...(access.roleTesting ? { roleTesting: access.roleTesting } : {}),
             custom_role: roleDef.id,
             role_name: effectivePermissions.includes("api_keys.manage")
               ? WORKSPACE_DEVELOPER_ROLE_NAME
@@ -189,6 +198,7 @@ export type DashboardOperations = {
   activeInstallations: DashboardActionItem[];
   pendingFollowups: DashboardActionItem[];
   stageDistribution: InstallationStageSummary[];
+  deadlineRules?: DeadlineRulesConfig;
 };
 
 export type DashboardData = {
@@ -238,9 +248,9 @@ export const getDashboard = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }): Promise<DashboardData> => {
     const { supabase, userId } = context;
-    const access = await requireOrgMembership(supabase, userId, data.orgId, "leads.view");
-    await crmReadClient(supabase, userId, data.orgId);
+    const access = await requireCrmReadAccess(supabase, userId, data.orgId, "leads.view");
     const financial = access.customRoleId === "super_admin";
+    const canViewTeam = seesAllHouseholds(access);
     const now = new Date();
     const todayStr = data.today ?? dashboardDay(now);
     const todayTime = new Date(`${todayStr}T00:00:00Z`).getTime();
@@ -250,8 +260,8 @@ export const getDashboard = createServerFn({ method: "GET" })
     const loadTasks = async () => {
       const pageSize = 200;
       const rows = [];
-      const query = (offset: number, multi: boolean) =>
-        supabase
+      const query = (offset: number, multi: boolean) => {
+        const tasks = supabase
           .from("lead_tasks")
           .select(
             "id, lead_id, title, due_date, assigned_to, status, leads(name, status, phone, email)" +
@@ -261,8 +271,10 @@ export const getDashboard = createServerFn({ method: "GET" })
           .eq("status", "open")
           .lte("due_date", taskCutoff)
           .order("due_date", { ascending: true })
-          .order("id")
-          .range(offset, offset + pageSize - 1);
+          .order("id");
+        const scoped = canViewTeam ? tasks : filterTasksByAssignee(tasks, multi, userId);
+        return scoped.range(offset, offset + pageSize - 1);
+      };
       let multi = true;
       for (let offset = 0; ; offset += pageSize) {
         let page = await query(offset, multi);
@@ -275,27 +287,29 @@ export const getDashboard = createServerFn({ method: "GET" })
         if (page.data.length < pageSize) return { rows, incomplete: false };
       }
     };
+    const recentActivities = supabase
+      .from("lead_activities")
+      .select(
+        "id, lead_id, actor_id, event_type, description, metadata, created_at, leads(name, deleted_at)",
+      )
+      .eq("org_id", data.orgId)
+      .order("created_at", { ascending: false })
+      .limit(10);
     const [leadsRes, tasksRes, orgThemeRes, recentRes] = await Promise.all([
-      withLeadPlacement((legacy) =>
-        supabase
+      withLeadPlacement((legacy) => {
+        const leads = supabase
           .from("leads")
           .select(
             "id, name, status, estimated_value, source, service_type, created_at, phone, email, assigned_to",
           )
           .eq("org_id", data.orgId)
           .is("deleted_at", null)
-          .or(leadPlacementFilter("pipeline", "all", legacy)),
-      ),
+          .or(leadPlacementFilter("pipeline", "all", legacy));
+        return canViewTeam ? leads : leads.eq("assigned_to", userId);
+      }),
       loadTasks(),
       getSupabaseAdmin().from("organizations").select("theme").eq("id", data.orgId).maybeSingle(),
-      supabase
-        .from("lead_activities")
-        .select(
-          "id, lead_id, actor_id, event_type, description, metadata, created_at, leads(name, deleted_at)",
-        )
-        .eq("org_id", data.orgId)
-        .order("created_at", { ascending: false })
-        .limit(10),
+      canViewTeam ? recentActivities : recentActivities.not("event_type", "in", TASK_ACTIVITY_FILTER),
     ]);
 
     if (leadsRes.error) {
@@ -436,7 +450,7 @@ export const getDashboard = createServerFn({ method: "GET" })
               ? "critical"
               : deadlineInfo.isOverdue
                 ? "overdue"
-                : deadlineInfo.daysRemaining !== null && deadlineInfo.daysRemaining <= 7
+                : deadlineInfo.severity === "warning"
                   ? "warning"
                   : "normal",
           dueDate: deadlineInfo.dueDate,
@@ -519,7 +533,8 @@ export const getDashboard = createServerFn({ method: "GET" })
       }));
       const assignedUser = assignees[0] ?? null;
 
-      const taskDue = task["due_date"] as string;
+      const taskDue = task["due_date"] as string | null;
+      if (!taskDue) continue;
       const taskDueTime = new Date(`${taskDue}T00:00:00Z`).getTime();
       const diffDays = Math.round((taskDueTime - todayTime) / 86_400_000);
 
@@ -545,7 +560,9 @@ export const getDashboard = createServerFn({ method: "GET" })
             ? "critical"
             : diffDays < 0
               ? "overdue"
-              : "warning",
+              : diffDays <= workflowConfig.deadlines.warningThresholdDays
+                ? "warning"
+                : "normal",
         dueDate: taskDue,
         dueDateFormatted,
         daysRemaining: diffDays,
@@ -633,6 +650,7 @@ export const getDashboard = createServerFn({ method: "GET" })
       activeInstallations,
       pendingFollowups,
       stageDistribution,
+      deadlineRules: workflowConfig.deadlines,
     };
 
     return {

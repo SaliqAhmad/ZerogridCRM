@@ -2,25 +2,34 @@ import { userErrorMessage } from "@/lib/user-error";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
+import { Bell, Plus, Search, X } from "lucide-react";
 
-import { listMyTasks, markTaskAssignmentsRead, type Task } from "@/lib/tasks.functions";
+import { listMyTasks, markTaskAssignmentsRead } from "@/lib/tasks.functions";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { SectionSelect } from "@/components/ui/section-select";
 import { toast } from "sonner";
 import { countLabel } from "@/lib/count-label";
-import { useWorkspace, PageHeader, EmptyState, ListSkeleton } from "@/components/app/workspace";
+import {
+  useWorkspace,
+  StickyPageHeader,
+  EmptyState,
+  ListSkeleton,
+} from "@/components/app/workspace";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { seesAllHouseholds } from "@/lib/household-sales";
-import { CreateTaskForm, TaskRows, TASKS_UNAVAILABLE, todayLocal } from "@/components/app/tasks-ui";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CreateTaskForm, TASKS_UNAVAILABLE, todayLocal } from "@/components/app/tasks-ui";
+import { TaskQueue } from "@/components/app/task-queue";
 import { crmUuid } from "@/lib/validation";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/tasks")({
   head: () => ({
@@ -43,6 +52,7 @@ function TasksPage() {
     <WorkspaceTasks
       key={activeOrg.org_id + session.userId + (activeOrg.custom_role ?? activeOrg.role)}
       orgId={activeOrg.org_id}
+      userId={session.userId}
       canCreate={hasPermission("leads.edit")}
       teamAccess={seesAllHouseholds({
         role: activeOrg.role,
@@ -53,30 +63,45 @@ function TasksPage() {
 }
 function WorkspaceTasks({
   orgId,
+  userId,
   canCreate,
   teamAccess,
 }: {
   orgId: string;
+  userId: string;
   canCreate: boolean;
   teamAccess: boolean;
 }) {
   const [creating, setCreating] = useState(false);
-  const [scope, setScope] = useState<"mine" | "team">("mine");
+  const [selectedScope, setScope] = useState<"mine" | "team">("mine");
+  const scope = teamAccess ? selectedScope : "mine";
+  const [search, setSearch] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchId = useId();
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchTrigger = useRef<HTMLButtonElement>(null);
   const fetchTasks = useServerFn(listMyTasks);
   const markRead = useServerFn(markTaskAssignmentsRead);
   const queryClient = useQueryClient();
   const today = todayLocal();
   const hash = useLocation({ select: (location) => location.hash });
   const taskId = hash.startsWith("task-") ? crmUuid().safeParse(hash.slice(5)).data : undefined;
+  const [searchTarget, setSearchTarget] = useState(taskId);
+  if (searchTarget !== taskId) {
+    setSearchTarget(taskId);
+    setSearch("");
+  }
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["tasks", orgId, scope, today, taskId],
-    queryFn: () => fetchTasks({ data: { orgId, scope, today, taskId } }),
+    queryKey: ["tasks", orgId, scope, today, taskId, userId, teamAccess],
+    queryFn: () => fetchTasks({ data: { orgId, scope, today, taskId, includeCompleted: true } }),
     staleTime: 60_000,
     refetchInterval: 30_000,
   });
   const unread =
     scope === "mine" && data
-      ? [...data.overdue, ...data.today, ...data.upcoming].filter((task) => task.unread_assigned_at)
+      ? [...data.overdue, ...data.today, ...data.upcoming, ...data.unscheduled].filter(
+          (task) => task.unread_assigned_at,
+        )
       : [];
   const markReadMutation = useMutation({
     mutationFn: () =>
@@ -100,51 +125,113 @@ function WorkspaceTasks({
     onError: (error) =>
       toast.error(userErrorMessage(error, "We couldn’t save the task change. Try again.")),
   });
+  const showSearch = searchOpen || Boolean(search);
+  const toggleSearch = () => {
+    if (showSearch) {
+      setSearch("");
+      setSearchOpen(false);
+      searchTrigger.current?.focus();
+      return;
+    }
+    setSearchOpen(true);
+    window.requestAnimationFrame(() => searchInput.current?.focus());
+  };
 
   return (
     <>
-      <PageHeader
-        title="Tasks"
-        description="Manage standalone tasks and follow-ups on leads and installation projects."
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            <Tabs value={scope} onValueChange={(v) => setScope(v as "mine" | "team")}>
-              <TabsList mobileRail aria-label="Task scope">
-                <TabsTrigger value="mine" className="motion-reduce:transition-none">My tasks</TabsTrigger>
-                <TabsTrigger value="team" className="motion-reduce:transition-none">
-                  {teamAccess ? "Whole team" : "Accessible tasks"}
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
+      <StickyPageHeader className="border-b border-border">
+        <div className="mx-auto max-w-7xl px-4 py-2 md:px-6 md:py-3 lg:px-8">
+          <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap lg:gap-3">
+            <h1
+              className={cn(
+                "shrink-0 font-display text-xl lg:text-3xl",
+                teamAccess ? "sr-only md:not-sr-only" : "mr-auto",
+              )}
+            >
+              {teamAccess ? "Tasks" : "My tasks"}
+            </h1>
+            {teamAccess && (
+              <SectionSelect
+                label="Task scope"
+                value={scope}
+                onChange={(value) => setScope(value === "team" ? "team" : "mine")}
+                className="mr-auto flex-1 sm:flex-none"
+                selectClassName="rounded-md border-transparent bg-muted/45 pr-8 pl-2 text-sm font-medium hover:bg-muted"
+              >
+                <option value="mine">My tasks</option>
+                <option value="team">Whole team</option>
+              </SectionSelect>
+            )}
+            <Button
+              ref={searchTrigger}
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-11 sm:hidden"
+              aria-label={showSearch ? "Close task search" : "Search tasks"}
+              aria-expanded={showSearch}
+              aria-controls={searchId}
+              onClick={toggleSearch}
+            >
+              {showSearch ? <X aria-hidden="true" /> : <Search aria-hidden="true" />}
+            </Button>
+            <div
+              id={searchId}
+              className={cn(
+                "relative order-last w-full sm:order-none sm:block sm:min-w-32 sm:flex-1 sm:max-w-56 lg:max-w-64",
+                !showSearch && "hidden",
+              )}
+            >
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                ref={searchInput}
+                type="search"
+                aria-label="Find a task"
+                placeholder="Find a task"
+                className="min-h-11 bg-background pl-9 shadow-none"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </div>
             {canCreate && (
               <Dialog open={creating} onOpenChange={setCreating}>
                 <DialogTrigger asChild>
-                  <Button className="min-h-11 sm:min-h-9">New task</Button>
+                  <Button className="min-h-11 shrink-0 px-3">
+                    <Plus aria-hidden="true" /> New task
+                  </Button>
                 </DialogTrigger>
                 <DialogContent className="max-h-[90dvh] overflow-y-auto">
                   <DialogHeader>
                     <DialogTitle>New task</DialogTitle>
+                    <DialogDescription>
+                      Add a standalone task or link it to a lead or installation project.
+                    </DialogDescription>
                   </DialogHeader>
                   <CreateTaskForm orgId={orgId} onCreated={() => setCreating(false)} />
                 </DialogContent>
               </Dialog>
             )}
           </div>
-        }
-      />
-      <div className="space-y-4 p-4 pb-20 md:space-y-6 md:p-8">
+        </div>
+      </StickyPageHeader>
+      <div className="mx-auto max-w-7xl space-y-3 px-4 pt-3 pb-20 md:px-8 md:pt-5">
         {unread.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3">
-            <p className="text-sm font-medium">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 rounded-lg border border-l-2 border-l-primary/50 bg-card px-3 py-1 sm:px-4">
+            <p role="status" className="flex items-center gap-2 text-sm font-medium">
+              <Bell className="size-4 shrink-0" aria-hidden="true" />
               {unread.length} {countLabel(unread.length, "new assignment")}
             </p>
             <Button
               size="sm"
-              variant="outline"
+              variant="ghost"
+              className="min-h-11"
               disabled={markReadMutation.isPending}
               onClick={() => markReadMutation.mutate()}
             >
-              Mark assignments read
+              {markReadMutation.isPending ? "Marking as read…" : "Mark as read"}
             </Button>
           </div>
         )}
@@ -162,62 +249,21 @@ function WorkspaceTasks({
           />
         ) : data?.unavailable ? (
           <EmptyState title="Tasks aren't set up yet" description={TASKS_UNAVAILABLE} />
-        ) : data && data.overdue.length + data.today.length + data.upcoming.length === 0 ? (
-          <EmptyState
-            title={scope === "mine" ? "No open tasks assigned to you" : "No open tasks in this view"}
-            description={
-              canCreate
-                ? "Create a standalone task or link one to a lead or installation project."
-                : "Your open assignments will appear here."
-            }
-            action={canCreate ? (
-              <Button className="min-h-11" variant="outline" onClick={() => setCreating(true)}>
-                Create a task
-              </Button>
-            ) : undefined}
-          />
         ) : data ? (
-          <div className="grid gap-3 md:gap-6 lg:grid-cols-3">
-            <TaskGroup title="Overdue" tasks={data.overdue} orgId={orgId} overdue />
-            <TaskGroup title="Today" tasks={data.today} orgId={orgId} />
-            <TaskGroup title="Upcoming" tasks={data.upcoming} orgId={orgId} />
-          </div>
+          <TaskQueue
+            key={taskId}
+            data={data}
+            orgId={orgId}
+            taskId={taskId}
+            search={search}
+            clearSearch={() => {
+              setSearchOpen(true);
+              setSearch("");
+              searchInput.current?.focus();
+            }}
+          />
         ) : null}
       </div>
     </>
-  );
-}
-
-function TaskGroup({
-  title,
-  tasks,
-  orgId,
-  overdue,
-}: {
-  title: string;
-  tasks: Task[];
-  orgId: string;
-  overdue?: boolean;
-}) {
-  return (
-    <Card className={tasks.length ? "" : "hidden md:block"}>
-      <CardHeader className="p-4 md:p-6">
-        <CardTitle className="text-base">
-          {title}{" "}
-          <span className="ml-1 text-sm font-normal text-muted-foreground">
-            {tasks.length} {countLabel(tasks.length, "task")}
-          </span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="px-4 pb-4 md:px-6 md:pb-6">
-        {tasks.length ? (
-          <ul className="divide-y divide-border">
-            <TaskRows tasks={tasks} orgId={orgId} isOverdue={() => overdue ?? false} />
-          </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">None.</p>
-        )}
-      </CardContent>
-    </Card>
   );
 }

@@ -80,7 +80,23 @@ vi.mock("./invitations.server", () => ({
 
 const orgId = "12345678-1234-4234-8234-123456789abc";
 const memberUserId = "22345678-1234-4234-8234-123456789abc";
-const manager = DEFAULT_ROLES.find((role) => role.id === "manager")!;
+const manager = {
+  id: "team_lead",
+  name: "Team Lead",
+  description: "Custom team lead role for invitation tests",
+  isSystem: false,
+  baseRole: "sales" as const,
+  permissions: [
+    "leads.view" as const,
+    "leads.create" as const,
+    "leads.edit" as const,
+    "inbox.view" as const,
+    "inbox.qualify" as const,
+    "team.view" as const,
+    "team.invite" as const,
+    "proposals.view" as const,
+  ],
+};
 const safeDelivery = {
   unavailable: false,
   emailSent: false as const,

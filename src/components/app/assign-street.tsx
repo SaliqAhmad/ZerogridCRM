@@ -17,6 +17,7 @@ import type { StreetRequest } from "@/lib/street-assignment.server";
 import { useWorkspace } from "./workspace";
 import { SalesTeamPicker } from "./sales-team-picker";
 import { useRefreshSales } from "./use-sales-refresh";
+import { cn } from "@/lib/utils";
 import { PendingLabel, PreLeadLoading } from "./prelead-feedback";
 
 function previewError(error: Error) {
@@ -27,7 +28,11 @@ function previewError(error: Error) {
   return error.message;
 }
 
-export function AssignStreet(source: StreetRequest) {
+export function AssignStreet({
+  className,
+  prefetch = false,
+  ...source
+}: StreetRequest & { className?: string; prefetch?: boolean }) {
   const { activeOrg, isAdmin } = useWorkspace();
   const fromMap = "objectId" in source;
   const title = useRef<HTMLHeadingElement>(null);
@@ -43,8 +48,8 @@ export function AssignStreet(source: StreetRequest) {
     queryKey: previewKey,
     queryFn: ({ signal }) =>
       previewFn({ data: request, signal: AbortSignal.any([signal, AbortSignal.timeout(32_000)]) }),
-    enabled: open && isAdmin,
-    staleTime: 0,
+    enabled: (open || prefetch) && isAdmin,
+    staleTime: 60_000,
     retry: false,
     refetchOnWindowFocus: false,
   });
@@ -79,16 +84,20 @@ export function AssignStreet(source: StreetRequest) {
         if (value) {
           setOwners([]);
           mutation.reset();
-        } else if (preview.isFetching) {
+        } else if (!prefetch && preview.isFetching) {
           void client.cancelQueries({ queryKey: previewKey, exact: true });
         }
         setOpen(value);
       }}
     >
       <DialogTrigger asChild>
-        <Button size="sm" variant="outline" className={fromMap ? "min-h-11" : undefined}>
-          <Users className="size-4" aria-hidden="true" />
-          {fromMap ? "Assign this street" : "Assign street"}
+        <Button
+          size="sm"
+          variant="outline"
+          className={cn(fromMap ? "h-9 min-h-9 px-2.5 text-xs" : undefined, className)}
+        >
+          <Users className="size-3.5 shrink-0" aria-hidden="true" />
+          Assign street
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">

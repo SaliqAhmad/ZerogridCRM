@@ -8,6 +8,7 @@ export const bulkActionSchema = z
   .object({
     orgId: crmUuid(),
     action: z.enum(["archive", "restore", "delete"]),
+    archiveReason: z.string().trim().min(1).max(500).optional(),
     targets: z.array(bulkTargetSchema).min(1).max(100),
   })
   .superRefine((v, c) => {

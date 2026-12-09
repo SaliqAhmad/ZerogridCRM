@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { FUEL_STYLES, parcelFuelLabel, type ParcelFuel } from "@/lib/parcel-fuel";
+import { parcelFuelLabel, type ParcelFuel } from "@/lib/parcel-fuel";
+import { FuelIcon } from "../fuel-icon";
 import { mapLabel } from "@/lib/parcel-map-view";
 import {
   PARCEL_ESTIMATE_STYLES,
@@ -107,10 +108,7 @@ export function ParcelHoverDetails({
         )}
         {fuel && fuel !== "unknown" && (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 font-medium">
-            <span
-              className="size-2 rounded-full"
-              style={{ backgroundColor: FUEL_STYLES[fuel].color }}
-            />
+            <FuelIcon fuel={fuel} className="size-3.5 shrink-0" />
             {parcelFuelLabel(fuel)}
             {heatingType ? ` · ${heatingType}` : ""}
           </span>

@@ -5,6 +5,7 @@ import hmac
 import logging
 import os
 import sys
+from functools import cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated, Callable, Literal
@@ -28,6 +29,12 @@ MAX_BODY = ((MAX_PDF + 2) // 3) * 4 + 32_768
 CATALOG = (ROOT / "Equipment Selection Layer" / "equipment_catalog.json").read_bytes()
 CATALOG_REVISION = hashlib.sha256(CATALOG).hexdigest()
 logger = logging.getLogger(__name__)
+
+
+@cache
+def equipment_inventory() -> Inventory:
+    # The catalog and its reference tables are bundled with the deployed service.
+    return Inventory(CATALOG)
 
 
 class EngineRequest(BaseModel):
@@ -79,7 +86,7 @@ def process(payload: EngineRequest, extractor: Callable = extract):
         raise HTTPException(422, "Confirm system distribution in the Manual J report before sizing.")
     if set(summary["ductedStories"]) != {story for zone in payload.intake.ducted_zones for story in zone.stories}:
         raise HTTPException(422, "Include every ducted story from the Manual J report in the job intake.")
-    inventory = Inventory(CATALOG)
+    inventory = equipment_inventory()
     try:
         from selection import select
 

@@ -63,8 +63,8 @@ import { cn } from "@/lib/utils";
 import type { Quote } from "@/lib/proposals/types";
 
 const searchSchema = z.object({
-  leadId: z.string().optional(),
-  proposalId: z.string().optional(),
+  leadId: z.string().optional().catch(undefined),
+  proposalId: z.string().optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/_authenticated/proposals/builder")({

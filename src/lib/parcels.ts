@@ -86,6 +86,7 @@ export const addressSuggestSchema = z.object({
   town: z.string().trim().max(40).default(""),
   text: z.string().trim().min(3).max(160),
   includeTowns: z.boolean().optional(),
+  center: z.tuple([z.number().min(-73.6).max(-69.8), z.number().min(41).max(43)]).optional(),
 });
 export type AddressSuggestion = { text: string; magicKey: string; kind?: "town" };
 const bostonPostalLocalities = new Set([
@@ -198,6 +199,28 @@ export type ParcelProperties = {
   };
 };
 export type ParcelFeature = Feature<Polygon | MultiPolygon, ParcelProperties>;
+
+/** Saved map catalogs can omit facts already present in the selected assessment. */
+export function mergeParcelAssessment(
+  selected: ParcelProperties | undefined,
+  saved: ParcelProperties | undefined,
+): ParcelProperties | undefined {
+  if (!selected) return saved;
+  if (!saved || !selected.key || selected.key !== saved.key) return selected;
+  const facts = Object.fromEntries(
+    Object.entries(saved).filter(([, value]) =>
+      value !== null && value !== undefined && (typeof value !== "string" || value.trim() !== ""),
+    ),
+  );
+  return {
+    ...selected,
+    ...facts,
+    ...(selected.savedAssessment || saved.savedAssessment
+      ? { savedAssessment: { ...selected.savedAssessment, ...saved.savedAssessment } }
+      : {}),
+  };
+}
+
 export type PropertyCard = {
   properties: Pick<
     ParcelProperties,

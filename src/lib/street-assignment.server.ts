@@ -4,9 +4,10 @@ import { fetchStreetForAssignment, fetchStreetForParcel } from "./parcels.server
 import { householdAssignmentEligibility } from "./properties/household";
 import type { SalesAssignmentTarget } from "./sales-assignment";
 
-export type StreetRequest =
+export type StreetRequest = { residentialOnly?: boolean | undefined } & (
   | { town: string; street: string; magicKey?: string | undefined }
-  | { objectId: number; expectedFootprint: string };
+  | { objectId: number; expectedFootprint: string }
+);
 export async function loadStreetAssignment(orgId: string, request: StreetRequest) {
   const signal = AbortSignal.timeout(25_000);
   const result =
@@ -21,7 +22,10 @@ export async function loadStreetAssignment(orgId: string, request: StreetRequest
     ...new Map(
       result.collection.features
         .filter(
-          (feature) => householdAssignmentEligibility(feature.properties) && feature.properties.key,
+          ({ properties }) =>
+            (!request.residentialOnly || properties.category === "residential") &&
+            householdAssignmentEligibility(properties) &&
+            properties.key,
         )
         .map((feature) => [feature.properties.key, feature]),
     ).values(),

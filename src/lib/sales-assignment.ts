@@ -14,11 +14,7 @@ export function canAssignPreLeadTo(
 ) {
   if (owner.roleId === "admin" || owner.roleId === "super_admin")
     return actorRole === "super_admin";
-  return (
-    owner.baseRole === "sales" &&
-    !["manager", "viewer"].includes(owner.roleId) &&
-    Boolean(owner.permissions?.includes("leads.edit"))
-  );
+  return owner.baseRole === "sales" && Boolean(owner.permissions?.includes("leads.edit"));
 }
 
 /** Stable, even distribution; a household always has one accountable owner. */

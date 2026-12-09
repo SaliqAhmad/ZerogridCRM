@@ -1,12 +1,26 @@
+import { booleanPointInPolygon } from "@turf/boolean-point-in-polygon";
 import type { getParcelMunicipalities, queryParcels } from "@/lib/parcels.functions";
-import type { MapBounds } from "@/lib/parcel-map-view";
-import type { ParcelQuery } from "@/lib/parcels";
-import { LOWELL_PARCEL_TOWN_ID } from "@/lib/parcel-town-snapshot";
+import { parcelMarkerPosition } from "@/lib/parcel-map-marker";
+import { mapBoundsCenter, mapGeometryBounds, type MapBounds } from "@/lib/parcel-map-view";
+import type { MunicipalityFeature, ParcelQuery } from "@/lib/parcels";
+import { LOWELL_PARCEL_TOWN_ID, PARCEL_PILOT_CENTERS } from "@/lib/parcel-town-snapshot";
 
 export const DEFAULT_TOWN_ID = LOWELL_PARCEL_TOWN_ID;
 export const DEFAULT_NEIGHBORHOOD: MapBounds = [-71.311, 42.632, -71.308, 42.635];
 // Include room for the initial camera's aspect ratio and a short pan.
 export const INITIAL_PARCEL_BOUNDS: MapBounds = [-71.315, 42.63, -71.304, 42.637];
+
+export function townNeighborhoodBounds(town: MunicipalityFeature): MapBounds {
+  if (town.properties.id === DEFAULT_TOWN_ID) return DEFAULT_NEIGHBORHOOD;
+  const pilot = PARCEL_PILOT_CENTERS[town.properties.id as keyof typeof PARCEL_PILOT_CENTERS];
+  const midpoint = mapBoundsCenter(mapGeometryBounds(town.geometry));
+  const [lng, lat] =
+    pilot ??
+    (booleanPointInPolygon(midpoint, town, { ignoreBoundary: true })
+      ? midpoint
+      : (parcelMarkerPosition(town.geometry) ?? midpoint));
+  return [lng - 0.0015, lat - 0.001, lng + 0.0015, lat + 0.001];
+}
 
 export const loadMapCanvas = () => import("../parcel-map");
 export const loadMapboxMap = () => import("./mapbox-property-map");
@@ -45,7 +59,7 @@ export function nearbyParcelOptions(
           orgId,
           townId: townId!,
           fullAssessments: true,
-          query: { mode: "viewport", bounds: bounds!, category: "all" },
+          query: { mode: "viewport", bounds: bounds!, category: "residential" },
         },
         signal,
       }),
@@ -67,15 +81,16 @@ export function parcelSearchOptions(
       : pointTownHint
         ? ["parcel-search", orgId, query, "snapshot", pointTownHint]
         : ["parcel-search", orgId, query],
-    queryFn: ({ signal }: { signal: AbortSignal }) => read({
-      data: {
-        orgId,
-        query: query!,
-        ...(townId ? { townId } : {}),
-        ...(pointTownHint ? { pointTownHint } : {}),
-      },
-      signal,
-    }),
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      read({
+        data: {
+          orgId,
+          query: query!,
+          ...(townId ? { townId } : {}),
+          ...(pointTownHint ? { pointTownHint } : {}),
+        },
+        signal,
+      }),
     staleTime: 5 * 60_000,
     retry: false as const,
   };

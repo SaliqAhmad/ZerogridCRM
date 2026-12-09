@@ -2,7 +2,11 @@ import { preLeadEstimateGenerationEnabled } from "@/lib/prelead-estimates";
 import { userErrorMessage } from "@/lib/user-error";
 import { PendingLabel, PreLeadLoading } from "@/components/app/prelead-feedback";
 import { useLeadListMemory } from "@/components/app/lead-list-memory";
-import { MobileFilterChips, MobileListFilters, MobileListMore } from "@/components/app/mobile-list-controls";
+import {
+  MobileFilterChips,
+  MobileListFilters,
+  MobileListMore,
+} from "@/components/app/mobile-list-controls";
 import {
   DEFAULT_TOWN_ID,
   INITIAL_PARCEL_BOUNDS,
@@ -47,14 +51,8 @@ import {
 import { PropertyEvaluationList } from "@/components/app/property-evaluation-list";
 import { ArchivedLeads } from "@/components/app/archived-leads";
 import { BulkActions } from "@/components/app/bulk-actions";
-import {
-  listLeads,
-  qualifyWebsiteLead,
-  rejectWebsiteLead,
-  type Lead,
-} from "@/lib/leads.functions";
+import { listLeads, qualifyWebsiteLead, rejectWebsiteLead, type Lead } from "@/lib/leads.functions";
 import { getActiveEvaluationCount } from "@/lib/property-evaluation.functions";
-import { useInboxCount } from "@/components/app/use-inbox-count";
 import {
   WORKFLOW_TYPES,
   workflowOptions,
@@ -63,6 +61,7 @@ import {
   stagesForWorkflow,
   DEFAULT_WORKFLOW_CONFIG,
 } from "@/lib/workflow";
+import { parseInquiryDetails } from "@/lib/household-sales";
 import { countLabel } from "@/lib/count-label";
 import { LEADS_PAGE_SIZE } from "@/lib/schemas";
 import {
@@ -165,12 +164,15 @@ const PropertyExplorer = lazy(() => import("@/components/app/property-explorer")
 function PreLeadsPage() {
   const { activeOrg, hasPermission, isAdmin } = useWorkspace();
   const {
-    view = isAdmin || activeOrg.custom_role === "manager" ? "properties" : "assigned",
+    view: requestedView = isAdmin || activeOrg.custom_role === "manager"
+      ? "properties"
+      : "assigned",
     record,
     owner,
     householdSearch,
     householdStatus,
   } = Route.useSearch();
+  const view = requestedView === "inquiries" ? "assigned" : requestedView;
   const management = isAdmin || activeOrg.custom_role === "manager";
   const canView = hasPermission("inbox.view");
   const canViewEvaluations = hasPermission("proposals.view");
@@ -179,7 +181,6 @@ function PreLeadsPage() {
   const readMunicipality = useServerFn(getParcelMunicipalities);
   const readNearbyParcels = useServerFn(queryParcels);
   const loadEvaluations = useServerFn(getActiveEvaluationCount);
-  const inquiries = useInboxCount(orgId, canView, true);
   const evaluations = useQuery({
     queryKey: ["property-evaluations", orgId, "active-count"],
     queryFn: () => loadEvaluations({ data: { orgId } }),
@@ -208,7 +209,7 @@ function PreLeadsPage() {
           presentation={presentation}
           view="assigned"
           current={view}
-          label="My households"
+          label="Households"
           icon={UserCheck}
         />
       )}
@@ -218,15 +219,6 @@ function PreLeadsPage() {
         current={view}
         label="Property explorer"
         icon={Map}
-      />
-      <PreLeadsNavLink
-        presentation={presentation}
-        view="inquiries"
-        current={view}
-        label="Incoming inquiries"
-        icon={InboxIcon}
-        count={inquiries.data?.count}
-        countLabel="Awaiting review"
       />
       {management && (
         <PreLeadsNavLink
@@ -262,7 +254,7 @@ function PreLeadsPage() {
   const currentSection = {
     properties: "Property explorer",
     inquiries: "Incoming inquiries",
-    assigned: management ? "Households" : "My households",
+    assigned: "Households",
     evaluations: "Estimates",
     performance: "Performance",
   }[view];
@@ -299,9 +291,7 @@ function PreLeadsPage() {
       >
         {renderNavigationLinks("map")}
       </nav>
-      <div className="shrink-0 border-b bg-card px-3 @min-[48rem]:hidden">
-        {sectionPicker}
-      </div>
+      <div className="shrink-0 border-b bg-card px-3 @min-[48rem]:hidden">{sectionPicker}</div>
     </>
   );
   return (
@@ -312,15 +302,13 @@ function PreLeadsPage() {
         <StickyPageHeader className="shrink-0 px-3 pt-3 md:px-5">
           <h1 className="text-xl font-semibold tracking-tight">Pre-Leads</h1>
           <p className="mt-1 text-xs text-muted-foreground">
-            {view === "inquiries"
-              ? "Review and assign incoming requests."
-              : view === "assigned"
-                ? management
-                  ? "Review the households your team is working on."
-                  : "Follow up with the households assigned to you."
-                : view === "evaluations"
-                  ? "Reopen or manage saved property estimates."
-                  : "Review your team’s household outreach."}
+            {view === "assigned"
+              ? management
+                ? "Review the households your team is working on."
+                : "Follow up with the households assigned to you."
+              : view === "evaluations"
+                ? "Reopen or manage saved property estimates."
+                : "Review your team’s household outreach."}
           </p>
           <div className="mt-3 pb-3 sm:hidden">{sectionPicker}</div>
           <nav
@@ -337,10 +325,11 @@ function PreLeadsPage() {
         </div>
       ) : view === "assigned" ? (
         <AssignedHouseholds
-          key={`${orgId}:${owner ?? "all"}:${householdSearch ?? ""}:${householdStatus ?? ""}`}
+          key={`${orgId}:${owner ?? "all"}:${householdSearch ?? ""}:${householdStatus ?? ""}:${record ?? ""}`}
           initialOwner={owner}
           initialSearch={householdSearch}
           initialStatus={householdStatus}
+          initialRecord={record}
         />
       ) : view === "properties" ? (
         <Suspense
@@ -428,39 +417,6 @@ function PreLeadsNavLink({
   return presentation === "menu" ? <PopoverClose asChild>{link}</PopoverClose> : link;
 }
 
-function parseInquiryDetails(notes: string | null) {
-  if (!notes) return { tags: [], text: "" };
-  const tags: string[] = [];
-  const lines = notes.split("\n");
-  const remainingLines: string[] = [];
-
-  for (const line of lines) {
-    const match = line.match(
-      /\[(Inquiry Type|Average Monthly Bill|Property Type|System Interest): ([^\]]+)\]/g,
-    );
-    if (match) {
-      match.forEach((m) => {
-        const clean = m.replace(/^\[|\]$/g, "");
-        tags.push(clean);
-      });
-    }
-    remainingLines.push(
-      line
-        .replace(
-          /\[(Inquiry Type|Average Monthly Bill|Property Type|System Interest): [^\]]+\]/g,
-          "",
-        )
-        .trim(),
-    );
-  }
-
-  const text = remainingLines
-    .join("\n")
-    .replace(/^Client Notes:\s*/, "")
-    .trim();
-  return { tags, text };
-}
-
 function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
   const { activeOrg, hasPermission, session, isAdmin } = useWorkspace();
   const queryClient = useQueryClient();
@@ -485,13 +441,17 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
     setFilters((previous) => ({ ...previous, tab, page: 1 }));
     setSelected([]);
   }
-  const setPage = useCallback((page: number | ((previous: number) => number)) =>
-    setFilters((previous) => ({
-      ...previous,
-      page: typeof page === "function" ? page(previous.page) : page,
-    })), [setFilters]);
+  const setPage = useCallback(
+    (page: number | ((previous: number) => number)) =>
+      setFilters((previous) => ({
+        ...previous,
+        page: typeof page === "function" ? page(previous.page) : page,
+      })),
+    [setFilters],
+  );
   const setSearch = (search: string) => setFilters((previous) => ({ ...previous, search }));
-  const setShowDeleted = (showDeleted: boolean) => setFilters((previous) => ({ ...previous, showDeleted }));
+  const setShowDeleted = (showDeleted: boolean) =>
+    setFilters((previous) => ({ ...previous, showDeleted }));
   const detailState = origin ? { leadListOrigin: origin } : {};
   const [selected, setSelected] = useState<string[]>([]);
   const canDelete = hasPermission("inbox.view") && hasPermission("leads.delete");
@@ -607,16 +567,21 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
   const selectAll = visibleIds.length > 0 && selectedIds.length === visibleIds.length;
   const defaultTab: InboxTab = initialRecord ? "all" : "pending";
   const currentView = inquiryViews.find(({ id }) => id === tab)?.label ?? "Needs review";
-  const chips = tab === defaultTab
-    ? []
-    : [{ id: "view", label: currentView, remove: () => applyInquiryView(defaultTab) }];
+  const chips =
+    tab === defaultTab
+      ? []
+      : [{ id: "view", label: currentView, remove: () => applyInquiryView(defaultTab) }];
   const listActions = (
     <>
       {canDelete && (
-        <Button size="sm" variant="outline" onClick={() => {
-          setSelected([]);
-          setShowDeleted(true);
-        }}>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setSelected([]);
+            setShowDeleted(true);
+          }}
+        >
           Deleted inquiries
         </Button>
       )}
@@ -706,7 +671,10 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
 
           {/* Search box */}
           <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
-            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
             <Input
               placeholder="Search inquiries"
               aria-label="Search incoming inquiries"
@@ -730,9 +698,18 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
               <fieldset className="space-y-1">
                 <legend className="sr-only">Review view</legend>
                 {inquiryViews.map(({ id, label }) => (
-                  <label key={id} className="flex min-h-11 items-center gap-3 rounded-md px-2 has-checked:bg-brand-soft">
-                    <input type="radio" name="inquiry-review-view" value={id}
-                      checked={draft === id} onChange={() => update(id)} className="size-4 accent-primary" />
+                  <label
+                    key={id}
+                    className="flex min-h-11 items-center gap-3 rounded-md px-2 has-checked:bg-brand-soft"
+                  >
+                    <input
+                      type="radio"
+                      name="inquiry-review-view"
+                      value={id}
+                      checked={draft === id}
+                      onChange={() => update(id)}
+                      className="size-4 accent-primary"
+                    />
                     {label}
                   </label>
                 ))}
@@ -740,7 +717,9 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
             )}
           </MobileListFilters>
         </div>
-        {chips.length ? <MobileFilterChips chips={chips} /> : (
+        {chips.length ? (
+          <MobileFilterChips chips={chips} />
+        ) : (
           <p className="text-xs font-medium text-muted-foreground sm:hidden">{currentView}</p>
         )}
 
@@ -833,8 +812,10 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
               const assignFirst = canAssign && !lead.assigned_to;
               const moveFirst = eligibleToMove && Boolean(lead.assigned_to);
               const canEstimate =
-                preLeadEstimateGenerationEnabled && canQualify &&
-                hasPermission("proposals.view") && hasPermission("proposals.create");
+                preLeadEstimateGenerationEnabled &&
+                canQualify &&
+                hasPermission("proposals.view") &&
+                hasPermission("proposals.create");
               const assignAction = canAssign && (
                 <AssignHouseholds
                   leadIds={[lead.id]}
@@ -1022,7 +1003,9 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                           <span className="font-semibold block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">
                             Client Message / Inquiry Details:
                           </span>
-                          <p className="line-clamp-2 whitespace-pre-line sm:line-clamp-none">{text}</p>
+                          <p className="line-clamp-2 whitespace-pre-line sm:line-clamp-none">
+                            {text}
+                          </p>
                         </div>
                       )}
                     </div>
@@ -1031,19 +1014,26 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                       <div className="flex flex-wrap items-center gap-2 border-t pt-2 sm:hidden">
                         {assignFirst && assignAction}
                         {moveFirst && moveAction(true)}
-                        {((canAssign && !assignFirst) || canQualify || lead.phone || lead.email) && (
+                        {((canAssign && !assignFirst) ||
+                          canQualify ||
+                          lead.phone ||
+                          lead.email) && (
                           <MobileListMore label={`More actions for ${lead.name}`}>
                             {!assignFirst && assignAction}
                             {!moveFirst && eligibleToMove && moveAction(false)}
                             {estimateAction}
                             {lead.phone && (
                               <Button asChild variant="outline" size="sm">
-                                <a href={`tel:${lead.phone}`}><Phone aria-hidden="true" /> Call</a>
+                                <a href={`tel:${lead.phone}`}>
+                                  <Phone aria-hidden="true" /> Call
+                                </a>
                               </Button>
                             )}
                             {lead.email && (
                               <Button asChild variant="outline" size="sm">
-                                <a href={`mailto:${lead.email}`}><Mail aria-hidden="true" /> Email</a>
+                                <a href={`mailto:${lead.email}`}>
+                                  <Mail aria-hidden="true" /> Email
+                                </a>
                               </Button>
                             )}
                             {rejectAction}
@@ -1215,7 +1205,10 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
             </div>
             {qualifyMutation.isError && (
               <p role="alert" className="text-sm text-destructive">
-                {userErrorMessage(qualifyMutation.error, "We couldn’t move this inquiry. Try again.")}
+                {userErrorMessage(
+                  qualifyMutation.error,
+                  "We couldn’t move this inquiry. Try again.",
+                )}
               </p>
             )}
           </div>

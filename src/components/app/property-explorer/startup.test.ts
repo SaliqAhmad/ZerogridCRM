@@ -1,7 +1,43 @@
 import { QueryClient } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
+import { booleanPointInPolygon } from "@turf/boolean-point-in-polygon";
 import type { queryParcels } from "@/lib/parcels.functions";
-import { DEFAULT_TOWN_ID, INITIAL_PARCEL_BOUNDS, nearbyParcelOptions, parcelSearchOptions } from "./startup";
+import { mapBoundsCenter } from "@/lib/parcel-map-view";
+import type { MunicipalityFeature } from "@/lib/parcels";
+import {
+  DEFAULT_TOWN_ID,
+  INITIAL_PARCEL_BOUNDS,
+  nearbyParcelOptions,
+  parcelSearchOptions,
+  townNeighborhoodBounds,
+} from "./startup";
+
+it("opens a small neighborhood inside a town when its bounding-box center is outside", () => {
+  const town: MunicipalityFeature = {
+    type: "Feature",
+    properties: { id: 348, name: "Worcester" },
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [-71.9, 42.2],
+          [-71.7, 42.2],
+          [-71.7, 42.22],
+          [-71.86, 42.22],
+          [-71.86, 42.4],
+          [-71.9, 42.4],
+          [-71.9, 42.2],
+        ],
+      ],
+    },
+  };
+
+  const bounds = townNeighborhoodBounds(town);
+  const [west, south, east, north] = bounds;
+  expect(booleanPointInPolygon(mapBoundsCenter(bounds), town, { ignoreBoundary: true })).toBe(true);
+  expect(east - west).toBeLessThan(0.005);
+  expect(north - south).toBeLessThan(0.005);
+});
 
 it("shares the in-flight startup parcel request with the explorer", async () => {
   const result = {
@@ -25,7 +61,7 @@ it("shares the in-flight startup parcel request with the explorer", async () => 
       orgId: "workspace-1",
       townId: DEFAULT_TOWN_ID,
       fullAssessments: true,
-      query: { mode: "viewport", bounds: INITIAL_PARCEL_BOUNDS, category: "all" },
+      query: { mode: "viewport", bounds: INITIAL_PARCEL_BOUNDS, category: "residential" },
     },
   });
   client.clear();
@@ -40,8 +76,14 @@ it("shares hover and selection point requests without crossing workspaces or loo
   const point = { mode: "point" as const, longitude: -71.31, latitude: 42.63 };
   const read = vi.fn<typeof queryParcels>().mockResolvedValue(result);
   const client = new QueryClient();
-  const hover = client.prefetchQuery(parcelSearchOptions(read, "workspace-1", point, null, DEFAULT_TOWN_ID));
-  await expect(client.fetchQuery(parcelSearchOptions(read, "workspace-1", { ...point }, null, DEFAULT_TOWN_ID))).resolves.toEqual(result);
+  const hover = client.prefetchQuery(
+    parcelSearchOptions(read, "workspace-1", point, null, DEFAULT_TOWN_ID),
+  );
+  await expect(
+    client.fetchQuery(
+      parcelSearchOptions(read, "workspace-1", { ...point }, null, DEFAULT_TOWN_ID),
+    ),
+  ).resolves.toEqual(result);
   await hover;
   expect(read).toHaveBeenCalledTimes(1);
 

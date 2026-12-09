@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { ProposalSummary } from "./proposal-summary";
 import { DEFAULT_ROLES, rolePermissions } from "@/lib/permissions";
 it("shows organization-wide proposal amounts only to Super Admin while retaining counts", () => {
-  for (const id of ["sales", "manager", "admin", "super_admin"]) {
+  for (const id of ["sales", "admin", "super_admin"]) {
     const financial = rolePermissions(DEFAULT_ROLES.find((r) => r.id === id)!).includes(
       "finances.view",
     );
