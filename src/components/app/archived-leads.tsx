@@ -1,3 +1,4 @@
+import { ArrowLeft, MapPin, Mail, Phone } from "lucide-react";
 import { userErrorMessage } from "@/lib/user-error";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useState } from "react";
@@ -16,7 +17,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useWorkspace } from "./workspace";
-export function ArchivedLeads({ orgId, preleads = false }: { orgId: string; preleads?: boolean }) {
+export function ArchivedLeads({
+  orgId,
+  preleads = false,
+  householdArchive = false,
+  onBack,
+  backLabel = "Back",
+}: {
+  orgId: string;
+  preleads?: boolean;
+  householdArchive?: boolean;
+  onBack?: () => void;
+  backLabel?: string;
+}) {
   const { hasPermission, isAdmin } = useWorkspace();
   const client = useQueryClient();
   const [page, setPage] = useState(1),
@@ -35,42 +48,66 @@ export function ArchivedLeads({ orgId, preleads = false }: { orgId: string; prel
       setConfirmDelete(false);
       setSelected([]);
       toast.success(
-        count === 1 ? "Deleted 1 archived inquiry." : `Deleted ${count} archived inquiries.`,
+        preleads
+          ? count === 1
+            ? "Permanently deleted 1 pre-lead."
+            : `Permanently deleted ${count} pre-leads.`
+          : count === 1
+            ? "Deleted 1 archived inquiry."
+            : `Deleted ${count} archived inquiries.`,
       );
       void client.invalidateQueries({ queryKey: ["archived-leads"] });
       void client.invalidateQueries({ queryKey: ["inbox"] });
-      void client.invalidateQueries({ queryKey: ["household-sales"] });
+      void client.invalidateQueries({ queryKey: ["sales-households"] });
     },
     onError: (error) => {
-      toast.error(userErrorMessage(error, "Could not delete selected inquiries."));
+      toast.error(userErrorMessage(error, "Could not delete selected records."));
     },
   });
   const canPermanentDelete = preleads && isAdmin && hasPermission("leads.delete");
   return (
-    <section className="space-y-3 p-4 md:p-8">
-      <h2 className="text-lg font-semibold">{preleads ? "Deleted inquiries" : "Archived leads"}</h2>
-      <div className="flex flex-wrap items-center gap-2">
-        <BulkActions
-          orgId={orgId}
-          targets={selected.map((id) => ({ kind: "lead", id }))}
-          actions={["restore"]}
-          onDone={() => setSelected([])}
-        />
-        {canPermanentDelete && (
-          <Button
-            size="sm"
-            variant="destructive"
-            disabled={!selected.length || deleteMutation.isPending}
-            onClick={() => setConfirmDelete(true)}
-          >
-            Delete permanently
-          </Button>
+    <section className={onBack ? "mx-auto max-w-7xl space-y-4 p-4 pb-20 md:p-5" : "space-y-4 p-4 md:p-8"}>
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-col items-start gap-2">
+          {onBack && (
+            <Button type="button" size="sm" variant="outline" className="h-8 gap-1.5 px-2.5 text-xs" onClick={onBack}>
+              <ArrowLeft className="size-3.5" aria-hidden="true" />
+              {backLabel}
+            </Button>
+          )}
+          <h2 className="text-2xl font-semibold tracking-tight md:text-3xl">
+            {householdArchive ? "Archive" : preleads ? "Recently Deleted" : "Archived leads"}
+          </h2>
+        </div>
+        {(selected.length > 0 || canPermanentDelete) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {selected.length > 0 && (
+              <BulkActions
+                compact
+                orgId={orgId}
+                targets={selected.map((id) => ({ kind: "lead", id }))}
+                actions={["restore"]}
+                onDone={() => setSelected([])}
+              />
+            )}
+            {canPermanentDelete && selected.length > 0 && (
+              <Button
+                size="sm"
+                variant="destructive"
+                className="h-8 px-2.5 text-xs"
+                disabled={deleteMutation.isPending}
+                onClick={() => setConfirmDelete(true)}
+              >
+                Delete permanently ({selected.length})
+              </Button>
+            )}
+          </div>
         )}
-      </div>
+      </header>
       <Dialog open={confirmDelete} onOpenChange={(open) => !deleteMutation.isPending && setConfirmDelete(open)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Permanently delete {selected.length} archived {selected.length === 1 ? "inquiry" : "inquiries"}?</DialogTitle>
+            <DialogTitle>Permanently delete {selected.length} {selected.length === 1 ? "pre-lead" : "pre-leads"}?</DialogTitle>
             <DialogDescription>
               This permanently removes the selected pre-leads and cannot be undone.
             </DialogDescription>
@@ -95,30 +132,46 @@ export function ArchivedLeads({ orgId, preleads = false }: { orgId: string; prel
       </Dialog>
       {query.isPending ? (
         <p role="status" className="flex items-center gap-2">
-          <LoadingSpinner /> {preleads ? "Loading deleted inquiries…" : "Loading archived leads…"}
+          <LoadingSpinner /> {householdArchive ? "Loading archive…" : preleads ? "Loading recently deleted…" : "Loading archived leads…"}
         </p>
       ) : query.isError ? (
         <p role="alert">{userErrorMessage(query.error, "We couldn’t load archived leads. Try again.")}</p>
       ) : (
         <>
           {!query.data.rows.length ? (
-            <p>{preleads ? "No deleted inquiries." : "No archived leads."}</p>
+            <p className="rounded-xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
+              {householdArchive ? "No archived households." : preleads ? "No recently deleted pre-leads." : "No archived leads."}
+            </p>
           ) : (
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={query.data.rows.every((r) => selected.includes(r.id))}
-                onChange={(e) =>
-                  setSelected(e.target.checked ? query.data.rows.map((r) => r.id) : [])
-                }
-              />
-              Select this page
-            </label>
+            <div className="flex items-center justify-between gap-2 px-1">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-primary"
+                  checked={query.data.rows.every((r) => selected.includes(r.id))}
+                  onChange={(e) =>
+                    setSelected(e.target.checked ? query.data.rows.map((r) => r.id) : [])
+                  }
+                />
+                Select this page
+              </label>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {selected.length > 0 ? `${selected.length} selected · ` : ""}
+                {query.data.total.toLocaleString()} {query.data.total === 1 ? "item" : "items"}
+              </span>
+            </div>
           )}
-          {query.data.rows.map((row) => (
-            <label key={row.id} className="flex gap-3 rounded-lg border bg-card p-4">
+          <div className="space-y-2">
+          {query.data.rows.map((row) => {
+            return (
+            <div
+              key={row.id}
+              className="flex items-start gap-3 rounded-xl border border-border bg-card p-3.5 shadow-xs transition-colors hover:border-border/80"
+            >
               <input
                 type="checkbox"
+                className="mt-1 size-4 shrink-0 accent-primary"
+                aria-label={`Select ${row.name}`}
                 checked={selected.includes(row.id)}
                 onChange={(e) =>
                   setSelected((ids) =>
@@ -126,14 +179,33 @@ export function ArchivedLeads({ orgId, preleads = false }: { orgId: string; prel
                   )
                 }
               />
-              <span>
-                <strong className="break-words">{row.name}</strong>
-                <span className="block break-words text-sm text-muted-foreground">
-                  {row.address}
+              <span className={`grid min-w-0 flex-1 gap-3 sm:gap-5 ${householdArchive && row.lost_reason?.trim() ? "sm:grid-cols-2" : ""}`}>
+                <span className="min-w-0">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <strong className="break-words text-sm font-semibold">{row.propertyOwner || row.name}</strong>
+                    {householdArchive && <span className="rounded-full border bg-muted/50 px-2 py-0.5 text-xs font-medium text-muted-foreground">Archived</span>}
+                  </span>
+                  <span className="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-muted-foreground">
+                    {row.address && <span className="inline-flex min-w-0 items-center gap-1 break-words"><MapPin className="size-3.5 shrink-0" />{row.address}</span>}
+                    {householdArchive && row.email && <a href={`mailto:${row.email}`} className="inline-flex items-center gap-1 break-all hover:text-foreground hover:underline"><Mail className="size-3.5 shrink-0" aria-hidden="true" />{row.email}</a>}
+                    {householdArchive && row.phone && <a href={`tel:${row.phone}`} className="inline-flex items-center gap-1 hover:text-foreground hover:underline"><Phone className="size-3.5 shrink-0" aria-hidden="true" />{row.phone}</a>}
+                  </span>
+
                 </span>
+                {householdArchive && row.lost_reason?.trim() && <span className="min-w-0 rounded-lg bg-muted/50 px-3 py-2">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Archive reason</span>
+                  <span className="mt-1 block whitespace-pre-wrap break-words text-sm font-medium text-foreground">{row.lost_reason}</span>
+                </span>}
               </span>
-            </label>
-          ))}
+              <span className="shrink-0 text-right text-xs text-muted-foreground">
+                <span className="block text-[11px]">{householdArchive ? "Archived" : "Deleted"}</span>
+                {row.deleted_at && <time dateTime={row.deleted_at} title={new Date(row.deleted_at).toLocaleString()} className="mt-0.5 block font-medium tabular-nums text-foreground">
+                  {new Date(row.deleted_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}
+                </time>}
+              </span>
+            </div>
+          ); })}
+          </div>
           <div className="flex justify-between">
             <Button
               variant="outline"

@@ -1,3 +1,4 @@
+import { withSavedParcelAssessment } from "./parcel-fuel.server";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -274,14 +275,18 @@ export async function fetchUniqueParcelsByKeys(keys: readonly string[]) {
   return parcels;
 }
 
-export async function resolveHouseholdAssignmentParcels(keys: readonly string[]) {
+export async function resolveHouseholdAssignmentParcels(keys: readonly string[], details = false) {
   const uniqueKeys = [...new Set(keys)];
   const saved = await Promise.all(
     uniqueKeys.map(async (key) => {
       const identity = readParcelIdentity(key);
       if (!identity) return null;
       const match = await readStoredAssessmentByKey(identity[0], key).catch(() => null);
-      return match?.feature.properties.key === key ? ([key, match.feature] as const) : null;
+      if (match?.feature.properties.key !== key) return null;
+      const feature = details
+        ? await withSavedParcelAssessment(match.feature, match.version, match.chunk).catch(() => match.feature)
+        : match.feature;
+      return [key, feature] as const;
     }),
   );
   const parcels = new Map(saved.filter((match) => match !== null));

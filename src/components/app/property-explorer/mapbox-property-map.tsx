@@ -411,6 +411,7 @@ export default function MapboxPropertyMap(props: Props) {
     let instance: mapboxgl.Map;
     try {
       instance = new mapboxgl.Map({
+        attributionControl: !window.matchMedia("(max-width: 639px)").matches,
         accessToken: props.token,
         container: container.current,
         center: mapBoundsCenter(current.current.props.viewBounds ?? MASSACHUSETTS_BOUNDS),
@@ -428,6 +429,7 @@ export default function MapboxPropertyMap(props: Props) {
       return;
     }
     map.current = instance;
+    if (window.matchMedia("(max-width: 639px)").matches) instance.addControl(new mapboxgl.AttributionControl({ compact: false }), "bottom-right");
     const resize = new ResizeObserver(() => instance.resize());
     resize.observe(container.current);
     instance.touchZoomRotate.disableRotation();
@@ -736,12 +738,12 @@ export default function MapboxPropertyMap(props: Props) {
       <div
         role="group"
         aria-label="Property map controls"
-        className={`absolute right-3 bottom-[calc(var(--property-map-inset,0px)+1.25rem)] flex items-center gap-0.5 rounded-xl border bg-card p-0.5 shadow-sm sm:bottom-[calc(var(--property-map-inset,0px)+2rem)] ${props.panelOpen ? "max-lg:hidden lg:right-[calc(var(--property-panel-width)+0.75rem)]" : ""}`}
+        className={`absolute right-3 bottom-[calc(var(--property-map-inset,0px)+1.25rem)] max-sm:top-[19%] max-sm:bottom-auto max-sm:z-20 max-sm:aspect-square max-sm:rounded-full max-sm:p-0 max-sm:shadow-sm max-sm:opacity-55 max-sm:transition-opacity max-sm:hover:opacity-100 max-sm:focus-within:opacity-100 max-sm:active:opacity-100 motion-reduce:transition-none flex items-center gap-0.5 rounded-xl border bg-card p-0.5 shadow-sm sm:bottom-[calc(var(--property-map-inset,0px)+2rem)] ${props.panelOpen ? "max-lg:hidden lg:right-[calc(var(--property-panel-width)+0.75rem)]" : ""}`}
       >
         <Button
           type="button"
           size="icon"
-          className="size-8 rounded-lg"
+          className={`size-8 rounded-lg max-sm:size-9 max-sm:aspect-square max-sm:shrink-0 max-sm:rounded-full max-sm:touch-manipulation max-sm:transition-transform max-sm:active:scale-95 motion-reduce:transition-none ${basemap === "satellite" ? "max-sm:bg-brand-soft max-sm:text-primary" : ""}`}
           variant="ghost"
           aria-pressed={basemap === "satellite"}
           aria-label={
@@ -762,7 +764,7 @@ export default function MapboxPropertyMap(props: Props) {
             <MapIcon className="size-3.5" aria-hidden="true" />
           )}
         </Button>
-        <div className="flex items-center border-l pl-0.5">
+        <div className="hidden items-center border-l pl-0.5 sm:flex">
           {props.onFit && (
             <Button
               size="icon"

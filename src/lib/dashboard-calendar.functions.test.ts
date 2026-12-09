@@ -135,7 +135,10 @@ const load = getDashboardCalendar as unknown as (input: {
 
 it.each([
   ["sales", false],
-  ["manager", false],
+  ["viewer", false],
+  ["custom_sales", false],
+  ["custom_admin", true],
+  ["manager", true],
   ["admin", true],
   ["super_admin", true],
 ] as const)("scopes %s month data on the server", async (customRoleId, canViewTeam) => {
@@ -146,6 +149,7 @@ it.each([
   );
   vi.mocked(requireOrgMembership).mockResolvedValue({
     customRoleId,
+    role: ["admin", "super_admin", "custom_admin"].includes(customRoleId) ? "admin" : "sales",
   } as Awaited<ReturnType<typeof requireOrgMembership>>);
   const result = await load({
     data: { orgId, month },

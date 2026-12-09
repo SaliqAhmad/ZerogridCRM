@@ -227,7 +227,7 @@ it("keeps the owner and outreach filters across pages and promotes a due househo
   });
   expect(leads.eq).toHaveBeenCalledWith("assigned_to", owner);
   expect(leads.eq).toHaveBeenCalledWith("outreach_status", "follow_up");
-  expect(leads.or).toHaveBeenCalledWith('name.ilike."%Main%",address.ilike."%Main%"');
+  expect(leads.or).toHaveBeenCalledWith('name.ilike."%Main%",address.ilike."%Main%",email.ilike."%Main%",phone.ilike."%Main%"');
   expect(leads.range).toHaveBeenNthCalledWith(2, 250, 499);
   expect(queue).toHaveLength(251);
   expect(queue.slice(0, 2)).toEqual([

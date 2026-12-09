@@ -1,3 +1,4 @@
+import { parcelKeyFilter } from "./parcel-crm-filter";
 import { normalizeStreet } from "./parcel-scope";
 import { crmUuid } from "@/lib/validation";
 import {
@@ -371,6 +372,7 @@ export const listPropertyProspects = createServerFn({ method: "GET" })
     orgInput.extend({
       page: z.number().int().min(1).default(1),
       residentialOnly: z.boolean().optional(),
+      mine: z.boolean().optional(),
     }).parse(input),
   )
   .handler(
@@ -384,6 +386,17 @@ export const listPropertyProspects = createServerFn({ method: "GET" })
         .from("property_prospects")
         .select(columns, { count: "exact" })
         .eq("org_id", data.orgId);
+      if (data.mine) {
+        const keys: string[] = [];
+        for (let offset = 0; ; offset += 500) {
+          const page = await context.supabase.from("leads").select("property_key").eq("org_id", data.orgId).eq("assigned_to", context.userId).is("deleted_at", null).not("property_key", "is", null).order("id").range(offset, offset + 499);
+          if (page.error) throw new Error("Could not load your saved assignments.");
+          keys.push(...(page.data ?? []).flatMap((row) => row.property_key ? [row.property_key] : []));
+          if ((page.data?.length ?? 0) < 500) break;
+        }
+        if (!keys.length) return { prospects: [], unavailable: false, total: 0 };
+        query = query.filter("parcel_key", "in", parcelKeyFilter([...new Set(keys)]));
+      }
       if (data.residentialOnly) query = query.eq("snapshot->properties->>category", "residential");
       const { data: rows, error, count } = await query
         .order("created_at", { ascending: false })

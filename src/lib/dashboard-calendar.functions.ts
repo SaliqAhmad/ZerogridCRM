@@ -1,3 +1,4 @@
+import { seesAllHouseholds } from "./household-sales";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
@@ -29,7 +30,7 @@ export const getDashboardCalendar = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     const { orgId, month } = data;
     const access = await requireOrgMembership(supabase, userId, orgId, "leads.view");
-    const canViewTeam = ["admin", "super_admin"].includes(access.customRoleId);
+    const canViewTeam = seesAllHouseholds(access);
     const admin = getSupabaseAdmin();
     const reader = canViewTeam ? admin : supabase;
     const monthStart = `${month}-01`;

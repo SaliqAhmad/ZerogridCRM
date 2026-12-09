@@ -46,7 +46,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-function download(name: string, text: string) {
+export function downloadCsv(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
   const a = document.createElement("a");
   a.href = url;
@@ -78,7 +78,7 @@ export function ExportLeadsButton({
   const mutation = useMutation({
     mutationFn: () => run({ data: { orgId, ...filters } }),
     onSuccess: ({ csv, count }) => {
-      download(`zerogrid-leads-${new Date().toISOString().slice(0, 10)}.csv`, csv);
+      downloadCsv(`zerogrid-leads-${new Date().toISOString().slice(0, 10)}.csv`, csv);
       toast.success(`Exported ${count} ${countLabel(count, "lead")}`);
     },
     onError: () => toast.error("Could not export leads"),
@@ -96,13 +96,24 @@ export function ImportLeadsDialog({
   buttonLabel = "Import CSV",
   title = "Import Leads from CSV",
   defaultSource = "crm-import",
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
 }: {
   orgId: string;
   buttonLabel?: string;
   title?: string;
   defaultSource?: "crm-import" | "pre-lead";
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean) => {
+    setInternalOpen(next);
+    onOpenChange?.(next);
+  };
   const [file, setFile] = useState<File | null>(null);
   const [fileText, setFileText] = useState<string>("");
   const [step, setStep] = useState<"upload" | "preview" | "complete">("upload");
@@ -174,11 +185,13 @@ export function ImportLeadsDialog({
         if (!o) resetState();
       }}
     >
-      <DialogTrigger asChild>
-        <Button variant="outline">
-          <Upload className="mr-2 h-4 w-4" /> {buttonLabel}
-        </Button>
-      </DialogTrigger>
+      {!hideTrigger && (
+        <DialogTrigger asChild>
+          <Button variant="outline">
+            <Upload className="mr-2 h-4 w-4" /> {buttonLabel}
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent className={step === "preview" ? "sm:max-w-4xl" : "sm:max-w-lg"}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -217,7 +230,7 @@ export function ImportLeadsDialog({
                 type="button"
                 className="font-medium text-primary hover:underline inline-flex items-center gap-1"
                 onClick={() =>
-                  download(
+                  downloadCsv(
                     "zerogrid-leads-template.csv",
                     toCsv(CSV_HEADERS, [
                       [
@@ -255,7 +268,7 @@ export function ImportLeadsDialog({
             </div>
             <p className="text-xs text-muted-foreground">
               {intake
-                ? "Imported rows appear in Incoming inquiries with status New."
+                ? "Imported rows appear in Households."
                 : "Imported rows appear in Leads. Inquiry sources such as Website are saved as CRM Import to keep them in Leads."}{" "}
               Columns outside the template and recognized contact fields are ignored.
             </p>
@@ -401,7 +414,7 @@ export function ImportLeadsDialog({
                     size="sm"
                     variant="outline"
                     onClick={() =>
-                      download(
+                      downloadCsv(
                         "zerogrid-import-report.csv",
                         toCsv(
                           ["Row", "Result", "What to check"],

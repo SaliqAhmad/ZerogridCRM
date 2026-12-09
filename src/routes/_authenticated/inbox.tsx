@@ -54,7 +54,6 @@ import {
   type Lead,
 } from "@/lib/leads.functions";
 import { getActiveEvaluationCount } from "@/lib/property-evaluation.functions";
-import { useInboxCount } from "@/components/app/use-inbox-count";
 import {
   WORKFLOW_TYPES,
   workflowOptions,
@@ -63,6 +62,7 @@ import {
   stagesForWorkflow,
   DEFAULT_WORKFLOW_CONFIG,
 } from "@/lib/workflow";
+import { parseInquiryDetails } from "@/lib/household-sales";
 import { countLabel } from "@/lib/count-label";
 import { LEADS_PAGE_SIZE } from "@/lib/schemas";
 import {
@@ -165,12 +165,13 @@ const PropertyExplorer = lazy(() => import("@/components/app/property-explorer")
 function PreLeadsPage() {
   const { activeOrg, hasPermission, isAdmin } = useWorkspace();
   const {
-    view = isAdmin || activeOrg.custom_role === "manager" ? "properties" : "assigned",
+    view: requestedView = isAdmin || activeOrg.custom_role === "manager" ? "properties" : "assigned",
     record,
     owner,
     householdSearch,
     householdStatus,
   } = Route.useSearch();
+  const view = requestedView === "inquiries" ? "assigned" : requestedView;
   const management = isAdmin || activeOrg.custom_role === "manager";
   const canView = hasPermission("inbox.view");
   const canViewEvaluations = hasPermission("proposals.view");
@@ -179,7 +180,6 @@ function PreLeadsPage() {
   const readMunicipality = useServerFn(getParcelMunicipalities);
   const readNearbyParcels = useServerFn(queryParcels);
   const loadEvaluations = useServerFn(getActiveEvaluationCount);
-  const inquiries = useInboxCount(orgId, canView, true);
   const evaluations = useQuery({
     queryKey: ["property-evaluations", orgId, "active-count"],
     queryFn: () => loadEvaluations({ data: { orgId } }),
@@ -203,15 +203,13 @@ function PreLeadsPage() {
     );
   const renderNavigationLinks = (presentation: PreLeadsNavPresentation) => (
     <>
-      {!management && (
-        <PreLeadsNavLink
-          presentation={presentation}
-          view="assigned"
-          current={view}
-          label="My households"
-          icon={UserCheck}
-        />
-      )}
+      {!management && <PreLeadsNavLink
+        presentation={presentation}
+        view="assigned"
+        current={view}
+        label="Households"
+        icon={UserCheck}
+      />}
       <PreLeadsNavLink
         presentation={presentation}
         view="properties"
@@ -219,24 +217,13 @@ function PreLeadsPage() {
         label="Property explorer"
         icon={Map}
       />
-      {management && (
-        <PreLeadsNavLink
-          presentation={presentation}
-          view="assigned"
-          current={view}
-          label="Households"
-          icon={UserCheck}
-        />
-      )}
-      <PreLeadsNavLink
+      {management && <PreLeadsNavLink
         presentation={presentation}
-        view="inquiries"
+        view="assigned"
         current={view}
-        label="Incoming inquiries"
-        icon={InboxIcon}
-        count={inquiries.data?.count}
-        countLabel="Awaiting review"
-      />
+        label="Households"
+        icon={UserCheck}
+      />}
       {canViewEvaluations && (
         <PreLeadsNavLink
           presentation={presentation}
@@ -262,7 +249,7 @@ function PreLeadsPage() {
   const currentSection = {
     properties: "Property explorer",
     inquiries: "Incoming inquiries",
-    assigned: management ? "Households" : "My households",
+    assigned: "Households",
     evaluations: "Estimates",
     performance: "Performance",
   }[view];
@@ -312,9 +299,7 @@ function PreLeadsPage() {
         <StickyPageHeader className="shrink-0 px-3 pt-3 md:px-5">
           <h1 className="text-xl font-semibold tracking-tight">Pre-Leads</h1>
           <p className="mt-1 text-xs text-muted-foreground">
-            {view === "inquiries"
-              ? "Review and assign incoming requests."
-              : view === "assigned"
+            {view === "assigned"
                 ? management
                   ? "Review the households your team is working on."
                   : "Follow up with the households assigned to you."
@@ -337,10 +322,11 @@ function PreLeadsPage() {
         </div>
       ) : view === "assigned" ? (
         <AssignedHouseholds
-          key={`${orgId}:${owner ?? "all"}:${householdSearch ?? ""}:${householdStatus ?? ""}`}
+          key={`${orgId}:${owner ?? "all"}:${householdSearch ?? ""}:${householdStatus ?? ""}:${record ?? ""}`}
           initialOwner={owner}
           initialSearch={householdSearch}
           initialStatus={householdStatus}
+          initialRecord={record}
         />
       ) : view === "properties" ? (
         <Suspense
@@ -426,39 +412,6 @@ function PreLeadsNavLink({
     </Link>
   );
   return presentation === "menu" ? <PopoverClose asChild>{link}</PopoverClose> : link;
-}
-
-function parseInquiryDetails(notes: string | null) {
-  if (!notes) return { tags: [], text: "" };
-  const tags: string[] = [];
-  const lines = notes.split("\n");
-  const remainingLines: string[] = [];
-
-  for (const line of lines) {
-    const match = line.match(
-      /\[(Inquiry Type|Average Monthly Bill|Property Type|System Interest): ([^\]]+)\]/g,
-    );
-    if (match) {
-      match.forEach((m) => {
-        const clean = m.replace(/^\[|\]$/g, "");
-        tags.push(clean);
-      });
-    }
-    remainingLines.push(
-      line
-        .replace(
-          /\[(Inquiry Type|Average Monthly Bill|Property Type|System Interest): [^\]]+\]/g,
-          "",
-        )
-        .trim(),
-    );
-  }
-
-  const text = remainingLines
-    .join("\n")
-    .replace(/^Client Notes:\s*/, "")
-    .trim();
-  return { tags, text };
 }
 
 function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {

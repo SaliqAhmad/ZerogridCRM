@@ -77,15 +77,15 @@ function PropertyEvaluationPage() {
     void client.invalidateQueries({ queryKey: ["property-evaluations", orgId] });
   };
   const record = query.data;
-  const returnView = search.from ?? "evaluations";
+  const returnView = search.from === "inquiries" ? "assigned" : search.from ?? "evaluations";
   const returnLabel = {
     properties: "Property explorer",
-    inquiries: "Incoming inquiries",
+    inquiries: "Households",
     assigned: "Households",
     evaluations: "Estimates",
   }[returnView];
   const returnRecord =
-    returnView === "inquiries" ? (search.inquiry ?? record?.inquiry?.id) : undefined;
+    search.from === "inquiries" ? (search.inquiry ?? record?.inquiry?.id) : undefined;
   const p = record?.parcel?.properties;
   const sourceRecords = (
     <>
@@ -179,7 +179,7 @@ function PropertyEvaluationPage() {
       ) : !locator ? (
         <section className="space-y-3 rounded-xl border bg-card p-4">
           <p className="text-sm text-muted-foreground">
-            Open a household in Property Explorer or Incoming inquiries, or reopen a saved estimate.
+            Open a household in Property Explorer or Households, or reopen a saved estimate.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button asChild className="min-h-11">

@@ -22,7 +22,7 @@ import { searchWorkspace, type WorkspaceSearchResult } from "@/lib/workspace-sea
 
 const groups = [
   ["lead", "Leads"],
-  ["inquiry", "Incoming inquiries"],
+  ["inquiry", "Households"],
   ["task", "Open tasks"],
   ["proposal", "Proposals"],
   ["evaluation", "Property estimates"],
@@ -75,7 +75,7 @@ export function WorkspaceSearch({ orgId }: { orgId: string }) {
       });
     else if (result.kind === "task") void navigate({ to: "/tasks", hash: `task-${result.id}` });
     else if (result.kind === "inquiry")
-      void navigate({ to: "/inbox", search: { view: "inquiries", record: result.id } });
+      void navigate({ to: "/inbox", search: { view: "assigned", record: result.id } });
     else if (result.kind === "proposal")
       void navigate({ to: "/proposals/builder", search: { proposalId: result.id } });
     else if (result.kind === "evaluation")

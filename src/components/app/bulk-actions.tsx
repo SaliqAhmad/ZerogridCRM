@@ -23,12 +23,14 @@ export function BulkActions({
   actions,
   onDone,
   compact = false,
+  archiveLabel,
 }: {
   compact?: boolean;
   orgId: string;
   targets: BulkTarget[];
   actions: ("archive" | "restore" | "delete")[];
   onDone: () => void;
+  archiveLabel?: string;
 }) {
   const toolbar = useRef<HTMLDivElement>(null);
   const [confirm, setConfirm] = useState<"archive" | "restore" | "delete" | null>(null);
@@ -39,9 +41,11 @@ export function BulkActions({
     mutationFn: (action: "archive" | "restore" | "delete") =>
       run({ data: { orgId, action, targets } }),
     onSuccess: (r) => {
-      if (deletingInquiries) {
+      if (deletingInquiries || archiveLabel) {
         toast.success(
-          `${r.count} ${countLabel(r.count, "inquiry", "inquiries")} moved to Deleted inquiries.`,
+          archiveLabel
+            ? `${r.count} ${countLabel(r.count, "record")} moved to Recently deleted.`
+            : `${r.count} ${countLabel(r.count, "inquiry", "inquiries")} moved to Deleted inquiries.`,
         );
         if (r.count < targets.length)
           toast.info("Some selected inquiries were already removed or are no longer available.");
@@ -100,7 +104,7 @@ export function BulkActions({
       {actions.map((action) => (
         <Button
           key={action}
-          variant={deletingInquiries ? "destructive" : "outline"}
+          variant={deletingInquiries || (action === "archive" && archiveLabel) ? "destructive" : "outline"}
           size="sm"
           disabled={mutation.isPending}
           onClick={() => setConfirm(action)}
@@ -110,7 +114,7 @@ export function BulkActions({
             : action === "delete"
               ? "Delete permanently"
               : action === "archive"
-                ? "Archive"
+                ? (archiveLabel ?? "Archive")
                 : "Restore"}
         </Button>
       ))}
@@ -132,7 +136,9 @@ export function BulkActions({
             <AlertDialogTitle>
               {deletingInquiries
                 ? `Delete ${targets.length} selected ${countLabel(targets.length, "inquiry", "inquiries")}?`
-                : `${confirm === "delete" ? "Permanently delete" : "Update"} ${targets.length} selected record(s)?`}
+                : archiveLabel && confirm === "archive"
+                  ? `Delete ${targets.length} selected ${countLabel(targets.length, "record")}?`
+                  : `${confirm === "delete" ? "Permanently delete" : "Update"} ${targets.length} selected record(s)?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {deletingInquiries
@@ -140,7 +146,9 @@ export function BulkActions({
                 : confirm === "delete"
                   ? "This cannot be undone. Archived estimates and their estimate history will be removed; linked Leads will be kept. For revoked keys, only the revoked key record and its rate-limit counters are removed. Audit history remains."
                   : confirm === "archive"
-                    ? "Hide these records from active lists. Their data and history remain available for restoration."
+                    ? archiveLabel
+                      ? "Move these records to Recently deleted. You can restore them later from Recently deleted."
+                      : "Hide these records from active lists. Their data and history remain available for restoration."
                     : "Return these records to the active list. Existing ownership and workflows are preserved."}
             </AlertDialogDescription>
           </AlertDialogHeader>

@@ -23,6 +23,7 @@ export function ParcelAddressSearch({
   includeTowns = false,
   inputClassName,
   placeholder,
+  compactMobile = false,
 }: {
   orgId: string;
   town?: string;
@@ -37,6 +38,7 @@ export function ParcelAddressSearch({
   includeTowns?: boolean;
   inputClassName?: string | undefined;
   placeholder?: string;
+  compactMobile?: boolean;
 }) {
   const fetchSuggestions = useServerFn(suggestParcelAddresses);
   const listId = useId();
@@ -77,7 +79,7 @@ export function ParcelAddressSearch({
   };
   return (
     <div
-      className="relative"
+      className={compactMobile ? "relative max-sm:static" : "relative"}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) {
           setOpen(false);
@@ -98,7 +100,7 @@ export function ParcelAddressSearch({
         aria-invalid={invalid}
         aria-describedby={[`${listId}-hint`, descriptionId].filter(Boolean).join(" ")}
         autoComplete="off"
-        className={cn("h-11", hasClear && "pr-11", inputClassName)}
+        className={cn("h-11", hasClear && "pr-11", inputClassName, compactMobile && "max-sm:pr-2")}
         value={value}
         required
         minLength={2}
@@ -150,7 +152,7 @@ export function ParcelAddressSearch({
           aria-label={
             onClear ? "Clear search and return to property search" : "Clear address search"
           }
-          className="absolute inset-y-0 right-0 my-auto flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          className={cn("absolute inset-y-0 right-0 my-auto flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", compactMobile && "max-sm:hidden")}
           onClick={() => {
             if (onClear) onClear();
             else onChange("");
@@ -171,7 +173,7 @@ export function ParcelAddressSearch({
           className={
             inline
               ? "mt-2 overflow-hidden rounded-lg border border-border bg-card animate-in fade-in-0 slide-in-from-top-1 duration-150"
-              : "absolute -left-1.5 top-full z-30 mt-2 w-[min(20.5rem,calc(100vw-1.5rem))] overflow-hidden rounded-xl border border-border/90 bg-popover p-1 shadow-lg animate-in fade-in-0 zoom-in-95 slide-in-from-top-1 duration-150"
+              : cn("absolute -left-1.5 top-full z-30 mt-2 w-[min(20.5rem,calc(100vw-1.5rem))] overflow-hidden rounded-xl border border-border/90 bg-popover p-1 shadow-lg animate-in fade-in-0 zoom-in-95 slide-in-from-top-1 duration-150", compactMobile && "max-sm:-left-11 max-sm:w-[calc(100%+3rem)] max-sm:mt-2 max-sm:rounded-lg max-sm:p-0.5 max-sm:shadow-sm max-sm:[&_button]:min-h-0 max-sm:[&_button]:gap-1.5 max-sm:[&_button]:px-2 max-sm:[&_button]:py-1 max-sm:[&_button]:text-[11px] max-sm:[&_button>span:first-child]:size-5 max-sm:[&_p]:gap-1.5 max-sm:[&_p]:px-2 max-sm:[&_p]:py-1.5 max-sm:[&_p]:text-[11px]")
           }
         >
           {expanded && (

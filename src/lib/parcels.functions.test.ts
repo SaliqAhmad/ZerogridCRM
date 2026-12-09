@@ -342,3 +342,16 @@ it("falls back to statewide suggestions when the current town has no street matc
   expect(fetchAddressSuggestions).toHaveBeenNthCalledWith(2, { town: "", text: "cidalia" });
   expect(result).toEqual([{ text: "CIDALIA DR, LOWELL, MA, 01854", magicKey: "k2" }]);
 });
+
+it("counts and paginates Saved only after filtering to the current user's assigned properties", async () => {
+  const saved = query({ data: [], error: null, count: 3 });
+  const key = '[160,"182_2675","598"]';
+  const assigned = query({ data: [{ property_key: key }], error: null });
+  const leadQuery = Object.assign(assigned.q, { not: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis() });
+  const savedQuery = Object.assign(saved.q, { filter: vi.fn().mockReturnThis() });
+  vi.mocked(getSupabaseAdmin).mockReturnValue({ from: vi.fn().mockReturnValue(savedQuery) } as never);
+  await expect(call(listPropertyProspects, { orgId, mine: true }, { userId: "actor", supabase: { from: vi.fn().mockReturnValue(leadQuery) } } as never)).resolves.toEqual({ prospects: [], unavailable: false, total: 3 });
+  expect(assigned.q.eq).toHaveBeenCalledWith("assigned_to", "actor");
+  expect(savedQuery.filter).toHaveBeenCalledWith("parcel_key", "in", String.raw`("[160,\"182_2675\",\"598\"]")`);
+  expect(saved.q.range).toHaveBeenCalledWith(0, 49);
+});
