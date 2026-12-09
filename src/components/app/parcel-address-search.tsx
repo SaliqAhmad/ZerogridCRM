@@ -5,12 +5,14 @@ import { useServerFn } from "@tanstack/react-start";
 import { MapPin, X } from "lucide-react";
 import { suggestParcelAddresses } from "@/lib/parcels.functions";
 import type { AddressSuggestion } from "@/lib/parcels";
+import { mapLabel } from "@/lib/parcel-map-view";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 export function ParcelAddressSearch({
   orgId,
   town = "",
+  center,
   value,
   onChange,
   onClear,
@@ -24,6 +26,7 @@ export function ParcelAddressSearch({
 }: {
   orgId: string;
   town?: string;
+  center?: [number, number] | undefined;
   value: string;
   onChange: (value: string) => void;
   onClear?: (() => void) | undefined;
@@ -42,6 +45,7 @@ export function ParcelAddressSearch({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const hasClear = Boolean(value || onClear);
+  const centerKey = center ? `${center[0].toFixed(3)},${center[1].toFixed(3)}` : "";
   const [debounced, setDebounced] = useState({ text: "", town: "" });
   useEffect(() => {
     const timer = setTimeout(() => setDebounced({ text: value.trim(), town: town.trim() }), 300);
@@ -50,9 +54,12 @@ export function ParcelAddressSearch({
   const current = debounced.text === value.trim() && debounced.town === town.trim();
   const eligible = current && debounced.text.length >= 3;
   const suggestions = useQuery({
-    queryKey: ["parcel-address-suggestions", orgId, debounced, includeTowns],
+    queryKey: ["parcel-address-suggestions", orgId, debounced, includeTowns, centerKey],
     queryFn: ({ signal }) =>
-      fetchSuggestions({ data: { orgId, search: { ...debounced, includeTowns } }, signal }),
+      fetchSuggestions({
+        data: { orgId, search: { ...debounced, includeTowns, ...(center ? { center } : {}) } },
+        signal,
+      }),
     enabled: open && eligible,
     staleTime: 5 * 60_000,
     gcTime: 5 * 60_000,
@@ -163,15 +170,15 @@ export function ParcelAddressSearch({
         <div
           className={
             inline
-              ? "mt-2 overflow-hidden rounded-lg border border-border bg-card"
-              : "absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-border bg-card shadow-lg"
+              ? "mt-2 overflow-hidden rounded-lg border border-border bg-card animate-in fade-in-0 slide-in-from-top-1 duration-150"
+              : "absolute -left-1.5 top-full z-30 mt-2 w-[min(20.5rem,calc(100vw-1.5rem))] overflow-hidden rounded-xl border border-border/90 bg-popover p-1 shadow-lg animate-in fade-in-0 zoom-in-95 slide-in-from-top-1 duration-150"
           }
         >
           {expanded && (
             <>
               {inline && (
                 <p
-                  className="border-b bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground"
+                  className="border-b bg-muted/40 px-3 py-1.5 text-xs font-medium text-muted-foreground"
                   role="status"
                 >
                   {items.length} {items.length === 1 ? "matching address" : "matching addresses"}
@@ -188,11 +195,13 @@ export function ParcelAddressSearch({
                 className={
                   inline
                     ? "max-h-[min(16rem,36dvh)] divide-y overflow-y-auto overscroll-contain"
-                    : "max-h-[min(16rem,40dvh)] overflow-y-auto overscroll-contain py-1"
+                    : "max-h-[min(15rem,38dvh)] space-y-0.5 overflow-y-auto overscroll-contain"
                 }
               >
                 {items.map((item, i) => {
                   const divider = item.text.indexOf(",");
+                  const primary = divider < 0 ? item.text : item.text.slice(0, divider);
+                  const secondary = divider < 0 ? "" : item.text.slice(divider + 1).trim();
                   return (
                     <li key={item.magicKey} role="none">
                       <button
@@ -204,26 +213,32 @@ export function ParcelAddressSearch({
                         tabIndex={-1}
                         onPointerDown={(e) => e.preventDefault()}
                         onClick={() => pick(item)}
-                        className={`flex min-h-11 w-full items-start gap-2 px-3 py-2.5 text-left text-sm ${active === i ? "bg-muted text-foreground" : "hover:bg-muted/60"}`}
+                        className={`flex min-h-8 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors ${active === i ? "bg-muted text-foreground" : "hover:bg-muted/70"}`}
                       >
-                        <MapPin className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                        <span className="min-w-0 break-words">
+                        <span className="grid size-6 shrink-0 place-items-center rounded-md bg-muted/70 text-muted-foreground">
+                          <MapPin className="size-3.5" aria-hidden="true" />
+                        </span>
+                        <span className="min-w-0 flex-1">
                           {item.kind === "town" ? (
                             <>
-                              <span className="block font-medium">{item.text}</span>
-                              <span className="block text-xs text-muted-foreground">
+                              <span className="block truncate font-medium text-foreground">
+                                {mapLabel(item.text)}
+                              </span>
+                              <span className="block truncate text-[11px] text-muted-foreground">
                                 Massachusetts town
                               </span>
                             </>
-                          ) : divider < 0 ? (
-                            item.text
+                          ) : !secondary ? (
+                            <span className="block truncate font-medium text-foreground">
+                              {mapLabel(primary)}
+                            </span>
                           ) : (
                             <>
-                              <span className="block font-medium">
-                                {item.text.slice(0, divider)}
+                              <span className="block truncate font-medium text-foreground">
+                                {mapLabel(primary)}
                               </span>
-                              <span className="block text-xs text-muted-foreground">
-                                {item.text.slice(divider + 1).trim()}
+                              <span className="block truncate text-[11px] text-muted-foreground">
+                                {mapLabel(secondary)}
                               </span>
                             </>
                           )}
@@ -238,24 +253,26 @@ export function ParcelAddressSearch({
           {(!current || suggestions.isFetching) && (
             <p
               role="status"
-              className="flex items-center gap-2 bg-muted/50 px-3 py-2.5 text-sm font-medium"
+              className="flex items-center gap-2 rounded-lg bg-muted/40 px-2.5 py-2 text-xs font-medium text-foreground"
             >
-              <LoadingSpinner className="size-3" />
+              <LoadingSpinner className="size-3.5 text-primary" />
               {includeTowns ? "Looking for matches…" : "Finding addresses and streets…"}
             </p>
           )}
           {eligible && suggestions.isError && (
-            <p role="status" className="bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">
+            <p role="status" className="rounded-lg bg-muted/40 px-2.5 py-2 text-xs text-muted-foreground">
               {inline
                 ? "Address suggestions are unavailable. You can enter the address manually."
                 : "Suggestions unavailable. Enter the full address and choose Search."}
             </p>
           )}
           {eligible && suggestions.isSuccess && !suggestions.isFetching && items.length === 0 && (
-            <p role="status" className="bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">
-              {town
-                ? "No suggestions in this town. Press Enter to search the map."
-                : "No suggestions. Try adding a Massachusetts city or town."}
+            <p role="status" className="rounded-lg bg-muted/40 px-2.5 py-2 text-xs text-muted-foreground">
+              {includeTowns
+                ? "No matching streets or addresses. Press Enter to search the map."
+                : town
+                  ? "No suggestions in this town. Press Enter to search the map."
+                  : "No suggestions. Try adding a Massachusetts city or town."}
             </p>
           )}
         </div>

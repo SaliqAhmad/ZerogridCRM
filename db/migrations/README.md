@@ -81,3 +81,7 @@ Whenever you add a new `db/migrations/00XX_*.sql` file or run a pending migratio
 
 1. Add the new filename (never reusing a prefix if avoidable, or listing the full filename here) with its involved tables/functions.
 2. Mark `Pending` until executed in that environment's SQL Editor, then update to `Applied`.
+
+## Application-only changes · 2026-12-08
+
+Street map selection and freehand lasso reuse the existing household assignment RPCs. Explicit whole-building assignments use `leads.property_unit = 'building'`; individual apartments retain `unit:<identifier>` and single-family properties retain `single`. No SQL migration is required or was applied for this change. Existing unit records remain separate.

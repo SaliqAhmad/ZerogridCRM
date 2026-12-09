@@ -14,6 +14,8 @@ export function useRefreshSales() {
           "dashboard",
           "workspace-notifications",
           "property-assignments",
+          "parcel-list-summary",
+          "street-assignment",
           "property-evaluation",
           "evaluation-actions",
           "property-evaluations",

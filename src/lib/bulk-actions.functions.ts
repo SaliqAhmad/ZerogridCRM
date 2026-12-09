@@ -166,3 +166,37 @@ export const listArchivedLeads = createServerFn({ method: "GET" })
     if (error) throw new Error("Could not load archived leads.");
     return { rows: rows ?? [], total: count ?? 0 };
   });
+
+export const deleteArchivedPreLeads = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((raw: unknown) =>
+    z
+      .object({
+        orgId: crmUuid(),
+        ids: z.array(crmUuid()).min(1).max(100),
+      })
+      .parse(raw),
+  )
+  .handler(async ({ data, context }) => {
+    const access = await requireOrgMembership(
+      context.supabase,
+      context.userId,
+      data.orgId,
+      "leads.delete",
+    );
+    if (access.role !== "admin") {
+      throw new Error("Administrator access required for permanent deletion.");
+    }
+    const ids = [...new Set(data.ids)];
+    let q = getSupabaseAdmin()
+      .from("leads")
+      .delete({ count: "exact" })
+      .eq("org_id", data.orgId)
+      .eq("is_prelead", true)
+      .not("deleted_at", "is", null)
+      .in("id", ids);
+    if (!seesAllHouseholds(access)) q = q.eq("assigned_to", context.userId);
+    const { error, count } = await q;
+    if (error) throw new Error("Could not permanently delete the selected inquiries.");
+    return { count: count ?? 0 };
+  });

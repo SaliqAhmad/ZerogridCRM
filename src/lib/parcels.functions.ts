@@ -1,3 +1,4 @@
+import { normalizeStreet } from "./parcel-scope";
 import { crmUuid } from "@/lib/validation";
 import {
   crmReadClient,
@@ -25,6 +26,7 @@ import {
   fetchTownParcelPage,
   fetchParcelTownDirectory,
   fetchParcels,
+  findMunicipalityByPoint,
   fetchUniqueParcelsByKeys,
   isProspectSchemaMissing,
   requireParcelAccess,
@@ -40,6 +42,8 @@ import {
 } from "./parcel-fuel.server";
 import { readMapRoads } from "./parcel-scope.server";
 import {
+  readStoredStreet,
+  readStoredPropertyCatalog,
   readStoredCardParcel,
   readStoredPropertyCardPage,
   readStoredExactProperty,
@@ -206,23 +210,39 @@ export const suggestParcelAddresses = createServerFn({ method: "GET" })
   .handler(async ({ data, context }): Promise<AddressSuggestion[]> => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
     await crmReadClient(context.supabase, context.userId, data.orgId);
+    const location = searchLocation(data.search.text);
+    const pointTown =
+      !location?.town && data.search.center
+        ? await findMunicipalityByPoint(data.search.center, AbortSignal.timeout(4_000)).catch(
+            () => null,
+          )
+        : null;
+    const resolvedTown = location?.town ?? pointTown?.name ?? data.search.town;
     if (data.search.includeTowns) {
       const towns = await suggestParcelTowns(data.search.text).catch(() => []);
       if (towns.length) return towns;
-      const location = searchLocation(data.search.text);
-      const townName = location?.town ?? data.search.town;
-      if (townName) {
-        const town = (await fetchParcelTownDirectory().catch(() => [])).find(
-          ({ name }) => name.toLowerCase() === townName.toLowerCase(),
-        );
+      if (resolvedTown) {
+        const town =
+          pointTown ??
+          (resolvedTown.trim().toLowerCase() === "lowell"
+            ? { id: LOWELL_PARCEL_TOWN_ID, name: "Lowell" }
+            : (await fetchParcelTownDirectory().catch(() => [])).find(
+                ({ name }) => name.toLowerCase() === resolvedTown.toLowerCase(),
+              ));
         if (town) {
+          const input = location?.query ?? data.search.text;
+          if (!/^\d/.test(input.trim())) {
+            const stored = await readStoredPropertyCatalog(town.id).catch(() => null);
+            const streets = [...new Set((stored?.rows ?? []).map((row) => normalizeStreet(row[3])).filter((street) => street && street.startsWith(normalizeStreet(input))))].sort().slice(0, 8);
+            if (streets.length) return streets.map((street) => ({ text: `${mapLabel(street)}, ${mapLabel(town.name)}, MA`, magicKey: `monthly-parcels:street:${street}` }));
+          }
           const catalog = await readStoredPropertyCardPage(
             town.id,
             location?.query ?? data.search.text,
             0,
             true,
           );
-          if (catalog)
+          if (catalog?.cards.length)
             return [...new Set(catalog.cards.map(({ properties }) => properties.address))]
               .slice(0, 8)
               .map((address) => ({
@@ -232,10 +252,14 @@ export const suggestParcelAddresses = createServerFn({ method: "GET" })
         }
       }
     }
-    return (
-      (await suggestParcelPilot(data.search.town, data.search.text)) ??
-      fetchAddressSuggestions(data.search)
-    );
+    const pilot = await suggestParcelPilot(resolvedTown, data.search.text);
+    if (pilot?.length) return pilot;
+    const townMatches = await fetchAddressSuggestions({
+      town: resolvedTown,
+      text: data.search.text,
+    });
+    if (townMatches.length || !resolvedTown || location?.town) return townMatches;
+    return fetchAddressSuggestions({ town: "", text: data.search.text });
   });
 export const getPropertyProspect = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -281,6 +305,14 @@ export const queryParcels = createServerFn({ method: "GET" })
         () => queryParcelPilot(LOWELL_PARCEL_TOWN_ID, data.query),
         () => fetchParcels(data.query, data.townId),
       );
+    }
+    if (data.query.mode === "search" && data.query.field === "address" && !/^\d/.test(data.query.term.trim())) {
+      const townId = data.query.town.trim().toLowerCase() === "lowell" ? LOWELL_PARCEL_TOWN_ID
+        : parcelPilotTownId(data.query.town) ?? (await fetchParcelTownDirectory().catch(() => [])).find((town) => town.name.toLowerCase() === (data.query as { town: string }).town.toLowerCase())?.id;
+      if (townId) {
+        const street = await readStoredStreet(townId, data.query.term).catch(() => null);
+        if (street) return street;
+      }
     }
     const pilotTown =
       data.query.mode === "search" ? parcelPilotTownId(data.query.town) : data.townId;

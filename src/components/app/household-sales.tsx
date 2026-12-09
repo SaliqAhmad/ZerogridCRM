@@ -1,4 +1,5 @@
 import { preLeadEstimateGenerationEnabled } from "@/lib/prelead-estimates";
+import { cn } from "@/lib/utils";
 import { userErrorMessage } from "@/lib/user-error";
 import { PendingLabel, PreLeadLoading } from "./prelead-feedback";
 import { useRefreshSales } from "./use-sales-refresh";
@@ -74,14 +75,16 @@ export function AssignHouseholds({
   address,
   primary = false,
   reviewSelection,
+  className,
 }: {
   leadIds?: string[];
-  properties?: { objectId: number; key: string; unit?: string }[];
+  properties?: { objectId: number; key: string; unit?: string; wholeBuilding?: boolean }[];
   onDone?: () => void;
-  label?: string;
+  label?: ReactNode;
   address?: string;
   primary?: boolean;
   reviewSelection?: AssignmentSelection[];
+  className?: string;
 }) {
   const { activeOrg, isAdmin } = useWorkspace();
   const orgId = activeOrg.org_id;
@@ -136,7 +139,7 @@ export function AssignHouseholds({
           size="sm"
           variant={primary ? "default" : "outline"}
           disabled={!count}
-          className="min-h-11"
+          className={cn("min-h-11", className)}
         >
           <UserRoundPlus className="size-4" aria-hidden="true" />
           {label ?? (count > 1 ? `Assign ${count} households` : "Assign owner")}
@@ -266,8 +269,6 @@ export type AssignmentSelection = {
 };
 export function AssignExplorerHousehold({
   property,
-  basket,
-  setBasket,
   saveAction,
   activeAssignment,
 }: {
@@ -279,7 +280,6 @@ export function AssignExplorerHousehold({
 }) {
   const { isAdmin, activeOrg, hasPermission } = useWorkspace();
   const headingId = useId();
-  const [batchUnit, setBatchUnit] = useState("");
   const fetchAssignments = useServerFn(getPropertyAssignments);
   const assignments = useQuery({
     queryKey: ["property-assignments", activeOrg.org_id, property.key],
@@ -298,8 +298,6 @@ export function AssignExplorerHousehold({
     address: property.address,
     requiresUnit: multifamily,
   };
-  const unitLabel = multifamily ? batchUnit.trim() : "";
-  const batchSelection = { ...selection, unit: unitLabel };
   const canEstimate =
     preLeadEstimateGenerationEnabled &&
     hasPermission("inbox.qualify") &&
@@ -315,16 +313,29 @@ export function AssignExplorerHousehold({
       ? matchingHousehold.id
       : null;
   const hasOwner = visibleHouseholds.some((row) => row.assigned_to);
-  const alreadySelected = basket.some(
-    (item) => item.key === selection.key && item.unit === unitLabel,
+  const hasStreetAction = Boolean(
+    isAdmin && eligibility && property.street?.trim() && property.town?.trim() && property.townId,
+  );
+  const hasFooterActions = Boolean(
+    (isAdmin && eligibility) || hasStreetAction || saveAction || (canEstimate && eligibility),
   );
   return (
-    <section aria-labelledby={headingId} className="space-y-2.5">
-      <div className="space-y-2">
-        <h3 id={headingId} className="text-sm font-semibold">
-          CRM status and owner
-        </h3>
-        <div aria-live="polite" className="mt-1 space-y-1 text-xs text-muted-foreground">
+    <section
+      aria-labelledby={headingId}
+      className="space-y-3 rounded-xl border border-border bg-card p-3.5 shadow-xs"
+    >
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 id={headingId} className="text-sm font-semibold">
+            CRM status and owner
+          </h3>
+          {visibleHouseholds.length === 0 && !assignments.isPending && !assignments.isError && (
+            <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+              Unassigned
+            </span>
+          )}
+        </div>
+        <div aria-live="polite" className="space-y-2 text-xs text-muted-foreground">
           {assignments.isPending || (assignments.isFetching && assignments.isError) ? (
             <PreLeadLoading
               compact
@@ -343,24 +354,46 @@ export function AssignExplorerHousehold({
               </button>
             </p>
           ) : visibleHouseholds.length ? (
-            visibleHouseholds.map((row) => (
-              <div key={row.id} className={`flex flex-wrap items-center gap-2 rounded-md p-2 ${row.id === activeAssignment ? "bg-accent" : ""}`}>
-                <span className="rounded-full border bg-card px-2 py-1 font-medium text-foreground">
-                  {row.is_prelead ? "Pre-Lead" : "Lead"}
-                  {row.property_unit?.startsWith("unit:") &&
-                    ` · Unit ${row.property_unit.slice(5)}`}
-                </span>
-                {row.assigned_to ? (
-                  <AssigneeAvatars label="Owner" people={[{ ...row.owner, id: row.assigned_to }]} />
-                ) : (
-                  <span>Unassigned</span>
-                )}
-                <HouseholdStatus record={row} />
-                {!activeAssignment && row.assigned_to && row.status !== "lost" && (
-                  <HouseholdRecordActions record={row} />
-                )}
-              </div>
-            ))
+            <div className="space-y-2">
+              {visibleHouseholds.map((row) => (
+                <div
+                  key={row.id}
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 px-3 py-2.5 ${
+                    row.id === activeAssignment ? "bg-accent/35" : "bg-muted/25"
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    {row.assigned_to ? (
+                      <>
+                        <AssigneeAvatars label="Owner" people={[{ ...row.owner, id: row.assigned_to }]} />
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-medium text-foreground">
+                            {row.owner.name}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {row.is_prelead ? "Pre-Lead" : "Lead"}
+                            {row.property_unit === "building" && " · Whole building"}
+                            {row.property_unit?.startsWith("unit:") &&
+                              ` · Unit ${row.property_unit.slice(5)}`}
+                          </p>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-foreground">Unassigned</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {row.is_prelead ? "Pre-Lead" : "Lead"}
+                          {row.property_unit === "building" && " · Whole building"}
+                          {row.property_unit?.startsWith("unit:") &&
+                            ` · Unit ${row.property_unit.slice(5)}`}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                  <HouseholdStatus record={row} />
+                </div>
+              ))}
+            </div>
           ) : (
             <p>No visible CRM record for this property.</p>
           )}
@@ -372,118 +405,49 @@ export function AssignExplorerHousehold({
           here.
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        {eligibility && <AssignHouseholds
-          {...(multifamily ? { reviewSelection: [selection] } : { properties: [selection] })}
-          address={property.address}
-          label={hasOwner && !multifamily ? "Change owner" : "Assign owner"}
-          primary={isAdmin}
-        />}
-        {saveAction}
-        {canEstimate && eligibility && (
-          <Button
-            size="sm"
-            variant={!isAdmin || hasOwner ? "default" : "outline"}
-            className="min-h-11"
-            asChild
-          >
-            <Link
-              to="/property-evaluation"
-              search={
-                estimateInquiry
-                  ? { inquiry: estimateInquiry, from: "properties" }
-                  : { parcel: property.objectId, key: property.key, from: "properties" }
-              }
+      {hasFooterActions && (
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-3">
+          {eligibility && <AssignHouseholds
+            properties={[{ ...selection, wholeBuilding: multifamily }]}
+            address={property.address}
+            label={hasOwner && !multifamily ? "Change owner" : "Assign owner"}
+            primary={isAdmin}
+            className="h-9 min-h-9 px-2.5 text-xs"
+          />}
+          {hasStreetAction && (
+            <AssignStreet
+              objectId={property.objectId}
+              expectedFootprint={property.footprint}
+              residentialOnly
+              prefetch
+              className="h-9 min-h-9 px-2.5 text-xs"
+            />
+          )}
+          {saveAction}
+          {canEstimate && eligibility && (
+            <Button
+              size="sm"
+              variant={!isAdmin || hasOwner ? "default" : "outline"}
+              className="h-9 min-h-9 px-2.5 text-xs"
+              asChild
             >
-              <Calculator className="size-4" aria-hidden="true" />
-              {multifamily && !estimateInquiry ? "Estimate building" : "Estimate property"}
-            </Link>
-          </Button>
-        )}
-      </div>
+              <Link
+                to="/property-evaluation"
+                search={
+                  estimateInquiry
+                    ? { inquiry: estimateInquiry, from: "properties" }
+                    : { parcel: property.objectId, key: property.key, from: "properties" }
+                }
+              >
+                <Calculator className="size-3.5" aria-hidden="true" />
+                {multifamily && !estimateInquiry ? "Estimate building" : "Estimate property"}
+              </Link>
+            </Button>
+          )}
+        </div>
+      )}
       {isAdmin && !eligibility && (
         <p className="text-xs text-muted-foreground">Assignment requires recorded residential use.</p>
-      )}
-      {isAdmin && eligibility && (
-        <details className="border-t">
-          <summary className="min-h-11 cursor-pointer py-3 text-xs font-medium">
-            More actions{basket.length > 0 && ` · ${basket.length} in batch`}
-          </summary>
-          <div className="space-y-2 pb-2">
-            {multifamily && (
-              <label className="block text-xs font-medium">
-                Unit to add to batch
-                <Input
-                  className="mt-1"
-                  value={batchUnit}
-                  maxLength={80}
-                  onChange={(event) => setBatchUnit(event.target.value)}
-                  placeholder="Enter unit"
-                />
-              </label>
-            )}
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              {property.street?.trim() && property.town?.trim() && property.townId && (
-                <AssignStreet objectId={property.objectId} expectedFootprint={property.footprint} residentialOnly />
-              )}
-              <Button
-                size="sm"
-                variant="ghost"
-                className="min-h-11"
-                disabled={(multifamily && !unitLabel) || alreadySelected || basket.length >= 100}
-                onClick={() => setBasket((items) => [...items, batchSelection])}
-              >
-                {alreadySelected ? "Added to batch" : "Add to assignment batch"}
-              </Button>
-              {rows.some((row) => row.assigned_to) && (
-                <Link
-                  to="/inbox"
-                  search={{ view: "assigned" }}
-                  className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium underline-offset-4 hover:underline"
-                >
-                  View households <ArrowRight className="size-3.5" aria-hidden="true" />
-                </Link>
-              )}
-            </div>
-            {!!basket.length && (
-              <details className="rounded-lg border bg-card px-3">
-                <summary className="min-h-11 cursor-pointer py-3 text-xs font-medium">
-                  Assignment batch · {basket.length} {countLabel(basket.length, "household")}
-                </summary>
-                <div className="space-y-2 pb-3">
-                  <ul className="space-y-1 text-xs">
-                    {basket.map((item, index) => (
-                      <li
-                        key={`${item.key}:${item.unit}`}
-                        className="flex items-center justify-between gap-2"
-                      >
-                        <span className="min-w-0 break-words">
-                          {item.address} {item.unit}
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="min-h-11"
-                          aria-label={`Remove ${item.address}${item.unit ? ` ${item.unit}` : ""} from assignment batch`}
-                          onClick={() =>
-                            setBasket((items) => items.filter((_, position) => index !== position))
-                          }
-                        >
-                          Remove
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                  <AssignHouseholds
-                    properties={basket}
-                    label={`Assign batch (${basket.length})`}
-                    onDone={() => setBasket([])}
-                  />
-                </div>
-              </details>
-            )}
-          </div>
-        </details>
       )}
     </section>
   );

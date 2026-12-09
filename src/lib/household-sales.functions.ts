@@ -14,7 +14,7 @@ import {
   resolveHouseholdAssignmentParcels,
 } from "./parcels.server";
 import { geometrySchema, PARCEL_CATEGORIES, type ParcelFeature } from "./parcels";
-import { canonicalUnit, householdAssignmentEligibility, unitKey } from "./properties/household";
+import { canonicalUnit, householdAssignmentEligibility, unitKey, assignmentUnitIdentity } from "./properties/household";
 import { getActiveMembersAccess } from "./roles.server";
 import { loadActivityProfiles, activityActorProfile } from "./activity-actors.server";
 import {
@@ -179,6 +179,7 @@ export const assignSalesHouseholds = createServerFn({ method: "POST" })
               objectId: z.number().int().positive(),
               key: z.string().min(1).max(250),
               unit: z.string().trim().max(80).optional(),
+              wholeBuilding: z.boolean().optional(),
             }),
           )
           .max(100)
@@ -206,11 +207,11 @@ export const assignSalesHouseholds = createServerFn({ method: "POST" })
         throw new Error("Property changed. Select it again.");
       const eligibility = householdAssignmentEligibility(parcel.properties);
       if (!eligibility) throw new Error("This parcel has no recorded residential use.");
-      if (eligibility === "unit" && !canonicalUnit(item.unit ?? ""))
+      if (eligibility === "unit" && !item.wholeBuilding && !canonicalUnit(item.unit ?? ""))
         throw new Error(`Enter a unit identifier for ${parcel.properties.address}.`);
       properties.push({
         key: item.key,
-        unit: unitKey(item.unit ? "unit" : "single", item.unit ?? ""),
+        unit: assignmentUnitIdentity(eligibility, item.unit, item.wholeBuilding),
         address: parcel.properties.address,
         snapshot: parcel,
       });
@@ -880,4 +881,67 @@ export const assignStreetHouseholds = createServerFn({ method: "POST" })
           : "Street assignment was not saved. Refresh the preview before retrying.",
       );
     return { count: plan.count };
+  });
+
+export const getParcelListSummary = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((raw: unknown) =>
+    org
+      .extend({
+        keys: z.array(z.string().min(1).max(250)).min(1).max(100),
+      })
+      .parse(raw),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const access = await requireOrgMembership(supabase, userId, data.orgId, "inbox.view");
+    const canViewLeads = access.permissions.includes("leads.view");
+    const management = seesAllHouseholds(access);
+    const keys = [...new Set(data.keys)];
+    const keyFilter = parcelKeyFilter(keys);
+
+    let leadsQuery = supabase
+      .from("leads")
+      .select("property_key,assigned_to,is_prelead")
+      .eq("org_id", data.orgId)
+      .is("deleted_at", null)
+      .not("assigned_to", "is", null)
+      .filter("property_key", "in", keyFilter);
+    if (!management) leadsQuery = leadsQuery.eq("assigned_to", userId);
+
+    const [leadsResult, prospectsResult] = await Promise.all([
+      leadsQuery,
+      supabase
+        .from("property_prospects")
+        .select("parcel_key")
+        .eq("org_id", data.orgId)
+        .filter("parcel_key", "in", keyFilter),
+    ]);
+
+    const leadRows = (leadsResult.data ?? []).filter(
+      (row): row is { property_key: string; assigned_to: string; is_prelead: boolean } =>
+        Boolean(row.property_key && row.assigned_to && (row.is_prelead || canViewLeads)),
+    );
+    const ownerIds = [...new Set(leadRows.map((row) => row.assigned_to))];
+    const profiles = ownerIds.length
+      ? await loadActivityProfiles(getSupabaseAdmin(), ownerIds)
+      : new Map();
+
+    const ownersByKey: Record<string, { id: string; name: string; avatarPath: string | null }[]> =
+      {};
+    for (const row of leadRows) {
+      const list = ownersByKey[row.property_key] ?? [];
+      if (list.some((item) => item.id === row.assigned_to)) continue;
+      const profile = activityActorProfile(profiles, row.assigned_to);
+      list.push({ id: row.assigned_to, name: profile.name, avatarPath: profile.avatarPath });
+      ownersByKey[row.property_key] = list;
+    }
+
+    const savedKeys =
+      prospectsResult.error &&
+      (prospectsResult.error.code === "42P01" || prospectsResult.error.code === "PGRST205")
+        ? []
+        : [...new Set((prospectsResult.data ?? []).map((row) => row.parcel_key).filter(Boolean))];
+
+    return { ownersByKey, savedKeys };
   });

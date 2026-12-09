@@ -7,8 +7,8 @@ export type RoleTesting = {
   roles: { id: string; name: string }[];
 };
 
-export function roleTestingEnabled(nodeEnv: string | undefined, supabaseUrl: string | undefined) {
-  return nodeEnv === "development" && supabaseUrl === "https://avumegvzummyfhzpkklk.supabase.co";
+export function roleTestingEnabled(nodeEnv: string | undefined, _supabaseUrl?: string | undefined) {
+  return nodeEnv === "development";
 }
 
 type Access = {

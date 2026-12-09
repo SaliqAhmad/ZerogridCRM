@@ -22,7 +22,10 @@ import { normalizeParcelResponse } from "./parcels";
 import { readStoredAssessmentByKey } from "./parcel-town-snapshot.server";
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
 vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
-vi.mock("./parcel-town-snapshot.server", () => ({ readStoredAssessmentByKey: vi.fn() }));
+vi.mock("./parcel-town-snapshot.server", () => ({
+  readStoredAssessmentByKey: vi.fn(),
+  readStoredStreet: vi.fn().mockResolvedValue(null),
+}));
 vi.mock("./parcel-scope.server", async (original) => ({
   ...(await original<typeof import("./parcel-scope.server")>()),
   resolveStreetScope: vi.fn(),

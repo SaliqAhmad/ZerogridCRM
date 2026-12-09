@@ -3,16 +3,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   ArrowUpRight,
-  Blend,
   Building2,
   Check,
   ChevronLeft,
   ChevronRight,
-  CircleHelp,
-  Cylinder,
-  Droplet,
   Factory,
-  Flame,
   House,
   HousePlus,
   Leaf,
@@ -21,8 +16,8 @@ import {
   Store,
   Trees,
   UserRound,
-  Zap,
 } from "lucide-react";
+import { FuelIcon } from "./fuel-icon";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -84,16 +79,6 @@ function propertyType({ useDescription, category }: PropertyCard["properties"]) 
     label: mapLabel(useDescription || (category === "other" ? "Property" : category.toUpperCase())),
   };
 }
-
-const fuelIcons = {
-  gas: Flame,
-  oil: Droplet,
-  electricity: Zap,
-  propane: Cylinder,
-  other: Flame,
-  mixed: Blend,
-  unknown: CircleHelp,
-} satisfies Record<ParcelFuel, typeof Flame>;
 
 export function PropertyCardGrid({
   orgId,
@@ -402,7 +387,6 @@ export function PropertyCardGrid({
                   unavailable: fuelUnavailable,
                 });
                 const { Icon: TypeIcon, label: type } = propertyType(feature.properties);
-                const FuelIcon = fuelIcons[fuel];
                 const selectionMode = canAssign && selecting;
                 const selectable = selectionMode ? pageSelectionById.get(objectId) : undefined;
                 const checked = Boolean(
@@ -482,13 +466,7 @@ export function PropertyCardGrid({
                         </span>
                         {(!isLand || fuel !== "unknown") && (
                           <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 font-medium">
-                            <FuelIcon
-                              className="size-3.5 shrink-0"
-                              aria-hidden="true"
-                              style={
-                                fuel !== "unknown" ? { color: FUEL_STYLES[fuel].color } : undefined
-                              }
-                            />
+                            <FuelIcon fuel={fuel} className="size-3.5 shrink-0" />
                             <span className="min-w-0 break-words">{fuelLabel}</span>
                           </span>
                         )}

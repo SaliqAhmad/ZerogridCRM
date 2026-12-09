@@ -219,15 +219,6 @@ function PreLeadsPage() {
         label="Property explorer"
         icon={Map}
       />
-      <PreLeadsNavLink
-        presentation={presentation}
-        view="inquiries"
-        current={view}
-        label="Incoming inquiries"
-        icon={InboxIcon}
-        count={inquiries.data?.count}
-        countLabel="Awaiting review"
-      />
       {management && (
         <PreLeadsNavLink
           presentation={presentation}
@@ -237,6 +228,15 @@ function PreLeadsPage() {
           icon={UserCheck}
         />
       )}
+      <PreLeadsNavLink
+        presentation={presentation}
+        view="inquiries"
+        current={view}
+        label="Incoming inquiries"
+        icon={InboxIcon}
+        count={inquiries.data?.count}
+        countLabel="Awaiting review"
+      />
       {canViewEvaluations && (
         <PreLeadsNavLink
           presentation={presentation}

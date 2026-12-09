@@ -1,6 +1,6 @@
 # ZeroGrid CRM project context
 
-Read this file and [AGENTS.md](AGENTS.md) before changing the project. This guide is the single living context and status document for the repository, updated December 5, 2026 (`dev` at `daebe9a`, `master` at `8ba0386`). Source code, migrations, and package manifests take precedence over historical chats and older documentation. Verify the target branch, deployment, and Supabase schema separately.
+Read this file and [AGENTS.md](AGENTS.md) before changing the project. This guide is the single living context and status document for the repository, updated December 9, 2026 (`dev` ahead of `028a72b`, `master` at `8ba0386`). Source code, migrations, and package manifests take precedence over historical chats and older documentation. Verify the target branch, deployment, and Supabase schema separately.
 
 ## 1. Project overview
 
@@ -108,12 +108,12 @@ The CRM UI calls exported Start functions, so use the function and its validator
 
 | Area | Status in checkout |
 | --- | --- |
-| Property Explorer and sales | Implemented compact toolbar, saved parcel assignment fallback, outreach polygon tint, due-first queue, unit-aware assignment, direct conversion, and 320px match-count/legend layout fixes. Main files: `property-explorer.tsx`, `household-sales.tsx`, `household-sales.functions.ts`, `parcels.server.ts`. Synthetic browser checks passed. Live 619 Gorham St assignment and Mapbox rendering remain unverified |
+| Property Explorer and sales | Implemented street click/lasso selection & assignment (`map-selection.tsx`, `map-lasso.ts`), saved-street snapshot loading (`readStoredStreet`), cross-town street autocomplete/center fallback, compact Search/filter/icon basemap controls, zero-flash overlaid desktop/mobile results drawer, batch parcel list status/assignee badges (`getParcelListSummary`), `AssignStreet` prefetch, and dev role-testing support. Main files: `property-explorer.tsx`, `mapbox-property-map.tsx`, `explorer-fuel-filters.tsx`, `household-sales.tsx`, `household-sales.functions.ts`, `parcels.functions.ts`, `parcels.server.ts`. Automated unit/type/security/build checks passed; live Mapbox/browser QA remains unverified |
 | Leads and installation | Implemented shared list/export filters, shared CSV row validation, scoped note refresh, stage-specific workflow handling and won-after-signing behavior. Main files: `leads.functions.ts`, `workflow.functions.ts`, `workflow.server.ts`, `leads/$leadId.tsx`. Real Drive automation is optional and rollout remains unverified |
 | Proposals | Standard builder exists. Saved agreements render and print only after the proposal and settings load for the current workspace and proposal ID. Python engineering drafts were locally exercised. Live draft persistence and ductless verification remain open |
 | Customers and Users | Portal controls and mobile list layouts exist in `customers.tsx`, `team.tsx`, and `portal-accounts.tsx`. Customer Portal can read granted projects. Installer authentication exists, and live installer job assignments are missing |
 | Remote MCP & OAuth | Implemented stateless Streamable HTTP MCP (`/api/mcp`) and OAuth 2.1 PKCE (`/auth/mcp-consent`, `/api/oauth/*`, `/.well-known/*`) with `list_workspaces`, `search_contacts`, `list_tasks`, `add_task`, and `update_task` (no deletes, no service-role key). Live Claude Custom Connector flow on Vercel remains to be verified |
-| Verification | Latest `dev` push (`daebe9a`) passed 567 tests (94 files, including `src/lib/mcp/mcp.test.ts`), `typecheck`, `check:security` (162 server functions), production `build` (139 public JS assets), and `eslint` (with Prettier disabled) on all new MCP/OAuth files. Prior synthetic mobile QA (`scripts/check-mobile-layouts.mjs` across 320–1440 px) passed at `56f2614`. Repo-wide `bun run lint` still reports pre-existing Prettier CRLF/formatting issues |
+| Verification | Latest `dev` push passed 609 tests (101 files), `typecheck`, `check:security` (164 server functions, 3 documented public authentication entry points), and production `build` (140 public assets). Prior synthetic mobile QA (`scripts/check-mobile-layouts.mjs` across 320–1440 px) passed at `56f2614`. Repo-wide `bun run lint` still reports pre-existing Prettier CRLF/formatting issues |
 
 ## 10. Next tasks and dependencies
 
