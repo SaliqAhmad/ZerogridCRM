@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { timedSupabaseFetch } from "@/lib/server-timing.server";
 
 /** Service-role client. Server-only: bypasses RLS. Never import from client code. */
 export function getSupabaseAdmin(): SupabaseClient {
@@ -12,6 +13,7 @@ export function getSupabaseAdmin(): SupabaseClient {
   }
   return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: timedSupabaseFetch },
   });
 }
 
@@ -28,5 +30,8 @@ export function getSupabasePublic(): SupabaseClient {
     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVjY2x5bnh2dHNhaGp1bm96anhuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI3MzkzMTQsImV4cCI6MjEwODMxNTMxNH0.8SsjtvXnPkRJsjMIGf51II9R6s6MbDpWKaR3-0LhWE8";
   if (!url || !key)
     throw new Error("Missing SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY in environment");
-  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: timedSupabaseFetch },
+  });
 }

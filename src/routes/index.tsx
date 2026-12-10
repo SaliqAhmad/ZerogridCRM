@@ -1,9 +1,6 @@
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
-
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
-import { ServnLogo } from "@/components/app/logo";
+import { readWithDeadline } from "@/lib/read-deadline";
 
 export const Route = createFileRoute("/")({
   ssr: false,
@@ -24,29 +21,12 @@ export const Route = createFileRoute("/")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: Index,
+  beforeLoad: async ({ abortController }) => {
+    const { data, error } = await readWithDeadline(
+      () => supabase.auth.getSession(),
+      abortController.signal,
+    );
+    if (error && error.name !== "AuthSessionMissingError") throw error;
+    throw redirect({ to: data.session ? "/dashboard" : "/auth", replace: true });
+  },
 });
-
-function Index() {
-  const navigate = useNavigate();
-
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      navigate({ to: data.session ? "/dashboard" : "/auth", replace: true });
-    });
-  }, [navigate]);
-
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-muted">
-      <div className="text-center">
-        <ServnLogo className="justify-center" />
-        <p
-          role="status"
-          className="mt-4 flex items-center justify-center gap-2 text-sm text-muted-foreground"
-        >
-          <LoadingSpinner /> Loading your workspace…
-        </p>
-      </div>
-    </div>
-  );
-}

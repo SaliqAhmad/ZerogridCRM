@@ -12,6 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ListSkeleton } from "@/components/ui/skeleton";
 import { listPropertyEvaluations } from "@/lib/property-evaluation.functions";
 
 export function PropertyEvaluationList({ orgId }: { orgId: string }) {
@@ -85,9 +86,12 @@ export function PropertyEvaluationList({ orgId }: { orgId: string }) {
           Select this page
         </label>
       )}
-      {(query.isPending || (query.isFetching && query.isError)) && (
-        <PreLeadLoading title="Loading estimates…" paused={query.fetchStatus === "paused"} />
-      )}
+      {(query.isPending || (query.isFetching && query.isError)) &&
+        (query.fetchStatus === "paused" ? (
+          <PreLeadLoading title="Loading estimates…" paused />
+        ) : (
+          <ListSkeleton rows={4} message="Loading estimates…" />
+        ))}
       {query.isError && !query.isFetching && (
         <div className="space-y-2" role="alert">
           <p>{userErrorMessage(query.error, "We couldn’t load the evaluations. Try again.")}</p>

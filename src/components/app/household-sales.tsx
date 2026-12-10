@@ -76,6 +76,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { useWorkspace } from "./workspace";
+import { ListSkeleton } from "@/components/ui/skeleton";
 import { useOrgMembers } from "./leads-ui";
 import { ProfileAvatar } from "./profile-avatar";
 import { AssigneeAvatars } from "./assignee-avatars";
@@ -163,8 +164,8 @@ export function AssignHouseholds({
   const assign = useServerFn(assignSalesHouseholds);
   const refresh = useRefreshSales();
   const mutation = useMutation({
-    mutationFn: () =>
-      assign({
+    mutationFn: async () => {
+      await assign({
         data: {
           orgId,
           owners,
@@ -173,9 +174,11 @@ export function AssignHouseholds({
             ? review.map(({ objectId, key, unit }) => ({ objectId, key, unit: unit?.trim() }))
             : properties,
         },
-      }),
-    onSuccess: () => {
-      refresh();
+      });
+      return orgId;
+    },
+    onSuccess: (assignedOrgId) => {
+      refresh(assignedOrgId);
       setOpen(false);
       onDone?.();
       toast.success(count === 1 ? "Household assigned." : `${count} households assigned.`);
@@ -588,8 +591,10 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
     retry: false,
   });
   if (report.isPending || (report.isFetching && report.isError))
-    return (
-      <PreLeadLoading title="Loading sales performance…" paused={report.fetchStatus === "paused"} />
+    return report.fetchStatus === "paused" ? (
+      <PreLeadLoading title="Loading sales performance…" paused />
+    ) : (
+      <ListSkeleton rows={4} layout="people" message="Loading sales performance…" />
     );
   if (report.isError)
     return (
@@ -1370,7 +1375,11 @@ export function AssignedHouseholds({
       )}
 
       {query.isPending || (query.isFetching && query.isError) ? (
-        <PreLeadLoading title="Loading households…" paused={query.fetchStatus === "paused"} />
+        query.fetchStatus === "paused" ? (
+          <PreLeadLoading title="Loading households…" paused />
+        ) : (
+          <ListSkeleton message="Loading households…" />
+        )
       ) : query.isError ? (
         <div className="space-y-3 rounded-xl border bg-card p-4 text-sm">
           <p role="alert">
@@ -2431,23 +2440,28 @@ function HouseholdOutreachDialog({
   };
   const mutation = useMutation({
     mutationFn: async (_moveToSales: boolean = false) => {
-      if (activity !== "status" && !activitySaved.current) {
+      const saveActivity = activity !== "status" && !activitySaved.current;
+      if (saveActivity) {
         await log({
           data: { orgId, leadId: target.id, activity: { type: activity, outcome, note } },
         });
         activitySaved.current = true;
         setPartialSave(true);
-        refresh(orgId, target.id);
       }
-      await update({
-        data: {
-          orgId,
-          leadId: target.id,
-          status: next,
-          note: activity === "status" ? note : "",
-          ...(next === "follow_up" && date ? { followup: `${date}T12:00:00Z` } : {}),
-        },
-      });
+      try {
+        await update({
+          data: {
+            orgId,
+            leadId: target.id,
+            status: next,
+            note: activity === "status" ? note : "",
+            ...(next === "follow_up" && date ? { followup: `${date}T12:00:00Z` } : {}),
+          },
+        });
+      } catch (error) {
+        if (saveActivity) refresh(orgId, target.id);
+        throw error;
+      }
     },
     onSuccess: (_result, moveToSales) => {
       refresh(orgId, target.id);

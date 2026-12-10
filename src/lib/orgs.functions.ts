@@ -18,7 +18,7 @@ import { dashboardActivityLead } from "@/lib/dashboard-activity";
 import { dashboardDay } from "@/lib/dashboard-date";
 import { activityDetails } from "@/lib/lead-activity";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
-import { getUserRoleAndPermissions } from "./roles.server";
+import { loadSessionMembership } from "./roles.server";
 import { resolveOrgTheme } from "@/lib/theme";
 import { WORKSPACE_DEVELOPER_ROLE_NAME, type PermissionKey } from "@/lib/permissions";
 import type { RoleTesting } from "./role-testing";
@@ -69,27 +69,19 @@ export const getSessionSummary = createServerFn({ method: "GET" })
     const [memberResult, { data: adminRow }, { data: profile }] = await Promise.all([
       supabase
         .from("organization_members")
-        .select("org_id, role, created_at, organizations(name, slug, logo_url, status)")
+        .select("org_id, role, joined_at, organizations(name, slug, logo_url, status)")
         .eq("user_id", userId)
-        .order("created_at", { ascending: true }),
+        .order("created_at", { ascending: true })
+        .retry(false),
       supabase.from("platform_admins").select("id").eq("user_id", userId).maybeSingle(),
       supabase.from("profiles").select("full_name, avatar_url").eq("id", userId).maybeSingle(),
     ]);
 
-    let memberRows: Array<Record<string, unknown>> | null =
-      (memberResult.data as Array<Record<string, unknown>> | null) ?? null;
-    if (memberResult.error) {
-      const fallback = await supabase
-        .from("organization_members")
-        .select("org_id, role, created_at, organizations(name, slug, logo_url, status)")
-        .eq("user_id", userId)
-        .order("created_at", { ascending: true });
-      memberRows = (fallback.data as Array<Record<string, unknown>> | null) ?? null;
-    }
+    if (memberResult.error) throw new Error("Could not load your workspace memberships. Try again.");
 
     const memberships = (
       await Promise.all(
-        (memberRows ?? []).map(async (row): Promise<Membership | null> => {
+        (memberResult.data ?? []).map(async (row): Promise<Membership | null> => {
           const raw = row["organizations"] as unknown;
           const org = (Array.isArray(raw) ? raw[0] : raw) as
             | {
@@ -103,14 +95,9 @@ export const getSessionSummary = createServerFn({ method: "GET" })
             | undefined;
           if (!org) return null;
 
-          const access = await getUserRoleAndPermissions(supabase, row["org_id"] as string, userId);
+          const { access, theme } = await loadSessionMembership(row.org_id, userId, row);
           const roleDef = access.roleDef;
           const effectivePermissions = access.permissions;
-          const { data: branding } = await getSupabaseAdmin()
-            .from("organizations")
-            .select("theme")
-            .eq("id", row["org_id"] as string)
-            .maybeSingle();
           return {
             org_id: row["org_id"] as string,
             role: access.baseRole,
@@ -124,7 +111,7 @@ export const getSessionSummary = createServerFn({ method: "GET" })
             slug: org.slug,
             logo_url: org.logo_url,
             status: org.status,
-            theme: resolveOrgTheme(branding?.theme, org.slug),
+            theme: resolveOrgTheme(theme, org.slug),
           };
         }),
       )

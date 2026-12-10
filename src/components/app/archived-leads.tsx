@@ -1,6 +1,6 @@
 import { ArrowLeft, MapPin, Mail, Phone } from "lucide-react";
 import { userErrorMessage } from "@/lib/user-error";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { ListSkeleton } from "@/components/ui/skeleton";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -131,9 +131,16 @@ export function ArchivedLeads({
         </DialogContent>
       </Dialog>
       {query.isPending ? (
-        <p role="status" className="flex items-center gap-2">
-          <LoadingSpinner /> {householdArchive ? "Loading archive…" : preleads ? "Loading recently deleted…" : "Loading archived leads…"}
-        </p>
+        <ListSkeleton
+          rows={4}
+          message={
+            householdArchive
+              ? "Loading archive…"
+              : preleads
+                ? "Loading recently deleted…"
+                : "Loading archived leads…"
+          }
+        />
       ) : query.isError ? (
         <p role="alert">{userErrorMessage(query.error, "We couldn’t load archived leads. Try again.")}</p>
       ) : (

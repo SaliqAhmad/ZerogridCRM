@@ -2,14 +2,15 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { z } from "zod";
 
 import { supabase } from "@/integrations/supabase/client";
 import { APP_VERSION } from "@/lib/app-version";
 import { signInSchema } from "@/lib/schemas";
 import { ServnLogo } from "@/components/app/logo";
-import { Button } from "@/components/ui/button";
+import { useStartup } from "@/components/app/startup-context";
+import { readWithDeadline } from "@/lib/read-deadline";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -36,6 +37,7 @@ type FormValues = z.infer<typeof signInSchema>;
 
 function AuthPage() {
   const navigate = useNavigate();
+  const { start, finish } = useStartup();
   const [serverError, setServerError] = useState<string | null>(null);
 
   const form = useForm<FormValues>({
@@ -43,27 +45,46 @@ function AuthPage() {
     defaultValues: { email: "", password: "" },
   });
 
+  const enterDashboard = useCallback(async () => {
+    start();
+    try {
+      await navigate({ to: "/dashboard", replace: true });
+    } catch {
+      finish();
+      setServerError("We couldn’t open your workspace. Try signing in again.");
+    }
+  }, [start, finish, navigate]);
+
   useEffect(() => {
-    let active = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (active && data.session) navigate({ to: "/dashboard", replace: true });
-    });
-    return () => {
-      active = false;
-    };
-  }, [navigate]);
+    const controller = new AbortController();
+    void readWithDeadline(() => supabase.auth.getSession(), controller.signal).then(
+      ({ data }) => {
+        if (controller.signal.aborted) return;
+        if (data.session) void enterDashboard();
+        else finish();
+      },
+      () => {
+        if (!controller.signal.aborted) finish();
+      },
+    );
+    return () => controller.abort();
+  }, [enterDashboard, finish]);
 
   async function onSubmit(values: FormValues) {
     setServerError(null);
-    const { error } = await supabase.auth.signInWithPassword({
-      email: values.email,
-      password: values.password,
-    });
-    if (error) {
-      setServerError("Those credentials didn't work. Check your email and password.");
-      return;
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: values.email,
+        password: values.password,
+      });
+      if (error) {
+        setServerError("Those credentials didn't work. Check your email and password.");
+        return;
+      }
+      await enterDashboard();
+    } catch {
+      setServerError("We couldn’t sign you in. Check your connection and try again.");
     }
-    navigate({ to: "/dashboard", replace: true });
   }
 
   return (
@@ -160,7 +181,10 @@ function AuthPage() {
               </div>
 
               {serverError ? (
-                <p className="rounded-[6px] bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+                <p
+                  role="alert"
+                  className="rounded-[6px] bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
+                >
                   {serverError}
                 </p>
               ) : null}

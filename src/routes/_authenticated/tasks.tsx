@@ -236,7 +236,7 @@ function WorkspaceTasks({
           </div>
         )}
         {isLoading && !data ? (
-          <ListSkeleton message="Loading task queue..." />
+          <ListSkeleton layout="tasks" message="Loading task queue…" />
         ) : error && !data ? (
           <EmptyState
             title="Could not load tasks"

@@ -20,7 +20,7 @@ import {
 import { FuelIcon } from "./fuel-icon";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { getPropertyCardParcel, getPropertyCards } from "@/lib/parcels.functions";
 import { FUEL_STYLES, isUnbuiltParcel, parcelFuelLabel, type ParcelFuel } from "@/lib/parcel-fuel";
 import { countLabel } from "@/lib/count-label";
@@ -341,11 +341,18 @@ export function PropertyCardGrid({
           )}
         </div>
         {cards.isPending ? (
-          <div aria-hidden="true" className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {Array.from({ length: 6 }, (_, index) => (
-              <Skeleton key={index} className="h-36 rounded-2xl" />
-            ))}
-          </div>
+          <SkeletonRegion message="Loading properties…">
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {Array.from({ length: 6 }, (_, index) => (
+                <div key={index} className="space-y-3 rounded-2xl border bg-card p-4">
+                  <Skeleton className="h-4 w-3/4" />
+                  <Skeleton className="h-3 w-1/2" />
+                  <Skeleton className="h-5 w-20 rounded-full" />
+                  <Skeleton className="h-8 w-full" />
+                </div>
+              ))}
+            </div>
+          </SkeletonRegion>
         ) : (
           <>
             {openError && (

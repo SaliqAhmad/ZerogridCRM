@@ -482,7 +482,7 @@ function LeadsPage() {
             <MobileFilterChips chips={chips} />
 
             {isLoading && !data ? (
-              <ListSkeleton message="Loading leads pipeline..." />
+              <ListSkeleton layout="people" message="Loading leads…" />
             ) : error ? (
               <EmptyState
                 title="Could not load leads"

@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -183,9 +184,19 @@ function ResourcesPage({ orgId }: { orgId: string }) {
         </>
       )}
       {resources.isPending && (
-        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-          <LoadingSpinner /> Loading resources…
-        </p>
+        <SkeletonRegion message="Loading resources…">
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {Array.from({ length: 4 }, (_, index) => (
+              <div key={index} className="flex items-center gap-3 rounded-xl border bg-card p-4">
+                <Skeleton className="size-9 shrink-0" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <Skeleton className="h-3 w-2/3 max-w-40" />
+                  <Skeleton className="h-2.5 w-1/2 max-w-24" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </SkeletonRegion>
       )}
       {resources.isError && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">

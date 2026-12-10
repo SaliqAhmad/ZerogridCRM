@@ -43,7 +43,7 @@ export function AssignStreet({
   const previewFn = useServerFn(previewStreetAssignment),
     assign = useServerFn(assignStreetHouseholds);
   const request = { ...source, orgId: activeOrg.org_id };
-  const previewKey = ["street-assignment", request] as const;
+  const previewKey = ["street-assignment", request.orgId, source] as const;
   const preview = useQuery({
     queryKey: previewKey,
     queryFn: ({ signal }) =>
@@ -61,10 +61,14 @@ export function AssignStreet({
   }, [open, preview.isFetching]);
   const refresh = useRefreshSales();
   const mutation = useMutation({
-    mutationFn: () =>
-      assign({ data: { ...request, owners, fingerprint: preview.data!.fingerprint } }),
-    onSuccess: (result) => {
-      refresh();
+    mutationFn: async () => {
+      const result = await assign({
+        data: { ...request, owners, fingerprint: preview.data!.fingerprint },
+      });
+      return { result, orgId: request.orgId };
+    },
+    onSuccess: ({ result, orgId }) => {
+      refresh(orgId);
       setOpen(false);
       toast.success(`${result.count} households assigned.`);
     },

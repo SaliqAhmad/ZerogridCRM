@@ -76,8 +76,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { CircularLoader, EmptyState } from "@/components/app/workspace";
+import { EmptyState } from "@/components/app/workspace";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 
 const dateLabel = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const timeLabel = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
@@ -168,7 +169,28 @@ export function ChatWorkspace({
     },
   });
 
-  if (workspace.isPending) return <CircularLoader message="Loading workspace chat…" />;
+  if (workspace.isPending) {
+    return (
+      <SkeletonRegion message="Loading workspace chat…">
+        <div className="flex">
+          <div className="hidden w-64 shrink-0 space-y-3 border-r bg-card/40 p-4 md:block">
+            <Skeleton className="mb-5 h-4 w-24" />
+            {Array.from({ length: 4 }, (_, index) => (
+              <Skeleton key={index} className="h-9 w-full" />
+            ))}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex min-h-14 items-center border-b px-4">
+              <Skeleton className="h-4 w-28" />
+            </div>
+            <div className="px-4 py-4 md:px-6">
+              <MessageSkeletons />
+            </div>
+          </div>
+        </div>
+      </SkeletonRegion>
+    );
+  }
   if (workspace.isError && !workspace.data) {
     return (
       <div className="p-4 md:p-8">
@@ -909,7 +931,9 @@ function Conversation({
           }}
         >
           {history.isPending ? (
-            <CircularLoader message="Loading messages…" />
+            <SkeletonRegion message="Loading messages…">
+              <MessageSkeletons />
+            </SkeletonRegion>
           ) : unavailable ? (
             <EmptyState
               title="Chat isn’t set up yet"
@@ -1074,6 +1098,22 @@ function Conversation({
         </AlertDialogContent>
       </AlertDialog>
     </section>
+  );
+}
+
+function MessageSkeletons() {
+  return (
+    <div className="mx-auto max-w-4xl space-y-5">
+      {Array.from({ length: 4 }, (_, index) => (
+        <div key={index} className="flex items-start gap-3">
+          <Skeleton className="size-8 shrink-0 rounded-full" />
+          <div className="min-w-0 flex-1 space-y-2 pt-1">
+            <Skeleton className="h-3 w-24" />
+            <Skeleton className={cn("h-8 max-w-xs rounded-xl", index % 2 ? "w-1/2" : "w-3/4")} />
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 

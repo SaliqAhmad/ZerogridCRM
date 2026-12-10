@@ -1,5 +1,6 @@
 import { userErrorMessage } from "@/lib/user-error";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { ListSkeleton } from "@/components/ui/skeleton";
 import { useWorkspace } from "@/components/app/workspace";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
@@ -1036,9 +1037,7 @@ export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string
       </CardHeader>
       <CardContent className="space-y-4">
         {isPending ? (
-          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-            <LoadingSpinner /> Loading tasks…
-          </p>
+          <ListSkeleton rows={3} layout="tasks" message="Loading tasks…" />
         ) : isError && !data ? (
           <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
             Could not load tasks.

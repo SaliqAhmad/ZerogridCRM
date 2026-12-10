@@ -1,4 +1,3 @@
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { SupportChat } from "./support-chat";
 import {
   createContext,
@@ -29,14 +28,16 @@ import {
   SheetDescription,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { type PermissionKey } from "@/lib/permissions";
 import { isProfileQuery } from "@/lib/profile";
+import { readWithDeadline } from "@/lib/read-deadline";
 import { WorkspaceSearch } from "./workspace-search";
 import { WorkspaceNotifications } from "./workspace-notifications";
 import { NAV } from "./workspace-navigation-items";
 import { WorkspaceNavigation } from "./workspace-navigation";
+import { useStartup } from "./startup-context";
 
 type WorkspaceValue = {
   session: SessionSummary;
@@ -61,6 +62,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const fetchSession = useServerFn(getSessionSummary);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { finish } = useStartup();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const changingPage = useRouterState({
     select: (s) => s.isLoading && s.resolvedLocation?.pathname !== s.location.pathname,
@@ -83,30 +85,34 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     refetch,
   } = useQuery({
     queryKey: ["session-summary"],
-    // During sign-out the request can come back without account data (e.g. an
-    // unauthorized reply). Treat anything without a memberships list as "no session"
-    // so the shell shows its loading state instead of crashing.
-    queryFn: async () => {
-      let result = (await fetchSession().catch(() => null)) as Partial<
-        Awaited<ReturnType<typeof fetchSession>>
-      > | null;
-      if (!result || !Array.isArray(result.memberships)) {
-        const refreshed = await supabase.auth.refreshSession().catch(() => null);
-        if (refreshed?.data.session) {
-          result = (await fetchSession()) as Partial<
-            Awaited<ReturnType<typeof fetchSession>>
-          > | null;
+    queryFn: ({ signal }) =>
+      readWithDeadline(async (requestSignal) => {
+        const load = () => fetchSession({ signal: requestSignal });
+        let result;
+        try {
+          result = await load();
+        } catch (error) {
+          const unauthorized =
+            (error instanceof Response && error.status === 401) ||
+            (error instanceof Error && error.message === "Unauthorized");
+          if (!unauthorized) throw error;
+          requestSignal.throwIfAborted();
+          const { data, error: refreshError } = await supabase.auth.refreshSession();
+          requestSignal.throwIfAborted();
+          if (refreshError || !data.session) {
+            throw new Error("Your workspace session may have expired. Please sign in again.");
+          }
+          result = await load();
         }
-      }
-      if (!result || !Array.isArray(result.memberships)) {
-        throw new Error("Your workspace session could not be loaded. Please sign in again.");
-      }
-      return result as Awaited<ReturnType<typeof fetchSession>>;
-    },
+        if (!result || !Array.isArray(result.memberships))
+          throw new Error("The server returned an invalid workspace session. Try again.");
+        return result;
+      }, signal),
     staleTime: 30_000,
     refetchInterval: 30_000,
     gcTime: 15 * 60_000,
-    retry: 1,
+    retry: false,
+    networkMode: "always",
   });
 
   const accessSignature = session
@@ -126,6 +132,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const signedInUserId = session?.userId;
   useEffect(() => {
     if (!signedInUserId) return;
+    let subscribed = false;
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
     function refreshProfiles() {
       clearTimeout(refreshTimer);
@@ -141,7 +148,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         refreshProfiles,
       )
       .subscribe((status) => {
-        if (status === "SUBSCRIBED") refreshProfiles();
+        if (status !== "SUBSCRIBED") return;
+        if (subscribed) refreshProfiles();
+        subscribed = true;
       });
     return () => {
       clearTimeout(refreshTimer);
@@ -267,11 +276,13 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   );
   const setActiveOrg = useCallback(
     (orgId: string) => {
+      if (orgId === activeOrgId) return;
+      if (activeOrgId)
+        queryClient.removeQueries({ predicate: (query) => query.queryKey[1] === activeOrgId });
       setActiveOrgId(orgId);
       storeOrgId(orgId);
-      queryClient.invalidateQueries();
     },
-    [queryClient],
+    [activeOrgId, queryClient],
   );
   // Sidebar state should not invalidate every page's workspace context.
   const workspaceValue = useMemo<WorkspaceValue | null>(
@@ -289,14 +300,36 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     [session, activeOrg, isAdmin, checkPermission, permissions, setActiveOrg],
   );
 
+  const isDashboardRoute = pathname.replace(/\/+$/, "") === "/dashboard";
+  useEffect(() => {
+    if (isError || session?.memberships.length === 0 || (workspaceValue && !isDashboardRoute)) {
+      finish();
+    }
+  }, [finish, isDashboardRoute, isError, session, workspaceValue]);
+
   if (isLoading) {
     return (
-      <div className="flex min-h-screen bg-background">
-        <div className="hidden w-64 border-r border-sidebar-border bg-sidebar md:block" />
-        <div className="flex flex-1 items-center justify-center p-8">
-          <CircularLoader size="lg" message="Loading workspace..." />
+      <SkeletonRegion message="Loading workspace…">
+        <div className="flex min-h-screen bg-background">
+          <div className="hidden w-64 shrink-0 space-y-3 border-r border-sidebar-border bg-sidebar p-4 md:block">
+            <Skeleton className="mb-6 h-7 w-28" />
+            {Array.from({ length: 6 }, (_, index) => (
+              <Skeleton key={index} className="h-8 w-full" />
+            ))}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex h-14 items-center justify-between border-b px-4">
+              <Skeleton className="h-4 w-28" />
+              <Skeleton className="size-8 rounded-full" />
+            </div>
+            <div className="space-y-4 px-3 py-5 sm:px-6 lg:px-8">
+              <Skeleton className="h-7 w-40" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-52 w-full rounded-xl" />
+            </div>
+          </div>
         </div>
-      </div>
+      </SkeletonRegion>
     );
   }
 
@@ -441,7 +474,14 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               />
             </div>
             {showPageLoading && (
-              <span role="status" className="absolute bottom-0 left-0 h-0.5 w-full bg-primary/55">
+              <span
+                role="status"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] overflow-hidden bg-primary/15"
+              >
+                <span
+                  aria-hidden="true"
+                  className="zg-loading-travel block h-full w-[30%] rounded-full bg-primary"
+                />
                 <span className="sr-only">Loading page…</span>
               </span>
             )}
@@ -543,53 +583,5 @@ export function EmptyState({
   );
 }
 
-export function CircularLoader({
-  message,
-  className,
-  size = "default",
-}: {
-  message?: string;
-  className?: string;
-  size?: "sm" | "default" | "lg";
-}) {
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      className={cn(
-        "flex flex-col items-center justify-center text-muted-foreground",
-        size === "sm" ? "py-6" : size === "lg" ? "py-20" : "py-12",
-        className,
-      )}
-    >
-      <LoadingSpinner className={size === "sm" ? "size-5" : size === "lg" ? "size-10" : "size-8"} />
-      {message ? (
-        <p className="mt-3 text-xs md:text-sm font-medium text-muted-foreground">{message}</p>
-      ) : null}
-    </div>
-  );
-}
-
-export function ListSkeleton({
-  rows = 5,
-  message = "Loading records...",
-  mode = "circular",
-}: {
-  rows?: number;
-  message?: string;
-  mode?: "circular" | "skeleton";
-}) {
-  if (mode === "skeleton") {
-    return (
-      <div className="space-y-2">
-        {Array.from({ length: rows }).map((_, i) => (
-          <Skeleton key={i} className="h-14 w-full" />
-        ))}
-      </div>
-    );
-  }
-
-  return <CircularLoader message={message} />;
-}
-
+export { ListSkeleton } from "@/components/ui/skeleton";
 export { OrgLogo } from "./org-logo";

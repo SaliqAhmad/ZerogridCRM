@@ -727,10 +727,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
         {fetchStatus === "paused" && !data ? (
           <PreLeadLoading title="Loading incoming inquiries…" paused />
         ) : isLoading || (isFetching && isError) ? (
-          <div className="space-y-3">
-            <PreLeadLoading title="Loading incoming inquiries…" compact />
-            <ListSkeleton rows={4} />
-          </div>
+          <ListSkeleton rows={4} layout="people" message="Loading incoming inquiries…" />
         ) : isError ? (
           <EmptyState
             title="Could not load inquiries"
@@ -742,7 +739,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
             }
           />
         ) : !data ? (
-          <ListSkeleton rows={4} />
+          <ListSkeleton rows={4} layout="people" message="Loading incoming inquiries…" />
         ) : data.leads.length === 0 ? (
           <EmptyState
             title={

@@ -17,10 +17,10 @@ it("ignores a sign-in echo on tab return and still reports actual auth changes",
   observe("SIGNED_IN", session("user", "three"));
   observe("SIGNED_OUT", null);
   observe("SIGNED_IN", session("another-user", "four"));
-  expect(invalidate.mock.calls.flat()).toEqual([
-    "USER_UPDATED",
-    "SIGNED_IN",
-    "SIGNED_OUT",
-    "SIGNED_IN",
+  expect(invalidate.mock.calls).toEqual([
+    ["USER_UPDATED", false],
+    ["SIGNED_IN", false],
+    ["SIGNED_OUT", true],
+    ["SIGNED_IN", true],
   ]);
 });

@@ -177,18 +177,23 @@ export const getHouseholdPropertyDetails = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((raw: unknown) => org.extend({ leadId: crmUuid() }).parse(raw))
   .handler(async ({ data, context }) => {
-    await requireCrmReadAccess(context.supabase, context.userId, data.orgId, "inbox.view");
-    await requireLeadRecord(context.supabase, context.userId, data.orgId, data.leadId);
-    const { data: row, error } = await context.supabase
+    const access = await requireCrmReadAccess(
+      context.supabase,
+      context.userId,
+      data.orgId,
+      "inbox.view",
+    );
+    let query = context.supabase
       .from("leads")
       .select(
         "id,name,address,email,phone,source,notes,outreach_status,is_prelead,property_key,property_unit,created_at,assigned_to",
       )
       .eq("org_id", data.orgId)
       .eq("id", data.leadId)
-      .is("deleted_at", null)
-      .maybeSingle();
-    if (error || !row) throw new Error("Household not found.");
+      .is("deleted_at", null);
+    if (!seesAllHouseholds(access)) query = query.eq("assigned_to", context.userId);
+    const { data: row, error } = await query.maybeSingle();
+    if (error || !row) throw new Error("This CRM record is unavailable or is not assigned to you.");
     const parcelKey = typeof row.property_key === "string" ? row.property_key : null;
     const [resolved, fuel] = await Promise.all([
       parcelKey ? resolveHouseholdAssignmentParcels([parcelKey], true).catch(() => null) : null,

@@ -50,16 +50,20 @@ export async function getOrgAccessConfig(
   orgId: string,
   requireActive = false,
 ): Promise<OrgAccessConfig> {
+  return (await readOrgAccess(orgId, requireActive)).config;
+}
+
+async function readOrgAccess(orgId: string, requireActive: boolean, requireTheme = false) {
   const query = getSupabaseAdmin().from("organizations").select("theme").eq("id", orgId);
   if (requireActive) query.eq("status", "active");
   const { data: org, error } = await query.maybeSingle();
 
   if (error || !org) {
     if (requireActive) throw new Error("An active workspace membership is required");
+    if (requireTheme) throw new Error("Could not load workspace settings. Try again.");
     return {
-      custom_roles: DEFAULT_ROLES,
-      member_roles: {},
-      proposal_access: {},
+      theme: null,
+      config: { custom_roles: DEFAULT_ROLES, member_roles: {}, proposal_access: {} },
     };
   }
 
@@ -73,10 +77,13 @@ export async function getOrgAccessConfig(
   const proposalAccess = (theme["proposal_access"] as Record<string, boolean> | null) ?? {};
 
   return {
-    custom_roles: resolveOrgRoles(customRolesRaw),
-    member_roles: memberRoles,
-    proposal_access: proposalAccess,
-    admin_proposal_access: (theme["admin_proposal_access"] as Record<string, boolean> | null) ?? {},
+    theme,
+    config: {
+      custom_roles: resolveOrgRoles(customRolesRaw),
+      member_roles: memberRoles,
+      proposal_access: proposalAccess,
+      admin_proposal_access: (theme["admin_proposal_access"] as Record<string, boolean> | null) ?? {},
+    },
   };
 }
 
@@ -202,6 +209,25 @@ export async function getUserRoleAndPermissions(
     throw new Error("User is not a member of this organization");
   }
 
+  return resolveRequestMemberAccess(config, orgId, userId, member);
+}
+
+/** Use only for a membership already read under the signed-in user's RLS. */
+export async function loadSessionMembership(
+  orgId: string,
+  userId: string,
+  member: { role: string; joined_at: string | null },
+) {
+  const { config, theme } = await readOrgAccess(orgId, false, true);
+  return { access: resolveRequestMemberAccess(config, orgId, userId, member), theme };
+}
+
+function resolveRequestMemberAccess(
+  config: OrgAccessConfig,
+  orgId: string,
+  userId: string,
+  member: { role: string; joined_at: string | null },
+) {
   const access = resolveMemberAccess(config, orgId, userId, member);
   const enabled = roleTestingEnabled(process.env["NODE_ENV"], process.env["SUPABASE_URL"]);
   const cookie = enabled

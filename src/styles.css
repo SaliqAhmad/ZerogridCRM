@@ -656,12 +656,6 @@ input[type="number"]::-webkit-outer-spin-button {
     animation: none;
     transition: none;
   }
-  .zg-spinner-ring {
-    animation-duration: 4s;
-  }
-  .zg-spinner-arc {
-    animation-duration: 3s;
-  }
 }
 
 @keyframes zg-spinner-rotate {
@@ -669,26 +663,78 @@ input[type="number"]::-webkit-outer-spin-button {
     transform: rotate(360deg);
   }
 }
-@keyframes zg-spinner-dash {
-  0% {
-    stroke-dasharray: 0 150;
-    stroke-dashoffset: 0;
+@keyframes zg-startup-rotate {
+  from {
+    transform: rotate(0deg);
   }
-  47.5% {
-    stroke-dasharray: 42 150;
-    stroke-dashoffset: -16;
-  }
-  95%,
-  100% {
-    stroke-dasharray: 42 150;
-    stroke-dashoffset: -59;
+  to {
+    transform: rotate(360deg);
   }
 }
-.zg-spinner-ring {
-  transform-origin: center;
-  animation: zg-spinner-rotate 1.8s linear infinite;
+@keyframes zg-loading-travel {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(330%);
+  }
 }
-.zg-spinner-arc {
-  stroke-linecap: round;
-  animation: zg-spinner-dash 1.35s ease-in-out infinite;
+
+.zg-spinner {
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-top-color: currentColor;
+}
+
+.zg-startup-spinner {
+  border: 2px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 50%;
+  border-top-color: currentColor;
+  animation: zg-startup-rotate 950ms linear infinite;
+}
+
+/* The server-rendered loader can offer recovery even when the app scripts fail to start. */
+@keyframes zg-startup-recover {
+  to {
+    visibility: visible;
+  }
+}
+
+@keyframes zg-startup-dismiss-status {
+  to {
+    visibility: hidden;
+  }
+}
+
+.zg-startup-status {
+  animation: zg-startup-dismiss-status 15s step-end forwards;
+}
+
+.zg-startup-recovery {
+  animation: zg-startup-recover 15s step-end forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zg-startup-spinner {
+    animation-duration: 750ms;
+    animation-iteration-count: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .zg-spinner {
+    animation: zg-spinner-rotate 800ms linear infinite;
+  }
+  .zg-loading-travel {
+    animation: zg-loading-travel 1.4s ease-in-out infinite;
+  }
+}
+
+@media (forced-colors: active) {
+  .zg-spinner,
+  .zg-startup-spinner {
+    forced-color-adjust: none;
+    border-color: GrayText;
+    border-top-color: CanvasText;
+  }
 }

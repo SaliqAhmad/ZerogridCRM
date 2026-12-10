@@ -1,4 +1,4 @@
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { LoadingSpinner, LoadingState } from "@/components/ui/loading-spinner";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -39,7 +39,7 @@ function InvitationPage() {
     const hash = new URLSearchParams(window.location.hash.slice(1));
     setManualToken(hash.has("invite") ? (hash.get("invite") ?? "") : null);
   }, []);
-  if (manualToken === undefined) return <p className="p-8">Checking invitation…</p>;
+  if (manualToken === undefined) return <LoadingState message="Checking invitation…" />;
   return manualToken !== null ? <ManualInvitePage token={manualToken} /> : <AcceptInvitePage />;
 }
 
@@ -256,15 +256,7 @@ function AcceptInvitePage() {
           </CardHeader>
           <CardContent>
             {loading ? (
-              <div className="flex flex-col items-center justify-center py-8 text-center space-y-3">
-                <LoadingSpinner className="h-8 w-8 text-primary" />
-                <p className="text-sm font-medium text-foreground">
-                  Verifying invitation credentials...
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Please wait a moment while we set up your access.
-                </p>
-              </div>
+              <LoadingState size="sm" message="Verifying your invitation…" />
             ) : isSuccess ? (
               <div className="flex flex-col items-center justify-center py-6 text-center space-y-3">
                 <CheckCircle2 className="h-12 w-12 text-emerald-500 animate-bounce" />
