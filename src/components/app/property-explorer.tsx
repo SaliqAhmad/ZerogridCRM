@@ -2196,11 +2196,12 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
               <details
                 className={`absolute bottom-[calc(var(--property-map-inset)+2rem)] left-3 z-10 max-h-[min(17.5rem,45dvh)] max-w-[min(20rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-xl border bg-card shadow-sm open:z-30 max-sm:bottom-[calc(var(--property-map-inset)+1.25rem)] ${panelVisible ? "max-lg:hidden" : ""}`}
               >
-                <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring sm:min-h-10 sm:px-3 [&::-webkit-details-marker]:hidden">
-                  <Layers className="size-3.5" aria-hidden="true" /> Legend
-                  <span className="hidden text-muted-foreground sm:inline">
-                    · {fuelMode ? "Heating fuel" : outreachMarkers.features.length ? "Outreach status" : "Residential properties"}
-                  </span>
+                <summary
+                  aria-label="Map legend"
+                  title="Map legend"
+                  className="flex size-11 cursor-pointer list-none items-center justify-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
+                >
+                  <Layers className="size-4" aria-hidden="true" />
                 </summary>
                 {overviewMarkers.features.some(({ properties }) => properties.count > 1) && (
                   <p className="border-t px-2.5 py-1.5 text-[11px] text-muted-foreground">

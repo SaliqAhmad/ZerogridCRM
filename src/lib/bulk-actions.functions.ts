@@ -181,6 +181,7 @@ export const deleteArchivedPreLeads = createServerFn({ method: "POST" })
       .object({
         orgId: crmUuid(),
         ids: z.array(crmUuid()).min(1).max(100),
+        preleads: z.boolean().default(true),
       })
       .parse(raw),
   )
@@ -199,11 +200,11 @@ export const deleteArchivedPreLeads = createServerFn({ method: "POST" })
       .from("leads")
       .delete({ count: "exact" })
       .eq("org_id", data.orgId)
-      .eq("is_prelead", true)
+      .eq("is_prelead", data.preleads)
       .not("deleted_at", "is", null)
       .in("id", ids);
     if (!seesAllHouseholds(access)) q = q.eq("assigned_to", context.userId);
     const { error, count } = await q;
-    if (error) throw new Error("Could not permanently delete the selected inquiries.");
+    if (error) throw new Error("Could not permanently delete the selected archived records.");
     return { count: count ?? 0 };
   });

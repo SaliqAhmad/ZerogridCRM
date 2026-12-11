@@ -861,14 +861,14 @@ function ActionItemRow({
   return (
     <li
       className={cn(
-        "grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 px-2.5 py-1.5 sm:gap-x-3 sm:px-4 sm:py-2.5",
+        "grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2 px-3 py-3 sm:items-center sm:gap-x-3 sm:px-4 sm:py-2.5",
         compact ? "hover:bg-muted/30" : rowTone,
       )}
     >
       <span
         title={kind}
         className={cn(
-          "grid size-7 shrink-0 place-items-center rounded-md border border-border/80 bg-card sm:size-8",
+          "mt-0.5 grid size-7 shrink-0 place-items-center rounded-md border border-border/80 bg-card sm:mt-0 sm:size-8",
           item.type === "task"
             ? "text-sky-700 dark:text-sky-300"
             : item.type === "workflow"
@@ -896,7 +896,7 @@ function ActionItemRow({
               {deadline}
             </>
           ) : (
-            <div className="inline-flex items-center sm:hidden">{deadline}</div>
+            <div className="flex basis-full items-center sm:hidden">{deadline}</div>
           )}
         </div>
       </div>

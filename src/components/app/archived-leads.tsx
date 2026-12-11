@@ -1,4 +1,5 @@
 import { ArrowLeft, MapPin, Mail, Phone } from "lucide-react";
+import { countLabel } from "@/lib/count-label";
 import { userErrorMessage } from "@/lib/user-error";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { useState } from "react";
@@ -43,28 +44,23 @@ export function ArchivedLeads({
     retry: false,
   });
   const deleteMutation = useMutation({
-    mutationFn: () => remove({ data: { orgId, ids: selected } }),
+    mutationFn: () => remove({ data: { orgId, ids: selected, preleads } }),
     onSuccess: ({ count }) => {
       setConfirmDelete(false);
       setSelected([]);
-      toast.success(
-        preleads
-          ? count === 1
-            ? "Permanently deleted 1 pre-lead."
-            : `Permanently deleted ${count} pre-leads.`
-          : count === 1
-            ? "Deleted 1 archived inquiry."
-            : `Deleted ${count} archived inquiries.`,
-      );
+      toast.success(`Permanently deleted ${count} ${countLabel(count, preleads ? "pre-lead" : "lead")}.`);
       void client.invalidateQueries({ queryKey: ["archived-leads"] });
       void client.invalidateQueries({ queryKey: ["inbox"] });
       void client.invalidateQueries({ queryKey: ["sales-households"] });
+      void client.invalidateQueries({ queryKey: ["leads"] });
+      void client.invalidateQueries({ queryKey: ["dashboard"] });
+      void client.invalidateQueries({ queryKey: ["proposals"] });
     },
     onError: (error) => {
       toast.error(userErrorMessage(error, "Could not delete selected records."));
     },
   });
-  const canPermanentDelete = preleads && isAdmin && hasPermission("leads.delete");
+  const canPermanentDelete = isAdmin && hasPermission("leads.delete");
   return (
     <section className={onBack ? "mx-auto max-w-7xl space-y-4 p-4 pb-20 md:p-5" : "space-y-4 p-4 md:p-8"}>
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -107,9 +103,9 @@ export function ArchivedLeads({
       <Dialog open={confirmDelete} onOpenChange={(open) => !deleteMutation.isPending && setConfirmDelete(open)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Permanently delete {selected.length} {selected.length === 1 ? "pre-lead" : "pre-leads"}?</DialogTitle>
+            <DialogTitle>Permanently delete {selected.length} {countLabel(selected.length, preleads ? "pre-lead" : "lead")}?</DialogTitle>
             <DialogDescription>
-              This permanently removes the selected pre-leads and cannot be undone.
+              This permanently removes the selected records and their linked proposals, tasks, notes, and activity. This cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

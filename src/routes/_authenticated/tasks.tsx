@@ -8,7 +8,7 @@ import { Bell, Plus, Search, X } from "lucide-react";
 import { listMyTasks, markTaskAssignmentsRead } from "@/lib/tasks.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { SectionSelect } from "@/components/ui/section-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { countLabel } from "@/lib/count-label";
 import {
@@ -151,16 +151,15 @@ function WorkspaceTasks({
               {teamAccess ? "Tasks" : "My tasks"}
             </h1>
             {teamAccess && (
-              <SectionSelect
-                label="Task scope"
-                value={scope}
-                onChange={(value) => setScope(value === "team" ? "team" : "mine")}
-                className="mr-auto flex-1 sm:flex-none"
-                selectClassName="rounded-md border-transparent bg-muted/45 pr-8 pl-2 text-sm font-medium hover:bg-muted"
-              >
-                <option value="mine">My tasks</option>
-                <option value="team">Whole team</option>
-              </SectionSelect>
+              <Select value={scope} onValueChange={(value) => setScope(value === "team" ? "team" : "mine")}>
+                <SelectTrigger aria-label="Task scope" className="mr-auto min-h-11 min-w-0 flex-1 bg-card text-sm font-medium sm:w-40 sm:flex-none">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="mine">My tasks</SelectItem>
+                  <SelectItem value="team">Whole team</SelectItem>
+                </SelectContent>
+              </Select>
             )}
             <Button
               ref={searchTrigger}

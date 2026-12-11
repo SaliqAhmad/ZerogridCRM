@@ -270,18 +270,20 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
           New lead
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg max-sm:inset-x-0 max-sm:bottom-0 max-sm:top-auto max-sm:w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:data-[state=open]:slide-in-from-bottom max-sm:data-[state=closed]:slide-out-to-bottom">
+        <div className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-border sm:hidden" aria-hidden="true" />
+        <DialogHeader className="shrink-0 border-b px-4 py-4 pr-14 text-left sm:px-6">
           <DialogTitle>New lead</DialogTitle>
           <DialogDescription>
             {hasPermission("inbox.view")
-              ? "Search a property to autofill, or enter lead details directly below."
+              ? "Find a property or enter the details below."
               : "Enter the lead contact details, owner, and workflow."}
           </DialogDescription>
         </DialogHeader>
+        <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
         {hasPermission("inbox.view") && (
-          <div className="space-y-2">
-            <Label htmlFor="parcel-search">Autofill from property (optional)</Label>
+          <div className="space-y-1.5 rounded-lg border bg-muted/20 p-3">
+            <Label htmlFor="parcel-search">Find property (optional)</Label>
             <ParcelAddressSearch
               orgId={orgId}
               inline
@@ -314,7 +316,7 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
         )}
         <form
           id="new-lead-form"
-          className="space-y-4"
+          className="space-y-3 [&_input]:shadow-none [&_[role=combobox]]:shadow-none"
           onSubmit={form.handleSubmit((values) => {
             if (workflow) mutation.mutate(values);
           })}
@@ -438,10 +440,12 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
                 </p>
               )}
             </form>
-            <DialogFooter>
+        </div>
+            <DialogFooter className="shrink-0 border-t bg-card px-4 py-3 sm:px-6 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               <Button
                 type="submit"
                 form="new-lead-form"
+                className="min-h-11 w-full sm:w-auto"
                 disabled={mutation.isPending || lookingUp || !workflow}
               >
                 {mutation.isPending ? "Saving…" : "Create lead"}

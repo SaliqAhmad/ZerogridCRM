@@ -187,7 +187,7 @@ export function EvaluationActions({
                 setOpen(true);
               }}
             >
-              Move to Leads
+              Convert
             </Button>
           )}
         {canManage && state && (
@@ -256,7 +256,7 @@ export function EvaluationActions({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Move to Leads</DialogTitle>
+            <DialogTitle>Convert</DialogTitle>
             <DialogDescription>
               {state?.inquiry
                 ? "Convert the original inquiry and keep its notes and estimate history."

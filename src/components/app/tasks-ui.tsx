@@ -9,7 +9,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
 import { seesAllHouseholds } from "@/lib/household-sales";
-import { Check, Pencil, Plus, Trash2, UserPlus, X } from "lucide-react";
+import { Check, Pencil, Plus, Trash2, UserPlus, UsersRound, ListChecks, X } from "lucide-react";
 import {
   createTask,
   deleteTask,
@@ -66,8 +66,9 @@ export function todayLocal(d = new Date()): string {
 export function formatDue(date: string | null): string {
   if (!date) return "No deadline";
   return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
-    month: "short",
+    month: "long",
     day: "numeric",
+    year: "numeric",
   });
 }
 
@@ -420,9 +421,9 @@ function TaskRow({
       ref={row}
       id={rowId}
       className={cn(
-        "group grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-start gap-x-2 gap-y-1 py-2.5 text-sm",
+        "task-row group grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-start gap-x-2 gap-y-1 py-2.5 text-sm",
         queue
-          ? "px-2 sm:px-4 lg:grid-cols-[2.75rem_minmax(0,1fr)_7rem_7rem_2.75rem_2.75rem] lg:items-center lg:gap-x-3"
+          ? "task-queue-row px-2 sm:px-4 lg:grid-cols-[2.75rem_minmax(0,1fr)_11rem_7rem_2.75rem_2.75rem] lg:items-center lg:gap-x-3"
           : "md:flex md:gap-3",
         target && "bg-accent",
         showDueStatus &&
@@ -970,17 +971,23 @@ function TaskCoowners({ orgId, leadId }: { orgId: string; leadId: string }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm">
-          Task co-owners
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-11 text-muted-foreground"
+          aria-label="Manage task access"
+          title="Manage task access"
+        >
+          <UsersRound className="size-4" aria-hidden="true" />
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Task co-owners</DialogTitle>
+          <DialogTitle>Task access</DialogTitle>
+          <DialogDescription>
+            Choose who can create tasks for this lead. Changes save automatically.
+          </DialogDescription>
         </DialogHeader>
-        <p className="text-sm text-muted-foreground">
-          Selected members can link their own tasks to this record. Changes save immediately.
-        </p>
         {coowners.isError || members.isError ? (
           <Button
             variant="outline"
@@ -992,7 +999,9 @@ function TaskCoowners({ orgId, leadId }: { orgId: string; leadId: string }) {
             Retry loading members
           </Button>
         ) : coowners.data?.unavailable ? (
-          <p>Apply migration 0048 to manage task co-owners.</p>
+          <p className="text-sm text-muted-foreground">
+            Task access settings are unavailable until the workspace update is installed.
+          </p>
         ) : !coowners.data || !members.data ? (
           <p role="status">Loading members…</p>
         ) : (
@@ -1021,6 +1030,7 @@ function TaskCoowners({ orgId, leadId }: { orgId: string; leadId: string }) {
 export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string }) {
   const { hasPermission, isAdmin, session } = useWorkspace();
   const canEdit = hasPermission("leads.edit");
+  const [createOpen, setCreateOpen] = useState(false);
   const fetchTasks = useServerFn(listLeadTasks);
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: ["lead-tasks", orgId, leadId, session.userId, isAdmin],
@@ -1030,12 +1040,48 @@ export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string
   const today = todayLocal();
 
   return (
-    <Card>
-      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
-        <CardTitle className="text-base">Tasks</CardTitle>
-        {isAdmin && <TaskCoowners orgId={orgId} leadId={leadId} />}
+    <Card className="min-w-0 shadow-none">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 border-b px-4 py-3 sm:px-5">
+        <h2 className="flex items-center gap-2 text-sm font-semibold">
+          <ListChecks className="size-4 text-muted-foreground" aria-hidden="true" />
+          Tasks
+          {data?.tasks.length ? (
+            <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-normal tabular-nums text-muted-foreground">
+              {data.tasks.length}
+            </span>
+          ) : null}
+        </h2>
+        <div className="flex items-center gap-1">
+          {isAdmin && <TaskCoowners orgId={orgId} leadId={leadId} />}
+          {canEdit && !isPending && !isError && !data?.unavailable && (
+            <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+              <DialogTrigger asChild>
+                <Button size="sm" className="min-h-11 gap-1.5">
+                  <Plus className="size-4" aria-hidden="true" />
+                  Add task
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md max-sm:inset-x-0 max-sm:bottom-0 max-sm:top-auto max-sm:w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+                <DialogHeader>
+                  <DialogTitle>Add a task</DialogTitle>
+                  <DialogDescription>
+                    Set the next action for this lead and choose who will handle it.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="pt-2 [&_input]:bg-card [&_input]:font-normal [&_input]:shadow-none [&_form>button]:min-h-11 [&_form>button]:w-full [&_form>button]:mt-2">
+                  <CreateTaskForm
+                    key={leadId}
+                    orgId={orgId}
+                    fixedLeadId={leadId}
+                    onCreated={() => setCreateOpen(false)}
+                  />
+                </div>
+              </DialogContent>
+            </Dialog>
+          )}
+        </div>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-2 px-3 py-2 sm:px-4">
         {isPending ? (
           <ListSkeleton rows={3} layout="tasks" message="Loading tasks…" />
         ) : isError && !data ? (
@@ -1049,20 +1095,30 @@ export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string
           <p className="text-sm text-muted-foreground">{TASKS_UNAVAILABLE}</p>
         ) : (
           <>
-            {canEdit && <CreateTaskForm key={leadId} orgId={orgId} fixedLeadId={leadId} />}
             {data && data.tasks.length ? (
-              <ul className="divide-y divide-border">
+              <ul className="lead-task-list divide-y divide-border">
                 <TaskRows
                   tasks={data.tasks}
                   orgId={orgId}
                   showLead={false}
+                  layout="queue"
                   isOverdue={(task) =>
                     task.status === "open" && Boolean(task.due_date && task.due_date < today)
                   }
                 />
               </ul>
             ) : (
-              <p className="text-sm text-muted-foreground">No tasks for this lead.</p>
+              <div className="flex flex-col items-center px-3 py-7 text-center">
+                <span className="mb-3 flex size-10 items-center justify-center rounded-full bg-brand-soft text-primary">
+                  <ListChecks className="size-5" aria-hidden="true" />
+                </span>
+                <p className="text-sm font-medium">No tasks yet</p>
+                <p className="mt-1 max-w-60 text-xs leading-relaxed text-muted-foreground">
+                  {canEdit
+                    ? "Add a follow-up or reminder to keep this lead moving."
+                    : "Tasks for this lead will appear here."}
+                </p>
+              </div>
             )}
           </>
         )}

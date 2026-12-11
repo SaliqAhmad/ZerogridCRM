@@ -1,6 +1,6 @@
 # ZeroGrid CRM project context
 
-Read this file and [AGENTS.md](AGENTS.md) before changing the project. This guide is the single living context and status document for the repository, updated December 9, 2026 (current `dev` update; preceding `dev` commit `f33a6e5`). Source code, migrations, and package manifests take precedence over historical chats and older documentation. Verify the target branch, deployment, and Supabase schema separately.
+Read this file and [AGENTS.md](AGENTS.md) before changing the project. This guide is the single living context and status document for the repository, updated December 11, 2026 (version 3.2.1 `dev` update; preceding `dev` commit `e02557a`). Source code, migrations, and package manifests take precedence over historical chats and older documentation. Verify the target branch, deployment, and Supabase schema separately.
 
 ## 1. Project overview
 
@@ -26,10 +26,10 @@ CRM manifest ranges and pins are in `package.json`. Use `bun.lock` for resolved 
 | CRM server and build | Node 24.x, Bun 1.4.4, TanStack Start 1.168.60, Vite 8.2, Nitro 3.0 beta, Zod 4.6, Vercel |
 | Data and maps | Supabase JS 2.112, PostgreSQL/RLS, Supabase Auth/Storage/Realtime, Mapbox GL JS 3.32.0, MapLibre GL 6.4.1 with OpenFreeMap fallback |
 | Engineering service | Python 3.12 container, FastAPI 0.115+, Uvicorn 0.34+, Pydantic 2, pdfplumber 0.11, OR-Tools 9.15.6755 |
-| Verification | Vitest 5, ESLint 9, TypeScript, optional Playwright/Chromium fixture and staging runners |
+| Verification | December 11 version 3.2.1: 667 tests passed (107 files), typecheck, security inventory (165 server functions, 3 documented public entry points), production build and financial/credential boundary checks (140 public assets). Changed/new TypeScript files passed ESLint with Prettier disabled; 5 existing Fast Refresh warnings remain in leads-ui.tsx and tasks-ui.tsx. Live browser/device acceptance was not run |
 | Sibling portals | Customer uses TanStack Start 1.168.60, React 19.2.8, Bun. Installer uses Next.js App Router 16.4.6 (lockfile) and React 19.2 |
 
-The CRM display version is `3.2.0` in `src/lib/app-version.ts`.
+The CRM display version is `3.2.1` in `src/lib/app-version.ts`.
 
 ## 4. Folder structure
 
@@ -108,6 +108,7 @@ The CRM UI calls exported Start functions, so use the function and its validator
 
 | Area | Status in checkout |
 | --- | --- |
+| CRM 3.2.1 mobile UI | Compact icon navigation, full task dates, tighter dashboard metrics and task rows, icon-only map legend, and shared map/household status colours. Lead and household cards align names with truncated addresses, place secondary actions at the top and status/actions below, and use Convert / Log contact labels. Notes sit beside primary actions; desktop rows reserve the notes slot. Lead pipeline outer padding is removed. Includes mobile hold-selection, draggable form sheets, compact stage labels and archived-lead deletion support with scope checks. No database migration is included |
 | Property Explorer and sales | Households is available in Sales, with Households before Property Explorer; Incoming inquiries navigation and legacy entry links resolve to Households. Household and archive headings use saved assessment owner data; detail dialogs load the same assessment supplements as the map. Archive uses an optional reason, archived date, restore and permanent-delete selection. Outreach uses one save flow, optional activity logging, and an Interested-to-sales handoff. Sales Saved count/list is scoped before pagination, using escaped JSON parcel-key filters. Mobile map has collapsible search with compact autocomplete, bottom-sheet forms, floating assignment arrows, and a small translucent basemap toggle. Automated checks passed; live browser/Mapbox verification remains open. No SQL migrations were added or applied in this update |
 | Dashboard calendar and Sales Performance | Admin-base roles can view team work and performance. Sales sees assigned workflows and personal outreach and training results. The server scopes report rows before loading profiles or training details, and the client cache includes account and role |
 | Task privacy | Sales sees only tasks they are assigned to, including shared assignments. Admin-base roles retain team access. Migration `0059_personal_sales_tasks.sql` enforces task read and mutation scope in SQL after `0058` and reserves task audit titles for admins. Both migrations passed local SQL verification and remain pending in Supabase |
@@ -120,6 +121,7 @@ The CRM UI calls exported Start functions, so use the function and its validator
 
 ## 10. Next tasks and dependencies
 
+- Verify the 3.2.1 mobile cards at narrow widths and desktop action alignment, form-sheet dragging, hold-selection, archive deletion, and Convert / Log contact dialogs in a disposable workspace. Live browser/device acceptance remains pending.
 - Verify the December 9 household, archive, outreach and mobile map flows in a disposable workspace, including Sales Saved counts, assignment-arrow navigation, and calendar scopes for Admin, Manager, Sales and Viewer.
 
 1. **P1 · Verify live Claude Custom Connector (`/api/mcp`).** Ensure `MCP_OAUTH_SECRET` is set in Vercel, deploy `dev` (or merge to `master`), connect `https://<domain>/api/mcp` in Claude Settings → Connectors, sign in via `/auth/mcp-consent`, and test `search_contacts` / `add_task` / `update_task`.

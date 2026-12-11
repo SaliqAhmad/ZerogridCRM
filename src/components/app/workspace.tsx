@@ -1,3 +1,4 @@
+import { MobileFormDragContext } from "@/components/ui/mobile-form-drag";
 import { SupportChat } from "./support-chat";
 import {
   createContext,
@@ -421,6 +422,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   </Button>
                 </SheetTrigger>
                 <SheetContent
+                  data-workspace-navigation
                   side="left"
                   className="workspace-light w-[min(20rem,90vw)] border-0 p-0 data-[state=closed]:duration-150 data-[state=open]:duration-200 [&>button]:text-sidebar-foreground"
                   style={getThemeInlineStyles(effectiveTheme)}
@@ -493,7 +495,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               tabIndex={-1}
               className="workspace-content min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto focus:outline-none"
             >
-              {children}
+              <MobileFormDragContext.Provider value={pathname === "/dashboard" || pathname === "/inbox" || pathname === "/leads" || pathname.startsWith("/leads/") || pathname === "/tasks"}>
+                {children}
+              </MobileFormDragContext.Provider>
             </main>
             <div
               ref={setSupportPanelHost}

@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { bulkCrmAction } from "./bulk-actions.functions";
+import { bulkCrmAction, deleteArchivedPreLeads } from "./bulk-actions.functions";
 import { requireOrgMembership } from "./org.server";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 vi.mock("@tanstack/react-start", () => ({
@@ -149,4 +149,45 @@ it("stores the household archive reason with its archive timestamp", async () =>
     context: { supabase: {}, userId: "actor" },
   });
   expect(updateInquiries.update).toHaveBeenCalledWith({ deleted_at: expect.any(String), lost_reason: "Outside Service Territory" });
+});
+
+const deleteArchived = (preleads?: boolean) =>
+  (deleteArchivedPreLeads as unknown as (args: unknown) => Promise<unknown>)({
+    data: { orgId, ids: [id, id], ...(preleads === undefined ? {} : { preleads }) },
+    context: { supabase: {}, userId: "actor" },
+  });
+
+it.each([false, true, undefined])("deletes only archived records in the requested workspace and lead category (%s)", async (preleads) => {
+  const deletion = {
+    delete: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    not: vi.fn().mockReturnThis(),
+    in: vi.fn().mockResolvedValue({ count: 1, error: null }),
+  };
+  from.mockReturnValueOnce(deletion as unknown as typeof q);
+  await expect(deleteArchived(preleads)).resolves.toEqual({ count: 1 });
+  expect(deletion.eq).toHaveBeenCalledWith("org_id", orgId);
+  expect(deletion.eq).toHaveBeenCalledWith("is_prelead", preleads ?? true);
+  expect(deletion.not).toHaveBeenCalledWith("deleted_at", "is", null);
+  expect(deletion.in).toHaveBeenCalledWith("id", [id]);
+});
+
+it("rejects permanent archived lead deletion by non-admins before writing", async () => {
+  vi.mocked(requireOrgMembership).mockResolvedValueOnce({
+    role: "sales",
+    permissions: ["leads.delete"],
+  } as unknown as Awaited<ReturnType<typeof requireOrgMembership>>);
+  await expect(deleteArchived(false)).rejects.toThrow("Administrator access required");
+  expect(from).not.toHaveBeenCalled();
+});
+
+it("preserves deletion errors instead of reporting success", async () => {
+  const deletion = {
+    delete: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    not: vi.fn().mockReturnThis(),
+    in: vi.fn().mockResolvedValue({ count: null, error: { message: "delete failed" } }),
+  };
+  from.mockReturnValueOnce(deletion as unknown as typeof q);
+  await expect(deleteArchived(false)).rejects.toThrow("Could not permanently delete");
 });
