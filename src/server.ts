@@ -3,6 +3,7 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { handleWellKnownOAuth } from "./lib/mcp/well-known.server";
+import { withServerFunctionTiming } from "./lib/server-timing.server";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -50,9 +51,13 @@ export default {
     try {
       const wellKnown = handleWellKnownOAuth(request);
       if (wellKnown) return wellKnown;
-      const handler = await getServerEntry();
-      const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      const dispatch = async () => {
+        const handler = await getServerEntry();
+        return normalizeCatastrophicSsrResponse(await handler.fetch(request, env, ctx));
+      };
+      return await (new URL(request.url).pathname.startsWith("/_serverFn/")
+        ? withServerFunctionTiming(dispatch, request.signal)
+        : dispatch());
     } catch (error) {
       console.error(error);
       return new Response(renderErrorPage(), {

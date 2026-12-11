@@ -12,8 +12,10 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { supabase } from "@/integrations/supabase/client";
 import { watchSessionChanges } from "@/lib/auth-session-events";
+import { isProfileQuery } from "@/lib/profile";
 import { Toaster } from "@/components/ui/sonner";
 import { PageLoadError } from "@/components/app/page-load-error";
+import { StartupGate } from "@/components/app/startup-gate";
 
 function NotFoundComponent() {
   return (
@@ -105,19 +107,29 @@ function RootComponent() {
   const router = useRouter();
 
   useEffect(() => {
+    let update: ReturnType<typeof setTimeout> | undefined;
     const { data } = supabase.auth.onAuthStateChange(
-      watchSessionChanges((event) => {
-        router.invalidate();
-        if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
+      watchSessionChanges((event, changedIdentity) => {
+        clearTimeout(update);
+        if (changedIdentity || event === "SIGNED_OUT") queryClient.clear();
+        update = setTimeout(() => {
+          void router.invalidate();
+          if (event === "USER_UPDATED")
+            void queryClient.invalidateQueries({ predicate: isProfileQuery });
+        }, 0);
       }),
     );
-    return () => data.subscription.unsubscribe();
+    return () => {
+      clearTimeout(update);
+      data.subscription.unsubscribe();
+    };
   }, [router, queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
+      <StartupGate>
+        <Outlet />
+      </StartupGate>
       <Toaster richColors position="top-right" />
     </QueryClientProvider>
   );

@@ -100,7 +100,10 @@ export function WorkspaceSearch({ orgId, accessSignature }: { orgId: string; acc
           <kbd className="hidden rounded border px-1.5 text-[10px] lg:inline">Ctrl K</kbd>
         </Button>
       </DialogTrigger>
-      <DialogContent className="gap-0 p-0">
+      <DialogContent
+        data-workspace-search=""
+        className="gap-0 p-0 max-sm:left-[50%] max-sm:top-[50%] max-sm:w-[calc(100%-1.5rem)] max-sm:max-w-lg max-sm:translate-x-[-50%] max-sm:translate-y-[-50%]"
+      >
         <DialogTitle className="sr-only">Search workspace</DialogTitle>
         <DialogDescription className="sr-only">
           Find leads, inquiries, tasks, proposals, and property estimates.

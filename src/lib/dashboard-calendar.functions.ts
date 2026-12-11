@@ -5,7 +5,7 @@ import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { activityActorProfile, loadActivityProfiles } from "./activity-actors.server";
 import { leadPlacementFilter, withLeadPlacement } from "./lead-placement";
-import { requireOrgMembership } from "./org.server";
+import { requireOrgMembershipWithTheme } from "./org.server";
 import { filterTasksByAssignee, missingTaskAssignees, taskAssignees } from "./tasks.functions";
 import { crmUuid } from "./validation";
 import { calculateStageDeadline, resolveWorkflowConfig, stagesForWorkflow } from "./workflow";
@@ -29,7 +29,12 @@ export const getDashboardCalendar = createServerFn({ method: "GET" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { orgId, month } = data;
-    const access = await requireOrgMembership(supabase, userId, orgId, "leads.view");
+    const { access, theme } = await requireOrgMembershipWithTheme(
+      supabase,
+      userId,
+      orgId,
+      "leads.view",
+    );
     const canViewTeam = seesAllHouseholds(access);
     const admin = getSupabaseAdmin();
     const reader = canViewTeam ? admin : supabase;
@@ -95,13 +100,7 @@ export const getDashboardCalendar = createServerFn({ method: "GET" })
       }
     }
 
-    const [tasks, organization] = await Promise.all([
-      loadTasks(),
-      admin.from("organizations").select("theme").eq("id", orgId).single(),
-    ]);
-    if (organization.error) throw new Error("Could not load workflow deadlines.");
-
-    const theme = (organization.data.theme ?? {}) as Record<string, unknown>;
+    const tasks = await loadTasks();
     const config = resolveWorkflowConfig(
       theme["workflow_config"] as Parameters<typeof resolveWorkflowConfig>[0],
     );

@@ -1,3 +1,4 @@
+import { useHoldSelection } from "@/hooks/use-hold-selection";
 import { suggestedOutreachStatus, OUTREACH_HELP } from "@/lib/household-sales";
 import { preLeadEstimateGenerationEnabled } from "@/lib/prelead-estimates";
 import { cn } from "@/lib/utils";
@@ -9,7 +10,7 @@ import { AssignStreet } from "./assign-street";
 import { householdAssignmentEligibility, unitKey } from "@/lib/properties/household";
 import { ArchivedLeads } from "./archived-leads";
 import { BulkActions } from "./bulk-actions";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   ArrowRight,
   Calculator,
@@ -28,6 +29,8 @@ import {
   MoreHorizontal,
   Phone,
   Search,
+  StickyNote,
+  Pencil,
   ListFilter,
   UsersRound,
   Archive,
@@ -44,7 +47,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { downloadCsv, ImportLeadsDialog } from "./lead-csv";
 import {
   DropdownMenu,
@@ -76,6 +88,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { useWorkspace } from "./workspace";
+import { ListSkeleton } from "@/components/ui/skeleton";
 import { useOrgMembers } from "./leads-ui";
 import { ProfileAvatar } from "./profile-avatar";
 import { AssigneeAvatars } from "./assignee-avatars";
@@ -163,8 +176,8 @@ export function AssignHouseholds({
   const assign = useServerFn(assignSalesHouseholds);
   const refresh = useRefreshSales();
   const mutation = useMutation({
-    mutationFn: () =>
-      assign({
+    mutationFn: async () => {
+      await assign({
         data: {
           orgId,
           owners,
@@ -173,9 +186,11 @@ export function AssignHouseholds({
             ? review.map(({ objectId, key, unit }) => ({ objectId, key, unit: unit?.trim() }))
             : properties,
         },
-      }),
-    onSuccess: () => {
-      refresh();
+      });
+      return orgId;
+    },
+    onSuccess: (assignedOrgId) => {
+      refresh(assignedOrgId);
       setOpen(false);
       onDone?.();
       toast.success(count === 1 ? "Household assigned." : `${count} households assigned.`);
@@ -588,8 +603,10 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
     retry: false,
   });
   if (report.isPending || (report.isFetching && report.isError))
-    return (
-      <PreLeadLoading title="Loading sales performance…" paused={report.fetchStatus === "paused"} />
+    return report.fetchStatus === "paused" ? (
+      <PreLeadLoading title="Loading sales performance…" paused />
+    ) : (
+      <ListSkeleton rows={4} layout="people" message="Loading sales performance…" />
     );
   if (report.isError)
     return (
@@ -966,6 +983,8 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
     </div>
   );
 }
+
+
 type HouseholdStatusFilter = OutreachStatus | "converted" | "";
 
 export function AssignedHouseholds({
@@ -1022,6 +1041,7 @@ export function AssignedHouseholds({
   const canCreate = hasPermission("leads.create");
   const canDelete = hasPermission("leads.delete");
   const canBulk = canAssign || canDelete;
+  const holdSelection = useHoldSelection(selected, setSelected, canBulk);
   const reviewContext: AssignmentNavigation | undefined =
     owner !== "unassigned" && (!broad || owner)
       ? {
@@ -1201,9 +1221,9 @@ export function AssignedHouseholds({
   const someRowsSelected = !allRowsSelected && rows.some((r) => selected.includes(r.id));
   return (
     <div className="mx-auto max-w-7xl space-y-4 p-4 pb-20 md:p-5">
-      <div className="flex flex-col gap-2 max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:items-center lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-2 max-sm:flex-row max-sm:flex-nowrap max-sm:items-center lg:flex-row lg:items-center lg:justify-between">
         <div className="max-sm:contents sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-1.5">
-          <div className="relative col-span-3 min-w-0 sm:w-64">
+          <div className="relative min-w-0 max-sm:flex-1 sm:w-64">
             <Search
               aria-hidden="true"
               className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -1221,7 +1241,7 @@ export function AssignedHouseholds({
               }}
             />
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -1294,9 +1314,8 @@ export function AssignedHouseholds({
         </div>
         <div className="max-sm:contents sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 lg:shrink-0 lg:justify-end">
           {!query.isPending && !query.isError && !query.data?.unavailable && (
-            <p className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
-              {query.data.total.toLocaleString()} {countLabel(query.data.total, "household")} · Page{" "}
-              {page}
+            <p className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground" aria-label={`${query.data.total} households · Page ${page}`}>
+              {query.data.total.toLocaleString()}<span className="hidden sm:inline"> {countLabel(query.data.total, "household")} · Page {page}</span>
             </p>
           )}
           <div className="hidden sm:block">{headerUtilities}</div>
@@ -1370,7 +1389,11 @@ export function AssignedHouseholds({
       )}
 
       {query.isPending || (query.isFetching && query.isError) ? (
-        <PreLeadLoading title="Loading households…" paused={query.fetchStatus === "paused"} />
+        query.fetchStatus === "paused" ? (
+          <PreLeadLoading title="Loading households…" paused />
+        ) : (
+          <ListSkeleton message="Loading households…" />
+        )
       ) : query.isError ? (
         <div className="space-y-3 rounded-xl border bg-card p-4 text-sm">
           <p role="alert">
@@ -1392,316 +1415,386 @@ export function AssignedHouseholds({
             </div>
           )}
 
-          {canBulk &&
-            !!rows.length &&
-            (selected.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 shadow-xs">
-                <label className="inline-flex h-8 cursor-pointer items-center gap-2 text-xs font-medium">
-                  <input
-                    type="checkbox"
-                    className="size-4 accent-primary"
-                    checked={allRowsSelected}
-                    ref={(el) => {
-                      if (el) el.indeterminate = someRowsSelected;
-                    }}
-                    onChange={(e) => setSelected(e.target.checked ? rows.map((r) => r.id) : [])}
+          {canBulk && !!rows.length && selected.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 shadow-xs">
+              <label className="inline-flex h-8 cursor-pointer items-center gap-2 text-xs font-medium">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-primary"
+                  checked={allRowsSelected}
+                  ref={(el) => {
+                    if (el) el.indeterminate = someRowsSelected;
+                  }}
+                  onChange={(e) => setSelected(e.target.checked ? rows.map((r) => r.id) : [])}
+                />
+                <span>{selected.length} selected</span>
+              </label>
+              <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                {canAssign && (
+                  <AssignHouseholds
+                    leadIds={selected}
+                    label={`Assign (${selected.length})`}
+                    className="h-8 min-h-8 px-2.5 text-xs"
+                    onDone={() => setSelected([])}
                   />
-                  <span>{selected.length} selected</span>
-                </label>
-                <div className="ml-auto flex flex-wrap items-center gap-1.5">
-                  {canAssign && (
-                    <AssignHouseholds
-                      leadIds={selected}
-                      label={`Assign (${selected.length})`}
-                      className="h-8 min-h-8 px-2.5 text-xs"
-                      onDone={() => setSelected([])}
-                    />
-                  )}
-                  {canDelete && (
-                    <BulkActions
-                      compact
-                      orgId={orgId}
-                      targets={selected.map((id) => ({ kind: "lead", id }))}
-                      actions={["archive"]}
-                      onDone={() => setSelected([])}
-                    />
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center px-1">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground">
-                  <input
-                    type="checkbox"
-                    className="size-4 accent-primary"
-                    checked={allRowsSelected}
-                    ref={(el) => {
-                      if (el) el.indeterminate = someRowsSelected;
-                    }}
-                    onChange={(e) => setSelected(e.target.checked ? rows.map((r) => r.id) : [])}
+                )}
+                {canDelete && (
+                  <BulkActions
+                    compact
+                    orgId={orgId}
+                    targets={selected.map((id) => ({ kind: "lead", id }))}
+                    actions={["archive"]}
+                    onDone={() => setSelected([])}
                   />
-                  Select page
-                </label>
+                )}
               </div>
-            ))}
+            </div>
+          )}
 
-          <div className="space-y-2.5">
-            {rows.map((row) => {
-              const { tags, text } = parseInquiryDetails(row.notes);
-              const directInquiry = isInquiryLead(row.source);
-              const interested = canMoveHouseholdToLeads(row.outreach_status);
-              const canQualify = row.is_prelead && hasPermission("inbox.qualify");
-              const canMoveDirect = directInquiry && Boolean(row.email || row.phone);
-              const canMove = canQualify && (interested || canMoveDirect);
-              const canEdit = hasPermission("leads.edit");
-              const canEstimate =
-                preLeadEstimateGenerationEnabled &&
-                row.is_prelead &&
-                hasPermission("proposals.view");
-              const showInlineAssign = canAssign && !row.assigned_to;
-              const overflowItems = {
-                changeOwner: canAssign && Boolean(row.assigned_to),
-                estimate: canEstimate,
-                remove: row.is_prelead && canDelete,
-              };
-              const hasOverflow =
-                overflowItems.changeOwner || overflowItems.estimate || overflowItems.remove;
-              return (
-                <article
-                  key={row.id}
-                  className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3.5 shadow-xs transition-colors hover:border-border/80 sm:p-4"
-                >
-                  <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                    <div className="flex min-w-0 flex-1 items-start gap-3">
-                      {canBulk && (
+          {!!rows.length && (
+            <div className="household-list-surface overflow-hidden rounded-lg border border-border bg-card">
+              <Table mobileLayout="cards" className="household-list-table">
+                <TableHeader>
+                  <TableRow>
+                    {canBulk && (
+                      <TableHead className="w-10">
                         <input
                           type="checkbox"
-                          aria-label={`Select ${row.name}`}
-                          className="mt-1 size-4 shrink-0 accent-primary"
-                          checked={selected.includes(row.id)}
+                          aria-label="Select households on this page"
+                          className="size-4 accent-primary"
+                          checked={allRowsSelected}
+                          ref={(el) => {
+                            if (el) el.indeterminate = someRowsSelected;
+                          }}
                           onChange={(e) =>
-                            setSelected((ids) =>
-                              e.target.checked
-                                ? [...ids, row.id]
-                                : ids.filter((id) => id !== row.id),
-                            )
+                            setSelected(e.target.checked ? rows.map((r) => r.id) : [])
                           }
                         />
-                      )}
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setDetailsTarget(row)}
-                            className="break-words text-left font-semibold text-foreground hover:underline"
-                          >
-                            {row.propertyOwner || row.name}
-                          </button>
-                          <HouseholdStatus record={row} />
-                          {row.source === "website" ? (
-                            <Badge
-                              variant="outline"
-                              className="gap-1 border-primary/25 bg-brand-soft py-0 text-[10px] font-medium text-primary"
-                            >
-                              <Globe className="size-3" aria-hidden="true" />
-                              Website Inquiry
-                            </Badge>
-                          ) : directInquiry ? (
-                            <Badge
-                              variant="outline"
-                              className="bg-muted/50 py-0 text-[10px] font-medium text-muted-foreground"
-                            >
-                              Imported
-                            </Badge>
-                          ) : null}
-                          {row.property_unit?.startsWith("unit:") && row.property_unit.slice(5) && (
-                            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">
-                              Unit {row.property_unit.slice(5)}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-muted-foreground">
-                          {row.address && (
-                            <span className="inline-flex min-w-0 items-center gap-1 break-words">
-                              <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
-                              {row.address}
-                            </span>
-                          )}
-                          {row.email && (
-                            <a
-                              href={`mailto:${row.email}`}
-                              className="inline-flex items-center gap-1 break-all hover:text-foreground hover:underline"
-                            >
-                              <Mail className="size-3.5 shrink-0" aria-hidden="true" />
-                              {row.email}
-                            </a>
-                          )}
-                          {row.phone && (
-                            <a
-                              href={`tel:${row.phone}`}
-                              className="inline-flex items-center gap-1 hover:text-foreground hover:underline"
-                            >
-                              <Phone className="size-3.5 shrink-0" aria-hidden="true" />
-                              {row.phone}
-                            </a>
-                          )}
-                          {row.assigned_to ? (
-                            <AssigneeAvatars
-                              label="Owner"
-                              people={[{ ...row.owner, id: row.assigned_to }]}
+                      </TableHead>
+                    )}
+                    <TableHead>Name</TableHead>
+                    <TableHead>Contact</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Owner</TableHead>
+                    <TableHead className="text-right">Created</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((row) => {
+                    const { tags, text } = parseInquiryDetails(row.notes);
+                    const directInquiry = isInquiryLead(row.source);
+                    const interested = canMoveHouseholdToLeads(row.outreach_status);
+                    const canQualify = row.is_prelead && hasPermission("inbox.qualify");
+                    const canMoveDirect = directInquiry && Boolean(row.email || row.phone);
+                    const canMove = canQualify && (interested || canMoveDirect);
+                    const canEdit = hasPermission("leads.edit");
+                    const canEstimate =
+                      preLeadEstimateGenerationEnabled &&
+                      row.is_prelead &&
+                      hasPermission("proposals.view");
+                    const showInlineAssign = canAssign && !row.assigned_to && !interested;
+                    const overflowItems = {
+                      changeOwner: canAssign && (Boolean(row.assigned_to) || interested),
+                      editStatus: canEdit && interested,
+                      estimate: canEstimate,
+                      remove: row.is_prelead && canDelete,
+                    };
+                    const hasOverflow =
+                      overflowItems.changeOwner ||
+                      overflowItems.editStatus ||
+                      overflowItems.estimate ||
+                      overflowItems.remove;
+                    return (
+                      <TableRow
+                        key={row.id}
+                        {...holdSelection(row.id)}
+                        data-mobile-selected={selected.includes(row.id) || undefined}
+                        style={{
+                          "--household-status": HOUSEHOLD_MAP_STATUS[householdOutcome(row)],
+                        } as CSSProperties}
+                        className="household-status-row"
+                      >
+                        {canBulk && (
+                          <TableCell className="household-select">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${row.name}`}
+                              className="size-4 accent-primary"
+                              checked={selected.includes(row.id)}
+                              onChange={(e) =>
+                                setSelected((ids) =>
+                                  e.target.checked
+                                    ? [...ids, row.id]
+                                    : ids.filter((id) => id !== row.id),
+                                )
+                              }
                             />
+                          </TableCell>
+                        )}
+                        <TableCell className="household-name sm:min-w-48 font-medium">
+                          <div className="max-w-72 space-y-1.5">
+                            <div className="household-title flex items-start gap-2">
+                              <button
+                                type="button"
+                                data-selection-target
+                                onClick={() => setDetailsTarget(row)}
+                                className="flex min-w-0 flex-1 items-center gap-2 break-words text-left font-medium text-foreground hover:underline"
+                              >
+                                <span className="shrink-0 sm:hidden"><ProfileAvatar name={row.propertyOwner || row.name} className="size-7 text-[10px]" /></span>
+                                <span className="min-w-0">
+                                  <span className="block truncate sm:whitespace-normal" title={row.propertyOwner || row.name}>{row.propertyOwner || row.name}</span>
+                                  {row.address && <span className="block truncate text-[11px] font-normal text-muted-foreground sm:hidden" title={row.address}>{row.address}</span>}
+                                </span>
+                              </button>
+                            </div>
+                            {row.address && (
+                              <p className="hidden truncate text-[11px] font-normal text-muted-foreground sm:block" title={row.address}>{row.address}</p>
+                            )}
+                            <div className="household-labels flex flex-wrap items-center gap-1.5">
+                              {row.source === "website" ? (
+                                <Badge
+                                  variant="outline"
+                                  className="gap-1 border-primary/25 bg-brand-soft py-0 text-[10px] font-medium text-primary"
+                                >
+                                  <Globe className="size-3" aria-hidden="true" />
+                                  Website Inquiry
+                                </Badge>
+                              ) : directInquiry ? (
+                                <Badge
+                                  variant="outline"
+                                  className="bg-muted/50 py-0 text-[10px] font-medium text-muted-foreground"
+                                >
+                                  Imported
+                                </Badge>
+                              ) : null}
+                              {row.property_unit?.startsWith("unit:") &&
+                                row.property_unit.slice(5) && (
+                                  <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">
+                                    Unit {row.property_unit.slice(5)}
+                                  </span>
+                                )}
+                            </div>
+
+                          </div>
+                        </TableCell>
+                        <TableCell className="household-contact text-xs text-muted-foreground">
+                          <div className="flex flex-col gap-1">
+                            {row.email && (
+                              <a
+                                href={`mailto:${row.email}`}
+                                className="inline-flex items-center gap-1 break-all hover:text-foreground hover:underline"
+                              >
+                                <Mail className="size-3.5 shrink-0" aria-hidden="true" />
+                                {row.email}
+                              </a>
+                            )}
+                            {row.phone && (
+                              <a
+                                href={`tel:${row.phone}`}
+                                className="inline-flex items-center gap-1 hover:text-foreground hover:underline"
+                              >
+                                <Phone className="size-3.5 shrink-0" aria-hidden="true" />
+                                {row.phone}
+                              </a>
+                            )}
+                            {!row.email && !row.phone && <span className="text-muted-foreground/75">No contact details</span>}
+                          </div>
+                        </TableCell>
+                        <TableCell className="household-status">
+                          <HouseholdStatus record={row} />
+                        </TableCell>
+                        <TableCell className="household-owner text-xs text-muted-foreground">
+                          {row.assigned_to ? (
+                            <span className="inline-flex min-w-0 items-center gap-1.5">
+                              <AssigneeAvatars label="Owner" people={[{ ...row.owner, id: row.assigned_to }]} />
+                              <span className="truncate sm:hidden">{row.owner.name}</span>
+                            </span>
                           ) : (
                             <span className="inline-flex items-center rounded-md border border-dashed border-border px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
                               Unassigned
                             </span>
                           )}
-                          <span className="inline-flex items-center gap-1 text-[11px] tabular-nums text-muted-foreground">
-                            <Clock className="size-3 shrink-0" aria-hidden="true" />
-                            {formatDate(row.created_at)}
-                          </span>
-                        </div>
-
-                        {(tags.length > 0 || text) && (
-                          <div className="space-y-1.5 rounded-lg border border-border/60 bg-muted/35 p-2.5 text-xs">
-                            {tags.length > 0 && (
-                              <div className="flex flex-wrap gap-1.5">
-                                {tags.map((tag, i) => (
-                                  <span
-                                    key={i}
-                                    className="inline-flex items-center rounded-md border border-border/60 bg-card px-2 py-0.5 text-[11px] font-medium text-foreground/85"
+                        </TableCell>
+                        <TableCell className="household-created text-right text-xs tabular-nums text-muted-foreground">
+                          {formatDate(row.created_at)}
+                        </TableCell>
+                        <TableCell className="household-actions">
+                          <div className="flex flex-wrap items-center justify-end gap-2 sm:flex-nowrap">
+                            {(tags.length > 0 || text || showInlineAssign || (canEdit && !interested) || canMove) && (
+                              <div className="household-primary-actions flex items-center gap-1.5">
+                              {(tags.length > 0 || text) ? (
+                                <Popover>
+                                  <PopoverTrigger asChild>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                                      aria-label={`View notes for ${row.propertyOwner || row.name}`}
+                                      title="View notes"
+                                    >
+                                      <StickyNote className="size-4" aria-hidden="true" />
+                                    </Button>
+                                  </PopoverTrigger>
+                                  <PopoverContent
+                                    align="start"
+                                    className="w-80 space-y-3 text-xs"
+                                    aria-label={`Notes for ${row.propertyOwner || row.name}`}
                                   >
-                                    {tag}
-                                  </span>
-                                ))}
+                                    <h3 className="text-sm font-semibold">Household notes</h3>
+                                    {tags.length > 0 && (
+                                      <div className="flex flex-wrap gap-1.5">
+                                        {tags.map((tag, i) => (
+                                          <span
+                                            key={i}
+                                            className="inline-flex items-center rounded-md border border-border/60 bg-card px-2 py-0.5 text-[11px] font-medium text-foreground/85"
+                                          >
+                                            {tag}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    )}
+                                    {text && (
+                                      <p className="whitespace-pre-line leading-relaxed text-foreground/90">
+                                        {text}
+                                      </p>
+                                    )}
+                                  </PopoverContent>
+                                </Popover>
+                              ) : (
+                                <span aria-hidden="true" className="hidden size-8 shrink-0 sm:block" />
+                              )}
+                                {showInlineAssign && (
+                                  <Button
+                                    size="sm"
+                                    className="h-8 gap-1.5 px-2.5 text-xs"
+                                    onClick={() =>
+                                      setAssignTarget({
+                                        id: row.id,
+                                        address: row.address || row.name,
+                                      })
+                                    }
+                                  >
+                                    <UserRoundPlus className="size-3.5" aria-hidden="true" />
+                                    <span className="sm:hidden">Assign</span><span className="hidden sm:inline">Assign owner</span>
+                                  </Button>
+                                )}
+                                {canEdit && !interested && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-8 shrink-0 px-2 text-xs sm:w-36 sm:px-2.5"
+                                    onClick={() => setOutreachTarget(row)}
+                                  >
+                                    Log contact
+                                  </Button>
+                                )}
+                                {canMove && (
+                                  <Button
+                                    size="sm"
+                                    className="h-8 shrink-0 px-2 text-xs sm:w-36 sm:px-2.5"
+                                    onClick={() =>
+                                      setMoveTarget({ record: row, direct: !interested })
+                                    }
+                                  >
+                                    Convert
+                                  </Button>
+                                )}
                               </div>
                             )}
-                            {text && (
-                              <p className="whitespace-pre-line leading-relaxed text-foreground/90">
-                                {text}
-                              </p>
+                            {(showInlineAssign || (canEdit && !interested) || canMove) && (
+                              <span
+                                className="hidden h-4 w-px bg-border/80 lg:block"
+                                aria-hidden="true"
+                              />
                             )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5 lg:shrink-0 lg:justify-end lg:border-t-0 lg:pt-0">
-                      {(showInlineAssign || canEdit || canMove) && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {showInlineAssign && (
-                            <Button
-                              size="sm"
-                              className="h-8 gap-1.5 px-2.5 text-xs"
-                              onClick={() =>
-                                setAssignTarget({ id: row.id, address: row.address || row.name })
-                              }
-                            >
-                              <UserRoundPlus className="size-3.5" aria-hidden="true" />
-                              Assign owner
-                            </Button>
-                          )}
-                          {canEdit && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-8 px-2.5 text-xs"
-                              onClick={() => setOutreachTarget(row)}
-                            >
-                              Record outreach
-                            </Button>
-                          )}
-                          {canMove && (
-                            <Button
-                              size="sm"
-                              className="h-8 px-2.5 text-xs"
-                              onClick={() => setMoveTarget({ record: row, direct: !interested })}
-                            >
-                              Move to Leads
-                            </Button>
-                          )}
-                        </div>
-                      )}
-                      {(showInlineAssign || canEdit || canMove) && (
-                        <span
-                          className="hidden h-4 w-px bg-border/80 lg:block"
-                          aria-hidden="true"
-                        />
-                      )}
-                      <div className="ml-auto flex items-center gap-1 lg:ml-0">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
-                          onClick={() => setDetailsTarget(row)}
-                        >
-                          Details
-                        </Button>
-                        {hasOverflow && (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
+                            <div className="household-secondary-actions ml-auto flex shrink-0 items-center gap-1">
                               <Button
                                 type="button"
-                                size="icon"
+                                size="sm"
                                 variant="ghost"
-                                className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
-                                aria-label={`More actions for ${row.name}`}
+                                className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                                onClick={() => setDetailsTarget(row)}
+                                aria-label={`Details for ${row.propertyOwner || row.name}`}
+                                title="Details"
                               >
-                                <MoreHorizontal className="size-4" aria-hidden="true" />
+                                <Eye className="size-4 sm:hidden" aria-hidden="true" />
+                                <span className="hidden sm:inline">Details</span>
                               </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-44">
-                              {overflowItems.changeOwner && (
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    setAssignTarget({
-                                      id: row.id,
-                                      address: row.address || row.name,
-                                    })
-                                  }
-                                >
-                                  <UserRoundPlus className="size-4" aria-hidden="true" />
-                                  <span>Change owner</span>
-                                </DropdownMenuItem>
+                              {hasOverflow && (
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button
+                                      type="button"
+                                      size="icon"
+                                      variant="ghost"
+                                      className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                                      aria-label={`More actions for ${row.name}`}
+                                    >
+                                      <MoreHorizontal className="size-4" aria-hidden="true" />
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end" className="w-44">
+                                    {overflowItems.editStatus && (
+                                      <DropdownMenuItem onClick={() => setOutreachTarget(row)}>
+                                        <Pencil className="size-4" aria-hidden="true" />
+                                        <span>Edit status</span>
+                                      </DropdownMenuItem>
+                                    )}
+                                    {overflowItems.changeOwner && (
+                                      <DropdownMenuItem
+                                        onClick={() =>
+                                          setAssignTarget({
+                                            id: row.id,
+                                            address: row.address || row.name,
+                                          })
+                                        }
+                                      >
+                                        <UserRoundPlus className="size-4" aria-hidden="true" />
+                                        <span>{row.assigned_to ? "Change owner" : "Assign owner"}</span>
+                                      </DropdownMenuItem>
+                                    )}
+                                    {overflowItems.estimate && (
+                                      <DropdownMenuItem asChild>
+                                        <Link
+                                          to="/property-evaluation"
+                                          search={{ inquiry: row.id, from: "assigned" }}
+                                        >
+                                          <Calculator className="size-4" aria-hidden="true" />
+                                          <span>
+                                            {hasPermission("proposals.create")
+                                              ? "Estimate property"
+                                              : "Open estimate"}
+                                          </span>
+                                        </Link>
+                                      </DropdownMenuItem>
+                                    )}
+                                    {overflowItems.remove && (
+                                      <DropdownMenuItem
+                                        className="text-destructive focus:text-destructive"
+                                        onClick={() => {
+                                          setArchiveReason("");
+                                          setDeleteTarget(row);
+                                        }}
+                                      >
+                                        <Archive className="size-4" aria-hidden="true" />
+                                        <span>Archive</span>
+                                      </DropdownMenuItem>
+                                    )}
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
                               )}
-                              {overflowItems.estimate && (
-                                <DropdownMenuItem asChild>
-                                  <Link
-                                    to="/property-evaluation"
-                                    search={{ inquiry: row.id, from: "assigned" }}
-                                  >
-                                    <Calculator className="size-4" aria-hidden="true" />
-                                    <span>
-                                      {hasPermission("proposals.create")
-                                        ? "Estimate property"
-                                        : "Open estimate"}
-                                    </span>
-                                  </Link>
-                                </DropdownMenuItem>
-                              )}
-                              {overflowItems.remove && (
-                                <DropdownMenuItem
-                                  className="text-destructive focus:text-destructive"
-                                  onClick={() => {
-                                    setArchiveReason("");
-                                    setDeleteTarget(row);
-                                  }}
-                                >
-                                  <Archive className="size-4" aria-hidden="true" />
-                                  <span>Archive</span>
-                                </DropdownMenuItem>
-                              )}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+                            </div>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
           <div className="flex justify-between">
             <Button
               variant="outline"
@@ -1868,14 +1961,19 @@ export function HouseholdStatus({
   record: { is_prelead: boolean; outreach_status: unknown };
 }) {
   const outcome = householdOutcome(record);
+  const label = outcome === "converted" ? "Converted" : OUTREACH_LABELS[outcome];
+  const shortLabel = outcome === "not_contacted" ? "Not contacted"
+    : outcome === "follow_up" ? "Follow-up"
+    : outcome === "not_interested" ? "Declined" : label;
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border bg-card px-2 py-1 text-xs text-foreground">
-      <span
-        aria-hidden="true"
-        className="size-2 rounded-full"
-        style={{ background: HOUSEHOLD_MAP_STATUS[outcome] }}
-      />
-      {outcome === "converted" ? "Converted" : OUTREACH_LABELS[outcome]}
+    <span
+      className="household-status-badge inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium sm:text-xs"
+      aria-label={label}
+      title={label}
+      style={{ "--household-status": HOUSEHOLD_MAP_STATUS[outcome] } as CSSProperties}
+    >
+      <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[var(--household-status)]" />
+      <span className="sm:hidden" aria-hidden="true">{shortLabel}</span><span className="hidden sm:inline" aria-hidden="true">{label}</span>
     </span>
   );
 }
@@ -1906,12 +2004,12 @@ export function HouseholdRecordActions({
           className="min-h-11 sm:min-h-9"
           onClick={() => setAction("outreach")}
         >
-          Record outreach
+          Log contact
         </Button>
       )}
       {canMove && (
         <Button size="sm" className="min-h-11 sm:min-h-9" onClick={() => setAction("move")}>
-          Move to Leads
+          Convert
         </Button>
       )}
       {record.is_prelead && hasPermission("inbox.qualify") && !canMove && (
@@ -2012,7 +2110,7 @@ function MoveHouseholdDialog({
     >
       <DialogContent className="max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:max-h-[92dvh] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:data-[state=open]:slide-in-from-bottom-4 max-sm:data-[state=closed]:slide-out-to-bottom-4 max-sm:data-[state=open]:zoom-in-100 max-sm:data-[state=closed]:zoom-out-100">
         <DialogHeader>
-          <DialogTitle>Move to Leads</DialogTitle>
+          <DialogTitle>Convert</DialogTitle>
           <DialogDescription>
             {target.name} will enter the selected workflow as Qualified.
           </DialogDescription>
@@ -2109,7 +2207,7 @@ function MoveHouseholdDialog({
               </Button>
               <Button type="submit" disabled={!selected || move.isPending}>
                 <PendingLabel pending={move.isPending} label="Moving to Leads…">
-                  Move to Leads
+                  Convert
                 </PendingLabel>
               </Button>
             </DialogFooter>
@@ -2369,32 +2467,32 @@ function PreLeadDetailsDialog({
           )}
         </div>
 
-        <DialogFooter className="border-t border-border px-4 py-3 max-sm:flex-row max-sm:flex-wrap max-sm:[&>button]:flex-1">
+        <DialogFooter className="flex-row items-center gap-1 border-t border-border px-3 py-2 sm:space-x-0 [&_button]:px-2 [&_button]:text-xs">
+          <Button type="button" size="sm" variant="ghost" className="mr-auto min-h-11" onClick={onClose}>
+            Close
+          </Button>
+          {onOutreach && (
+            <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={onOutreach}>
+              Log contact
+            </Button>
+          )}
+          {onMove && (
+            <Button type="button" size="sm" className="min-h-11" onClick={onMove}>
+              Convert
+            </Button>
+          )}
           {!target.is_prelead && (
-            <Button asChild type="button" size="sm" variant="ghost">
+            <Button asChild type="button" size="sm" variant="outline" className="min-h-11">
               <Link
                 to="/leads/$leadId"
                 params={{ leadId: target.id }}
                 search={reviewContext ? { assignment: reviewContext } : {}}
                 onClick={onClose}
               >
-                Open in Leads
+                Open lead
               </Link>
             </Button>
           )}
-          {onOutreach && (
-            <Button type="button" size="sm" variant="outline" onClick={onOutreach}>
-              Record outreach
-            </Button>
-          )}
-          {onMove && (
-            <Button type="button" size="sm" onClick={onMove}>
-              Move to Leads
-            </Button>
-          )}
-          <Button type="button" size="sm" variant="outline" onClick={onClose}>
-            Close
-          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -2431,23 +2529,28 @@ function HouseholdOutreachDialog({
   };
   const mutation = useMutation({
     mutationFn: async (_moveToSales: boolean = false) => {
-      if (activity !== "status" && !activitySaved.current) {
+      const saveActivity = activity !== "status" && !activitySaved.current;
+      if (saveActivity) {
         await log({
           data: { orgId, leadId: target.id, activity: { type: activity, outcome, note } },
         });
         activitySaved.current = true;
         setPartialSave(true);
-        refresh(orgId, target.id);
       }
-      await update({
-        data: {
-          orgId,
-          leadId: target.id,
-          status: next,
-          note: activity === "status" ? note : "",
-          ...(next === "follow_up" && date ? { followup: `${date}T12:00:00Z` } : {}),
-        },
-      });
+      try {
+        await update({
+          data: {
+            orgId,
+            leadId: target.id,
+            status: next,
+            note: activity === "status" ? note : "",
+            ...(next === "follow_up" && date ? { followup: `${date}T12:00:00Z` } : {}),
+          },
+        });
+      } catch (error) {
+        if (saveActivity) refresh(orgId, target.id);
+        throw error;
+      }
     },
     onSuccess: (_result, moveToSales) => {
       refresh(orgId, target.id);
@@ -2467,7 +2570,7 @@ function HouseholdOutreachDialog({
     >
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:max-h-[92dvh] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:data-[state=open]:slide-in-from-bottom-4 max-sm:data-[state=closed]:slide-out-to-bottom-4 max-sm:data-[state=open]:zoom-in-100 max-sm:data-[state=closed]:zoom-out-100">
         <DialogHeader>
-          <DialogTitle>Update household</DialogTitle>
+          <DialogTitle>Log contact</DialogTitle>
           <DialogDescription>
             {target.name} · Current status: {OUTREACH_LABELS[initialStatus]}
           </DialogDescription>

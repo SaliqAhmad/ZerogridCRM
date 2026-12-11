@@ -12,7 +12,7 @@ import {
   readLeadImportCsv,
 } from "./lead-import";
 import { crmUuid } from "@/lib/validation";
-import { crmReadClient, requireConversionContact, requireLeadRecord } from "./record-access.server";
+import { crmReadClient, requireLeadRecord, requireLeadRecordForMember } from "./record-access.server";
 import { fetchParcels, requireParcelAccess } from "./parcels.server";
 import { searchLocation, singleParcelSelection } from "./parcels";
 import { isMultifamily, unitKey } from "./properties/household";
@@ -360,24 +360,26 @@ export const qualifyWebsiteLead = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await requireOrgMembership(supabase, userId, data.orgId, "inbox.qualify");
+    const access = await requireOrgMembership(supabase, userId, data.orgId, "inbox.qualify");
 
-    await requireLeadRecord(supabase, userId, data.orgId, data.leadId);
-    const { data: current, error: currentError } = await supabase
+    let query = supabase
       .from("leads")
-      .select(data.household ? "assigned_to,status,outreach_status" : "assigned_to")
+      .select("assigned_to,is_prelead,status,outreach_status,email,phone")
       .eq("org_id", data.orgId)
       .eq("id", data.leadId)
-      .is("deleted_at", null)
-      .eq("is_prelead", true)
-      .maybeSingle()
-      .overrideTypes<{ assigned_to: string | null; status?: string; outreach_status?: string }, { merge: false }>();
+      .is("deleted_at", null);
+    if (!seesAllHouseholds(access)) query = query.eq("assigned_to", userId);
+    const { data: current, error: currentError } = await query.maybeSingle();
     if (currentError || !current)
-      throw new Error("This pre-lead has already moved or is unavailable.");
+      throw new Error("This CRM record is unavailable or is not assigned to you.");
+    if (!current.is_prelead) throw new Error("This pre-lead has already moved or is unavailable.");
     if (data.household && (current.status === "lost" || !canMoveHouseholdToLeads(current.outreach_status)))
       throw new Error("Mark the household as Interested before moving it to Leads.");
-    if (!(data.household && (data.contact?.email || data.contact?.phone)))
-      await requireConversionContact(supabase, data.orgId, data.leadId);
+    const contact = data.household ? data.contact : undefined;
+    const effectiveEmail = contact?.email || current.email;
+    const effectivePhone = contact?.phone || current.phone;
+    if (!effectiveEmail && !effectivePhone)
+      throw new Error("Add an email or phone in household details before moving it to Leads.");
     const owner = await conversionOwner(supabase, data.orgId, userId, current.assigned_to);
     const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
     const savedValue = data.household && !preLeadEstimateGenerationEnabled
@@ -388,11 +390,11 @@ export const qualifyWebsiteLead = createServerFn({ method: "POST" })
     const config = await getOrgWorkflowConfig(getSupabaseAdmin(), data.orgId);
     if (!configuredWorkflow(config, data.workflowType))
       throw new Error("Choose a configured workflow.");
-    if (data.household && (data.contact?.email || data.contact?.phone)) {
+    if (contact?.email || contact?.phone) {
       const { data: saved, error: contactError } = await supabase.from("leads")
         .update({
-          ...(data.contact.email ? { email: data.contact.email } : {}),
-          ...(data.contact.phone ? { phone: data.contact.phone } : {}),
+          ...(contact.email ? { email: contact.email } : {}),
+          ...(contact.phone ? { phone: contact.phone } : {}),
         })
         .eq("org_id", data.orgId)
         .eq("id", data.leadId)
@@ -815,7 +817,7 @@ export const updateLead = createServerFn({ method: "POST" })
     const access = await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
 
     const payload = data.lead;
-    await requireLeadRecord(supabase, userId, data.orgId, data.leadId);
+    await requireLeadRecordForMember(supabase, access, data.leadId);
     const admin = getSupabaseAdmin();
     const emailDup = payload.email
       ? await findDuplicateLead(admin, data.orgId, payload.email, null)

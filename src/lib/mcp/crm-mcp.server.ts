@@ -4,10 +4,35 @@ import { z } from "zod";
 import { seesAllHouseholds } from "@/lib/household-sales";
 import { requireOrgMembership } from "@/lib/org.server";
 import { requireLeadRecord } from "@/lib/record-access.server";
-import { filterTasksByAssignee, missingTaskAssignees } from "@/lib/tasks.functions";
+import { filterTasksByAssignee, missingTaskAssignees, taskAssignees } from "@/lib/tasks.functions";
 import { crmUuid } from "@/lib/validation";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const taskAssigneeInput = z
+  .array(crmUuid().transform((id) => id.toLowerCase()))
+  .min(1)
+  .max(50)
+  .optional();
+
+function activeTaskMembers(supabase: SupabaseClient, orgId: string) {
+  return supabase
+    .from("organization_members")
+    .select("user_id")
+    .eq("org_id", orgId)
+    .not("joined_at", "is", null);
+}
+
+async function requireActiveTaskAssignees(
+  supabase: SupabaseClient,
+  orgId: string,
+  assigneeIds: string[],
+) {
+  const { data, error } = await activeTaskMembers(supabase, orgId).in("user_id", assigneeIds);
+  if (error) throw new Error("Could not verify the task assignees.");
+  const active = new Set(data.map((row) => row.user_id));
+  if (assigneeIds.some((id) => !active.has(id)))
+    throw new Error("Choose active members of this workspace from list_task_assignees.");
+}
 
 function escapeIlike(value: string): string {
   return value.replace(/[\\%_]/g, "\\$&");
@@ -154,6 +179,62 @@ export function createCrmMcpServer(
   );
 
   server.registerTool(
+    "list_task_assignees",
+    {
+      title: "Find Task Assignees",
+      description:
+        "Find active teammates by name in a workspace. Available to admins with edit access. Use the returned user_id values in add_task or update_task. If multiple people match, ask the user to choose before writing.",
+      inputSchema: {
+        search: z
+          .string()
+          .trim()
+          .min(1)
+          .max(100)
+          .optional()
+          .describe("Optional name or partial name"),
+        org_id: crmUuid().optional().describe("Workspace ID (optional for a single workspace)"),
+        limit: z.number().int().min(1).max(50).default(25),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ search, org_id, limit }) => {
+      try {
+        const orgId = await resolveOrgId(supabase, userId, org_id);
+        const access = await requireOrgMembership(supabase, userId, orgId, "leads.edit");
+        if (!seesAllHouseholds(access))
+          throw new Error("Only workspace admins can look up teammate task assignees.");
+
+        const { data: members, error: membershipError } = await activeTaskMembers(supabase, orgId);
+        if (membershipError) throw new Error("Could not load active workspace members.");
+        if (!members.length) return textResult({ org_id: orgId, assignees: [] });
+
+        let profiles = supabase
+          .from("profiles")
+          .select("id,full_name,email")
+          .in(
+            "id",
+            members.map((member) => member.user_id),
+          )
+          .order("full_name")
+          .order("id")
+          .limit(limit);
+        if (search) profiles = profiles.ilike("full_name", `%${escapeIlike(search)}%`);
+        const { data, error } = await profiles;
+        if (error) throw new Error("Could not load task assignees.");
+        return textResult({
+          org_id: orgId,
+          assignees: data.map(({ id, full_name, email }) => ({ user_id: id, full_name, email })),
+        });
+      } catch (err) {
+        return textResult(
+          { error: err instanceof Error ? err.message : "Failed to find assignees" },
+          true,
+        );
+      }
+    },
+  );
+
+  server.registerTool(
     "list_tasks",
     {
       title: "List Tasks",
@@ -210,6 +291,7 @@ export function createCrmMcpServer(
             due_date: row["due_date"],
             status: row["status"],
             completed_at: row["completed_at"] ?? null,
+            assignee_ids: taskAssignees(row as Parameters<typeof taskAssignees>[0]),
             lead_id: row["lead_id"] ?? null,
             lead_name: lead?.name ?? null,
           };
@@ -227,21 +309,35 @@ export function createCrmMcpServer(
     {
       title: "Add Task",
       description:
-        "Create a new task in ZeroGrid CRM assigned to the signed-in user. Optionally link it to a contact/lead via lead_id (use search_contacts first to find lead_id).",
+        "Create a CRM task. Defaults to the signed-in user. Admins can assign it to one or more active teammates using IDs from list_task_assignees. Optionally link it to a lead from search_contacts.",
       inputSchema: {
-        title: z.string().trim().min(1).max(200).describe("Short task description, e.g. 'Call the Smiths'"),
+        title: z
+          .string()
+          .trim()
+          .min(1)
+          .max(200)
+          .describe("Short task description, e.g. 'Call the Smiths'"),
         due_date: z
           .string()
           .regex(DATE_RE, "due_date must be YYYY-MM-DD")
           .describe("Due date in YYYY-MM-DD format"),
         lead_id: crmUuid().optional().describe("Optional contact/lead ID from search_contacts"),
-        org_id: crmUuid().optional().describe("Workspace ID (optional if the user has only one workspace)"),
+        assignee_ids: taskAssigneeInput.describe("Optional assignee IDs from list_task_assignees"),
+        org_id: crmUuid()
+          .optional()
+          .describe("Workspace ID (optional if the user has only one workspace)"),
       },
     },
-    async ({ title, due_date, lead_id, org_id }) => {
+    async ({ title, due_date, lead_id, org_id, assignee_ids }) => {
       try {
         const orgId = await resolveOrgId(supabase, userId, org_id);
-        await requireOrgMembership(supabase, userId, orgId, "leads.edit");
+        const access = await requireOrgMembership(supabase, userId, orgId, "leads.edit");
+        const assignees = [...new Set(assignee_ids ?? [userId])];
+        if (assignees.some((id) => id !== userId)) {
+          if (!seesAllHouseholds(access))
+            throw new Error("You can only create tasks assigned to yourself.");
+          await requireActiveTaskAssignees(supabase, orgId, assignees);
+        }
 
         if (lead_id) {
           const target = await supabase.rpc("crm_task_targets", {
@@ -264,7 +360,7 @@ export function createCrmMcpServer(
               lead_id: lead_id ?? null,
               title,
               due_date,
-              ...(multi ? { assignee_ids: [userId] } : { assigned_to: userId }),
+              ...(multi ? { assignee_ids: assignees } : { assigned_to: assignees[0] }),
               created_by: userId,
             })
             .select("id, title, due_date, status, lead_id")
@@ -272,6 +368,8 @@ export function createCrmMcpServer(
 
         let result = await insert(true);
         if (missingTaskAssignees(result.error)) {
+          if (assignees.length > 1)
+            throw new Error("Multiple task assignees require migration 0015.");
           result = await insert(false);
         }
         if (result.error || !result.data) {
@@ -286,10 +384,14 @@ export function createCrmMcpServer(
             due_date: result.data["due_date"],
             status: result.data["status"],
             lead_id: result.data["lead_id"],
+            assignee_ids: assignees,
           },
         });
       } catch (err) {
-        return textResult({ error: err instanceof Error ? err.message : "Failed to create task" }, true);
+        return textResult(
+          { error: err instanceof Error ? err.message : "Failed to create task" },
+          true,
+        );
       }
     },
   );
@@ -299,27 +401,44 @@ export function createCrmMcpServer(
     {
       title: "Update Task",
       description:
-        "Update an existing CRM task's title, due_date, or completion status ('open' or 'done'). Delete actions are not supported.",
+        "Update a task's title, due date, or status. Admins can replace its assignees using IDs from list_task_assignees. Include any existing assignees who should stay on the task.",
       inputSchema: {
         task_id: crmUuid().describe("The task_id to update (from list_tasks)"),
-        status: z.enum(["open", "done"]).optional().describe("Set to 'done' to complete or 'open' to reopen"),
+        status: z
+          .enum(["open", "done"])
+          .optional()
+          .describe("Set to 'done' to complete or 'open' to reopen"),
         title: z.string().trim().min(1).max(200).optional().describe("Updated task title"),
         due_date: z
           .string()
           .regex(DATE_RE, "due_date must be YYYY-MM-DD")
           .optional()
           .describe("Updated due date in YYYY-MM-DD format"),
-        org_id: crmUuid().optional().describe("Workspace ID (optional if the user has only one workspace)"),
+        assignee_ids: taskAssigneeInput.describe("Optional full replacement list of assignee IDs"),
+        org_id: crmUuid()
+          .optional()
+          .describe("Workspace ID (optional if the user has only one workspace)"),
       },
     },
-    async ({ task_id, status, title, due_date, org_id }) => {
+    async ({ task_id, status, title, due_date, org_id, assignee_ids }) => {
       try {
-        if (status === undefined && title === undefined && due_date === undefined) {
-          throw new Error("Provide at least one field to update: status, title, or due_date.");
+        if (
+          status === undefined &&
+          title === undefined &&
+          due_date === undefined &&
+          assignee_ids === undefined
+        ) {
+          throw new Error("Provide status, title, due_date, or assignee_ids to update.");
         }
 
         const orgId = await resolveOrgId(supabase, userId, org_id);
         const access = await requireOrgMembership(supabase, userId, orgId, "leads.edit");
+        const canAssignTeam = seesAllHouseholds(access);
+        const assignees = assignee_ids && [...new Set(assignee_ids)];
+        if (assignees) {
+          if (!canAssignTeam) throw new Error("Only workspace admins can change task assignees.");
+          await requireActiveTaskAssignees(supabase, orgId, assignees);
+        }
 
         const updates: Record<string, unknown> = {};
         if (title !== undefined) updates["title"] = title;
@@ -332,15 +451,23 @@ export function createCrmMcpServer(
         const update = (multi: boolean) => {
           const query = supabase
             .from("lead_tasks")
-            .update(updates)
+            .update({
+              ...updates,
+              ...(assignees &&
+                (multi ? { assignee_ids: assignees } : { assigned_to: assignees[0] })),
+            })
             .eq("org_id", orgId)
             .eq("id", task_id);
-          return (seesAllHouseholds(access) ? query : filterTasksByAssignee(query, multi, userId))
+          return (canAssignTeam ? query : filterTasksByAssignee(query, multi, userId))
             .select("id, title, due_date, status, completed_at, lead_id")
             .maybeSingle();
         };
         let result = await update(true);
-        if (missingTaskAssignees(result.error)) result = await update(false);
+        if (missingTaskAssignees(result.error)) {
+          if (assignees && assignees.length > 1)
+            throw new Error("Multiple task assignees require migration 0015.");
+          result = await update(false);
+        }
         const { data, error } = result;
 
         if (error || !data) {
@@ -356,10 +483,14 @@ export function createCrmMcpServer(
             status: data["status"],
             completed_at: data["completed_at"],
             lead_id: data["lead_id"],
+            ...(assignees && { assignee_ids: assignees }),
           },
         });
       } catch (err) {
-        return textResult({ error: err instanceof Error ? err.message : "Failed to update task" }, true);
+        return textResult(
+          { error: err instanceof Error ? err.message : "Failed to update task" },
+          true,
+        );
       }
     },
   );

@@ -16,14 +16,14 @@ export const OUTREACH_LABELS: Record<OutreachStatus, string> = {
   not_interested: "Not Interested",
 };
 export const HOUSEHOLD_MAP_STATUS = {
-  not_contacted: "#566773",
-  contacted: "#1763aa",
-  visited: "#6940a3",
-  follow_up: "#af570d",
-  interested: "#087b53",
-  not_interested: "#ae3e4a",
-  converted: "#125653",
-  mixed: "#463658",
+  not_contacted: "#64748b",
+  contacted: "#2563eb",
+  visited: "#9333ea",
+  follow_up: "#b77900",
+  interested: "#15803d",
+  not_interested: "#dc2626",
+  converted: "#0891b2",
+  mixed: "#795548",
 } satisfies Record<OutreachStatus | "converted" | "mixed", string>;
 
 export function householdOutcome(record: { is_prelead: boolean; outreach_status?: unknown }) {

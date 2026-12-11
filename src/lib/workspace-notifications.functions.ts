@@ -68,14 +68,16 @@ export const listWorkspaceNotifications = createServerFn({ method: "GET" })
         .order("kind")
         .order("target_id")
         .range((page - 1) * NOTIFICATION_PAGE_SIZE, page * NOTIFICATION_PAGE_SIZE - 1),
-      supabase
-        .from("workspace_notification_feed")
-        .select("target_id", { count: "exact", head: true })
-        .eq("org_id", orgId)
-        .eq("user_id", userId)
-        .in("kind", visible)
-        .lte("occurred_at", through)
-        .is("read_at", null),
+      data.unreadOnly
+        ? null
+        : supabase
+            .from("workspace_notification_feed")
+            .select("target_id", { count: "exact", head: true })
+            .eq("org_id", orgId)
+            .eq("user_id", userId)
+            .in("kind", visible)
+            .lte("occurred_at", through)
+            .is("read_at", null),
     ]);
     if (estimateSchemaUnavailable(feed.error))
       return {
@@ -85,10 +87,10 @@ export const listWorkspaceNotifications = createServerFn({ method: "GET" })
         through,
         unavailable: true,
       };
-    if (feed.error || count.error) throw new Error("Could not load notifications.");
+    if (feed.error || count?.error) throw new Error("Could not load notifications.");
     return {
       notifications: (feed.data ?? []) as WorkspaceNotification[],
-      unread: count.count ?? 0,
+      unread: (count ?? feed).count ?? 0,
       total: feed.count ?? 0,
       through,
       unavailable: false,

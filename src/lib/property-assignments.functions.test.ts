@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import {
   filterMapPropertyAssignments,
+  getHouseholdPropertyDetails,
   getPropertyAssignments,
   getSalesPerformance,
   getTownHouseholdStatuses,
@@ -46,6 +47,60 @@ vi.mock("./activity-actors.server", () => ({
   loadActivityProfiles: async () => new Map([["sales", { name: "Riley", avatarPath: null }]]),
   activityActorProfile: (profiles: Map<string, { name: string }>, id: string) => profiles.get(id),
 }));
+
+it.each(["sales-assigned", "sales-unassigned", "admin"] as const)(
+  "reads household details with one scoped lookup for %s",
+  async (scenario) => {
+    const orgId = "11111111-1111-4111-8111-111111111111";
+    const leadId = "22222222-2222-4222-8222-222222222222";
+    const userId = "current-user";
+    const role = scenario === "admin" ? "admin" : "sales";
+    const membership = vi.mocked(requireOrgMembership);
+    membership.mockClear().mockResolvedValue({
+      role,
+      customRoleId: role,
+    } as Awaited<ReturnType<typeof requireOrgMembership>>);
+    const lead = {
+      id: leadId,
+      assigned_to: scenario === "sales-assigned" ? userId : "other-user",
+      property_key: null,
+    };
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn(async () => ({
+        data: query.eq.mock.calls.some(
+          ([column, value]) => column === "assigned_to" && value !== lead.assigned_to,
+        )
+          ? null
+          : lead,
+        error: null,
+      })),
+    };
+    const from = vi.fn(() => query);
+    const rpc = vi.fn(async () => ({ data: true, error: null }));
+    const run = getHouseholdPropertyDetails as unknown as (
+      args: unknown,
+    ) => ReturnType<typeof getHouseholdPropertyDetails>;
+
+    const result = run({ data: { orgId, leadId }, context: { supabase: { from, rpc }, userId } });
+    if (scenario === "sales-unassigned") await expect(result).rejects.toThrow("not assigned");
+    else await expect(result).resolves.toMatchObject({ lead });
+    expect(membership).toHaveBeenCalledTimes(1);
+    expect(from).toHaveBeenCalledExactlyOnceWith("leads");
+    expect(query.eq).toHaveBeenCalledWith("org_id", orgId);
+    expect(query.eq).toHaveBeenCalledWith("id", leadId);
+    expect(query.is).toHaveBeenCalledExactlyOnceWith("deleted_at", null);
+    if (role === "sales") {
+      expect(rpc).toHaveBeenCalledExactlyOnceWith("crm_access_ready");
+      expect(query.eq).toHaveBeenCalledWith("assigned_to", userId);
+    } else {
+      expect(rpc).not.toHaveBeenCalled();
+      expect(query.eq).not.toHaveBeenCalledWith("assigned_to", expect.anything());
+    }
+  },
+);
 
 it.each(["sales", "admin", "super_admin"] as const)(
   "scopes the performance report and training lookup for %s",

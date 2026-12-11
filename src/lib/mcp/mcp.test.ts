@@ -109,7 +109,7 @@ describe("MCP OAuth & origin helpers", () => {
     ).toBeNull();
   });
 
-  it("exposes the 5 CRM tools without any delete tools", async () => {
+  it("exposes the CRM tools without any delete tools", async () => {
     const fakeSupabase = {} as SupabaseClient;
 
     async function callMcp(body: unknown) {
@@ -160,6 +160,7 @@ describe("MCP OAuth & origin helpers", () => {
     const names = (body.result?.tools ?? []).map((t) => t.name).sort();
     expect(names).toEqual([
       "add_task",
+      "list_task_assignees",
       "list_tasks",
       "list_workspaces",
       "search_contacts",

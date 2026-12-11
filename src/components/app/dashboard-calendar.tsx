@@ -1,6 +1,9 @@
+import { readWithDeadline } from "@/lib/read-deadline";
+import { InlineLoading } from "@/components/ui/loading-spinner";
 import {
   createContext,
   useContext,
+  useEffect,
   useId,
   useMemo,
   useRef,
@@ -125,11 +128,13 @@ export function DashboardCalendar({
   today,
   selection,
   onSelectionChange,
+  onSettled,
 }: {
   attention: ReactNode;
   today: string;
   selection: DashboardScheduleSearch;
   onSelectionChange: (change: DashboardScheduleSearch) => void;
+  onSettled?: () => void;
 }) {
   const { activeOrg, session } = useWorkspace();
   const isMobile = useIsMobile();
@@ -168,11 +173,23 @@ export function DashboardCalendar({
       [...(activeOrg.permissions ?? [])].sort().join(","),
       month,
     ],
-    queryFn: () => fetchCalendar({ data: { orgId: activeOrg.org_id, month } }),
+    queryFn: ({ signal }) =>
+      readWithDeadline(
+        (requestSignal) =>
+          fetchCalendar({ data: { orgId: activeOrg.org_id, month }, signal: requestSignal }),
+        signal,
+      ),
     staleTime: 30_000,
+    retry: false,
+    networkMode: "always",
   });
   const data = calendar.data;
   const calendarLoading = calendar.isPending;
+  useEffect(() => {
+    if (!calendarLoading) {
+      onSettled?.();
+    }
+  }, [calendarLoading, onSettled]);
   const calendarFailed = calendar.isError;
   const calendarRetrying = calendar.isFetching;
   const calendarTasksUnavailable = data?.tasksUnavailable;
@@ -229,9 +246,7 @@ export function DashboardCalendar({
       className="min-h-0 overflow-y-auto overscroll-contain border-t focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
     >
       {calendar.isPending ? (
-        <p role="status" className="p-3 text-sm text-muted-foreground">
-          Loading schedule…
-        </p>
+        <InlineLoading message="Loading schedule…" className="p-3" />
       ) : calendar.isError ? (
         <div className="p-3 text-sm" role="alert">
           <p>Could not load the schedule.</p>
@@ -523,9 +538,7 @@ export function DashboardCalendar({
               </Button>
             </div>
           ) : calendarLoading ? (
-            <p role="status" className="border-b px-3 py-2 text-sm text-muted-foreground sm:px-4">
-              Loading calendar…
-            </p>
+            <InlineLoading message="Loading calendar…" className="border-b px-3 py-2 sm:px-4" />
           ) : null}
           {calendarTasksUnavailable && (
             <p role="status" className="border-b px-3 py-2 text-sm text-destructive sm:px-4">

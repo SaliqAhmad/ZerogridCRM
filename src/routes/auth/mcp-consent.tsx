@@ -3,6 +3,7 @@ import { CheckCircle2, ShieldCheck, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { ServnLogo } from "@/components/app/logo";
+import { LoadingState } from "@/components/ui/loading-spinner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -177,9 +178,7 @@ function McpConsentPage() {
             Custom Connector settings.
           </div>
         ) : checkingSession ? (
-          <div className="py-6 text-center text-sm text-muted-foreground">
-            Checking your CRM session...
-          </div>
+          <LoadingState size="sm" message="Checking your CRM session…" />
         ) : !sessionEmail ? (
           <form onSubmit={handleSignIn} className="space-y-4">
             <div className="space-y-2">

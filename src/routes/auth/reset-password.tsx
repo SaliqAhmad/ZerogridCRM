@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { InlineLoading } from "@/components/ui/loading-spinner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowRight } from "lucide-react";
@@ -88,7 +89,7 @@ function ResetPasswordPage() {
             </Button>
           </div>
         ) : state === "checking" ? (
-          <p className="text-sm text-muted-foreground">Checking your link…</p>
+          <InlineLoading message="Checking your link…" />
         ) : state === "invalid" ? (
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">

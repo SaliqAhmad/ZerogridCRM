@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
-import { qualifyWebsiteLead } from "./leads.functions";
+import { qualifyWebsiteLead, updateLead } from "./leads.functions";
 import { requireOrgMembership } from "./org.server";
 
 vi.mock("@tanstack/react-start", () => ({
@@ -24,7 +24,20 @@ const orgId = "12345678-1234-4234-8234-123456789abc";
 const leadId = "22345678-1234-4234-8234-123456789abc";
 const userId = "32345678-1234-4234-8234-123456789abc";
 
-function setup(outreach: string) {
+function setup(
+  outreach: string,
+  {
+    email = null,
+    assignedTo = userId,
+    isPrelead = true,
+    role = "sales",
+  }: {
+    email?: string | null;
+    assignedTo?: string;
+    isPrelead?: boolean;
+    role?: "sales" | "admin";
+  } = {},
+) {
   const queries: { path: string; method?: string | undefined; body: unknown }[] = [];
   const client = createClient("https://crm.example", "test-key", {
     auth: { persistSession: false },
@@ -41,15 +54,36 @@ function setup(outreach: string) {
           case "leads":
             expect(url.searchParams.get("org_id")).toBe(`eq.${orgId}`);
             expect(url.searchParams.get("id")).toBe(`eq.${leadId}`);
+            if (url.searchParams.get("select") !== "email,phone")
+              expect(url.searchParams.get("deleted_at")).toBe("is.null");
+            if (
+              init?.method !== "PATCH" &&
+              url.searchParams.get("assigned_to") === `eq.${userId}`
+            ) {
+              if (assignedTo !== userId) return Response.json([]);
+            }
+            if (!isPrelead && url.searchParams.get("is_prelead") === "eq.true")
+              return Response.json([]);
             if (init?.method === "PATCH" || url.searchParams.get("select") === "id")
               return Response.json([{ id: leadId }]);
             return Response.json([
-              { assigned_to: userId, status: "new", outreach_status: outreach },
+              {
+                assigned_to: assignedTo,
+                is_prelead: isPrelead,
+                status: "new",
+                outreach_status: outreach,
+                email,
+                phone: null,
+              },
             ]);
           case "organization_members":
             return Response.json([{ user_id: userId }]);
           case "organizations":
             return Response.json([{ theme: {} }]);
+          case "lead_saved_estimate_value":
+            return Response.json(2400);
+          case "find_duplicate_lead":
+            return Response.json(null);
           case "convert_prelead_workflow":
             return Response.json(true);
           case "lead_activities":
@@ -61,12 +95,14 @@ function setup(outreach: string) {
     },
   });
   vi.mocked(getSupabaseAdmin).mockReturnValue(client);
-  vi.mocked(requireOrgMembership).mockResolvedValue({
-    orgId,
-    userId,
-    role: "sales",
-    customRoleId: "sales",
-  } as Awaited<ReturnType<typeof requireOrgMembership>>);
+  vi.mocked(requireOrgMembership)
+    .mockClear()
+    .mockResolvedValue({
+      orgId,
+      userId,
+      role,
+      customRoleId: role,
+    } as Awaited<ReturnType<typeof requireOrgMembership>>);
   return {
     queries,
     input: {
@@ -76,13 +112,45 @@ function setup(outreach: string) {
   };
 }
 
-const convert = qualifyWebsiteLead as unknown as (
-  input: ReturnType<typeof setup>["input"],
-) => ReturnType<typeof qualifyWebsiteLead>;
+const convert = qualifyWebsiteLead as unknown as (input: {
+  data: Omit<ReturnType<typeof setup>["input"]["data"], "contact"> & {
+    contact?: { email: string };
+  };
+  context: ReturnType<typeof setup>["input"]["context"];
+}) => ReturnType<typeof qualifyWebsiteLead>;
+
+it.each([true, false])("checks Sales membership once before an edit (assigned: %s)", async (own) => {
+  const { input, queries } = setup("interested", { assignedTo: own ? userId : "other-user" });
+  const run = updateLead as unknown as (
+    args: unknown,
+  ) => ReturnType<typeof updateLead>;
+  const result = run({
+    context: input.context,
+    data: { orgId, leadId, lead: { name: "Updated name", email: "updated@example.com", service_type: "hvac" } },
+  });
+  if (own) await expect(result).resolves.toEqual({ ok: true });
+  else await expect(result).rejects.toThrow("not assigned");
+  expect(requireOrgMembership).toHaveBeenCalledExactlyOnceWith(
+    input.context.supabase,
+    userId,
+    orgId,
+    "leads.edit",
+  );
+  expect(queries.some(({ method }) => method === "PATCH")).toBe(own);
+});
 
 it("saves contact and qualifies the same household without a generated estimate", async () => {
   const { input, queries } = setup("interested");
   expect(await convert(input)).toMatchObject({ lead: { id: leadId, status: "qualified" } });
+  expect(requireOrgMembership).toHaveBeenCalledExactlyOnceWith(
+    input.context.supabase,
+    userId,
+    orgId,
+    "inbox.qualify",
+  );
+  expect(queries.filter(({ path, method }) => path === "leads" && method === "GET")).toHaveLength(
+    1,
+  );
   const contact = queries.findIndex(({ method }) => method === "PATCH");
   const conversion = queries.findIndex(({ path }) => path === "convert_prelead_workflow");
   expect(contact).toBeGreaterThanOrEqual(0);
@@ -95,6 +163,51 @@ it("saves contact and qualifies the same household without a generated estimate"
     p_value: null,
   });
   expect(queries.some(({ path }) => path === "lead_saved_estimate_value")).toBe(false);
+});
+
+it("uses saved contact details from the same scoped read", async () => {
+  const { input, queries } = setup("interested", { email: "saved@example.com" });
+  await expect(
+    convert({ ...input, data: { orgId, leadId, household: true } }),
+  ).resolves.toMatchObject({
+    lead: { id: leadId, status: "qualified" },
+  });
+  expect(queries.filter(({ path }) => path === "leads")).toHaveLength(1);
+});
+
+it("requires contact details when no contact was supplied or saved", async () => {
+  const { input, queries } = setup("interested");
+  await expect(convert({ ...input, data: { orgId, leadId, household: true } })).rejects.toThrow(
+    "Add an email or phone",
+  );
+  expect(queries).toHaveLength(1);
+});
+
+it("lets an admin qualify a website inquiry with stored contact and estimate details", async () => {
+  const { input, queries } = setup("not_contacted", {
+    assignedTo: "another-owner",
+    email: "saved@example.com",
+    role: "admin",
+  });
+  await expect(
+    convert({ ...input, data: { orgId, leadId, household: false } }),
+  ).resolves.toMatchObject({
+    lead: { id: leadId, status: "qualified" },
+  });
+  expect(queries.filter(({ path }) => path === "leads")).toHaveLength(1);
+  expect(queries.find(({ path }) => path === "convert_prelead_workflow")?.body).toMatchObject({
+    p_lead_id: leadId,
+    p_value: 2400,
+  });
+});
+
+it.each([
+  [{ assignedTo: "another-owner" }, "not assigned to you"],
+  [{ isPrelead: false }, "already moved or is unavailable"],
+] as const)("rejects unavailable conversion %j before writing", async (options, message) => {
+  const { input, queries } = setup("interested", options);
+  await expect(convert(input)).rejects.toThrow(message);
+  expect(queries).toHaveLength(1);
 });
 
 it("requires interest before changing contact or qualifying a household", async () => {

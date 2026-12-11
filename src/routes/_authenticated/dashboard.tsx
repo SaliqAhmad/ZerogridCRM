@@ -1,13 +1,13 @@
 import { ContextualHelp } from "@/components/app/contextual-help";
 import { DashboardCalendar, type DashboardScheduleSearch } from "@/components/app/dashboard-calendar";
-import { SalesPerformance } from "@/components/app/household-sales";
+import { readWithDeadline } from "@/lib/read-deadline";
 import { DashboardOverviewMetrics } from "@/components/app/dashboard-overview-metrics";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { AssigneeAvatars } from "@/components/app/assignee-avatars";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { z } from "zod";
 import {
   getDeadlineBadgeClasses,
@@ -46,7 +46,9 @@ import { dashboardDay } from "@/lib/dashboard-date";
 import { crmUuid } from "@/lib/validation";
 import { formatActivityTime } from "@/lib/lead-activity";
 import { listMyTasks } from "@/lib/tasks.functions";
-import { useWorkspace, ListSkeleton, CircularLoader } from "@/components/app/workspace";
+import { useWorkspace, ListSkeleton } from "@/components/app/workspace";
+import { useStartup } from "@/components/app/startup-context";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { NewLeadDialog, StatusBadge } from "@/components/app/leads-ui";
 import { TaskRows } from "@/components/app/tasks-ui";
 import { formatCurrency, formatDate } from "@/lib/active-org";
@@ -65,6 +67,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+
+const SalesPerformance = lazy(() =>
+  import("@/components/app/household-sales").then((module) => ({
+    default: module.SalesPerformance,
+  })),
+);
 
 const validTabs = ["attention", "today", "upcoming", "workflows", "overview"] as const;
 type DashboardTab = (typeof validTabs)[number];
@@ -159,12 +167,36 @@ function DashboardPage() {
   const setActiveTab = (tab: DashboardTab) => {
     navigate({ search: (prev) => ({ ...prev, tab }), replace: true });
   };
+  const { finish } = useStartup();
+  const [calendarSettled, setCalendarSettled] = useState(activeTab !== "attention");
+  const markCalendarSettled = useCallback(() => setCalendarSettled(true), []);
 
   const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["dashboard", activeOrg.org_id, today, session.userId, activeOrg.custom_role],
-    queryFn: () => fetchDashboard({ data: { orgId: activeOrg.org_id, today } }),
+    queryFn: ({ signal }) =>
+      readWithDeadline(async (requestSignal) => {
+        const dashboard = await fetchDashboard({
+          data: { orgId: activeOrg.org_id, today },
+          signal: requestSignal,
+        });
+        if (!dashboard?.operations || !dashboard.totals)
+          throw new Error("The server returned an invalid dashboard response.");
+        return dashboard;
+      }, signal),
     staleTime: 60_000,
+    retry: false,
+    networkMode: "always",
   });
+
+  useEffect(() => {
+    if (activeTab !== "attention") setCalendarSettled(true);
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (!isLoading && (activeTab !== "attention" || calendarSettled)) {
+      finish();
+    }
+  }, [activeTab, calendarSettled, finish, isLoading]);
 
   const operations = data?.operations;
   const tasksIncomplete = operations?.tasksIncomplete === true;
@@ -190,9 +222,7 @@ function DashboardPage() {
       </Button>
     </div>
   ) : isLoading || !data || !operations ? (
-    <div className="rounded-xl border border-border/70 bg-card/50 p-8 shadow-xs">
-      <CircularLoader size="lg" message="Loading dashboard…" />
-    </div>
+    <DashboardSkeleton tab={activeTab} />
   ) : null;
 
   return (
@@ -242,6 +272,7 @@ function DashboardPage() {
             key={`${activeOrg.org_id}:${session.userId}:${activeOrg.custom_role}`}
             today={today}
             selection={search}
+            onSettled={markCalendarSettled}
             onSelectionChange={(change) =>
               void navigate({
                 search: (prev) => ({ ...prev, ...change }),
@@ -334,7 +365,13 @@ function DashboardPage() {
                 {/* TAB 5: OVERVIEW & ANALYTICS */}
                 <TabsContent value="overview" className="mt-0 space-y-4 focus-visible:outline-none sm:mt-4 sm:space-y-6">
                   <DashboardOverviewMetrics totals={data.totals} />
-                  <SalesPerformance />
+                  <Suspense
+                    fallback={
+                      <ListSkeleton rows={4} layout="people" message="Loading sales performance…" />
+                    }
+                  >
+                    <SalesPerformance />
+                  </Suspense>
 
                   {/* Pipeline Donut and Sources */}
                   <div className="grid gap-5 xl:grid-cols-[1.65fr_1fr]">
@@ -574,6 +611,27 @@ function DashboardPage() {
   );
 }
 
+function DashboardSkeleton({ tab }: { tab: DashboardTab }) {
+  if (tab !== "overview" && tab !== "workflows") {
+    return <ListSkeleton rows={tab === "attention" ? 3 : 4} message="Loading dashboard…" />;
+  }
+  return (
+    <SkeletonRegion message="Loading dashboard…">
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {Array.from({ length: 4 }, (_, index) => (
+            <div key={index} className="space-y-3 rounded-xl border bg-card p-4">
+              <Skeleton className="h-3 w-20 max-w-full" />
+              <Skeleton className="h-7 w-12 max-w-full" />
+            </div>
+          ))}
+        </div>
+        <Skeleton className="h-48 w-full rounded-xl" />
+      </div>
+    </SkeletonRegion>
+  );
+}
+
 function DashboardAttention({
   items,
   status,
@@ -803,14 +861,14 @@ function ActionItemRow({
   return (
     <li
       className={cn(
-        "grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 px-2.5 py-1.5 sm:gap-x-3 sm:px-4 sm:py-2.5",
+        "grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2 px-3 py-3 sm:items-center sm:gap-x-3 sm:px-4 sm:py-2.5",
         compact ? "hover:bg-muted/30" : rowTone,
       )}
     >
       <span
         title={kind}
         className={cn(
-          "grid size-7 shrink-0 place-items-center rounded-md border border-border/80 bg-card sm:size-8",
+          "mt-0.5 grid size-7 shrink-0 place-items-center rounded-md border border-border/80 bg-card sm:mt-0 sm:size-8",
           item.type === "task"
             ? "text-sky-700 dark:text-sky-300"
             : item.type === "workflow"
@@ -838,7 +896,7 @@ function ActionItemRow({
               {deadline}
             </>
           ) : (
-            <div className="inline-flex items-center sm:hidden">{deadline}</div>
+            <div className="flex basis-full items-center sm:hidden">{deadline}</div>
           )}
         </div>
       </div>
@@ -1458,7 +1516,14 @@ function MyTasksCard({
   const fetchTasks = useServerFn(listMyTasks);
   const { data, isPending, isError, isFetching, refetch } = useQuery({
     queryKey: ["tasks", orgId, "mine", today, session.userId],
-    queryFn: () => fetchTasks({ data: { orgId, scope: "mine", today } }),
+    queryFn: ({ signal }) =>
+      readWithDeadline(
+        (requestSignal) =>
+          fetchTasks({ data: { orgId, scope: "mine", today }, signal: requestSignal }),
+        signal,
+      ),
+    retry: false,
+    networkMode: "always",
   });
   const overdue = data?.overdue ?? [];
   const todayTasks = data?.today ?? [];
@@ -1515,9 +1580,7 @@ function MyTasksCard({
             </Button>
           </div>
         ) : isPending ? (
-          <p role="status" className="p-4 text-sm text-muted-foreground">
-            Loading assigned tasks…
-          </p>
+          <ListSkeleton rows={3} layout="tasks" message="Loading assigned tasks…" className="p-3" />
         ) : data?.unavailable ? (
           <p className="p-4 text-sm text-muted-foreground">
             Assigned tasks are unavailable in this workspace.

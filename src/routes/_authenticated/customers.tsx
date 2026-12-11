@@ -195,7 +195,7 @@ function CustomersPage() {
 
       <div className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:px-4 md:px-6 md:py-6 lg:px-8">
         {isLoading && !data ? (
-          <ListSkeleton message="Loading customer records..." />
+          <ListSkeleton layout="people" message="Loading customers…" />
         ) : isError && !data ? (
           <EmptyState
             title="Could not load customers"

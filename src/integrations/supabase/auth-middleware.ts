@@ -1,6 +1,7 @@
 import { createMiddleware } from "@tanstack/react-start";
 import { getRequestHeader } from "@tanstack/react-start/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { timedSupabaseFetch } from "@/lib/server-timing.server";
 
 /**
  * Validates the request's bearer token and exposes a Supabase client that acts
@@ -18,10 +19,12 @@ export const requireSupabaseAuth = createMiddleware({ type: "function" }).server
 
     const supabase: SupabaseClient = createClient(url, key, {
       auth: { persistSession: false, autoRefreshToken: false },
-      global: { headers: { Authorization: `Bearer ${token}` } },
+      global: { headers: { Authorization: `Bearer ${token}` }, fetch: timedSupabaseFetch },
     });
 
     const { data, error } = await supabase.auth.getUser();
+    if (error && (!error.status || error.status === 429 || error.status >= 500))
+      throw new Error("The authentication service is unavailable. Try again.");
     if (error || !data.user) throw new Response("Unauthorized", { status: 401 });
 
     return next({ context: { supabase, userId: data.user.id, email: data.user.email ?? "" } });

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { refreshLeadQueries } from "@/lib/lead-query-refresh";
 import {
   Download,
   Upload,
@@ -147,13 +148,14 @@ export function ImportLeadsDialog({
   const importMutation = useMutation({
     mutationFn: async () => {
       if (!fileText) throw new Error("Missing CSV data");
-      return importFn({ data: { orgId, csv: fileText, defaultSource } });
+      const result = await importFn({ data: { orgId, csv: fileText, defaultSource } });
+      return { result, orgId };
     },
-    onSuccess: (r) => {
+    onSuccess: ({ result: r, orgId: importedOrgId }) => {
       setResult(r);
       setStep("complete");
       if (r.imported > 0) {
-        void queryClient.invalidateQueries();
+        void refreshLeadQueries(queryClient, importedOrgId, { kind: "import" });
         toast.success(`Imported ${r.imported} ${countLabel(r.imported, "lead")}`);
       }
     },

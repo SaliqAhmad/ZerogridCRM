@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { OrgRole } from "./schemas";
 import { type PermissionKey, type RoleDefinition } from "./permissions";
-import { getUserRoleAndPermissions } from "./roles.server";
+import { getUserRoleAndTheme } from "./roles.server";
 
 export type OrgContext = {
   orgId: string;
@@ -24,14 +24,22 @@ export async function requireOrgMembership(
   orgId: string,
   requiredAuth?: OrgRole | PermissionKey,
 ): Promise<OrgContext> {
+  return (await requireOrgMembershipWithTheme(supabase, userId, orgId, requiredAuth)).access;
+}
+
+/** Returns the server-side settings already read while checking active membership. */
+export async function requireOrgMembershipWithTheme(
+  supabase: SupabaseClient,
+  userId: string,
+  orgId: string,
+  requiredAuth?: OrgRole | PermissionKey,
+): Promise<{ access: OrgContext; theme: Record<string, unknown> }> {
   if (!orgId) throw new Error("No organization selected");
 
-  const { roleId, roleDef, permissions, baseRole } = await getUserRoleAndPermissions(
-    supabase,
-    orgId,
-    userId,
-    true,
-  );
+  const {
+    access: { roleId, roleDef, permissions, baseRole },
+    theme,
+  } = await getUserRoleAndTheme(supabase, orgId, userId, true);
 
   if (requiredAuth) {
     if (requiredAuth === "admin") {
@@ -52,12 +60,15 @@ export async function requireOrgMembership(
   }
 
   return {
-    orgId,
-    role: baseRole,
-    customRoleId: roleId,
-    roleDef,
-    permissions,
-    userId,
+    access: {
+      orgId,
+      role: baseRole,
+      customRoleId: roleId,
+      roleDef,
+      permissions,
+      userId,
+    },
+    theme: theme ?? {},
   };
 }
 

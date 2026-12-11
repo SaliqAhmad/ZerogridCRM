@@ -9,7 +9,7 @@ import { countLabel } from "@/lib/count-label";
 import { userErrorMessage } from "@/lib/user-error";
 import { cn } from "@/lib/utils";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { ListSkeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -99,11 +99,7 @@ export function TrainingTeamTab({ orgId }: { orgId: string }) {
   const passRate = totalAttempts > 0 ? Math.round((totalPasses / totalAttempts) * 100) : null;
 
   if (query.isPending) {
-    return (
-      <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
-        <LoadingSpinner /> Loading team training progress…
-      </div>
-    );
+    return <ListSkeleton rows={4} layout="people" message="Loading team training progress…" />;
   }
 
   if (query.isError) {

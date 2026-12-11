@@ -17,13 +17,18 @@ export const priorityTowns = [
 export async function refreshHouseholdParcels(townId: number, revision: number) {
   const admin = getSupabaseAdmin();
   const bucket = admin.storage.from(TOWN_PARCEL_BUCKET);
+  let indexedVersion: string | undefined;
   const parcels = await refreshTown(
     admin,
     townId,
     fetch,
     revision,
     undefined,
-    publishPropertyCatalog,
+    async (storage, manifest, chunks) => {
+      const result = await publishPropertyCatalog(storage, manifest, chunks);
+      indexedVersion = manifest.version;
+      return result;
+    },
   );
   const { data: manifest, error } = await admin
     .from("town_parcel_snapshots")
@@ -31,7 +36,7 @@ export async function refreshHouseholdParcels(townId: number, revision: number) 
     .eq("town_id", townId)
     .single();
   if (error || !manifest) throw new Error("Could not verify the active parcel snapshot.");
-  await publishPropertyCatalog(bucket, manifest);
+  if (manifest.version !== indexedVersion) await publishPropertyCatalog(bucket, manifest);
   return { parcels, recordCount: manifest.record_count as number };
 }
 

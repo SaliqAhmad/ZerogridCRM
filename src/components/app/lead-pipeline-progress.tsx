@@ -97,21 +97,21 @@ export function LeadPipelineProgress({
   const visibleSteps = steps.slice(firstVisible, firstVisible + 4);
   return (
     <section aria-label="Pipeline progress" className="overflow-hidden rounded-xl border">
-      <div className="space-y-3 bg-muted/30 p-4 sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 className="font-semibold">Pipeline progress</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
+      <div className="space-y-2 bg-muted/30 p-3 sm:space-y-3 sm:p-5">
+        <div className="flex items-start justify-between gap-2 sm:flex-wrap sm:gap-3">
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold sm:text-base">Pipeline progress</h3>
+            <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
               {current >= 0 ? `Stage ${current + 1} of ${stages.length}` : "Ready to start"}
-              {current >= 0 ? ` · ${stages[current]?.name}` : ""}
+              <span className="hidden sm:inline">{current >= 0 ? ` · ${stages[current]?.name}` : ""}</span>
             </p>
           </div>
           {stages.length > 0 && (
             <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
               <DialogTrigger asChild>
-                <Button variant="outline" size="sm">
+                <Button variant="outline" size="sm" className="min-h-11 shrink-0 max-sm:px-2 max-sm:text-xs">
                   <List aria-hidden="true" />
-                  View all stages
+                  <span className="sm:hidden">All stages</span><span className="hidden sm:inline">View all stages</span>
                 </Button>
               </DialogTrigger>
               <DialogContent
@@ -245,14 +245,15 @@ export function LeadPipelineProgress({
           />
         </div>
         <p className="text-xs text-muted-foreground">
-          {completedCount} of {stages.length} completed · {skipped} skipped ·{" "}
+          <span className="sm:hidden">{completedCount} done · {skipped} skipped · {percentage}%</span>
+          <span className="hidden sm:inline">{completedCount} of {stages.length} completed · {skipped} skipped ·{" "}
           {steps.filter((step) => step.status === "Next" || step.status === "Upcoming").length}{" "}
           upcoming
-          {installationComplete ? " · Workflow complete" : ` · ${percentage}% progressed`}
+          {installationComplete ? " · Workflow complete" : ` · ${percentage}% progressed`}</span>
         </p>
       </div>
       <ol
-        className="grid grid-cols-2 gap-y-4 px-3 py-5 sm:grid-cols-4 sm:px-5"
+        className="grid grid-cols-1 gap-y-1 px-3 py-3 sm:grid-cols-4 sm:gap-y-4 sm:px-5 sm:py-5"
         aria-label="Nearby workflow stages"
       >
         {visibleSteps.map(
@@ -262,10 +263,11 @@ export function LeadPipelineProgress({
           ) => {
             return (
               <li key={stage.id} className="relative min-w-0">
+                {slot < visibleSteps.length - 1 && <span aria-hidden="true" className="absolute bottom-0 left-5 top-9 w-px bg-border sm:hidden" />}
                 {slot < visibleSteps.length - 1 && (
                   <span
                     aria-hidden="true"
-                    className={`absolute left-1/2 top-6 h-1 w-full ${slot % 2 === 1 ? "hidden sm:block" : ""} ${showCompleted ? "bg-emerald-600/60" : "bg-border"}`}
+                    className={`absolute left-1/2 top-6 hidden h-1 w-full sm:block ${showCompleted ? "bg-emerald-600/60" : "bg-border"}`}
                   />
                 )}
                 <button
@@ -275,10 +277,10 @@ export function LeadPipelineProgress({
                   disabled={disabled}
                   title={restriction ?? stage.description ?? stage.name}
                   onClick={() => onSelect(stage.id)}
-                  className="relative flex h-full w-full flex-col items-center gap-2 rounded-lg px-2 pb-2 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring enabled:hover:bg-muted/40 disabled:cursor-default"
+                  className="relative flex h-full w-full flex-col items-center gap-2 rounded-lg px-2 pb-2 text-center max-sm:min-h-14 max-sm:flex-row max-sm:gap-3 max-sm:py-2 max-sm:text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring enabled:hover:bg-muted/40 disabled:cursor-default"
                 >
                   <span
-                    className={`grid size-12 shrink-0 place-items-center rounded-full border-4 border-card text-sm font-semibold ring-2 ${showCompleted ? "bg-emerald-600 text-white ring-emerald-600/20" : active ? "bg-primary text-primary-foreground ring-primary/30" : wasSkipped ? "bg-amber-50 text-amber-800 ring-amber-300" : "bg-muted text-muted-foreground ring-border"}`}
+                    className={`relative z-10 grid size-8 sm:size-12 shrink-0 place-items-center rounded-full border-4 border-card text-sm font-semibold ring-2 ${showCompleted ? "bg-emerald-600 text-white ring-emerald-600/20" : active ? "bg-primary text-primary-foreground ring-primary/30" : wasSkipped ? "bg-amber-50 text-amber-800 ring-amber-300" : "bg-muted text-muted-foreground ring-border"}`}
                   >
                     {showCompleted ? (
                       <Check className="size-5" aria-hidden="true" />
@@ -288,17 +290,17 @@ export function LeadPipelineProgress({
                       index + 1
                     )}
                   </span>
-                  <span className="min-w-0">
+                  <span className="min-w-0 max-sm:flex max-sm:flex-1 max-sm:flex-col">
                     <span
-                      className={`flex flex-wrap items-center justify-center gap-1 text-[10px] font-semibold uppercase tracking-wide ${active ? "text-primary" : "text-muted-foreground"}`}
+                      className={`flex flex-wrap items-center justify-center gap-1 text-[10px] font-semibold uppercase tracking-wide max-sm:order-2 max-sm:justify-start max-sm:font-medium max-sm:normal-case max-sm:tracking-normal ${active ? "text-primary" : "text-muted-foreground"}`}
                     >
                       <span>{status}</span>
                     </span>
-                    <span className="mt-1 block text-sm font-medium leading-snug">
+                    <span className="mt-1 block text-xs font-medium leading-snug max-sm:mt-0 sm:text-sm">
                       {stage.name}
                     </span>
                     {stage.defaultDurationDays > 0 && (
-                      <span className="mt-1.5 flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground">
+                      <span className="mt-1.5 hidden flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground sm:flex">
                         <span className="inline-flex items-center gap-1">
                           <Clock className="size-3" />
                           Target {stage.defaultDurationDays}d
@@ -312,10 +314,11 @@ export function LeadPipelineProgress({
           },
         )}
       </ol>
-      <p className="border-t px-4 py-3 text-xs text-muted-foreground">
-        {isAdmin
+      <p className="border-t px-3 py-2 text-[11px] text-muted-foreground sm:px-4 sm:py-3 sm:text-xs">
+        <span className="sm:hidden">Tap a stage to view details.</span>
+        <span className="hidden sm:inline">{isAdmin
           ? "You can move between available stages. Required milestones cannot be skipped."
-          : "Advance one step at a time. Only Admins and Super Admins can skip or revisit stages; restricted steps need an Admin."}
+          : "Advance one step at a time. Only Admins and Super Admins can skip or revisit stages; restricted steps need an Admin."}</span>
       </p>
     </section>
   );

@@ -7,7 +7,7 @@ import type { DashboardData } from "@/lib/orgs.functions";
 export function DashboardOverviewMetrics({ totals }: { totals: DashboardData["totals"] }) {
   return (
     <div
-      className={`grid gap-4 sm:grid-cols-2 ${totals.pipelineValue !== null && totals.wonValue !== null ? "xl:grid-cols-4" : ""}`}
+      className={`grid grid-cols-2 gap-2 sm:gap-4 ${totals.pipelineValue !== null && totals.wonValue !== null ? "xl:grid-cols-4" : ""}`}
     >
       {totals.pipelineValue !== null && (
         <StatCard
@@ -68,13 +68,13 @@ function StatCard({
         featured ? "border-primary/30 bg-brand-soft" : positive ? "border-stage-won/40" : ""
       }`}
     >
-      <CardContent className="p-4">
+      <CardContent className="p-3 sm:p-4">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+          <p className="text-xs font-semibold text-muted-foreground">
             {label}
           </p>
           <span
-            className={`grid h-8 w-8 shrink-0 place-items-center rounded-md ${
+            className={`hidden h-8 w-8 shrink-0 sm:grid place-items-center rounded-md ${
               featured
                 ? "bg-primary text-primary-foreground"
                 : positive
@@ -85,7 +85,7 @@ function StatCard({
             <Icon className="h-4 w-4" />
           </span>
         </div>
-        <p className="mt-2.5 break-words text-2xl font-bold tabular-nums text-foreground">
+        <p className="mt-2 break-words text-xl sm:text-2xl font-bold tabular-nums text-foreground">
           {value}
         </p>
         {hint && <p className="mt-1.5 text-xs font-medium text-muted-foreground">{hint}</p>}

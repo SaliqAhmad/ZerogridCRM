@@ -462,7 +462,7 @@ function TeamPage() {
                 </Button>
               </div>
             ) : !members ? (
-              <ListSkeleton rows={4} />
+              <ListSkeleton rows={4} layout="people" message="Loading team members…" />
             ) : members.length === 0 ? (
               <p className="rounded-lg border border-dashed bg-card p-5 text-sm text-muted-foreground">
                 No team members or pending invitations to show.

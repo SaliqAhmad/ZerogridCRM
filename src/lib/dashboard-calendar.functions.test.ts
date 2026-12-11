@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { getDashboardCalendar } from "./dashboard-calendar.functions";
-import { requireOrgMembership } from "./org.server";
+import { requireOrgMembershipWithTheme, type OrgContext } from "./org.server";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 
 vi.mock("@tanstack/react-start", () => ({
@@ -15,7 +15,7 @@ vi.mock("@tanstack/react-start", () => ({
 }));
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
-vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
+vi.mock("./org.server", () => ({ requireOrgMembershipWithTheme: vi.fn() }));
 
 const orgId = "12345678-1234-4234-8234-123456789abc";
 const memberId = "22345678-1234-4234-8234-123456789abc";
@@ -147,15 +147,21 @@ it.each([
   vi.mocked(getSupabaseAdmin).mockReturnValue(
     admin as unknown as ReturnType<typeof getSupabaseAdmin>,
   );
-  vi.mocked(requireOrgMembership).mockResolvedValue({
-    customRoleId,
-    role: ["admin", "super_admin", "custom_admin"].includes(customRoleId) ? "admin" : "sales",
-  } as Awaited<ReturnType<typeof requireOrgMembership>>);
+  vi.mocked(requireOrgMembershipWithTheme).mockClear().mockResolvedValue({
+    access: { customRoleId, role: canViewTeam ? "admin" : "sales" } as OrgContext,
+    theme,
+  });
   const result = await load({
     data: { orgId, month },
     context: { supabase: client, userId: memberId },
   });
-  expect(requireOrgMembership).toHaveBeenCalledWith(client, memberId, orgId, "leads.view");
+  expect(requireOrgMembershipWithTheme).toHaveBeenCalledExactlyOnceWith(
+    client,
+    memberId,
+    orgId,
+    "leads.view",
+  );
+  expect(admin.from).not.toHaveBeenCalledWith("organizations");
   expect(result.canViewTeam).toBe(canViewTeam);
   expect(result.items.map(({ id }) => id).sort()).toEqual(
     canViewTeam ? ["task-other", "task-shared", "wf-mine", "wf-team"] : ["task-shared", "wf-mine"],

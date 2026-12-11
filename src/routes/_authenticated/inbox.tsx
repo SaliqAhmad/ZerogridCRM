@@ -1,5 +1,6 @@
 import { preLeadEstimateGenerationEnabled } from "@/lib/prelead-estimates";
 import { userErrorMessage } from "@/lib/user-error";
+import { refreshLeadQueries } from "@/lib/lead-query-refresh";
 import { PendingLabel, PreLeadLoading } from "@/components/app/prelead-feedback";
 import { useLeadListMemory } from "@/components/app/lead-list-memory";
 import {
@@ -31,7 +32,6 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner";
 import {
   Inbox as InboxIcon,
-  ChevronDown,
   CheckCircle2,
   XCircle,
   Clock,
@@ -76,7 +76,6 @@ import { formatDate } from "@/lib/active-org";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -217,7 +216,7 @@ function PreLeadsPage() {
         presentation={presentation}
         view="properties"
         current={view}
-        label="Property explorer"
+        label="Map"
         icon={Map}
       />
       {management && (
@@ -251,37 +250,19 @@ function PreLeadsPage() {
       )}
     </>
   );
-  const currentSection = {
-    properties: "Property explorer",
-    inquiries: "Incoming inquiries",
-    assigned: "Households",
-    evaluations: "Estimates",
-    performance: "Performance",
-  }[view];
-  const sectionPicker = (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          variant={view === "properties" ? "ghost" : "outline"}
-          aria-label={`Pre-Leads sections, ${currentSection}`}
-          className={cn(
-            "min-h-11 gap-2 bg-card",
-            view !== "properties" && "w-full justify-between",
-          )}
-        >
-          {currentSection} <ChevronDown className="size-4" aria-hidden="true" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        className="w-max min-w-56 max-w-[calc(100vw-1.5rem)] rounded-xl p-1 motion-reduce:animate-none"
-        aria-label="Pre-Leads navigation"
-      >
-        <nav className="grid gap-0.5" aria-label="Pre-Leads workspace">
-          {renderNavigationLinks("menu")}
-        </nav>
-      </PopoverContent>
-    </Popover>
+  const sectionNavigation = (
+    <nav
+      className="relative flex min-w-0 max-w-full items-center justify-around gap-1 overflow-x-auto overscroll-x-contain"
+      aria-label="Pre-Leads workspace"
+      ref={(nav) => {
+        const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+        if (nav && active) {
+          nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
+        }
+      }}
+    >
+      {renderNavigationLinks("map")}
+    </nav>
   );
   const mapNavigation = view === "properties" && (
     <>
@@ -291,17 +272,23 @@ function PreLeadsPage() {
       >
         {renderNavigationLinks("map")}
       </nav>
-      <div className="shrink-0 border-b bg-card px-3 @min-[48rem]:hidden">{sectionPicker}</div>
+      <div className="hidden min-w-0 shrink-0 border-b bg-card px-3 py-2 sm:block @min-[48rem]:hidden">
+        {sectionNavigation}
+      </div>
     </>
   );
   return (
     <div className={view === "properties" ? "flex h-full min-h-[26rem] flex-col" : ""}>
+      <div className="sticky top-0 z-30 min-w-0 shrink-0 border-b border-border bg-card px-3 py-1 sm:hidden">
+        {view !== "properties" && <h1 className="sr-only">Pre-Leads</h1>}
+        {sectionNavigation}
+      </div>
       {view === "properties" ? (
         <h1 className="sr-only">Pre-Leads</h1>
       ) : (
-        <StickyPageHeader className="shrink-0 px-3 pt-3 md:px-5">
-          <h1 className="text-xl font-semibold tracking-tight">Pre-Leads</h1>
-          <p className="mt-1 text-xs text-muted-foreground">
+        <StickyPageHeader className="hidden shrink-0 px-3 pt-3 sm:block md:px-5">
+          <h1 className="sr-only text-xl font-semibold tracking-tight sm:not-sr-only">Pre-Leads</h1>
+          <p className="mt-1 hidden text-xs text-muted-foreground sm:block">
             {view === "assigned"
               ? management
                 ? "Review the households your team is working on."
@@ -310,7 +297,6 @@ function PreLeadsPage() {
                 ? "Reopen or manage saved property estimates."
                 : "Review your team’s household outreach."}
           </p>
-          <div className="mt-3 pb-3 sm:hidden">{sectionPicker}</div>
           <nav
             className="mt-2 hidden flex-wrap gap-x-5 border-b border-border sm:flex"
             aria-label="Pre-Leads workspace"
@@ -355,7 +341,7 @@ function PreLeadsPage() {
   );
 }
 
-type PreLeadsNavPresentation = "tabs" | "map" | "menu";
+type PreLeadsNavPresentation = "tabs" | "map";
 
 function PreLeadsNavLink({
   presentation,
@@ -380,7 +366,7 @@ function PreLeadsNavLink({
       search={{ view }}
       aria-current={view === current ? "page" : undefined}
       className={cn(
-        "inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+        "preleads-nav-item relative inline-flex min-h-11 min-w-0 flex-none flex-col justify-center items-center gap-0.5 whitespace-normal text-center text-[10px] leading-tight font-medium sm:min-h-11 sm:flex-none sm:flex-row sm:gap-1.5 sm:whitespace-nowrap sm:text-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
         presentation === "tabs"
           ? cn(
               "border-b-2 px-1.5 sm:gap-2 sm:px-2 sm:text-sm",
@@ -389,22 +375,21 @@ function PreLeadsNavLink({
                 : "border-transparent text-muted-foreground hover:text-foreground",
             )
           : cn(
-              "rounded-lg px-2.5",
-              presentation === "menu" && "w-full gap-2 px-3 text-sm",
-              view === current ? "bg-brand-soft font-semibold text-foreground" : "hover:bg-muted",
+              "min-w-12 rounded-lg border-0 px-2 py-1 sm:px-2.5",
+              view === current ? "font-semibold text-foreground sm:bg-brand-soft" : "text-muted-foreground hover:text-foreground sm:hover:bg-muted",
             ),
       )}
     >
       <Icon
-        className={cn("size-4 shrink-0", presentation === "tabs" && "hidden sm:block")}
+        className="size-3.5 shrink-0 sm:size-4"
         aria-hidden="true"
       />
-      {label}
+      <span>{label}</span>
       {count != null && (
         <span
           title={meaning}
           className={cn(
-            "rounded-full px-1.5 py-0.5 text-[11px] tabular-nums",
+            "absolute right-1 top-0 rounded-full px-1 py-0.5 text-[10px] tabular-nums sm:static sm:px-1.5 sm:text-[11px]",
             count > 0 ? "bg-brand-soft text-brand" : "bg-muted text-muted-foreground",
           )}
         >
@@ -414,7 +399,7 @@ function PreLeadsNavLink({
       )}
     </Link>
   );
-  return presentation === "menu" ? <PopoverClose asChild>{link}</PopoverClose> : link;
+  return link;
 }
 
 function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
@@ -497,37 +482,43 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
   );
 
   const qualifyMutation = useMutation({
-    mutationFn: (lead: Lead) =>
-      qualify({
+    mutationFn: async (lead: Lead) => {
+      const orgId = activeOrg.org_id;
+      const result = await qualify({
         data: {
-          orgId: activeOrg.org_id,
+          orgId,
           leadId: lead.id,
           workflowType: workflowType as WorkflowType,
           notes: qualifyNote.trim() || undefined,
         },
-      }),
-    onSuccess: ({ lead: qualified }, lead) => {
+      });
+      return { ...result, orgId };
+    },
+    onSuccess: ({ lead: qualified, orgId }, lead) => {
       const index = data?.leads.findIndex(({ id }) => id === lead.id) ?? 0;
       setMoved({ id: qualified.id, name: lead.name, index: Math.max(0, index) });
       setQualifyLead(null);
       setQualifyNote("");
-      queryClient.invalidateQueries();
+      void refreshLeadQueries(queryClient, orgId, { kind: "inquiry", leadId: qualified.id });
     },
   });
 
   const rejectMutation = useMutation({
-    mutationFn: () =>
-      reject({
+    mutationFn: async () => {
+      const orgId = activeOrg.org_id;
+      const result = await reject({
         data: {
-          orgId: activeOrg.org_id,
+          orgId,
           leadId: rejectLead!.id,
           reason: rejectReason.trim() || "Rejected from Inbox",
         },
-      }),
-    onSuccess: () => {
+      });
+      return { ...result, orgId };
+    },
+    onSuccess: ({ lead, orgId }) => {
       toast.success("Inquiry archived.");
       setRejectLead(null);
-      queryClient.invalidateQueries();
+      void refreshLeadQueries(queryClient, orgId, { kind: "inquiry", leadId: lead.id });
     },
     onError: (err) => {
       toast.error(userErrorMessage(err, "We couldn’t archive the inquiry. Try again."));
@@ -727,10 +718,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
         {fetchStatus === "paused" && !data ? (
           <PreLeadLoading title="Loading incoming inquiries…" paused />
         ) : isLoading || (isFetching && isError) ? (
-          <div className="space-y-3">
-            <PreLeadLoading title="Loading incoming inquiries…" compact />
-            <ListSkeleton rows={4} />
-          </div>
+          <ListSkeleton rows={4} layout="people" message="Loading incoming inquiries…" />
         ) : isError ? (
           <EmptyState
             title="Could not load inquiries"
@@ -742,7 +730,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
             }
           />
         ) : !data ? (
-          <ListSkeleton rows={4} />
+          <ListSkeleton rows={4} layout="people" message="Loading incoming inquiries…" />
         ) : data.leads.length === 0 ? (
           <EmptyState
             title={
@@ -837,7 +825,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                   }}
                 >
                   <CheckCircle2 aria-hidden="true" />
-                  Move to Leads
+                  Convert
                 </Button>
               );
               const estimateAction = canEstimate && (

@@ -2,6 +2,7 @@ import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Component, type ReactNode } from "react";
 import { AlertCircle, ArrowRight, PackageOpen, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export function Feedback({
   title,
@@ -56,22 +57,25 @@ export function Feedback({
 
 export function WizardLoading() {
   return (
-    <div className="space-y-6" aria-busy="true">
-      <div className="space-y-2">
-        <div className="h-6 w-48 animate-pulse rounded bg-muted" />
-        <div className="h-4 w-72 animate-pulse rounded bg-muted/60" />
-      </div>
-      <div className="grid gap-4 sm:grid-cols-4">
-        {Array.from({ length: 4 }, (_, i) => (
-          <div key={i} className="h-20 animate-pulse rounded-xl border bg-card/60 p-4" />
-        ))}
-      </div>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="space-y-4">
-          <div className="h-64 animate-pulse rounded-xl border bg-card/60" />
-          <div className="h-48 animate-pulse rounded-xl border bg-card/60" />
+    <div role="status">
+      <span className="sr-only">Loading proposal…</span>
+      <div aria-hidden="true" className="space-y-6">
+        <div className="space-y-2">
+          <Skeleton className="h-6 w-48 max-w-full" />
+          <Skeleton className="h-4 w-72 max-w-full" />
         </div>
-        <div className="h-96 animate-pulse rounded-xl border bg-card/60" />
+        <div className="grid gap-4 sm:grid-cols-4">
+          {Array.from({ length: 4 }, (_, i) => (
+            <Skeleton key={i} className="h-20 rounded-xl" />
+          ))}
+        </div>
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="space-y-4">
+            <Skeleton className="h-64 rounded-xl" />
+            <Skeleton className="h-48 rounded-xl" />
+          </div>
+          <Skeleton className="h-96 rounded-xl" />
+        </div>
       </div>
     </div>
   );

@@ -35,13 +35,13 @@ export function PreLeadLoading({
       role="status"
       aria-atomic="true"
       className={cn(
-        "flex items-start gap-3 text-sm",
+        "flex items-start gap-3 text-sm text-foreground",
         compact ? "py-1" : "rounded-xl border bg-muted/40 p-4",
       )}
     >
       {!paused && <LoadingSpinner className="mt-0.5 text-primary" />}
       <div>
-        <p className="font-medium">{paused ? "Waiting for a connection…" : title}</p>
+        <p className="font-semibold">{paused ? "Waiting for a connection…" : title}</p>
         {!paused && detail && <p className="mt-1 text-xs text-muted-foreground">{detail}</p>}
       </div>
     </div>
