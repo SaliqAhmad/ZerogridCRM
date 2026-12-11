@@ -195,21 +195,30 @@ export async function getUserRoleAndPermissions(
   baseRole: "admin" | "sales";
   roleTesting?: RoleTesting;
 }> {
-  const [{ data: member }, config] = await Promise.all([
+  return (await getUserRoleAndTheme(supabase, orgId, userId, requireActive)).access;
+}
+
+export async function getUserRoleAndTheme(
+  supabase: SupabaseClient,
+  orgId: string,
+  userId: string,
+  requireActive: boolean,
+) {
+  const [{ data: member }, { config, theme }] = await Promise.all([
     supabase
       .from("organization_members")
       .select("role,joined_at")
       .eq("org_id", orgId)
       .eq("user_id", userId)
       .maybeSingle(),
-    getOrgAccessConfig(supabase, orgId, requireActive),
+    readOrgAccess(orgId, requireActive),
   ]);
 
   if (!member || (requireActive && !member.joined_at)) {
     throw new Error("User is not a member of this organization");
   }
 
-  return resolveRequestMemberAccess(config, orgId, userId, member);
+  return { access: resolveRequestMemberAccess(config, orgId, userId, member), theme };
 }
 
 /** Use only for a membership already read under the signed-in user's RLS. */

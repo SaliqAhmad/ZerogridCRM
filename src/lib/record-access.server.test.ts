@@ -24,6 +24,8 @@ const client = { from, rpc } as unknown as SupabaseClient;
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(requireOrgMembership).mockResolvedValue({
+    orgId: "org",
+    userId: "sales",
     role: "sales",
     customRoleId: "sales",
   } as Awaited<ReturnType<typeof requireOrgMembership>>);

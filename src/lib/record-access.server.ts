@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
-import { requireOrgMembership } from "./org.server";
+import { requireOrgMembership, requireOrgMembershipWithTheme, type OrgContext } from "./org.server";
 import { seesAllHouseholds } from "./household-sales";
 
 export async function crmReadClient(client: SupabaseClient, userId: string, orgId: string) {
@@ -15,6 +15,22 @@ export async function requireCrmReadAccess(
   requiredAuth?: Parameters<typeof requireOrgMembership>[3],
 ) {
   const access = await requireOrgMembership(client, userId, orgId, requiredAuth);
+  await requireAssignedCrmAccessReady(client, access);
+  return access;
+}
+
+export async function requireCrmReadAccessWithTheme(
+  client: SupabaseClient,
+  userId: string,
+  orgId: string,
+  requiredAuth: Parameters<typeof requireOrgMembership>[3],
+) {
+  const authorized = await requireOrgMembershipWithTheme(client, userId, orgId, requiredAuth);
+  await requireAssignedCrmAccessReady(client, authorized.access);
+  return authorized;
+}
+
+async function requireAssignedCrmAccessReady(client: SupabaseClient, access: OrgContext) {
   if (!seesAllHouseholds(access)) {
     const { error } = await client.rpc("crm_access_ready");
     if (error)
@@ -22,7 +38,6 @@ export async function requireCrmReadAccess(
         "Assigned-household access requires migration 0026. Ask an Admin to complete setup.",
       );
   }
-  return access;
 }
 export async function requireLeadRecord(
   client: SupabaseClient,
@@ -32,13 +47,22 @@ export async function requireLeadRecord(
 ) {
   if (!leadId) throw new Error("A linked, accessible lead is required.");
   const access = await requireOrgMembership(client, userId, orgId);
+  await requireLeadRecordForMember(client, access, leadId);
+}
+
+/** Use membership already verified for this request. The lead still has to pass RLS and scope checks. */
+export async function requireLeadRecordForMember(
+  client: SupabaseClient,
+  access: OrgContext,
+  leadId: string,
+) {
   let q = client
     .from("leads")
     .select("id")
-    .eq("org_id", orgId)
+    .eq("org_id", access.orgId)
     .eq("id", leadId)
     .is("deleted_at", null);
-  if (!seesAllHouseholds(access)) q = q.eq("assigned_to", userId);
+  if (!seesAllHouseholds(access)) q = q.eq("assigned_to", access.userId);
   const { data, error } = await q.maybeSingle();
   if (error || !data) throw new Error("This CRM record is unavailable or is not assigned to you.");
 }

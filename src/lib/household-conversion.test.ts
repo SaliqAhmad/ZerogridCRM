@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
-import { qualifyWebsiteLead } from "./leads.functions";
+import { qualifyWebsiteLead, updateLead } from "./leads.functions";
 import { requireOrgMembership } from "./org.server";
 
 vi.mock("@tanstack/react-start", () => ({
@@ -82,6 +82,8 @@ function setup(
             return Response.json([{ theme: {} }]);
           case "lead_saved_estimate_value":
             return Response.json(2400);
+          case "find_duplicate_lead":
+            return Response.json(null);
           case "convert_prelead_workflow":
             return Response.json(true);
           case "lead_activities":
@@ -116,6 +118,26 @@ const convert = qualifyWebsiteLead as unknown as (input: {
   };
   context: ReturnType<typeof setup>["input"]["context"];
 }) => ReturnType<typeof qualifyWebsiteLead>;
+
+it.each([true, false])("checks Sales membership once before an edit (assigned: %s)", async (own) => {
+  const { input, queries } = setup("interested", { assignedTo: own ? userId : "other-user" });
+  const run = updateLead as unknown as (
+    args: unknown,
+  ) => ReturnType<typeof updateLead>;
+  const result = run({
+    context: input.context,
+    data: { orgId, leadId, lead: { name: "Updated name", email: "updated@example.com", service_type: "hvac" } },
+  });
+  if (own) await expect(result).resolves.toEqual({ ok: true });
+  else await expect(result).rejects.toThrow("not assigned");
+  expect(requireOrgMembership).toHaveBeenCalledExactlyOnceWith(
+    input.context.supabase,
+    userId,
+    orgId,
+    "leads.edit",
+  );
+  expect(queries.some(({ method }) => method === "PATCH")).toBe(own);
+});
 
 it("saves contact and qualifies the same household without a generated estimate", async () => {
   const { input, queries } = setup("interested");

@@ -1,5 +1,5 @@
 import { crmUuid } from "@/lib/validation";
-import { requireCrmReadAccess } from "./record-access.server";
+import { requireCrmReadAccessWithTheme } from "./record-access.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -17,7 +17,6 @@ import { seesAllHouseholds } from "./household-sales";
 import { dashboardActivityLead } from "@/lib/dashboard-activity";
 import { dashboardDay } from "@/lib/dashboard-date";
 import { activityDetails } from "@/lib/lead-activity";
-import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { loadSessionMembership } from "./roles.server";
 import { resolveOrgTheme } from "@/lib/theme";
 import { WORKSPACE_DEVELOPER_ROLE_NAME, type PermissionKey } from "@/lib/permissions";
@@ -33,10 +32,7 @@ import {
   type DeadlineRulesConfig,
   type OrgWorkflowConfig,
 } from "@/lib/workflow";
-import {
-  getOrgWorkflowConfig,
-  type LeadWorkflowRecord,
-} from "@/lib/workflow.server";
+import type { LeadWorkflowRecord } from "@/lib/workflow.server";
 
 export type Membership = {
   roleTesting?: RoleTesting;
@@ -235,7 +231,12 @@ export const getDashboard = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }): Promise<DashboardData> => {
     const { supabase, userId } = context;
-    const access = await requireCrmReadAccess(supabase, userId, data.orgId, "leads.view");
+    const { access, theme: orgTheme } = await requireCrmReadAccessWithTheme(
+      supabase,
+      userId,
+      data.orgId,
+      "leads.view",
+    );
     const financial = access.customRoleId === "super_admin";
     const canViewTeam = seesAllHouseholds(access);
     const now = new Date();
@@ -282,7 +283,7 @@ export const getDashboard = createServerFn({ method: "GET" })
       .eq("org_id", data.orgId)
       .order("created_at", { ascending: false })
       .limit(10);
-    const [leadsRes, tasksRes, orgThemeRes, recentRes] = await Promise.all([
+    const [leadsRes, tasksRes, recentRes] = await Promise.all([
       withLeadPlacement((legacy) => {
         const leads = supabase
           .from("leads")
@@ -295,7 +296,6 @@ export const getDashboard = createServerFn({ method: "GET" })
         return canViewTeam ? leads : leads.eq("assigned_to", userId);
       }),
       loadTasks(),
-      getSupabaseAdmin().from("organizations").select("theme").eq("id", data.orgId).maybeSingle(),
       canViewTeam ? recentActivities : recentActivities.not("event_type", "in", TASK_ACTIVITY_FILTER),
     ]);
 
@@ -309,7 +309,6 @@ export const getDashboard = createServerFn({ method: "GET" })
 
     const rows = leadsRes.data ?? [];
     const visibleLeadIds = new Set(rows.map((lead) => lead.id));
-    const orgTheme = (orgThemeRes.data?.["theme"] as Record<string, unknown> | null) ?? {};
     const rawWorkflowConfig = orgTheme["workflow_config"] as Partial<OrgWorkflowConfig> | undefined;
     const workflowConfig = resolveWorkflowConfig(rawWorkflowConfig);
     const leadWorkflows = Object.fromEntries(

@@ -12,7 +12,7 @@ import {
   readLeadImportCsv,
 } from "./lead-import";
 import { crmUuid } from "@/lib/validation";
-import { crmReadClient, requireLeadRecord } from "./record-access.server";
+import { crmReadClient, requireLeadRecord, requireLeadRecordForMember } from "./record-access.server";
 import { fetchParcels, requireParcelAccess } from "./parcels.server";
 import { searchLocation, singleParcelSelection } from "./parcels";
 import { isMultifamily, unitKey } from "./properties/household";
@@ -817,7 +817,7 @@ export const updateLead = createServerFn({ method: "POST" })
     const access = await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
 
     const payload = data.lead;
-    await requireLeadRecord(supabase, userId, data.orgId, data.leadId);
+    await requireLeadRecordForMember(supabase, access, data.leadId);
     const admin = getSupabaseAdmin();
     const emailDup = payload.email
       ? await findDuplicateLead(admin, data.orgId, payload.email, null)

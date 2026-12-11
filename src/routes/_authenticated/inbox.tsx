@@ -1,5 +1,6 @@
 import { preLeadEstimateGenerationEnabled } from "@/lib/prelead-estimates";
 import { userErrorMessage } from "@/lib/user-error";
+import { refreshLeadQueries } from "@/lib/lead-query-refresh";
 import { PendingLabel, PreLeadLoading } from "@/components/app/prelead-feedback";
 import { useLeadListMemory } from "@/components/app/lead-list-memory";
 import {
@@ -481,37 +482,43 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
   );
 
   const qualifyMutation = useMutation({
-    mutationFn: (lead: Lead) =>
-      qualify({
+    mutationFn: async (lead: Lead) => {
+      const orgId = activeOrg.org_id;
+      const result = await qualify({
         data: {
-          orgId: activeOrg.org_id,
+          orgId,
           leadId: lead.id,
           workflowType: workflowType as WorkflowType,
           notes: qualifyNote.trim() || undefined,
         },
-      }),
-    onSuccess: ({ lead: qualified }, lead) => {
+      });
+      return { ...result, orgId };
+    },
+    onSuccess: ({ lead: qualified, orgId }, lead) => {
       const index = data?.leads.findIndex(({ id }) => id === lead.id) ?? 0;
       setMoved({ id: qualified.id, name: lead.name, index: Math.max(0, index) });
       setQualifyLead(null);
       setQualifyNote("");
-      queryClient.invalidateQueries();
+      void refreshLeadQueries(queryClient, orgId, { kind: "inquiry", leadId: qualified.id });
     },
   });
 
   const rejectMutation = useMutation({
-    mutationFn: () =>
-      reject({
+    mutationFn: async () => {
+      const orgId = activeOrg.org_id;
+      const result = await reject({
         data: {
-          orgId: activeOrg.org_id,
+          orgId,
           leadId: rejectLead!.id,
           reason: rejectReason.trim() || "Rejected from Inbox",
         },
-      }),
-    onSuccess: () => {
+      });
+      return { ...result, orgId };
+    },
+    onSuccess: ({ lead, orgId }) => {
       toast.success("Inquiry archived.");
       setRejectLead(null);
-      queryClient.invalidateQueries();
+      void refreshLeadQueries(queryClient, orgId, { kind: "inquiry", leadId: lead.id });
     },
     onError: (err) => {
       toast.error(userErrorMessage(err, "We couldn’t archive the inquiry. Try again."));

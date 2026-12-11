@@ -1,5 +1,6 @@
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { userErrorMessage } from "@/lib/user-error";
+import { refreshLeadQueries } from "@/lib/lead-query-refresh";
 import { useWorkspace } from "./workspace";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { AssigneeAvatars } from "@/components/app/assignee-avatars";
@@ -235,13 +236,15 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
   }
 
   const mutation = useMutation({
-    mutationFn: (values: ManualLeadInput) =>
-      create({ data: { orgId, lead: values, workflowType: workflow } }),
-    onSuccess: () => {
+    mutationFn: async (values: ManualLeadInput) => {
+      await create({ data: { orgId, lead: values, workflowType: workflow } });
+      return orgId;
+    },
+    onSuccess: (createdOrgId) => {
       toast.success("Lead created");
       setOpen(false);
       resetDraft();
-      queryClient.invalidateQueries();
+      void refreshLeadQueries(queryClient, createdOrgId, { kind: "create" });
     },
   });
 

@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { getDashboard } from "./orgs.functions";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
-import { requireOrgMembership } from "./org.server";
+import { requireOrgMembershipWithTheme, type OrgContext } from "./org.server";
 
 vi.mock("@tanstack/react-start", () => ({
   createServerFn: () => {
@@ -15,7 +15,7 @@ vi.mock("@tanstack/react-start", () => ({
 }));
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
-vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
+vi.mock("./org.server", () => ({ requireOrgMembershipWithTheme: vi.fn() }));
 vi.mock("./activity-actors.server", () => ({
   loadActivityProfiles: vi.fn(async () => new Map()),
   activityActorProfile: vi.fn(),
@@ -80,12 +80,12 @@ function fakeClient(failAfter?: number, schemaError = false) {
 async function load(failAfter?: number, role: "admin" | "sales" = "admin", schemaError = false) {
   const supabase = fakeClient(failAfter, schemaError);
   const admin = fakeClient();
-  vi.mocked(requireOrgMembership)
+  vi.mocked(requireOrgMembershipWithTheme)
     .mockClear()
     .mockResolvedValue({
-      customRoleId: role,
-      role,
-    } as Awaited<ReturnType<typeof requireOrgMembership>>);
+      access: { customRoleId: role, role } as OrgContext,
+      theme: { workflow_config: { deadlines: { warningThresholdDays: 5 } } },
+    });
   vi.mocked(getSupabaseAdmin).mockReturnValue(
     admin as unknown as ReturnType<typeof getSupabaseAdmin>,
   );
@@ -103,7 +103,10 @@ async function load(failAfter?: number, role: "admin" | "sales" = "admin", schem
 it("counts later pages of overdue, due-today and upcoming tasks", async () => {
   const { operations } = await load();
   expect(operations.counts).toMatchObject({ overdue: 210, dueToday: 1, upcoming: 1 });
-  expect(operations).toMatchObject({ tasksIncomplete: false });
+  expect(operations).toMatchObject({
+    tasksIncomplete: false,
+    deadlineRules: { warningThresholdDays: 5 },
+  });
 });
 
 it("marks a failed task query as incomplete even if it loaded no tasks", async () => {
@@ -120,7 +123,7 @@ it.each(["admin", "sales"] as const)(
   "resolves %s access once and keeps dashboard reads under RLS",
   async (role) => {
     const { supabase, admin } = await load(undefined, role);
-    expect(requireOrgMembership).toHaveBeenCalledExactlyOnceWith(
+    expect(requireOrgMembershipWithTheme).toHaveBeenCalledExactlyOnceWith(
       supabase,
       "member",
       "area",
@@ -129,7 +132,7 @@ it.each(["admin", "sales"] as const)(
     if (role === "sales") expect(supabase.rpc).toHaveBeenCalledExactlyOnceWith("crm_access_ready");
     else expect(supabase.rpc).not.toHaveBeenCalled();
     expect(supabase.from).toHaveBeenCalledWith("leads");
-    expect(admin.from).toHaveBeenCalledExactlyOnceWith("organizations");
+    expect(admin.from).not.toHaveBeenCalledWith("organizations");
   },
 );
 
