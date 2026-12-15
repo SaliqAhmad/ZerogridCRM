@@ -9,7 +9,8 @@ import {
   MobileListMore,
 } from "@/components/app/mobile-list-controls";
 import {
-  DEFAULT_TOWN_ID,
+  DEFAULT_NEIGHBORHOOD,
+  explorerStart,
   INITIAL_PARCEL_BOUNDS,
   loadMapboxMap,
   loadMapCanvas,
@@ -161,7 +162,7 @@ const inquiryViews = [
 const PropertyExplorer = lazy(() => import("@/components/app/property-explorer"));
 
 function PreLeadsPage() {
-  const { activeOrg, hasPermission, isAdmin } = useWorkspace();
+  const { activeOrg, hasPermission, isAdmin, session } = useWorkspace();
   const {
     view: requestedView = isAdmin || activeOrg.custom_role === "manager"
       ? "properties"
@@ -190,11 +191,13 @@ function PreLeadsPage() {
   useEffect(() => {
     if (!canView || view !== "properties") return;
     void (mapboxToken ? loadMapboxMap() : loadMapCanvas()).catch(() => {});
-    void queryClient.prefetchQuery(municipalityOptions(readMunicipality, orgId, DEFAULT_TOWN_ID));
+    const start = explorerStart(orgId, session.userId);
+    void queryClient.prefetchQuery(municipalityOptions(readMunicipality, orgId, start.townId));
+    if (start.focus !== DEFAULT_NEIGHBORHOOD) return;
     void queryClient.prefetchQuery(
-      nearbyParcelOptions(readNearbyParcels, orgId, DEFAULT_TOWN_ID, INITIAL_PARCEL_BOUNDS),
+      nearbyParcelOptions(readNearbyParcels, orgId, start.townId, INITIAL_PARCEL_BOUNDS),
     );
-  }, [canView, orgId, queryClient, readMunicipality, readNearbyParcels, view]);
+  }, [canView, orgId, queryClient, readMunicipality, readNearbyParcels, session.userId, view]);
   if (!canView)
     return (
       <p className="p-8 text-sm text-muted-foreground">
@@ -328,7 +331,7 @@ function PreLeadsPage() {
             </div>
           }
         >
-          <PropertyExplorer key={activeOrg.org_id} navigation={mapNavigation} />
+          <PropertyExplorer key={`${orgId}:${session.userId}`} navigation={mapNavigation} />
         </Suspense>
       ) : view === "evaluations" ? (
         hasPermission("proposals.view") && (

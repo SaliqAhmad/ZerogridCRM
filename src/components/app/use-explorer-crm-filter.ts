@@ -7,6 +7,7 @@ import type { ParcelCrmStage } from "@/lib/parcel-crm-filter";
 
 export function useExplorerCrmFilter(
   orgId: string,
+  userId: string,
   sources: ParcelFeature[][],
   owner: string,
   stage: ParcelCrmStage,
@@ -27,13 +28,14 @@ export function useExplorerCrmFilter(
   );
   const read = useServerFn(filterMapPropertyAssignments);
   const query = useQuery<string[]>({
-    queryKey: ["property-assignments", orgId, "map-filter", owner, stage, keys],
+    queryKey: ["property-assignments", orgId, "map-filter", owner, stage, userId, keys],
     enabled: active && keys.length > 0,
     placeholderData: (previous, prior) =>
       keys.length &&
       prior?.queryKey[1] === orgId &&
       prior.queryKey[3] === owner &&
-      prior.queryKey[4] === stage
+      prior.queryKey[4] === stage &&
+      prior.queryKey[5] === userId
         ? previous
         : undefined,
     staleTime: 30_000,

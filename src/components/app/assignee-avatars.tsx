@@ -9,12 +9,14 @@ export type AssigneeIdentity = { id: string; name: string; avatarPath?: string |
 export function AssigneeAvatars({
   people,
   label = "Assignees",
+  maxVisible = 4,
 }: {
   people: AssigneeIdentity[];
   label?: string;
+  maxVisible?: number;
 }) {
   if (!people.length) return null;
-  const visible = people.slice(0, 4);
+  const visible = people.slice(0, maxVisible);
   const remaining = people.length - visible.length;
   const description =
     people.length === 1

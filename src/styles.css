@@ -229,6 +229,13 @@
   --positive-soft: #dcfce7;
 }
 
+.workspace-light .crm-primary-action.bg-primary:disabled {
+  background-color: var(--brand-soft);
+  color: color-mix(in srgb, var(--primary) 72%, var(--brand-soft));
+  box-shadow: none;
+  opacity: 1;
+}
+
 @utility dashboard-panel {
   border-radius: 0.5rem;
   border: 1px solid var(--border);

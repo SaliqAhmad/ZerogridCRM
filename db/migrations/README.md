@@ -10,7 +10,9 @@ All schema changes ship as additive SQL files in `db/migrations/` and are applie
 - **Production / Source (`tqpvesfcjtiyrvvuqpqq`):** `0001`–`0057` applied **except** `0048_parcel_heating_systems.sql` and `0053_engine_proposal_drafts.sql`. Live `training_attempts` also includes `email_status`, `email_recipients`, and `email_error`.
 - **Test Clone (`avumegvzummyfhzpkklk`):** 1-to-1 schema + data clone of `tqpvesfcjtiyrvvuqpqq` (created 2026-12-07). `0001`–`0057` applied **except** `0048_parcel_heating_systems.sql` and `0053_engine_proposal_drafts.sql`.
 
-## Migration Inventory (62 files)
+December 15 production checks confirmed canvassing and offline visit writes in disposable workspaces, territory listing and a prior territory handoff test. The test clone was not checked. The task policies in `0060_sales_task_assignment.sql` still need separate confirmation.
+
+## Migration Inventory (66 files)
 
 | File | Main Objects / Purpose | Prod (`tqpvesfcjtiyrvvuqpqq`) | Test (`avumegvzummyfhzpkklk`) |
 | --- | --- | --- | --- |
@@ -76,6 +78,10 @@ All schema changes ship as additive SQL files in `db/migrations/` and are applie
 | `0057_optional_task_deadlines.sql` | Drops `NOT NULL` on `lead_tasks.due_date` | Applied | Applied |
 | `0058_retire_manager_and_viewer_roles.sql` | Removes legacy workspace role definitions and assignments, revokes outstanding invitations for those roles, and drops their SQL grants | Pending | Pending |
 | `0059_personal_sales_tasks.sql` | Limits Sales task access to their assigned tasks and keeps task audit titles in the admin timeline. Apply after 0058 | Pending | Pending |
+| `0060_sales_task_assignment.sql` | Allows Sales to delegate, edit, and delete their own tasks. Tasks assigned to Sales by others support completion and reopening only. Apply after 0059 | Pending | Pending |
+| `0061_canvassing.sql` | Property claims, door visits, daily counts and organization-wide Do Not Knock. Apply after 0060 | Applied | Pending |
+| `0062_sales_territories.sql` | Named boundaries, household coverage and guarded handoffs. Apply after 0061 | Applied | Pending |
+| `0063_offline_visits.sql` | Phase 5 offline visit sync and capability check. Requires 0061. Adds service-only crm_sync_door and crm_field_summary_offline | Applied | Pending |
 
 ## Updating This Ledger
 

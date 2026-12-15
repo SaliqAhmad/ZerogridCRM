@@ -105,8 +105,8 @@ export function ExplorerPropertyFilters({
           </div>
           <div className="grid grid-cols-2 gap-2">
             {management && (
-              <div className="min-w-0 space-y-1">
-                <label htmlFor={`${filterId}-owner`} className="block text-xs font-medium text-foreground">
+              <div className="flex min-w-0 flex-col gap-1">
+                <label htmlFor={`${filterId}-owner`} className="flex flex-1 items-center text-xs font-medium text-foreground">
                   Sales owner
                 </label>
                 <select
@@ -126,8 +126,8 @@ export function ExplorerPropertyFilters({
                 </select>
               </div>
             )}
-            <div className={`min-w-0 space-y-1 ${management ? "" : "col-span-full"}`}>
-              <div className="flex items-center gap-1">
+            <div className={`flex min-w-0 flex-col gap-1 ${management ? "" : "col-span-full"}`}>
+              <div className="flex flex-1 items-center gap-1">
                 <label htmlFor={`${filterId}-stage`} className="text-xs font-medium text-foreground">
                   CRM stage
                 </label>

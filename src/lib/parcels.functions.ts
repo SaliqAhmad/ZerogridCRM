@@ -373,6 +373,7 @@ export const listPropertyProspects = createServerFn({ method: "GET" })
       page: z.number().int().min(1).default(1),
       residentialOnly: z.boolean().optional(),
       mine: z.boolean().optional(),
+      countOnly: z.boolean().optional(),
     }).parse(input),
   )
   .handler(
@@ -384,7 +385,7 @@ export const listPropertyProspects = createServerFn({ method: "GET" })
       const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
       let query = crm
         .from("property_prospects")
-        .select(columns, { count: "exact" })
+        .select(columns, { count: "exact", head: data.countOnly === true })
         .eq("org_id", data.orgId);
       if (data.mine) {
         const keys: string[] = [];

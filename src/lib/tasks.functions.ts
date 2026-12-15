@@ -7,7 +7,7 @@ import { requireOrgMembership } from "@/lib/org.server";
 import { seesAllHouseholds } from "./household-sales";
 import { requireLeadRecord } from "./record-access.server";
 import { leadPlacementFilter, withLeadPlacement } from "./lead-placement";
-import { taskInputSchema } from "@/lib/schemas";
+import { taskInputSchema, taskUpdateInputSchema } from "@/lib/schemas";
 
 export type Task = {
   id: string;
@@ -17,13 +17,15 @@ export type Task = {
   title: string;
   due_date: string | null;
   assigned_to: string | null;
+  created_by: string | null;
   assignee_ids: string[];
   unread_assigned_at?: string;
   status: "open" | "done";
   completed_at: string | null;
 };
 
-const TASK_COLUMNS = "id, lead_id, title, due_date, assigned_to, status, completed_at, leads(name)";
+const TASK_COLUMNS =
+  "id, lead_id, title, due_date, assigned_to, created_by, status, completed_at, leads(name)";
 
 const MULTI_COLUMNS = TASK_COLUMNS + ", assignee_ids";
 
@@ -50,6 +52,27 @@ export function filterTasksByAssignee<
   return multi ? query.contains("assignee_ids", [userId]) : query.eq("assigned_to", userId);
 }
 
+export function filterPersonalTasks<Query extends { or: (filters: string) => Query }>(
+  query: Query,
+  multi: boolean,
+  userId: string,
+) {
+  const assigned = multi ? `assignee_ids.cs.{${userId}}` : `assigned_to.eq.${userId}`;
+  return query.or(`created_by.eq.${userId},${assigned}`);
+}
+
+export function taskAssignmentError(error: { code?: string; message?: string } | null) {
+  if (error?.code === "23514") return "Select active members of this workspace.";
+  if (
+    error?.code === "42501" &&
+    /only create tasks assigned to yourself|team assignment permission required/i.test(
+      error.message ?? "",
+    )
+  )
+    return "Assigning tasks to teammates requires database migration 0060. Ask a workspace admin to complete setup.";
+  return undefined;
+}
+
 function mapTask(row: Record<string, unknown>): Task {
   const raw = row["leads"] as unknown;
   const lead = (Array.isArray(raw) ? raw[0] : raw) as { name: string } | null;
@@ -61,6 +84,7 @@ function mapTask(row: Record<string, unknown>): Task {
     title: row["title"] as string,
     due_date: (row["due_date"] as string | null) ?? null,
     assigned_to: (row["assigned_to"] as string | null) ?? null,
+    created_by: (row["created_by"] as string | null) ?? null,
     assignee_ids: taskAssignees(row as Parameters<typeof taskAssignees>[0]),
     status: row["status"] as Task["status"],
     completed_at: (row["completed_at"] as string | null) ?? null,
@@ -135,9 +159,11 @@ export const listMyTasks = createServerFn({ method: "GET" })
       .object({
         orgId: crmUuid(),
         scope: z.enum(["mine", "team"]).default("mine"),
+        assigneeId: crmUuid().optional(),
         today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         taskId: crmUuid().optional(),
         includeCompleted: z.boolean().optional(),
+        includeCreated: z.boolean().optional(),
       })
       .parse(input),
   )
@@ -155,7 +181,8 @@ export const listMyTasks = createServerFn({ method: "GET" })
     }> => {
       const { supabase, userId } = context;
       const access = await requireOrgMembership(supabase, userId, data.orgId);
-      const ownTasks = data.scope === "mine" || !seesAllHouseholds(access);
+      const canViewTeam = seesAllHouseholds(access);
+      const ownTasks = data.scope === "mine" || !canViewTeam;
       const load = (multi: boolean, taskId?: string, status: "open" | "done" = "open") => {
         let q = supabase
           .from("lead_tasks")
@@ -167,7 +194,13 @@ export const listMyTasks = createServerFn({ method: "GET" })
           })
           .limit(200);
         if (!taskId) q = q.eq("status", status);
-        if (ownTasks) q = filterTasksByAssignee(q, multi, userId);
+        if (!ownTasks && data.assigneeId) q = filterTasksByAssignee(q, multi, data.assigneeId);
+        if (ownTasks) {
+          q =
+            data.includeCreated && !canViewTeam
+              ? filterPersonalTasks(q, multi, userId)
+              : filterTasksByAssignee(q, multi, userId);
+        }
         return taskId ? q.eq("id", taskId) : q;
       };
       let result = await load(true);
@@ -231,7 +264,11 @@ export const listMyTasks = createServerFn({ method: "GET" })
           (t) => t.status === "open" && t.due_date !== null && t.due_date > data.today,
         ),
         unscheduled: tasks.filter((t) => t.status === "open" && t.due_date === null),
-        completed: tasks.filter((t) => t.status === "done"),
+        completed: tasks
+          .filter((t) => t.status === "done")
+          .sort((first, second) =>
+            (second.completed_at ?? "").localeCompare(first.completed_at ?? ""),
+          ),
         unavailable: false,
       };
     },
@@ -251,7 +288,7 @@ export const listLeadTasks = createServerFn({ method: "GET" })
         .eq("lead_id", data.leadId)
         .order("status", { ascending: true })
         .order("due_date", { ascending: true });
-      return seesAllHouseholds(access) ? query : filterTasksByAssignee(query, multi, userId);
+      return seesAllHouseholds(access) ? query : filterPersonalTasks(query, multi, userId);
     };
     let result = await load(true);
     if (missingTaskAssignees(result.error)) result = await load(false);
@@ -337,12 +374,10 @@ export const createTask = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const access = await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
+    await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
     const assignees = [
       ...new Set(data.task.assignee_ids ?? (data.task.assigned_to ? [data.task.assigned_to] : [])),
     ];
-    if (!seesAllHouseholds(access) && (assignees.length !== 1 || assignees[0] !== userId))
-      throw new Error("You can only create tasks assigned to yourself.");
     if (data.leadId) {
       const target = await supabase.rpc("crm_task_targets", {
         p_org: data.orgId,
@@ -378,7 +413,8 @@ export const createTask = createServerFn({ method: "POST" })
       (error?.code === "23502" || /lead does not belong to org/i.test(error?.message ?? ""))
     )
       throw new Error("Standalone tasks require database migration 0048.");
-    if (error?.code === "23514") throw new Error("Select active members of this workspace.");
+    const assignmentError = taskAssignmentError(error);
+    if (assignmentError) throw new Error(assignmentError);
     if (error)
       throw new Error(
         tableMissing(error.message) ? "Tasks are not set up yet" : "Could not create the task",
@@ -413,8 +449,9 @@ export const setTaskDone = createServerFn({ method: "POST" })
           completed_at: data.done ? new Date().toISOString() : null,
         })
         .eq("org_id", data.orgId)
+        .eq("status", data.done ? "open" : "done")
         .eq("id", data.taskId);
-      return (seesAllHouseholds(access) ? query : filterTasksByAssignee(query, multi, userId))
+      return (seesAllHouseholds(access) ? query : filterPersonalTasks(query, multi, userId))
         .select("lead_id, title")
         .maybeSingle();
     };
@@ -437,6 +474,49 @@ export const setTaskDone = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+export const rescheduleTask = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    z
+      .object({
+        orgId: crmUuid(),
+        taskId: crmUuid(),
+        previousDate: z.iso.date().nullable(),
+        previousStatus: z.enum(["open", "done"]),
+        dueDate: z.iso.date().nullable(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const access = await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
+    let query = supabase
+      .from("lead_tasks")
+      .update({ due_date: data.dueDate, status: "open", completed_at: null })
+      .eq("org_id", data.orgId)
+      .eq("id", data.taskId)
+      .eq("status", data.previousStatus);
+    if (!seesAllHouseholds(access)) query = query.eq("created_by", userId);
+    query =
+      data.previousDate === null
+        ? query.is("due_date", null)
+        : query.eq("due_date", data.previousDate);
+    const { data: row, error } = await query.select("lead_id, title").maybeSingle();
+    if (error || !row) throw new Error("Could not move this task. Refresh and try again.");
+    if (row.lead_id)
+      await getSupabaseAdmin()
+        .from("lead_activities")
+        .insert({
+          org_id: data.orgId,
+          lead_id: row.lead_id,
+          actor_id: userId,
+          event_type: "task_updated",
+          description: `Task updated: ${row.title} (${data.dueDate ? `due ${data.dueDate}` : "no deadline"})`,
+          metadata: {},
+        });
+    return { ok: true };
+  });
+
 export const updateTask = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) =>
@@ -444,7 +524,7 @@ export const updateTask = createServerFn({ method: "POST" })
       .object({
         orgId: crmUuid(),
         taskId: crmUuid(),
-        task: taskInputSchema,
+        task: taskUpdateInputSchema,
         status: z.enum(["open", "done"]).optional(),
       })
       .parse(input),
@@ -453,22 +533,18 @@ export const updateTask = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const access = await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
     const canViewTeam = seesAllHouseholds(access);
-    const assignees = [
-      ...new Set(data.task.assignee_ids ?? (data.task.assigned_to ? [data.task.assigned_to] : [])),
-    ];
+    const requested =
+      data.task.assignee_ids ?? (data.task.assigned_to ? [data.task.assigned_to] : undefined);
+    const assignees = requested && [...new Set(requested)];
     let statusChange: { status: "open" | "done"; completed_at: string | null } | undefined;
     if (data.status) {
-      const load = (multi: boolean) => {
-        const query = supabase
-          .from("lead_tasks")
-          .select("status,completed_at")
-          .eq("org_id", data.orgId)
-          .eq("id", data.taskId);
-        return (canViewTeam ? query : filterTasksByAssignee(query, multi, userId)).maybeSingle();
-      };
-      let current = await load(true);
-      if (missingTaskAssignees(current.error)) current = await load(false);
-      if (current.error || !current.data) throw new Error("Could not load the task");
+      const query = supabase
+        .from("lead_tasks")
+        .select("status")
+        .eq("org_id", data.orgId)
+        .eq("id", data.taskId);
+      const current = await (canViewTeam ? query : query.eq("created_by", userId)).maybeSingle();
+      if (current.error || !current.data) throw new Error("Could not load the task for editing");
       if (current.data.status !== data.status)
         statusChange = {
           status: data.status,
@@ -482,21 +558,19 @@ export const updateTask = createServerFn({ method: "POST" })
           ...statusChange,
           title: data.task.title,
           due_date: data.task.due_date,
-          ...(canViewTeam
+          ...(assignees
             ? multi
               ? { assignee_ids: assignees }
-              : { assigned_to: assignees[0] ?? null }
+              : { assigned_to: assignees[0] }
             : {}),
         })
         .eq("org_id", data.orgId)
         .eq("id", data.taskId);
-      return (canViewTeam ? query : filterTasksByAssignee(query, multi, userId))
-        .select("lead_id")
-        .maybeSingle();
+      return (canViewTeam ? query : query.eq("created_by", userId)).select("lead_id").maybeSingle();
     };
     let result = await update(true);
     if (missingTaskAssignees(result.error)) {
-      if (canViewTeam && assignees.length > 1)
+      if (assignees && assignees.length > 1)
         throw new Error("Multiple assignees require migration 0015.");
       result = await update(false);
     }
@@ -505,7 +579,8 @@ export const updateTask = createServerFn({ method: "POST" })
       throw new Error(
         "Tasks without deadlines require database migration 0057. Set a deadline until it is applied.",
       );
-    if (error?.code === "23514") throw new Error("Select active members of this workspace.");
+    const assignmentError = taskAssignmentError(error);
+    if (assignmentError) throw new Error(assignmentError);
     if (error || !row) throw new Error("Could not save the task");
     if (row["lead_id"])
       await getSupabaseAdmin()
@@ -516,7 +591,7 @@ export const updateTask = createServerFn({ method: "POST" })
           actor_id: userId,
           event_type: statusChange?.status === "done" ? "task_completed" : "task_updated",
           description: `Task updated: ${data.task.title}${data.task.due_date ? ` (due ${data.task.due_date})` : " (no deadline)"}`,
-          metadata: canViewTeam ? { assignee_ids: assignees } : {},
+          metadata: assignees ? { assignee_ids: assignees } : {},
         });
     return { ok: true };
   });
@@ -527,21 +602,14 @@ export const deleteTask = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const access = await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
-    const remove = (multi: boolean) => {
-      const query = supabase
-        .from("lead_tasks")
-        .delete()
-        .eq("org_id", data.orgId)
-        .eq("id", data.taskId);
-      return (
-        seesAllHouseholds(access)
-          ? query
-          : filterTasksByAssignee(query.eq("created_by", userId), multi, userId)
-      ).select("lead_id, title");
-    };
-    let result = await remove(true);
-    if (missingTaskAssignees(result.error)) result = await remove(false);
-    const { data: rows, error } = result;
+    const query = supabase
+      .from("lead_tasks")
+      .delete()
+      .eq("org_id", data.orgId)
+      .eq("id", data.taskId);
+    const { data: rows, error } = await (
+      seesAllHouseholds(access) ? query : query.eq("created_by", userId)
+    ).select("lead_id, title");
     if (error) throw new Error("Could not delete the task");
     const row = rows?.[0];
     if (!row) throw new Error("Only the person who created this task or an admin can delete it");

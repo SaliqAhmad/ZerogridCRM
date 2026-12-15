@@ -1,4 +1,4 @@
-import { withSavedParcelAssessment } from "./parcel-fuel.server";
+import { savedParcelOwner, withSavedParcelAssessment } from "./parcel-fuel.server";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -22,7 +22,7 @@ import { resolveStreetScope } from "./parcel-scope.server";
 import { normalizeParcelResponse } from "./parcels";
 import { readStoredAssessmentByKey } from "./parcel-town-snapshot.server";
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
-vi.mock("./parcel-fuel.server", () => ({ withSavedParcelAssessment: vi.fn() }));
+vi.mock("./parcel-fuel.server", () => ({ savedParcelOwner: vi.fn(), withSavedParcelAssessment: vi.fn() }));
 vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
 vi.mock("./parcel-town-snapshot.server", () => ({
   readStoredAssessmentByKey: vi.fn(),
@@ -95,6 +95,21 @@ it("assigns an exact saved assessment without a live MassGIS request", async () 
   expect((await resolveHouseholdAssignmentParcels([key, key])).get(key)).toBe(feature);
   expect(readStoredAssessmentByKey).toHaveBeenCalledExactlyOnceWith(347, key);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("loads only the owner supplement once for repeated list keys", async () => {
+  const key = '[347,"lot","26"]';
+  const feature = normalizeParcelResponse({
+    type: "FeatureCollection",
+    features: [assignmentParcel(26)],
+  }).collection.features[0]!;
+  vi.mocked(readStoredAssessmentByKey).mockResolvedValueOnce({ feature, version: "current", chunk: 1 });
+  vi.mocked(savedParcelOwner).mockResolvedValueOnce("Updated owner");
+  const parcels = await resolveHouseholdAssignmentParcels([key, key], "owner");
+  expect(parcels.get(key)?.properties.owner).toBe("Updated owner");
+  expect(savedParcelOwner).toHaveBeenCalledExactlyOnceWith(347, key);
+  expect(withSavedParcelAssessment).not.toHaveBeenCalled();
+  expect(feature.properties.owner).not.toBe("Updated owner");
 });
 
 it("uses MassGIS for uncovered keys and reports an unavailable assessment source", async () => {

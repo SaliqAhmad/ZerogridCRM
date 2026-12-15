@@ -975,6 +975,7 @@ export const logLeadActivity = createServerFn({ method: "POST" })
         occurred_at: occurredAt,
       },
     });
+    if (error?.message === "Do Not Knock") throw new Error("Do Not Knock is active for this property.");
     if (error) throw new Error("Could not save activity");
     return { ok: true, suggestContacted: lead["status"] === "new" };
   });

@@ -1592,7 +1592,7 @@ function Composer({
           />
           <Button
             type="submit"
-            className="h-11 shrink-0 rounded-lg px-3 shadow-none active:scale-[.97] disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 motion-reduce:transform-none sm:px-4"
+            className="h-11 shrink-0 rounded-lg px-3 shadow-none active:scale-[.97] motion-reduce:transform-none sm:px-4"
             aria-label={mutation.isPending
               ? message ? "Saving message edit" : "Sending message"
               : mutation.isError ? message ? "Retry saving message edit" : "Retry sending message"

@@ -2,11 +2,22 @@ import { expect, it } from "vitest";
 import {
   canMoveHouseholdToLeads,
   householdOutcome,
+  householdMarker,
+  leadLifecycle,
   isInquiryLead,
   parseInquiryDetails,
   seesAllHouseholds,
   successfulContact,
 } from "./household-sales";
+it("keeps outreach separate from proposal, delivery and won stages", () => {
+  expect(leadLifecycle("qualified", "assessment")).toBe("lead");
+  expect(leadLifecycle("quoted", "proposal")).toBe("lead");
+  expect(leadLifecycle("quoted", "sign_proposal")).toBe("lead");
+  expect(leadLifecycle("quoted", "send_to_hpc")).toBe("project");
+  expect(leadLifecycle("qualified", "permits")).toBe("project");
+  expect(leadLifecycle("won", "permits")).toBe("customer");
+  expect(householdMarker({ is_prelead: true, outreach_status: "visited", lifecycle: "customer" })).toBe("visited");
+});
 import { householdAssignmentEligibility } from "./properties/household";
 it("reserves all-household visibility for administrative roles", () => {
   expect(seesAllHouseholds({ role: "admin", customRoleId: "super_admin" })).toBe(true);

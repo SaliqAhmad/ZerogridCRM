@@ -9,6 +9,7 @@ import {
   isResidentialPropertyCard,
   propertyCatalogPath,
   propertyCatalogRows,
+  type PropertyCatalogRow,
   searchPropertyCatalog,
 } from "./property-card-catalog";
 import {
@@ -21,6 +22,8 @@ const unzip = promisify(gunzip);
 type TownVersion = { version: string; chunk_count: number; record_count: number };
 const townVersions = new Map<number, { expires: number; value: Promise<TownVersion | null> }>();
 const catalogs = new Map<string, Promise<ReturnType<typeof propertyCatalogRows.parse> | null>>();
+// Key by the cached snapshot itself so refreshes and eviction also retire the index.
+const assessmentIndexes = new WeakMap<PropertyCatalogRow[], Map<string, PropertyCatalogRow | null>>();
 const mapOverviews = new Map<string, Promise<TownMapParcel[]>>();
 const parcelChunks = new Map<string, Promise<ReturnType<typeof normalizeParcelResponse> | null>>();
 
@@ -132,8 +135,20 @@ export async function readStoredExactPropertyMatch(townId: number, text: string)
 export async function readStoredAssessmentByKey(townId: number, key: string, objectId?: number) {
   const catalog = await readStoredPropertyCatalog(townId);
   if (!catalog) return null;
-  const matches = catalog.rows.filter((row) => row[1] === key);
-  const match = matches.find((row) => row[0] === objectId) ?? (matches.length === 1 ? matches[0] : undefined);
+  let index = assessmentIndexes.get(catalog.rows);
+  if (!index) {
+    index = new Map();
+    for (const row of catalog.rows) {
+      const parcelKey = row[1];
+      if (parcelKey) index.set(parcelKey, index.has(parcelKey) ? null : row);
+    }
+    assessmentIndexes.set(catalog.rows, index);
+  }
+  const unique = index.get(key);
+  // An ambiguous assessment still requires the exact source object ID.
+  const match = unique === null && objectId !== undefined
+    ? catalog.rows.find((row) => row[1] === key && row[0] === objectId)
+    : unique;
   return match ? readCatalogAssessmentMatch(townId, catalog.version, match) : null;
 }
 

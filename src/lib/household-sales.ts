@@ -16,17 +16,56 @@ export const OUTREACH_LABELS: Record<OutreachStatus, string> = {
   not_interested: "Not Interested",
 };
 export const HOUSEHOLD_MAP_STATUS = {
+  attempted: "#af5816",
+  blocked: "#991b1b",
   not_contacted: "#64748b",
   contacted: "#2563eb",
   visited: "#9333ea",
-  follow_up: "#b77900",
+  follow_up: "#ad5900",
   interested: "#15803d",
   not_interested: "#dc2626",
-  converted: "#0891b2",
+  converted: "#0e7490",
+  lead: "#0e7490",
+  project: "#4f46e5",
+  customer: "#006249",
+  restricted: "#334155",
   mixed: "#795548",
-} satisfies Record<OutreachStatus | "converted" | "mixed", string>;
+};
 
-export function householdOutcome(record: { is_prelead: boolean; outreach_status?: unknown }) {
+export const householdLabels = {
+  ...OUTREACH_LABELS,
+  attempted: "Attempted",
+  blocked: "Do Not Knock",
+  converted: "Converted",
+  lead: "Lead",
+  project: "Active project",
+  customer: "Customer",
+  restricted: "Already assigned",
+  mixed: "Mixed statuses",
+};
+export type HouseholdMarker = keyof typeof HOUSEHOLD_MAP_STATUS;
+export type Lifecycle = "lead" | "project" | "customer";
+
+const deliveryStages = new Set([
+  "heat_loan", "send_to_hpc", "energy_hero_docs", "funding", "permits", "material_order",
+  "scheduling", "install_commission", "coral_photo_submission", "inspection_scheduled",
+  "inspection_completed", "funding_release", "disclosure_signed", "weatherization", "hpc_submission",
+]);
+
+export function leadLifecycle(status: string | undefined, stage?: string): Lifecycle {
+  if (status === "won") return "customer";
+  return stage && deliveryStages.has(stage) ? "project" : "lead";
+}
+
+export function householdMarker(record: {
+  is_prelead: boolean;
+  outreach_status?: unknown;
+  lifecycle?: Lifecycle | undefined;
+}): HouseholdMarker {
+  return (!record.is_prelead && record.lifecycle) || householdOutcome(record);
+}
+
+export function householdOutcome(record: { is_prelead: boolean; outreach_status?: unknown }): OutreachStatus | "converted" {
   if (!record.is_prelead) return "converted";
   return OUTREACH_STATUSES.find((status) => status === record.outreach_status) ?? "not_contacted";
 }

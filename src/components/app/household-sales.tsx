@@ -1,3 +1,4 @@
+import { StatusIcon } from "./property-explorer/status-marker";
 import { useHoldSelection } from "@/hooks/use-hold-selection";
 import { suggestedOutreachStatus, OUTREACH_HELP } from "@/lib/household-sales";
 import { preLeadEstimateGenerationEnabled } from "@/lib/prelead-estimates";
@@ -113,7 +114,9 @@ import { FuelIcon } from "./fuel-icon";
 import { useParcelAssessor } from "./use-parcel-assessor";
 import {
   canMoveHouseholdToLeads,
-  householdOutcome,
+  householdMarker,
+  householdLabels,
+  type Lifecycle,
   HOUSEHOLD_MAP_STATUS,
   isInquiryLead,
   OUTREACH_STATUSES,
@@ -358,11 +361,11 @@ export function AssignExplorerHousehold({
   saveAction?: ReactNode;
   activeAssignment?: string | null;
 }) {
-  const { isAdmin, activeOrg, hasPermission } = useWorkspace();
+  const { isAdmin, activeOrg, hasPermission, session } = useWorkspace();
   const headingId = useId();
   const fetchAssignments = useServerFn(getPropertyAssignments);
   const assignments = useQuery({
-    queryKey: ["property-assignments", activeOrg.org_id, property.key],
+    queryKey: ["property-assignments", activeOrg.org_id, property.key, session.userId],
     queryFn: () => fetchAssignments({ data: { orgId: activeOrg.org_id, key: property.key! } }),
     enabled: Boolean(property.key),
     retry: false,
@@ -1511,7 +1514,7 @@ export function AssignedHouseholds({
                         {...holdSelection(row.id)}
                         data-mobile-selected={selected.includes(row.id) || undefined}
                         style={{
-                          "--household-status": HOUSEHOLD_MAP_STATUS[householdOutcome(row)],
+                          "--household-status": HOUSEHOLD_MAP_STATUS[householdMarker(row)],
                         } as CSSProperties}
                         className="household-status-row"
                       >
@@ -1958,10 +1961,10 @@ type HouseholdActionRecord = {
 export function HouseholdStatus({
   record,
 }: {
-  record: { is_prelead: boolean; outreach_status: unknown };
+  record: { is_prelead: boolean; outreach_status: unknown; lifecycle?: Lifecycle | undefined };
 }) {
-  const outcome = householdOutcome(record);
-  const label = outcome === "converted" ? "Converted" : OUTREACH_LABELS[outcome];
+  const outcome = householdMarker(record);
+  const label = householdLabels[outcome];
   const shortLabel = outcome === "not_contacted" ? "Not contacted"
     : outcome === "follow_up" ? "Follow-up"
     : outcome === "not_interested" ? "Declined" : label;
@@ -1972,7 +1975,7 @@ export function HouseholdStatus({
       title={label}
       style={{ "--household-status": HOUSEHOLD_MAP_STATUS[outcome] } as CSSProperties}
     >
-      <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[var(--household-status)]" />
+      <StatusIcon status={outcome} />
       <span className="sm:hidden" aria-hidden="true">{shortLabel}</span><span className="hidden sm:inline" aria-hidden="true">{label}</span>
     </span>
   );
@@ -2321,6 +2324,7 @@ function PreLeadDetailsDialog({
               record={{
                 is_prelead: target.is_prelead,
                 outreach_status: target.outreach_status,
+                lifecycle: lead?.lifecycle,
               }}
             />
             {(lead?.source ?? target.source) === "website" && (

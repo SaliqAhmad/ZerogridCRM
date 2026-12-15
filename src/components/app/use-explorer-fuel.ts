@@ -19,7 +19,6 @@ export function useExplorerFuel(
   features: ParcelFeature[],
   neighborhood: ParcelFeature[],
   enabled: boolean,
-  loadTown: boolean,
   selectedKey: string | null | undefined,
 ) {
   const list = useServerFn(listParcelFuels);
@@ -30,7 +29,7 @@ export function useExplorerFuel(
     () =>
       [
         ...new Set([
-          ...(selectedKey && !loadTown ? [selectedKey] : []),
+          ...(selectedKey && !enabled ? [selectedKey] : []),
           ...(enabled
             ? features.flatMap(({ properties }) =>
                 properties.townId !== townId && properties.key ? [properties.key] : [],
@@ -38,13 +37,13 @@ export function useExplorerFuel(
             : []),
         ]),
       ].sort(),
-    [enabled, features, loadTown, selectedKey, townId],
+    [enabled, features, selectedKey, townId],
   );
   const queryKey = ["explorer-fuel", orgId, townId, keys] as const;
   const townQueryKey = ["town-map-fuel", orgId, townId] as const;
   const townFuel = useQuery({
     queryKey: townQueryKey,
-    enabled: loadTown && townId !== null,
+    enabled: enabled && townId !== null,
     queryFn: ({ signal }) => listTown({ data: { orgId, townId: townId! }, signal }),
     staleTime: 5 * 60_000,
     gcTime: 10 * 60_000,
@@ -69,15 +68,16 @@ export function useExplorerFuel(
     retry: false,
   });
   const selectedFuelRequested = Boolean(selectedKey && keys.includes(selectedKey));
+  const townRows = enabled ? townFuel.data?.rows : undefined;
   const rows = useMemo(
     () =>
       new Map(
-        [...(townFuel.data?.rows ?? []), ...(query.data?.rows ?? [])].map((row) => [
+        [...(townRows ?? []), ...(query.data?.rows ?? [])].map((row) => [
           row.parcel_key,
           row,
         ]),
       ),
-    [townFuel.data, query.data],
+    [townRows, query.data],
   );
   useEffect(() => {
     if (townFuel.data && !townFuel.data.unavailable)
@@ -118,6 +118,7 @@ export function useExplorerFuel(
   useEffect(() => () => abort.current?.abort(), []);
   const mutation = useMutation({
     onSettled: () => {
+      void client.invalidateQueries({ queryKey: ["explorer-fuel", orgId] });
       void client.invalidateQueries({ queryKey: ["town-map-fuel", orgId] });
       void client.invalidateQueries({ queryKey: ["property-assignments", orgId, "town-map"] });
     },

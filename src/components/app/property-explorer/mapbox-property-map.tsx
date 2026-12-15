@@ -1,3 +1,10 @@
+import { HOUSEHOLD_MAP_STATUS, type HouseholdMarker } from "@/lib/household-sales";
+import { drawStatusGlyph } from "./status-glyph";
+import { StatusLabel } from "./status-marker";
+import { syncTerritories } from "./territory-layers";
+import { syncFieldRoute } from "./route-layers";
+import type { TerritoryOverlay } from "@/lib/territories";
+import type { FieldRoute } from "@/lib/field-route";
 import { MapSelection } from "./map-selection";
 import type { ParcelFeature } from "@/lib/parcels";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -7,7 +14,6 @@ import { booleanPointInPolygon } from "@turf/boolean-point-in-polygon";
 import type { GeoJSON } from "geojson";
 import { LocateFixed, Map as MapIcon, Minus, Plus, Satellite } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { MASSACHUSETTS_BOUNDS, mapBoundsCenter, type MapBounds } from "@/lib/parcel-map-view";
 import {
   OUTREACH_MAP_STYLE,
@@ -63,6 +69,11 @@ const buildingFilter: FilterSpecification = [
 ];
 
 type Props = {
+  territory: TerritoryOverlay | null;
+  fieldRoute: FieldRoute | null;
+  drawTerritory: ((points:[number,number][]|null)=>void) | undefined;
+  fieldActive: boolean;
+  position: [number,number] | null;
   selection?: { features: ParcelFeature[]; selected: string[]; lasso: boolean; onSelect: (features: ParcelFeature[], toggle: boolean) => void; onFinish: () => void } | undefined;
   token: string;
   basemap: Basemap;
@@ -77,7 +88,6 @@ type Props = {
   stageColor: string | undefined;
   estimateStatus: Record<string, ParcelEstimateState>;
   parcelColors: Record<string, string> | undefined;
-  townLoading: boolean;
   selectedFootprint: string | undefined;
   activeMatch: string | undefined;
   streetOutline: ScopePolygon | undefined;
@@ -112,7 +122,7 @@ function installLayers(map: mapboxgl.Map, overlay: GeoJSON, outline: GeoJSON) {
     source: parcelsSource,
     paint: {
       "fill-color": ["case", hasOutreach, ["get", "outreachColor"], ["get", "fill"]],
-      "fill-opacity": ["case", hasOutreach, OUTREACH_MAP_STYLE.fillOpacity, 0.36],
+      "fill-opacity": ["case", hasOutreach, OUTREACH_MAP_STYLE.fillOpacity, 0.19],
     },
   });
   map.addLayer({
@@ -215,7 +225,7 @@ function installBuildingMarkers(map: mapboxgl.Map) {
     minzoom: PARCEL_MIN_ZOOM,
     source: filteredMarkersSource,
     paint: {
-      "circle-radius": 6,
+      "circle-radius": 4,
       "circle-color": ["get", "fill"],
       "circle-stroke-color": ["get", "outline"],
       "circle-stroke-width": 2,
@@ -261,6 +271,44 @@ function installBuildingMarkers(map: mapboxgl.Map) {
       "circle-stroke-width": OUTREACH_MAP_STYLE.markerOutlineWidth,
     },
   });
+  const sprite = document.createElement("canvas");
+  sprite.width = sprite.height = 32;
+  const ctx = sprite.getContext("2d");
+  if (ctx) {
+    for (const status of Object.keys(HOUSEHOLD_MAP_STATUS) as HouseholdMarker[]) {
+      const name = `household-${status}`;
+      if (map.hasImage(name)) continue;
+      ctx.clearRect(0, 0, 32, 32);
+      drawStatusGlyph(ctx, status, 16, 16, 32);
+      map.addImage(name, ctx.getImageData(0, 0, 32, 32), { pixelRatio: 2 });
+    }
+    map.addLayer({
+      id: "household-icons",
+      type: "symbol",
+      source: outreachLayer,
+      minzoom: PARCEL_MIN_ZOOM,
+      layout: {
+        "icon-image": ["concat", "household-", ["get", "status"]],
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
+      },
+    });
+  }
+  map.addLayer({
+    id: "household-labels",
+    type: "symbol",
+    source: outreachLayer,
+    minzoom: 17.5,
+    layout: {
+      "text-field": ["get", "label"],
+      "text-size": 12,
+      "text-font": ["DIN Offc Pro Medium", "Arial Unicode MS Regular"],
+      "text-anchor": "top",
+      "text-offset": [0, 1.45],
+      "text-padding": 5,
+    },
+    paint: { "text-color": "#10281d", "text-halo-color": "#ffffff", "text-halo-width": 2 },
+  });
   return source;
 }
 
@@ -275,7 +323,7 @@ function syncStreetPresentation(map: mapboxgl.Map, props: Props) {
   map.setPaintProperty(
     parcelFill,
     "fill-opacity",
-    ["case", hasOutreach, OUTREACH_MAP_STYLE.fillOpacity, 0.36],
+    ["case", hasOutreach, OUTREACH_MAP_STYLE.fillOpacity, 0.19],
   );
   if (map.getLayer("property-street-highlight")) {
     map.setPaintProperty("property-street-highlight", "line-dasharray", undefined);
@@ -300,25 +348,20 @@ function syncStreetPresentation(map: mapboxgl.Map, props: Props) {
         : null,
     );
     const chosen = ["in", ["get", "footprint"], ["literal", footprints]];
-    map.setPaintProperty(filteredMarkerLayer, "circle-radius", ["case", chosen, 8, 6]);
+    map.setPaintProperty(filteredMarkerLayer, "circle-radius", ["case", chosen, 8, 4]);
     map.setPaintProperty(filteredMarkerLayer, "circle-color", ["case", chosen, "#c6f279", ["get", "fill"]]);
     map.setPaintProperty(filteredMarkerLayer, "circle-stroke-width", ["case", chosen, 3, 2]);
     map.setPaintProperty(filteredMarkerLayer, "circle-stroke-color", ["case", chosen, "#ffffff", ["get", "outline"]]);
   }
   if (map.getLayer(outreachLayer)) {
-    const chosen = ["in", ["get", "footprint"], ["literal", footprints]];
+    const active = props.selectedFootprint ?? props.activeMatch;
+    const chosen = ["in", ["get", "footprint"], ["literal", active ? [...footprints, active] : footprints]];
     map.setPaintProperty(outreachLayer, "circle-radius", [
-      "case",
-      chosen,
-      8,
-      OUTREACH_MAP_STYLE.markerRadius,
+      "step", ["zoom"], 5, PARCEL_MIN_ZOOM,
+      ["case", chosen, 15, OUTREACH_MAP_STYLE.markerRadius],
     ]);
-    map.setPaintProperty(outreachLayer, "circle-color", ["case", chosen, "#c6f279", ["get", "fill"]]);
-    map.setPaintProperty(outreachLayer, "circle-stroke-color", [
-      "case",
-      chosen,
-      "#ffffff",
-      ["get", "outline"],
+    map.setPaintProperty(outreachLayer, "circle-stroke-width", [
+      "case", chosen, 3.5, OUTREACH_MAP_STYLE.markerOutlineWidth,
     ]);
   }
 }
@@ -368,6 +411,7 @@ export default function MapboxPropertyMap(props: Props) {
     point: [number, number];
     size: { width: number; height: number };
     parcel: ParcelProperties | undefined;
+    restricted: boolean;
   } | null>(null);
   const { basemap, onBasemapChange } = props;
   const overlay = useMemo(
@@ -486,6 +530,8 @@ export default function MapboxPropertyMap(props: Props) {
         instance.getSource<GeoJSONSource>(outreachLayer)?.setData(active.props.outreachMarkers);
         updateMarkers();
         syncStreetPresentation(instance, active.props);
+        syncTerritories(instance,active.props.territory);
+        syncFieldRoute(instance, active.props.fieldRoute);
         const filter = footprintFilter(
           active.props.selectedFootprint ?? active.props.activeMatch ?? "",
         );
@@ -546,11 +592,21 @@ export default function MapboxPropertyMap(props: Props) {
     instance.on("movestart", clearHover);
     instance.on("mousemove", ({ point }) => {
       if (instance.isMoving()) return;
+      if (current.current.props.fieldActive) { clearHover(); return; }
       const marker = markerAt(point);
       const hit = marker ?? parcelAt(point);
       canvas.style.cursor = hit ? "pointer" : "";
       if (!hit || Number(hit.properties?.["count"]) > 1) {
         clearHover();
+        return;
+      }
+      if (hit.properties?.["status"] === "restricted") {
+        const restrictedId = "reserved:" + hit.properties["footprint"];
+        if (hoverId === restrictedId) return;
+        clearHover();
+        hoverId = restrictedId;
+        setHover({ point: [point.x, point.y], size: { width: canvas.clientWidth, height: canvas.clientHeight },
+          parcel: undefined, restricted: true });
         return;
       }
       const id = hit.properties?.["footprint"] ?? (marker && parcelAt(point)?.properties?.["footprint"]);
@@ -580,6 +636,7 @@ export default function MapboxPropertyMap(props: Props) {
           point: hoverPoint,
           size: { width: canvas.clientWidth, height: canvas.clientHeight },
           parcel,
+          restricted: false,
         });
         current.current.props.onHoverParcel(
           parcel?.key
@@ -603,7 +660,11 @@ export default function MapboxPropertyMap(props: Props) {
         return;
       }
       const geometry = marker?.geometry;
-      if (!geometry) return;
+      if (!geometry) {
+        if (current.current.props.fieldActive && instance.getZoom() >= PARCEL_MIN_ZOOM)
+          current.current.props.onPoint(lngLat.lng,lngLat.lat);
+        return;
+      }
       const clicked: [number, number] = [lngLat.lng, lngLat.lat];
       const location =
         geometry.type === "Point"
@@ -668,7 +729,7 @@ export default function MapboxPropertyMap(props: Props) {
 
   useEffect(() => {
     if (map.current) syncStreetPresentation(map.current, current.current.props);
-  }, [props.streetOutline, props.selection, props.outreachMarkers]);
+  }, [props.streetOutline, props.selection, props.outreachMarkers, props.selectedFootprint, props.activeMatch]);
 
   useEffect(() => {
     map.current?.getSource<GeoJSONSource>(streetSource)?.setData(props.streetOutline ?? empty);
@@ -702,18 +763,71 @@ export default function MapboxPropertyMap(props: Props) {
     if (map.current && props.filterBounds) fitMap(map.current, props.filterBounds, false, true);
   }, [props.filterBounds]);
 
+  useEffect(() => {
+    const instance = map.current;
+    if (!instance || !props.fieldActive) return;
+    const compass = new mapboxgl.NavigationControl({showZoom:false});
+    // The status legend occupies the lower left. Leave room below the search
+    // toolbar and the floating mobile basemap switch.
+    instance.addControl(compass, "top-right");
+    instance.touchZoomRotate.enableRotation();
+    instance.dragRotate.enable();
+    return () => {
+      if (map.current !== instance) return;
+      instance.removeControl(compass);
+      instance.touchZoomRotate.disableRotation();
+      instance.dragRotate.disable();
+      instance.resetNorth();
+    };
+  }, [props.fieldActive]);
+  useEffect(() => {
+    const instance = map.current;
+    if (!instance || !props.position) return;
+    const dot = document.createElement("div");
+    dot.className = "pointer-events-none size-5 rounded-full border-[3px] border-white bg-blue-600 shadow-[0_0_0_8px_#2563eb33]";
+    dot.setAttribute("aria-label", "My location");
+    const marker = new mapboxgl.Marker({element:dot}).setLngLat(props.position).addTo(instance);
+    instance.easeTo({center:props.position,zoom:Math.max(instance.getZoom(),17),duration:350});
+    return () => {marker.remove()};
+  }, [props.position]);
+  useEffect(() => {
+    if(map.current?.getLayer(parcelFill)) syncTerritories(map.current, props.territory);
+  }, [props.territory]);
+  useEffect(() => {
+    if (map.current?.getLayer(parcelFill)) syncFieldRoute(map.current, props.fieldRoute);
+  }, [props.fieldRoute]);
+  const routeCoordinates = props.fieldRoute?.coordinates;
+  useEffect(() => {
+    if (!routeCoordinates || routeCoordinates.length < 2 || !map.current) return;
+    const bounds = new mapboxgl.LngLatBounds();
+    for (const point of routeCoordinates) bounds.extend(point);
+    map.current.fitBounds(bounds, {
+      padding: { top: 64, left: 48, right: 48, bottom: Math.max(64, propertySheetInset(map.current) + 32) },
+      maxZoom: 18,
+      duration: 350,
+    });
+  }, [routeCoordinates]);
+  const territoryFocus = props.territory?.focus;
+  useEffect(() => {
+    if (!territoryFocus || !map.current) return;
+    const bounds = new mapboxgl.LngLatBounds();
+    for (const point of territoryFocus) bounds.extend(point);
+    map.current.fitBounds(bounds,{padding:60,maxZoom:18,duration:350});
+  },[territoryFocus]);
   const hoveredParcel = hover?.parcel ?? props.hoverPointProperty;
   return (
     <div className="relative h-full min-h-0 bg-muted">
       <div
-        className={`absolute inset-0 [&_.mapboxgl-ctrl-bottom-left]:bottom-[var(--property-map-inset,0px)] [&_.mapboxgl-ctrl-bottom-right]:bottom-[var(--property-map-inset,0px)] ${props.panelOpen ? "[&_.mapboxgl-ctrl-bottom-right]:lg:right-[var(--property-panel-width)]" : ""}`}
+        className={`absolute inset-0 [&_.mapboxgl-ctrl-bottom-left]:bottom-[var(--property-map-inset,0px)] [&_.mapboxgl-ctrl-bottom-right]:bottom-[var(--property-map-inset,0px)] [&_.mapboxgl-ctrl-top-right]:top-[calc(19%+3rem)]! sm:[&_.mapboxgl-ctrl-top-right]:top-16! ${props.panelOpen ? "lg:[&_.mapboxgl-ctrl-top-right]:right-[var(--property-panel-width)]! [&_.mapboxgl-ctrl-bottom-right]:lg:right-[var(--property-panel-width)]" : ""}`}
       >
         <div ref={container} className="size-full" />
       </div>
+      {props.drawTerritory && map.current && <MapSelection map={map.current} lasso features={[]} selected={[]}
+        onSelect={()=>{}} onFinish={()=>props.drawTerritory?.(null)} onBoundary={props.drawTerritory}/>}
       {props.selection && map.current && <MapSelection map={map.current} {...props.selection} />}
-      {hover && !props.selection && (
+      {hover && !props.drawTerritory && !props.selection && (
         <ParcelHoverCard point={hover.point} size={hover.size}>
-          {hoveredParcel ? (
+          {hover.restricted ? <div className="p-3"><StatusLabel status="restricted" /></div> : hoveredParcel ? (
             <ParcelHoverDetails
               parcel={hoveredParcel}
               crm={props.crmPreview}
@@ -725,15 +839,6 @@ export default function MapboxPropertyMap(props: Props) {
             </p>
           )}
         </ParcelHoverCard>
-      )}
-      {props.townLoading && (
-        <p
-          role="status"
-          className={`pointer-events-none absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 whitespace-nowrap rounded-md border bg-card px-2 py-1 text-xs text-muted-foreground ${props.panelOpen ? "lg:left-[calc((100%-var(--property-panel-width))/2)]" : ""}`}
-        >
-          <LoadingSpinner className="size-3 motion-reduce:animate-none" />
-          Loading nearby properties…
-        </p>
       )}
       <div
         role="group"

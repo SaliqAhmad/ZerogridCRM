@@ -205,6 +205,15 @@ it("degrades gracefully for unapplied schema and scopes paginated reads", async 
   expect(f.q.eq).toHaveBeenCalledWith("snapshot->properties->>category", "residential");
   expect(f.q.range).toHaveBeenCalledWith(50, 99);
 });
+it("uses a count-only request for the Saved badge without fetching snapshot rows", async () => {
+  const f = query({ data: null, count: 75, error: null });
+  vi.mocked(getSupabaseAdmin).mockReturnValue(f.client as never);
+  await expect(call(listPropertyProspects, { orgId, residentialOnly: true, countOnly: true }))
+    .resolves.toEqual({ prospects: [], unavailable: false, total: 75 });
+  expect(f.q.select).toHaveBeenCalledWith(expect.any(String), { count: "exact", head: true });
+  expect(f.q.eq).toHaveBeenCalledWith("org_id", orgId);
+  expect(f.q.eq).toHaveBeenCalledWith("snapshot->properties->>category", "residential");
+});
 it("does not suppress real storage errors", async () => {
   const f = query({ data: null, error: { code: "42501" } });
   vi.mocked(getSupabaseAdmin).mockReturnValue(

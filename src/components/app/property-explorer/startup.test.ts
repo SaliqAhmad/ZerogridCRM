@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { booleanPointInPolygon } from "@turf/boolean-point-in-polygon";
 import type { queryParcels } from "@/lib/parcels.functions";
 import { mapBoundsCenter } from "@/lib/parcel-map-view";
@@ -7,10 +7,39 @@ import type { MunicipalityFeature } from "@/lib/parcels";
 import {
   DEFAULT_TOWN_ID,
   INITIAL_PARCEL_BOUNDS,
+  explorerStart,
+  rememberExplorerArea,
   nearbyParcelOptions,
   parcelSearchOptions,
   townNeighborhoodBounds,
 } from "./startup";
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("restores only an in-town neighborhood for the same user and workspace", () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => storage.get(key),
+    setItem: (key: string, value: string) => storage.set(key, value),
+  });
+  const town: MunicipalityFeature = {
+    type: "Feature",
+    properties: { id: 348, name: "Worcester" },
+    geometry: {
+      type: "Polygon",
+      coordinates: [[[-71.9, 42.2], [-71.7, 42.2], [-71.7, 42.4], [-71.9, 42.4], [-71.9, 42.2]]],
+    },
+  };
+  rememberExplorerArea("org", "alice", town, [-71.81, 42.25, -71.79, 42.27]);
+  rememberExplorerArea("org", "alice", town, INITIAL_PARCEL_BOUNDS);
+  const restored = explorerStart("org", "alice");
+  expect(restored.townId).toBe(348);
+  expect(mapBoundsCenter(restored.focus)).toEqual([-71.8, 42.26]);
+  expect(explorerStart("org", "bob").townId).toBe(DEFAULT_TOWN_ID);
+  expect(explorerStart("other", "alice").townId).toBe(DEFAULT_TOWN_ID);
+  vi.stubGlobal("sessionStorage", { getItem: () => "bad json" });
+  expect(explorerStart("org", "alice").townId).toBe(DEFAULT_TOWN_ID);
+});
 
 it("opens a small neighborhood inside a town when its bounding-box center is outside", () => {
   const town: MunicipalityFeature = {
