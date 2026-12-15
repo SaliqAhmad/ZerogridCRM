@@ -1854,7 +1854,8 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
     setFocus(null);
     if (view === "point" || view === "saved") setView(searchQuery ? "search" : "area");
     setPanelOpen(false);
-    (view === "saved" ? savedToggle : resultsToggle).current?.focus();
+    const toggle = view === "saved" ? savedToggle : resultsToggle;
+    window.requestAnimationFrame(() => toggle.current?.focus());
   };
   const territories = useTerritoryTools(
     orgId,

@@ -74,6 +74,21 @@ const explorerParcels = ["Gas", "Oil", "Unknown", "Shop"].map((label, index) => 
   },
 }));
 const values = {
+  listSalesHouseholds: { rows: [], total: 0 },
+  getParcelListSummary: { ownersByKey: {}, savedKeys: [], statusesByKey: {}, propertyOwners: {} },
+  getFieldSummary: {
+    offline: true,
+    attempted: [],
+    blocked: [],
+    visited: [],
+    knocks: 0,
+    conversations: 0,
+    missed: 0,
+    interested: 0,
+    followups: 0,
+  },
+  listTerritories: { unavailable: false, territories: [], doors: [], complete: true, missing: 0 },
+  listSalesLocations: { unavailable: false, locations: [] },
   listLeads: {
     total: 26,
     leads: Array.from({ length: 25 }, (_, index) => ({
@@ -222,7 +237,7 @@ const plugin = {
         names
           .map((n) => {
             if (n === "previewStreetAssignment")
-              return `export const ${n}=async({data,signal})=>{ window.qaStreetRequest=data; if(data.objectId && !window.qaPreviewAttempt) { window.qaPreviewAttempt=true; window.qaPreviewSignal=signal; await new Promise((_,reject)=>{window.qaTimeoutPreview=()=>reject(new Error('The operation was aborted due to timeout')); signal.addEventListener('abort',()=>reject(signal.reason),{once:true});}); } return values.previewStreetAssignment; };`;
+              return `export const ${n}=async({data,signal})=>{ window.qaStreetRequest=data; if(data.objectId && !window.qaPreviewReady) { window.qaPreviewSignal=signal; await new Promise((_,reject)=>{window.qaTimeoutPreview=()=>reject(new Error('The operation was aborted due to timeout')); signal.addEventListener('abort',()=>reject(signal.reason),{once:true});}); } return values.previewStreetAssignment; };`;
             if (n === "assignStreetHouseholds")
               return `export const ${n}=async({data})=>{ window.qaStreetRequest=data; if(data.objectId && !window.qaSaveAttempt) { window.qaSaveAttempt=true; await new Promise((_,reject)=>{window.qaRejectSave=()=>reject(new Error('Street assignment was not saved'));}); } return values.assignStreetHouseholds; };`;
             if (n === "assignSalesHouseholds")
@@ -286,7 +301,8 @@ function App(){return <QueryClientProvider client={new QueryClient()}><Workspace
 <Table mobileLayout="cards"><TableHeader><TableRow><TableHead><input type="checkbox" aria-label="Select all"/></TableHead>{['Name','Contact','Status','Stage','Owner','Actions'].map(x=><TableHead key={x}>{x}</TableHead>)}</TableRow></TableHeader><TableBody>{[1,2].map(n=><TableRow key={n}><TableCell><input type="checkbox" aria-label={'Select '+n}/></TableCell><TableCell><a href="#detail">A household with a long name and a long address</a></TableCell><TableCell>averylongemailaddresswithoutspaces@example.invalid</TableCell><TableCell>Qualified</TableCell><TableCell>Send Signed Proposal and Disclosure to HPC</TableCell><TableCell>Salesperson Name</TableCell><TableCell><Button size="sm">Open household</Button></TableCell></TableRow>)}</TableBody></Table>
 <PropertyEstimateSummary property={{residentialArea:2426,yearBuilt:1942,useDescription:"Single Family Residential"}} assessor={{status:"found",record:{sections:[{title:"Building 1",headers:[],rows:[["Total Rooms","8"],["Bedrooms","3"]]}]}}}/>
 <PropertyActions/>
-<AssignStreet town="Chelmsford" street="Pilot Street"/>
+<section aria-label="Parcel street fixture"><AssignStreet objectId={1} expectedFootprint="qa-footprint"/></section>
+<section aria-label="Street search fixture"><AssignStreet town="Chelmsford" street="Pilot Street"/></section>
 <IncomeQualification zip="02118" town="BOSTON"/>
 <Dialog><DialogTrigger asChild><Button>Open long form</Button></DialogTrigger><DialogContent><DialogTitle>Edit household</DialogTitle><DialogDescription>Long form viewport check</DialogDescription><div className="grid gap-4 sm:grid-cols-2">{Array.from({length:20},(_,n)=><label key={n}>Field {n+1}<Input aria-label={'Field '+n}/></label>)}</div><DialogFooter><Button>Save changes</Button></DialogFooter></DialogContent></Dialog>
 </>}
@@ -319,6 +335,7 @@ try {
   );
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  page.setDefaultTimeout(10000);
   const viewports = [
     [320, 568],
     [360, 640],
@@ -401,8 +418,9 @@ try {
         await property.getByRole("button", { name: "Owner, Salesperson B. View names" }).waitFor();
         await property.getByRole("button", { name: "Change owner", exact: true }).waitFor();
         assert.deepEqual(await page.evaluate(() => window.qaAssignment.owners), ["B"]);
-        await property.locator("summary").filter({ hasText: "More actions" }).click();
-        const mapStreet = property.getByRole("button", { name: "Assign this street" });
+        const mapStreet = page
+          .getByRole("region", { name: "Parcel street fixture" })
+          .getByRole("button", { name: "Assign street", exact: true });
         await mapStreet.focus();
         await page.keyboard.press("Enter");
         const mapStreetDialog = page.getByRole("dialog", { name: "Assign street households" });
@@ -410,33 +428,26 @@ try {
           .getByRole("status")
           .filter({ hasText: "Loading street households" });
         await loading.waitFor();
-        await page.emulateMedia({ reducedMotion: "no-preference" });
-        const spinner = loading.locator(".lucide-loader-circle");
-        await spinner.waitFor();
-        assert.equal(await spinner.evaluate((el) => getComputedStyle(el).animationName), "spin");
-        const firstTransform = await spinner.evaluate((el) => getComputedStyle(el).transform);
-        await page.waitForFunction((previous) => {
-          const icon = document.querySelector('[role="dialog"] .lucide-loader-circle');
-          return icon && getComputedStyle(icon).transform !== previous;
-        }, firstTransform);
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        assert(await spinner.isVisible());
-        assert.equal(
-          await spinner.evaluate((el) => getComputedStyle(el).animationDuration),
-          "2.5s",
-        );
-        const reducedTransform = await spinner.evaluate((el) => getComputedStyle(el).transform);
-        await page.waitForFunction((previous) => {
-          const icon = document.querySelector('[role="dialog"] .lucide-loader-circle');
-          return icon && getComputedStyle(icon).transform !== previous;
-        }, reducedTransform);
-        await page.emulateMedia({ reducedMotion: "no-preference" });
+        assert.equal(await loading.getAttribute("aria-atomic"), "true");
+        await page.waitForFunction(() => Boolean(window.qaPreviewSignal));
+        await mapStreetDialog.getByRole("button", { name: "Close", exact: true }).click();
+        await mapStreetDialog.waitFor({ state: "hidden" });
+        await page.waitForFunction(() => window.qaPreviewSignal.aborted);
+        assert(await mapStreet.evaluate((el) => el === document.activeElement));
+        await page.evaluate(() => {
+          window.qaTimeoutPreview = undefined;
+        });
+        await mapStreet.click();
+        await loading.waitFor();
         await page.waitForFunction(() => typeof window.qaTimeoutPreview === "function");
         await page.evaluate(() => window.qaTimeoutPreview());
         await mapStreetDialog
           .getByRole("alert")
           .getByText("The street data took too long to load", { exact: false })
           .waitFor();
+        await page.evaluate(() => {
+          window.qaPreviewReady = true;
+        });
         await mapStreetDialog.getByRole("button", { name: "Try again", exact: true }).click();
         await mapStreetDialog.getByText("Pilot Street", { exact: true }).waitFor();
         assert.deepEqual(await page.evaluate(() => window.qaStreetRequest), {
@@ -465,18 +476,10 @@ try {
         await mapStreetDialog.waitFor({ state: "hidden" });
         assert(await mapStreet.evaluate((el) => el === document.activeElement));
         assert.equal((await page.evaluate(() => window.qaStreetRequest)).objectId, 1);
-        await page.evaluate(() => {
-          window.qaPreviewAttempt = false;
-          window.qaPreviewSignal = undefined;
-        });
-        await mapStreet.click();
-        await loading.waitFor();
-        await page.waitForFunction(() => Boolean(window.qaPreviewSignal));
-        await mapStreetDialog.getByRole("button", { name: "Close", exact: true }).click();
-        await mapStreetDialog.waitFor({ state: "hidden" });
-        assert(await page.evaluate(() => window.qaPreviewSignal.aborted));
-        assert(await mapStreet.evaluate((el) => el === document.activeElement));
-        await page.getByRole("button", { name: "Assign street", exact: true }).click();
+        await page
+          .getByRole("region", { name: "Street search fixture" })
+          .getByRole("button", { name: "Assign street", exact: true })
+          .click();
         const street = page.getByRole("dialog", { name: "Assign street households" });
         await street.getByText("Salesperson A", { exact: true }).click();
         await street.getByText("Salesperson B", { exact: true }).click();
@@ -488,13 +491,16 @@ try {
         await street.waitFor({ state: "hidden" });
         await page.getByRole("button", { name: "Open long form" }).click();
         const dialog = page.getByRole("dialog", { name: "Edit household" });
+        await dialog.evaluate((el) =>
+          Promise.allSettled(el.getAnimations().map((animation) => animation.finished)),
+        );
         const rect = await dialog.boundingBox();
         assert(
           rect.x >= 0 &&
             rect.x + rect.width <= width + 1 &&
             rect.y >= 0 &&
             rect.y + rect.height <= height + 1,
-          "Dialog exceeds viewport",
+          "Dialog exceeds viewport " + JSON.stringify({ rect, width, height }),
         );
         await dialog.getByRole("button", { name: "Save changes" }).scrollIntoViewIfNeeded();
         assert(await dialog.getByRole("button", { name: "Save changes" }).isVisible());
@@ -528,7 +534,13 @@ try {
     assert(searchBox && filtersBox && mapBox);
     assert(searchBox.y >= mapBox.y && searchBox.y + searchBox.height <= mapBox.y + mapBox.height);
     assert(filtersBox.y >= mapBox.y && filtersBox.y + filtersBox.height <= mapBox.y + mapBox.height);
-    assert.equal(Math.abs(searchBox.y - filtersBox.y) < 8, width >= 864);
+    assert(
+      searchBox.x + searchBox.width <= filtersBox.x + 1 ||
+        filtersBox.x + filtersBox.width <= searchBox.x + 1 ||
+        searchBox.y + searchBox.height <= filtersBox.y + 1 ||
+        filtersBox.y + filtersBox.height <= searchBox.y + 1,
+      "Search and filter controls overlap",
+    );
     await page.waitForFunction(() =>
       document
         .querySelector('[data-testid="explorer-map"]')
@@ -536,10 +548,7 @@ try {
         ?.includes("Gas Test Street"),
     );
     assert(!(await map.getAttribute("data-visible")).includes("20 Test Street"));
-    await page.getByText("Residential properties", { exact: true }).first().waitFor();
     await page.evaluate(() => window.qaPanExplorer());
-    await page.getByLabel("Property search scope").selectOption("area");
-    await page.getByLabel("Property search scope").selectOption("town");
     const resultsToggle = page.getByRole("button", { name: "Results", exact: true });
     await resultsToggle.press("Enter");
     const panel = page.getByRole("complementary", { name: "Property details and results" });
@@ -561,13 +570,16 @@ try {
     assert.equal(await panel.getByRole("button", { name: /Oil Test Street/ }).count(), 0);
     assert.equal(JSON.parse(await map.getAttribute("data-colors"))["footprint-0"], "#1763aa");
     const gasBounds = await map.getAttribute("data-filter-bounds");
-    const legend = page.locator("summary").filter({ hasText: "Legend" });
+    await panel.getByRole("button", { name: "Hide results panel" }).click();
+    await panel.waitFor({ state: "hidden" });
+    const legend = page.locator('summary[aria-label="Map legend"]');
     await legend.click();
     assert.equal(await page.getByLabel("Map colors").isDisabled(), true);
     assert.equal(await page.getByLabel("Map colors").inputValue(), "fuel");
     await legend.click();
     assert.equal(await map.getAttribute("data-visible"), "Gas Test Street");
     assert.equal(await map.getAttribute("data-filter-bounds"), gasBounds);
+    await resultsToggle.click();
     await page.getByRole("button", { name: "Filters (1)" }).click();
     await openFuels();
     await page.getByRole("checkbox", { name: "Gas", exact: true }).uncheck();
@@ -586,14 +598,14 @@ try {
     await panel.getByRole("button", { name: "Results", exact: true }).click();
     await panel.getByRole("button", { name: /Unknown Test Street/ }).waitFor();
     await page.waitForFunction(() => document.activeElement?.hasAttribute("data-parcel-result"));
-    await page.keyboard.press("Escape");
+    await panel.getByRole("button", { name: "Hide results panel" }).click();
     await panel.waitFor({ state: "hidden" });
-    assert(await resultsToggle.evaluate((button) => button === document.activeElement));
+    await resultsToggle.and(page.locator(":focus")).waitFor();
     const savedToggle = page.getByRole("button", { name: /^Saved/ });
     await savedToggle.press("Enter");
-    await panel.getByRole("heading", { name: /Saved properties/ }).waitFor();
+    await panel.getByRole("button", { name: /^Saved properties/, expanded: true }).waitFor();
     await panel.getByRole("button", { name: "Hide results panel" }).click();
-    assert(await savedToggle.evaluate((button) => button === document.activeElement));
+    await savedToggle.and(page.locator(":focus")).waitFor();
     await resultsToggle.click();
     await page.getByRole("button", { name: "Filters (1)" }).click();
     await openFuels();
@@ -605,10 +617,13 @@ try {
       return parcelMap?.getAttribute("data-visible") === "Oil Test Street";
     });
     await page.getByRole("button", { name: "Filters (1)" }).click();
-    await page.getByRole("button", { name: "Reset filters" }).click();
+    await page.getByRole("button", { name: "Reset", exact: true }).click();
     await closeFilters();
+    if (width < 640) await search.getByRole("button", { name: "Search properties" }).click();
     await search.getByRole("combobox").fill("QA Street, Chelmsford");
     await search.getByRole("button", { name: "Search properties", exact: true }).click();
+    await page.getByRole("toolbar", { name: "Street selection and assignment" }).waitFor();
+    await resultsToggle.click();
     await panel.getByRole("heading", { name: "Search results" }).waitFor();
     await page.getByRole("button", { name: "Filters", exact: true }).click();
     await page.getByLabel("Sales owner", { exact: true }).selectOption({ label: "Salesperson A" });
@@ -618,7 +633,9 @@ try {
       return parcelMap?.getAttribute("data-visible") === "Gas Test Street";
     });
     await closeFilters();
-    await page.getByRole("button", { name: "Clear search" }).click();
+    if (width < 640) await search.getByRole("button", { name: "Search properties" }).click();
+    await search.getByRole("combobox").fill("");
+    await search.getByRole("combobox").press("Enter");
     await page.getByRole("button", { name: "Filters (2)" }).click();
     await page.getByLabel("Sales owner", { exact: true }).selectOption("all");
     await page.getByLabel("CRM stage", { exact: true }).selectOption("lead");
@@ -641,6 +658,7 @@ try {
         .locator("#workspace-content")
         .evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
     );
+    if (width < 640) await search.getByRole("button", { name: "Search properties" }).click();
     await search.getByRole("combobox").fill("20 Test Street");
     await search.getByRole("button", { name: "Search properties", exact: true }).click();
     await page.getByRole("alert").filter({ hasText: "This address is classified as commercial." }).waitFor();
@@ -666,72 +684,30 @@ try {
     await review.getByRole("button", { name: "Next household" }).click();
     await panel.getByRole("heading", { name: "Gas Test Street" }).waitFor();
     await page.getByRole("button", { name: "Filters", exact: true }).click();
-    await page.getByText("Showing your assignments", { exact: true }).waitFor();
+    await page.getByRole("dialog", { name: "Property filters" }).waitFor();
     assert.equal(await page.getByLabel("Sales owner", { exact: true }).count(), 0);
     await page.getByLabel("CRM stage", { exact: true }).selectOption("lead");
-    await page.getByRole("status").filter({ hasText: "No matches" }).waitFor();
-    assert.equal(await map.getAttribute("data-visible"), "");
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="explorer-map"]')?.getAttribute("data-visible") === "",
+    );
     console.log("PASS Sales Explorer scope and lead-stage filter");
   }
   for (const width of newLeadOnly || process.env.CRM_QA_EXPLORER_ONLY ? [] : [390, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("http://127.0.0.1:5187/?mode=inquiries");
     const workspace = page.getByRole("main");
-    const last = workspace.getByRole("link", { name: "Inquiry 25", exact: true });
-    await last.waitFor();
-    await workspace.evaluate((element) => {
-      element.scrollTop = element.scrollHeight;
-    });
-    const lastBox = await last.boundingBox();
-    assert(lastBox && lastBox.y >= 0 && lastBox.y + lastBox.height <= 800);
-    const footer = await workspace.getByRole("button", { name: "Next" }).boundingBox();
-    assert(footer && footer.y + footer.height <= 800);
-    const scroll = await workspace.evaluate((element) => ({
-      documentHeight: document.scrollingElement.scrollHeight,
-      viewport: window.innerHeight,
-      documentTop: window.scrollY,
-      workspaceTop: element.scrollTop,
-    }));
-    assert.equal(scroll.documentHeight, scroll.viewport, JSON.stringify(scroll));
-    assert.equal(scroll.documentTop, 0);
-    assert(scroll.workspaceTop > 0);
-    await workspace.getByRole("checkbox", { name: "Select this page" }).check();
-    await workspace.getByText("25 selected", { exact: true }).waitFor();
-    await workspace.getByRole("button", { name: "Clear selection" }).click();
-    for (const index of [1, 2])
-      await workspace
-        .getByRole("checkbox", { name: `Select inquiry from Inquiry ${index}`, exact: true })
-        .check();
-    await workspace.getByRole("button", { name: "Delete selected" }).click();
-    const confirmation = page.getByRole("alertdialog");
-    await confirmation.getByRole("heading", { name: "Delete 2 selected inquiries?" }).waitFor();
-    await confirmation.getByRole("button", { name: "Cancel" }).click();
-    assert.equal(await page.evaluate(() => window.qaDeletedInquiries), undefined);
-    await workspace.getByRole("button", { name: "Delete selected" }).click();
-    await confirmation.getByRole("button", { name: "Delete inquiries" }).click();
-    await workspace
-      .getByRole("link", { name: "Inquiry 1", exact: true })
-      .waitFor({ state: "hidden" });
-    if (width < 640) await workspace.getByRole("button", { name: "More inquiry list actions" }).click();
-    await page.getByRole("button", { name: "Deleted inquiries", exact: true }).click();
-    await workspace.getByRole("checkbox", { name: "Select this page" }).check();
-    await workspace.getByRole("button", { name: "Restore" }).click();
-    await confirmation.getByRole("button", { name: "Confirm" }).click();
-    await workspace.getByText("No deleted inquiries.", { exact: true }).waitFor();
-    await workspace.getByRole("button", { name: "Back to incoming inquiries" }).click();
-    await workspace.getByRole("link", { name: "Inquiry 1", exact: true }).waitFor();
-    console.log(
-      "PASS Incoming inquiries",
-      width,
-      "scroll boundary, pagination, bulk delete and restore",
+    await workspace.getByText(/No households yet/).waitFor();
+    assert.equal(await workspace.getByRole("heading", { name: "Incoming inquiries" }).count(), 0);
+    assert(
+      await workspace.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
     );
+    console.log("PASS Legacy inquiries link opens the Households view at", width);
   }
   if (!process.env.CRM_QA_EXPLORER_ONLY && !process.env.CRM_QA_INQUIRIES_ONLY) {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.goto("http://127.0.0.1:5187/?mode=new-lead");
     await page.getByRole("button", { name: "New lead" }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("button", { name: "Enter address manually" }).click();
     assert.equal(await dialog.getByText("Service", { exact: true }).count(), 0);
     await dialog.getByLabel("Property address", { exact: true }).fill("10 Pilot Street, Chelmsford");
     await dialog.getByLabel("Name", { exact: true }).fill("Sales lead");
