@@ -1,3 +1,5 @@
+import { useTeamLocations } from "./property-explorer/live-locations";
+import type { MapBounds } from "@/lib/parcel-map-view";
 import { isTownSearchInput } from "@/lib/parcel-search-input";
 import { userErrorMessage } from "@/lib/user-error";
 import { booleanPointInPolygon } from "@turf/boolean-point-in-polygon";
@@ -186,6 +188,19 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
   const [lasso, setLasso] = useState(false);
   const orgId = activeOrg.org_id;
   const management = isAdmin;
+  const team = useTeamLocations(
+    orgId,
+    session.userId,
+    management && ["admin", "super_admin"].includes(activeOrg.custom_role ?? activeOrg.role),
+  );
+  const [followLng, followLat] = team.follow ?? [];
+  const followBounds = useMemo<MapBounds | null>(
+    () =>
+      followLng === undefined || followLat === undefined
+        ? null
+        : [followLng, followLat, followLng, followLat],
+    [followLng, followLat],
+  );
   const fetchQueue = useServerFn(listAssignedMapProperties);
   const queue = useQuery({
     queryKey: ["property-assignments", orgId, "sales-map-queue", session.userId],
@@ -2079,6 +2094,7 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
       )}
     >
       {!field.expanded && navigation}
+      {team.controls}
       {territories.tools}
       {!management && hasPermission("inbox.view") && (
         <FieldBar
@@ -2566,7 +2582,8 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
                     }
                     viewBounds={showWholeTown ? townBounds : searchFocus}
                     detailBounds={mapboxDetailBounds}
-                    filterBounds={filterFocus}
+                    filterBounds={followBounds ?? filterFocus}
+                    teamLocations={team.locations}
                     wholeTown={showWholeTown}
                     showParcelZoom={false}
                     panelOpen={panelVisible}
@@ -2607,7 +2624,8 @@ export default function PropertyExplorer({ navigation }: { navigation: ReactNode
                       ? { searchOutline: activeScope.geometry }
                       : {})}
                     focusRequest={focusRequest}
-                    filterBounds={filterFocus}
+                    filterBounds={followBounds ?? filterFocus}
+                    teamLocations={team.locations}
                     activeMatch={
                       (view === "point" ? pointFootprint : undefined) ??
                       currentFuelMatch?.properties.footprint

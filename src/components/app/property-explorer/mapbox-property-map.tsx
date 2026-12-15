@@ -1,3 +1,4 @@
+import type { LiveLocation } from "./live-locations";
 import { HOUSEHOLD_MAP_STATUS, type HouseholdMarker } from "@/lib/household-sales";
 import { drawStatusGlyph } from "./status-glyph";
 import { StatusLabel } from "./status-marker";
@@ -72,6 +73,7 @@ type Props = {
   territory: TerritoryOverlay | null;
   fieldRoute: FieldRoute | null;
   drawTerritory: ((points: [number, number][] | null) => void) | undefined;
+  teamLocations?: LiveLocation[];
   fieldActive: boolean;
   position: [number, number] | null;
   selection?:
@@ -862,6 +864,22 @@ export default function MapboxPropertyMap(props: Props) {
   useEffect(() => {
     if (map.current?.getLayer(parcelFill)) syncFieldRoute(map.current, props.fieldRoute);
   }, [props.fieldRoute]);
+  useEffect(() => {
+    const instance = map.current;
+    if (!instance) return;
+    const markers = props.teamLocations?.map((l) => {
+      const el = document.createElement("div");
+      el.className =
+        "pointer-events-none rounded-lg border-2 border-white bg-blue-700 px-2 py-1 text-xs font-semibold text-white shadow";
+      el.textContent = l.name + (l.simulated ? " · TEST" : "");
+      return new mapboxgl.Marker({ element: el, anchor: "bottom" })
+        .setLngLat(l.point)
+        .addTo(instance);
+    });
+    return () => {
+      markers?.forEach((m) => m.remove());
+    };
+  }, [props.teamLocations]);
   const routeCoordinates = props.fieldRoute?.coordinates;
   useEffect(() => {
     if (!routeCoordinates || routeCoordinates.length < 2 || !map.current) return;

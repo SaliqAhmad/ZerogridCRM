@@ -1,3 +1,5 @@
+import { ShareLocation } from "./live-locations";
+import { LocationSimulation } from "./location-simulation-panel";
 import { refreshVisits } from "../use-visit-sync";
 import { fieldDate, reviewReasons } from "@/lib/visit-outbox";
 import { useState, useRef } from "react";
@@ -231,6 +233,19 @@ export function FieldBar({
           End
         </Button>
       </div>
+      {f.position && (f.simulatedPosition || f.gps === "follow") ? (
+        <ShareLocation
+          key={f.orgId + (f.simulatedPosition ? "test" : "gps")}
+          orgId={f.orgId}
+          point={f.position}
+          simulated={!!f.simulatedPosition}
+        />
+      ) : (
+        <p className="mt-1 text-xs text-muted-foreground">
+          Use Follow or start a test location to share with admins.
+        </p>
+      )}
+      <LocationSimulation field={f} />
       {stats && data && (
         <div className="my-2 grid grid-cols-3 gap-2 rounded-lg bg-muted p-2 text-xs sm:grid-cols-6">
           {Object.entries({

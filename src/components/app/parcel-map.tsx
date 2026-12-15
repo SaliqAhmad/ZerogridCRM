@@ -1,3 +1,4 @@
+import type { LiveLocation } from "./property-explorer/live-locations";
 import { drawStatusGlyph } from "./property-explorer/status-glyph";
 import { StatusLabel } from "./property-explorer/status-marker";
 import { Button } from "@/components/ui/button";
@@ -97,6 +98,7 @@ type Props = {
   parcelColors?: Record<string, string>;
   parcelFuels?: Record<string, ParcelFuel>;
   restrictToVisible?: boolean;
+  teamLocations?: LiveLocation[];
   fieldRoute?: FieldRoute | null;
   crmPreview?: ParcelPreview;
   onBrowse: (townId: number | null, center?: Point) => void;
@@ -899,6 +901,15 @@ export default function ParcelMapCanvas(props: Props) {
           );
       }
     }
+    for (const l of props.teamLocations ?? []) {
+      label(
+        l.name + (l.simulated ? " · TEST" : ""),
+        project(...l.point),
+        "700 14px system-ui",
+        "#1d4ed8",
+        6,
+      );
+    }
   }, [
     view,
     size,
@@ -925,6 +936,7 @@ export default function ParcelMapCanvas(props: Props) {
     localMarkers,
     props.outreachColors,
     props.fieldRoute,
+    props.teamLocations,
     parcelMarkers,
   ]);
 

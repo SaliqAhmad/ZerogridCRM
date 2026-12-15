@@ -2,6 +2,7 @@ import { useVisitSync } from "../use-visit-sync";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { isValidMassachusettsPosition } from "@/lib/field-route";
 import { watchFieldLocation } from "./field-location";
 import { useFieldRoute } from "./use-field-route";
 import { mapboxToken } from "./startup";
@@ -20,9 +21,27 @@ export function useField(
   const [active, setActive] = useState(false);
   const [claimed, setClaimed] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const [gps, setGps] = useState<"off" | "locate" | "follow">("off");
+  const [gps, updateGps] = useState<"off" | "locate" | "follow">("off");
   const [locationNotice, setLocationNotice] = useState("");
-  const [position, setPosition] = useState<Position | null>(null);
+  const [realPosition, setPosition] = useState<Position | null>(null);
+  const [simulatedPosition, setSimulatedPosition] = useState<Position | null>(null);
+  const position = simulatedPosition ?? realPosition;
+  function setGps(mode: "off" | "locate" | "follow") {
+    if (mode !== "off") setSimulatedPosition(null);
+    updateGps(mode);
+  }
+  function simulate(point: Position) {
+    if (!isValidMassachusettsPosition(point)) return false;
+    updateGps("off");
+    setLocationNotice("");
+    setPosition(null);
+    setSimulatedPosition(point);
+    return true;
+  }
+  function stopSimulation() {
+    setSimulatedPosition(null);
+    route.clear();
+  }
   const summary = useQuery({
     queryKey: ["field-summary", orgId, userId],
     queryFn: ({ signal }) => read({ data: { orgId }, signal }),
@@ -97,6 +116,7 @@ export function useField(
     setLocationNotice("");
     setGps("off");
     setPosition(null);
+    setSimulatedPosition(null);
     setExpanded(false);
   }, [orgId, userId, enabled]);
   return {
@@ -112,6 +132,9 @@ export function useField(
     locationNotice,
     setGps,
     position,
+    simulatedPosition,
+    simulate,
+    stopSimulation,
     points,
     data,
     blocked,
@@ -125,6 +148,7 @@ export function useField(
       setClaimed(null);
       setGps("off");
       setPosition(null);
+      setSimulatedPosition(null);
       setExpanded(false);
       setActive(!active);
     },
