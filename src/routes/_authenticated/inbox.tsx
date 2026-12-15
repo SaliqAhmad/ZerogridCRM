@@ -379,14 +379,13 @@ function PreLeadsNavLink({
             )
           : cn(
               "min-w-12 rounded-lg border-0 px-2 py-1 sm:px-2.5",
-              view === current ? "font-semibold text-foreground sm:bg-brand-soft" : "text-muted-foreground hover:text-foreground sm:hover:bg-muted",
+              view === current
+                ? "font-semibold text-foreground sm:bg-brand-soft"
+                : "text-muted-foreground hover:text-foreground sm:hover:bg-muted",
             ),
       )}
     >
-      <Icon
-        className="size-3.5 shrink-0 sm:size-4"
-        aria-hidden="true"
-      />
+      <Icon className="size-3.5 shrink-0 sm:size-4" aria-hidden="true" />
       <span>{label}</span>
       {count != null && (
         <span

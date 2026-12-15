@@ -19,7 +19,13 @@ export const paths: Record<HouseholdMarker, string> = {
 };
 
 const glyphs = new Map<HouseholdMarker, Path2D>();
-export function drawStatusGlyph(ctx: CanvasRenderingContext2D, status: HouseholdMarker, x: number, y: number, size: number) {
+export function drawStatusGlyph(
+  ctx: CanvasRenderingContext2D,
+  status: HouseholdMarker,
+  x: number,
+  y: number,
+  size: number,
+) {
   let glyph = glyphs.get(status);
   if (!glyph) {
     glyph = new Path2D(paths[status]);

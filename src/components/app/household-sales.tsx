@@ -587,7 +587,12 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
   const { activeOrg, session } = useWorkspace();
   return (
     <WorkspaceSalesPerformance
-      key={JSON.stringify([activeOrg.org_id, session.userId, activeOrg.role, activeOrg.custom_role])}
+      key={JSON.stringify([
+        activeOrg.org_id,
+        session.userId,
+        activeOrg.role,
+        activeOrg.custom_role,
+      ])}
       full={full}
     />
   );
@@ -600,7 +605,16 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
   const { activeOrg, session } = useWorkspace();
   const fetch = useServerFn(getSalesPerformance);
   const report = useQuery({
-    queryKey: ["sales-performance", activeOrg.org_id, session.userId, activeOrg.role, activeOrg.custom_role, page, full, search],
+    queryKey: [
+      "sales-performance",
+      activeOrg.org_id,
+      session.userId,
+      activeOrg.role,
+      activeOrg.custom_role,
+      page,
+      full,
+      search,
+    ],
     queryFn: () => fetch({ data: { orgId: activeOrg.org_id, page, size: full ? 25 : 5, search } }),
     refetchInterval: 30_000,
     retry: false,
@@ -636,7 +650,9 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
     <div className="space-y-5">
       <section className="min-w-0 space-y-2.5 rounded-xl border bg-card p-3 sm:space-y-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold sm:text-lg">{canViewTeam ? "Household outreach" : "My household outreach"}</h2>
+          <h2 className="text-base font-semibold sm:text-lg">
+            {canViewTeam ? "Household outreach" : "My household outreach"}
+          </h2>
           {!full && (
             <Button
               variant="outline"
@@ -663,7 +679,9 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
           />
         )}
         <p className="text-xs text-muted-foreground">
-          {canViewTeam ? `${report.data.total} salesperson(s) · Current assignments and recorded outreach.` : "Your current assignments and recorded outreach."}
+          {canViewTeam
+            ? `${report.data.total} salesperson(s) · Current assignments and recorded outreach.`
+            : "Your current assignments and recorded outreach."}
           <span className="hidden sm:inline">
             {" "}
             Counts reflect logged activity; conversion credit starts at rollout.
@@ -847,7 +865,11 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
           </div>
         )}
         {!report.data.rows.length && (
-          <p className="text-sm text-muted-foreground">{canViewTeam ? "No joined salespersons to report yet." : "Your performance is unavailable."}</p>
+          <p className="text-sm text-muted-foreground">
+            {canViewTeam
+              ? "No joined salespersons to report yet."
+              : "Your performance is unavailable."}
+          </p>
         )}
       </section>
 
@@ -856,7 +878,9 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <GraduationCap className="size-5 text-primary" aria-hidden="true" />
-              <h2 className="text-lg font-semibold">{canViewTeam ? "Sales training & certifications" : "My training & certifications"}</h2>
+              <h2 className="text-lg font-semibold">
+                {canViewTeam ? "Sales training & certifications" : "My training & certifications"}
+              </h2>
             </div>
             <Button variant="outline" size="sm" asChild>
               <Link to="/training">Open Training</Link>
@@ -871,7 +895,9 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
           ) : (
             <>
               <p className="text-xs text-muted-foreground">
-                {canViewTeam ? "Live module completion and quiz results per salesperson across Mass Save courses." : "Your module completion and quiz results across Mass Save courses."}
+                {canViewTeam
+                  ? "Live module completion and quiz results per salesperson across Mass Save courses."
+                  : "Your module completion and quiz results across Mass Save courses."}
               </p>
               <div className="max-h-[30rem] overflow-auto">
                 <table className="mobile-record-cards w-full text-left text-sm">
@@ -986,7 +1012,6 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
     </div>
   );
 }
-
 
 type HouseholdStatusFilter = OutreachStatus | "converted" | "";
 
@@ -1317,8 +1342,15 @@ export function AssignedHouseholds({
         </div>
         <div className="max-sm:contents sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 lg:shrink-0 lg:justify-end">
           {!query.isPending && !query.isError && !query.data?.unavailable && (
-            <p className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground" aria-label={`${query.data.total} households · Page ${page}`}>
-              {query.data.total.toLocaleString()}<span className="hidden sm:inline"> {countLabel(query.data.total, "household")} · Page {page}</span>
+            <p
+              className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
+              aria-label={`${query.data.total} households · Page ${page}`}
+            >
+              {query.data.total.toLocaleString()}
+              <span className="hidden sm:inline">
+                {" "}
+                {countLabel(query.data.total, "household")} · Page {page}
+              </span>
             </p>
           )}
           <div className="hidden sm:block">{headerUtilities}</div>
@@ -1513,9 +1545,11 @@ export function AssignedHouseholds({
                         key={row.id}
                         {...holdSelection(row.id)}
                         data-mobile-selected={selected.includes(row.id) || undefined}
-                        style={{
-                          "--household-status": HOUSEHOLD_MAP_STATUS[householdMarker(row)],
-                        } as CSSProperties}
+                        style={
+                          {
+                            "--household-status": HOUSEHOLD_MAP_STATUS[householdMarker(row)],
+                          } as CSSProperties
+                        }
                         className="household-status-row"
                       >
                         {canBulk && (
@@ -1544,15 +1578,37 @@ export function AssignedHouseholds({
                                 onClick={() => setDetailsTarget(row)}
                                 className="flex min-w-0 flex-1 items-center gap-2 break-words text-left font-medium text-foreground hover:underline"
                               >
-                                <span className="shrink-0 sm:hidden"><ProfileAvatar name={row.propertyOwner || row.name} className="size-7 text-[10px]" /></span>
+                                <span className="shrink-0 sm:hidden">
+                                  <ProfileAvatar
+                                    name={row.propertyOwner || row.name}
+                                    className="size-7 text-[10px]"
+                                  />
+                                </span>
                                 <span className="min-w-0">
-                                  <span className="block truncate sm:whitespace-normal" title={row.propertyOwner || row.name}>{row.propertyOwner || row.name}</span>
-                                  {row.address && <span className="block truncate text-[11px] font-normal text-muted-foreground sm:hidden" title={row.address}>{row.address}</span>}
+                                  <span
+                                    className="block truncate sm:whitespace-normal"
+                                    title={row.propertyOwner || row.name}
+                                  >
+                                    {row.propertyOwner || row.name}
+                                  </span>
+                                  {row.address && (
+                                    <span
+                                      className="block truncate text-[11px] font-normal text-muted-foreground sm:hidden"
+                                      title={row.address}
+                                    >
+                                      {row.address}
+                                    </span>
+                                  )}
                                 </span>
                               </button>
                             </div>
                             {row.address && (
-                              <p className="hidden truncate text-[11px] font-normal text-muted-foreground sm:block" title={row.address}>{row.address}</p>
+                              <p
+                                className="hidden truncate text-[11px] font-normal text-muted-foreground sm:block"
+                                title={row.address}
+                              >
+                                {row.address}
+                              </p>
                             )}
                             <div className="household-labels flex flex-wrap items-center gap-1.5">
                               {row.source === "website" ? (
@@ -1578,7 +1634,6 @@ export function AssignedHouseholds({
                                   </span>
                                 )}
                             </div>
-
                           </div>
                         </TableCell>
                         <TableCell className="household-contact text-xs text-muted-foreground">
@@ -1601,7 +1656,9 @@ export function AssignedHouseholds({
                                 {row.phone}
                               </a>
                             )}
-                            {!row.email && !row.phone && <span className="text-muted-foreground/75">No contact details</span>}
+                            {!row.email && !row.phone && (
+                              <span className="text-muted-foreground/75">No contact details</span>
+                            )}
                           </div>
                         </TableCell>
                         <TableCell className="household-status">
@@ -1610,7 +1667,10 @@ export function AssignedHouseholds({
                         <TableCell className="household-owner text-xs text-muted-foreground">
                           {row.assigned_to ? (
                             <span className="inline-flex min-w-0 items-center gap-1.5">
-                              <AssigneeAvatars label="Owner" people={[{ ...row.owner, id: row.assigned_to }]} />
+                              <AssigneeAvatars
+                                label="Owner"
+                                people={[{ ...row.owner, id: row.assigned_to }]}
+                              />
                               <span className="truncate sm:hidden">{row.owner.name}</span>
                             </span>
                           ) : (
@@ -1624,50 +1684,57 @@ export function AssignedHouseholds({
                         </TableCell>
                         <TableCell className="household-actions">
                           <div className="flex flex-wrap items-center justify-end gap-2 sm:flex-nowrap">
-                            {(tags.length > 0 || text || showInlineAssign || (canEdit && !interested) || canMove) && (
+                            {(tags.length > 0 ||
+                              text ||
+                              showInlineAssign ||
+                              (canEdit && !interested) ||
+                              canMove) && (
                               <div className="household-primary-actions flex items-center gap-1.5">
-                              {(tags.length > 0 || text) ? (
-                                <Popover>
-                                  <PopoverTrigger asChild>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
-                                      aria-label={`View notes for ${row.propertyOwner || row.name}`}
-                                      title="View notes"
+                                {tags.length > 0 || text ? (
+                                  <Popover>
+                                    <PopoverTrigger asChild>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                                        aria-label={`View notes for ${row.propertyOwner || row.name}`}
+                                        title="View notes"
+                                      >
+                                        <StickyNote className="size-4" aria-hidden="true" />
+                                      </Button>
+                                    </PopoverTrigger>
+                                    <PopoverContent
+                                      align="start"
+                                      className="w-80 space-y-3 text-xs"
+                                      aria-label={`Notes for ${row.propertyOwner || row.name}`}
                                     >
-                                      <StickyNote className="size-4" aria-hidden="true" />
-                                    </Button>
-                                  </PopoverTrigger>
-                                  <PopoverContent
-                                    align="start"
-                                    className="w-80 space-y-3 text-xs"
-                                    aria-label={`Notes for ${row.propertyOwner || row.name}`}
-                                  >
-                                    <h3 className="text-sm font-semibold">Household notes</h3>
-                                    {tags.length > 0 && (
-                                      <div className="flex flex-wrap gap-1.5">
-                                        {tags.map((tag, i) => (
-                                          <span
-                                            key={i}
-                                            className="inline-flex items-center rounded-md border border-border/60 bg-card px-2 py-0.5 text-[11px] font-medium text-foreground/85"
-                                          >
-                                            {tag}
-                                          </span>
-                                        ))}
-                                      </div>
-                                    )}
-                                    {text && (
-                                      <p className="whitespace-pre-line leading-relaxed text-foreground/90">
-                                        {text}
-                                      </p>
-                                    )}
-                                  </PopoverContent>
-                                </Popover>
-                              ) : (
-                                <span aria-hidden="true" className="hidden size-8 shrink-0 sm:block" />
-                              )}
+                                      <h3 className="text-sm font-semibold">Household notes</h3>
+                                      {tags.length > 0 && (
+                                        <div className="flex flex-wrap gap-1.5">
+                                          {tags.map((tag, i) => (
+                                            <span
+                                              key={i}
+                                              className="inline-flex items-center rounded-md border border-border/60 bg-card px-2 py-0.5 text-[11px] font-medium text-foreground/85"
+                                            >
+                                              {tag}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                      {text && (
+                                        <p className="whitespace-pre-line leading-relaxed text-foreground/90">
+                                          {text}
+                                        </p>
+                                      )}
+                                    </PopoverContent>
+                                  </Popover>
+                                ) : (
+                                  <span
+                                    aria-hidden="true"
+                                    className="hidden size-8 shrink-0 sm:block"
+                                  />
+                                )}
                                 {showInlineAssign && (
                                   <Button
                                     size="sm"
@@ -1680,7 +1747,8 @@ export function AssignedHouseholds({
                                     }
                                   >
                                     <UserRoundPlus className="size-3.5" aria-hidden="true" />
-                                    <span className="sm:hidden">Assign</span><span className="hidden sm:inline">Assign owner</span>
+                                    <span className="sm:hidden">Assign</span>
+                                    <span className="hidden sm:inline">Assign owner</span>
                                   </Button>
                                 )}
                                 {canEdit && !interested && (
@@ -1755,7 +1823,9 @@ export function AssignedHouseholds({
                                         }
                                       >
                                         <UserRoundPlus className="size-4" aria-hidden="true" />
-                                        <span>{row.assigned_to ? "Change owner" : "Assign owner"}</span>
+                                        <span>
+                                          {row.assigned_to ? "Change owner" : "Assign owner"}
+                                        </span>
                                       </DropdownMenuItem>
                                     )}
                                     {overflowItems.estimate && (
@@ -1965,9 +2035,14 @@ export function HouseholdStatus({
 }) {
   const outcome = householdMarker(record);
   const label = householdLabels[outcome];
-  const shortLabel = outcome === "not_contacted" ? "Not contacted"
-    : outcome === "follow_up" ? "Follow-up"
-    : outcome === "not_interested" ? "Declined" : label;
+  const shortLabel =
+    outcome === "not_contacted"
+      ? "Not contacted"
+      : outcome === "follow_up"
+        ? "Follow-up"
+        : outcome === "not_interested"
+          ? "Declined"
+          : label;
   return (
     <span
       className="household-status-badge inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium sm:text-xs"
@@ -1976,7 +2051,12 @@ export function HouseholdStatus({
       style={{ "--household-status": HOUSEHOLD_MAP_STATUS[outcome] } as CSSProperties}
     >
       <StatusIcon status={outcome} />
-      <span className="sm:hidden" aria-hidden="true">{shortLabel}</span><span className="hidden sm:inline" aria-hidden="true">{label}</span>
+      <span className="sm:hidden" aria-hidden="true">
+        {shortLabel}
+      </span>
+      <span className="hidden sm:inline" aria-hidden="true">
+        {label}
+      </span>
     </span>
   );
 }
@@ -2472,11 +2552,23 @@ function PreLeadDetailsDialog({
         </div>
 
         <DialogFooter className="flex-row items-center gap-1 border-t border-border px-3 py-2 sm:space-x-0 [&_button]:px-2 [&_button]:text-xs">
-          <Button type="button" size="sm" variant="ghost" className="mr-auto min-h-11" onClick={onClose}>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="mr-auto min-h-11"
+            onClick={onClose}
+          >
             Close
           </Button>
           {onOutreach && (
-            <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={onOutreach}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              onClick={onOutreach}
+            >
               Log contact
             </Button>
           )}

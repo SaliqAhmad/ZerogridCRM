@@ -71,7 +71,10 @@ export async function fetchParcelsByObjectIds(objectIds: readonly number[]) {
     if (batch.length === 1) throw new Error("Incomplete parcel response");
     // Split smaller if the service could not return the entire batch.
     const middle = Math.floor(batch.length / 2);
-    return [...(await readBatch(batch.slice(0, middle))), ...(await readBatch(batch.slice(middle)))];
+    return [
+      ...(await readBatch(batch.slice(0, middle))),
+      ...(await readBatch(batch.slice(middle))),
+    ];
   };
   const sources = new Map<number, ParcelFeature>();
   try {
@@ -249,7 +252,8 @@ export async function fetchParcelsByKeys(keys: string[]): Promise<ParcelFeature[
   if (!response.ok) throw new Error("Could not load assigned parcel geometry.");
   const requested = new Set(keys);
   const result = normalizeParcelResponse(await response.json());
-  if (result.truncated) throw new Error("Could not confirm the complete set of parcel assessments.");
+  if (result.truncated)
+    throw new Error("Could not confirm the complete set of parcel assessments.");
   return result.collection.features.filter(
     ({ properties }) => properties.key && requested.has(properties.key),
   );
@@ -289,10 +293,15 @@ export async function resolveHouseholdAssignmentParcels(
       if (details === "owner") {
         const owner = await savedParcelOwner(identity[0], key);
         const { feature } = match;
-        return [key, owner ? { ...feature, properties: { ...feature.properties, owner } } : feature] as const;
+        return [
+          key,
+          owner ? { ...feature, properties: { ...feature.properties, owner } } : feature,
+        ] as const;
       }
       const feature = details
-        ? await withSavedParcelAssessment(match.feature, match.version, match.chunk).catch(() => match.feature)
+        ? await withSavedParcelAssessment(match.feature, match.version, match.chunk).catch(
+            () => match.feature,
+          )
         : match.feature;
       return [key, feature] as const;
     }),

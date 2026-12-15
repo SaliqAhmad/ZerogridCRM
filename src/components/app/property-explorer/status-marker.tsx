@@ -3,10 +3,20 @@ import { HOUSEHOLD_MAP_STATUS, householdLabels, type HouseholdMarker } from "@/l
 
 export function StatusIcon({ status }: { status: HouseholdMarker }) {
   return (
-    <span aria-hidden="true" className="inline-grid size-5 shrink-0 place-items-center rounded-full text-white"
-      style={{ backgroundColor: HOUSEHOLD_MAP_STATUS[status] }}>
-      <svg viewBox="0 0 24 24" className="size-3" stroke="currentColor" fill="none"
-        strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+    <span
+      aria-hidden="true"
+      className="inline-grid size-5 shrink-0 place-items-center rounded-full text-white"
+      style={{ backgroundColor: HOUSEHOLD_MAP_STATUS[status] }}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        className="size-3"
+        stroke="currentColor"
+        fill="none"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
         <path d={paths[status]} />
       </svg>
     </span>
@@ -16,7 +26,8 @@ export function StatusIcon({ status }: { status: HouseholdMarker }) {
 export function StatusLabel({ status }: { status: HouseholdMarker }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
-      <StatusIcon status={status} />{householdLabels[status]}
+      <StatusIcon status={status} />
+      {householdLabels[status]}
     </span>
   );
 }

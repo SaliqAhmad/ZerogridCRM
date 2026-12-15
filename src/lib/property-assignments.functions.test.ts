@@ -305,7 +305,9 @@ it("combines unit outcomes and keeps town markers scoped to the salesperson", as
   expect(leads.eq).toHaveBeenCalledWith("assigned_to", userId);
   expect(result).toEqual({ statuses: { [key]: "mixed" }, points: [] });
   const point = {
-    key, footprint: "building", location: [-71.15, 42.48] as [number, number],
+    key,
+    footprint: "building",
+    location: [-71.15, 42.48] as [number, number],
     category: "residential" as const,
   };
   vi.mocked(readTownMapOverview).mockResolvedValueOnce({
@@ -326,12 +328,14 @@ it("combines unit outcomes and keeps town markers scoped to the salesperson", as
     is: vi.fn().mockReturnThis(),
     like: vi.fn().mockReturnThis(),
     order: vi.fn().mockReturnThis(),
-    range: vi.fn().mockResolvedValue({ data: [
-      { property_key: '[347,"lot","private-unit"]', name: "Private name" },
-      { property_key: '[347,"lot","other-unit"]' },
-      { property_key: '[160,"wrong-town","unit"]' },
-      { property_key: "invalid" },
-    ] }),
+    range: vi.fn().mockResolvedValue({
+      data: [
+        { property_key: '[347,"lot","private-unit"]', name: "Private name" },
+        { property_key: '[347,"lot","other-unit"]' },
+        { property_key: '[160,"wrong-town","unit"]' },
+        { property_key: "invalid" },
+      ],
+    }),
   };
   vi.mocked(getSupabaseAdmin).mockReturnValueOnce({ from: () => otherAssignments } as never);
   vi.mocked(readTownMapOverview).mockResolvedValueOnce({

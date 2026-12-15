@@ -47,9 +47,21 @@ export type HouseholdMarker = keyof typeof HOUSEHOLD_MAP_STATUS;
 export type Lifecycle = "lead" | "project" | "customer";
 
 const deliveryStages = new Set([
-  "heat_loan", "send_to_hpc", "energy_hero_docs", "funding", "permits", "material_order",
-  "scheduling", "install_commission", "coral_photo_submission", "inspection_scheduled",
-  "inspection_completed", "funding_release", "disclosure_signed", "weatherization", "hpc_submission",
+  "heat_loan",
+  "send_to_hpc",
+  "energy_hero_docs",
+  "funding",
+  "permits",
+  "material_order",
+  "scheduling",
+  "install_commission",
+  "coral_photo_submission",
+  "inspection_scheduled",
+  "inspection_completed",
+  "funding_release",
+  "disclosure_signed",
+  "weatherization",
+  "hpc_submission",
 ]);
 
 export function leadLifecycle(status: string | undefined, stage?: string): Lifecycle {
@@ -65,7 +77,10 @@ export function householdMarker(record: {
   return (!record.is_prelead && record.lifecycle) || householdOutcome(record);
 }
 
-export function householdOutcome(record: { is_prelead: boolean; outreach_status?: unknown }): OutreachStatus | "converted" {
+export function householdOutcome(record: {
+  is_prelead: boolean;
+  outreach_status?: unknown;
+}): OutreachStatus | "converted" {
   if (!record.is_prelead) return "converted";
   return OUTREACH_STATUSES.find((status) => status === record.outreach_status) ?? "not_contacted";
 }
@@ -109,10 +124,7 @@ export function parseInquiryDetails(notes: string | null) {
 
 export function isInquiryLead(source: string | null | undefined) {
   return (
-    source === "website" ||
-    source === "csv-import" ||
-    source === "pre-lead" ||
-    source === "import"
+    source === "website" || source === "csv-import" || source === "pre-lead" || source === "import"
   );
 }
 
@@ -120,12 +132,17 @@ export const OUTREACH_HELP: Record<OutreachStatus, string> = {
   not_contacted: "No conversation yet. Unanswered calls and messages sent stay here.",
   contacted: "You spoke by phone or received a reply.",
   visited: "You completed an in-person conversation or visit.",
-  follow_up: "Contact this household again on the date you choose. A task will be created for its assigned salesperson.",
+  follow_up:
+    "Contact this household again on the date you choose. A task will be created for its assigned salesperson.",
   interested: "The household wants to proceed. You can now move it to Leads.",
   not_interested: "The household declined. Keep the record and its history for reference.",
 };
 
-export function suggestedOutreachStatus(current: OutreachStatus, type: string, outcome: string): OutreachStatus {
+export function suggestedOutreachStatus(
+  current: OutreachStatus,
+  type: string,
+  outcome: string,
+): OutreachStatus {
   if (current !== "not_contacted" && current !== "contacted") return current;
   if (type === "visit" && outcome === "Completed") return "visited";
   if (current === "not_contacted" && successfulContact(type, outcome)) return "contacted";

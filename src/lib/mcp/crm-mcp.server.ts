@@ -125,7 +125,10 @@ export function createCrmMcpServer(
         const workspaces = await listUserWorkspaces(supabase, userId);
         return textResult({ user: userEmail, workspaces });
       } catch (err) {
-        return textResult({ error: err instanceof Error ? err.message : "Failed to list workspaces" }, true);
+        return textResult(
+          { error: err instanceof Error ? err.message : "Failed to list workspaces" },
+          true,
+        );
       }
     },
   );
@@ -137,9 +140,22 @@ export function createCrmMcpServer(
       description:
         "Search CRM contacts and leads by name, email, phone, or address. Use this to find a contact's lead_id before adding a linked task.",
       inputSchema: {
-        query: z.string().trim().min(1).max(120).describe("Name, email, phone, or address to search for"),
-        org_id: crmUuid().optional().describe("Workspace ID (optional if the user has only one workspace)"),
-        limit: z.number().int().min(1).max(25).default(10).describe("Maximum contacts to return (default 10)"),
+        query: z
+          .string()
+          .trim()
+          .min(1)
+          .max(120)
+          .describe("Name, email, phone, or address to search for"),
+        org_id: crmUuid()
+          .optional()
+          .describe("Workspace ID (optional if the user has only one workspace)"),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(25)
+          .default(10)
+          .describe("Maximum contacts to return (default 10)"),
       },
     },
     async ({ query, org_id, limit }) => {
@@ -246,10 +262,19 @@ export function createCrmMcpServer(
         "List CRM tasks for the signed-in user (or the team if permitted). Sales can also find tasks they created for teammates. Can filter by status, due date, or linked lead.",
       inputSchema: {
         status: z.enum(["open", "done", "all"]).default("open").describe("Filter by task status"),
-        scope: z.enum(["mine", "team"]).default("mine").describe("Whether to list your tasks or team tasks"),
+        scope: z
+          .enum(["mine", "team"])
+          .default("mine")
+          .describe("Whether to list your tasks or team tasks"),
         lead_id: crmUuid().optional().describe("Optional lead/contact ID to filter tasks for"),
-        due_before: z.string().regex(DATE_RE).optional().describe("Optional YYYY-MM-DD upper bound on due_date"),
-        org_id: crmUuid().optional().describe("Workspace ID (optional if the user has only one workspace)"),
+        due_before: z
+          .string()
+          .regex(DATE_RE)
+          .optional()
+          .describe("Optional YYYY-MM-DD upper bound on due_date"),
+        org_id: crmUuid()
+          .optional()
+          .describe("Workspace ID (optional if the user has only one workspace)"),
         limit: z.number().int().min(1).max(50).default(25).describe("Maximum tasks to return"),
       },
     },
@@ -306,7 +331,10 @@ export function createCrmMcpServer(
 
         return textResult({ org_id: orgId, tasks });
       } catch (err) {
-        return textResult({ error: err instanceof Error ? err.message : "Failed to list tasks" }, true);
+        return textResult(
+          { error: err instanceof Error ? err.message : "Failed to list tasks" },
+          true,
+        );
       }
     },
   );

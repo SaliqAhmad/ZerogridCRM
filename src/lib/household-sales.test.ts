@@ -16,7 +16,9 @@ it("keeps outreach separate from proposal, delivery and won stages", () => {
   expect(leadLifecycle("quoted", "send_to_hpc")).toBe("project");
   expect(leadLifecycle("qualified", "permits")).toBe("project");
   expect(leadLifecycle("won", "permits")).toBe("customer");
-  expect(householdMarker({ is_prelead: true, outreach_status: "visited", lifecycle: "customer" })).toBe("visited");
+  expect(
+    householdMarker({ is_prelead: true, outreach_status: "visited", lifecycle: "customer" }),
+  ).toBe("visited");
 });
 import { householdAssignmentEligibility } from "./properties/household";
 it("reserves all-household visibility for administrative roles", () => {

@@ -15,7 +15,14 @@ export type TownMapParcel = {
 export type TownMapPoint = Omit<TownMapParcel, "key"> & { fuel: ParcelFuel; count: number };
 export type TownMapMarkers = FeatureCollection<
   Point,
-  { footprint: string; fill: string; outline: string; count: number; status?: HouseholdMarker; label?: string }
+  {
+    footprint: string;
+    fill: string;
+    outline: string;
+    count: number;
+    status?: HouseholdMarker;
+    label?: string;
+  }
 >;
 
 export function townMapParcel({ geometry, properties }: ParcelFeature): TownMapParcel | null {

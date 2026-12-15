@@ -27,7 +27,15 @@ it("restores only an in-town neighborhood for the same user and workspace", () =
     properties: { id: 348, name: "Worcester" },
     geometry: {
       type: "Polygon",
-      coordinates: [[[-71.9, 42.2], [-71.7, 42.2], [-71.7, 42.4], [-71.9, 42.4], [-71.9, 42.2]]],
+      coordinates: [
+        [
+          [-71.9, 42.2],
+          [-71.7, 42.2],
+          [-71.7, 42.4],
+          [-71.9, 42.4],
+          [-71.9, 42.2],
+        ],
+      ],
     },
   };
   rememberExplorerArea("org", "alice", town, [-71.81, 42.25, -71.79, 42.27]);

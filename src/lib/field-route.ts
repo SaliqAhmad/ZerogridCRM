@@ -179,9 +179,7 @@ export function parseDirectionsResponse(
   const data = payload as { code?: unknown; message?: unknown; routes?: RawRouteLike[] } | null;
   if (!data || data.code !== "Ok" || !Array.isArray(data.routes) || !data.routes[0]) {
     throw new Error(
-      typeof data?.message === "string" && data.message
-        ? data.message
-        : "No walking route found.",
+      typeof data?.message === "string" && data.message ? data.message : "No walking route found.",
     );
   }
   const route = data.routes[0];
@@ -245,7 +243,8 @@ export function parseOptimizationResponse(
   const orderedEntries = batch
     .map((candidate, batchIndex) => {
       const wp = data.waypoints![batchIndex + offset];
-      const order = typeof wp?.waypoint_index === "number" ? wp.waypoint_index : batchIndex + offset;
+      const order =
+        typeof wp?.waypoint_index === "number" ? wp.waypoint_index : batchIndex + offset;
       return { candidate, order };
     })
     .sort((a, b) => a.order - b.order);
@@ -264,10 +263,7 @@ export function parseOptimizationResponse(
   });
 
   const coordinates = parseCoordinates(trip.geometry?.coordinates);
-  const fallbackCoords = [
-    ...(originIsGps ? [origin] : []),
-    ...stops.map((s) => s.point),
-  ];
+  const fallbackCoords = [...(originIsGps ? [origin] : []), ...stops.map((s) => s.point)];
 
   return {
     mode: "optimized",
@@ -329,7 +325,9 @@ export function buildLocalFallbackRoute(
   }
 
   const start = hasGps ? origin : ordered[0]!.point;
-  const coordinates = hasGps ? [origin, ...ordered.map((s) => s.point)] : ordered.map((s) => s.point);
+  const coordinates = hasGps
+    ? [origin, ...ordered.map((s) => s.point)]
+    : ordered.map((s) => s.point);
   return {
     mode: "fallback",
     origin: start,

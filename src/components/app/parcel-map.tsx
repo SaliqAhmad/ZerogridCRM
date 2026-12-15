@@ -55,7 +55,12 @@ import {
   type MapView,
 } from "@/lib/parcel-map-view";
 
-import { ParcelHoverCard, ParcelHoverDetails, type ParcelHoverTarget, type ParcelPreview } from "./property-explorer/parcel-hover-details";
+import {
+  ParcelHoverCard,
+  ParcelHoverDetails,
+  type ParcelHoverTarget,
+  type ParcelPreview,
+} from "./property-explorer/parcel-hover-details";
 
 const PropertyStreetMap = lazy(() => import("./property-street-map"));
 
@@ -263,12 +268,17 @@ export default function ParcelMapCanvas(props: Props) {
     [canDraw, props.collection],
   );
   const parcelMarkers = useMemo(
-    () => props.showPropertyMarkers
-      ? new Map(parcels.flatMap(({ feature }) => {
-          const location = parcelMarkerPosition(feature.geometry);
-          return location ? [[feature, { location, projected: project(...location) }] as const] : [];
-        }))
-      : null,
+    () =>
+      props.showPropertyMarkers
+        ? new Map(
+            parcels.flatMap(({ feature }) => {
+              const location = parcelMarkerPosition(feature.geometry);
+              return location
+                ? [[feature, { location, projected: project(...location) }] as const]
+                : [];
+            }),
+          )
+        : null,
     [parcels, props.showPropertyMarkers],
   );
   const stateMask = useMemo(() => {
@@ -504,15 +514,7 @@ export default function ParcelMapCanvas(props: Props) {
       false,
       fitWholeTown,
     );
-  }, [
-    initialFocus,
-    townBounds,
-    fitWholeTown,
-    props.focusRequest,
-    size,
-    update,
-    hideHover,
-  ]);
+  }, [initialFocus, townBounds, fitWholeTown, props.focusRequest, size, update, hideHover]);
 
   const panelOpen = useRef(props.panelOpen);
   useLayoutEffect(() => {
@@ -637,7 +639,15 @@ export default function ParcelMapCanvas(props: Props) {
       const color = outreach ?? props.parcelColors?.[footprint] ?? PARCEL_COLORS[category];
       ctx.fillStyle = color;
       ctx.globalAlpha =
-        hover?.feature === feature ? 0.85 : outreach ? OUTREACH_MAP_STYLE.fillOpacity : streetsReady ? (props.parcelColors ? 0.55 : 0.3) : 0.8;
+        hover?.feature === feature
+          ? 0.85
+          : outreach
+            ? OUTREACH_MAP_STYLE.fillOpacity
+            : streetsReady
+              ? props.parcelColors
+                ? 0.55
+                : 0.3
+              : 0.8;
       ctx.fill(path, "evenodd");
       ctx.globalAlpha = 1;
       if (!outreach && view.zoom >= 15) {
@@ -687,9 +697,11 @@ export default function ParcelMapCanvas(props: Props) {
     if (selected) {
       const footprint = props.selected?.properties.footprint;
       const outreach = footprint && props.outreachColors?.[footprint];
-      if (!outreach || overviewPaths || !visibleParcels.some(
-        ({ feature }) => feature.properties.footprint === footprint,
-      )) {
+      if (
+        !outreach ||
+        overviewPaths ||
+        !visibleParcels.some(({ feature }) => feature.properties.footprint === footprint)
+      ) {
         ctx.fillStyle = outreach || "rgba(198, 242, 121, 0.6)";
         if (outreach) ctx.globalAlpha = OUTREACH_MAP_STYLE.fillOpacity;
         ctx.fill(selected, "evenodd");
@@ -715,18 +727,23 @@ export default function ParcelMapCanvas(props: Props) {
       for (const { feature } of visibleParcels) {
         const marker = parcelMarkers.get(feature);
         if (!marker || props.outreachColors?.[feature.properties.footprint]) continue;
-        const active = feature.properties.footprint ===
+        const active =
+          feature.properties.footprint ===
           (props.selected?.properties.footprint ?? props.activeMatch);
         ctx.beginPath();
         ctx.arc(...marker.projected, (active ? 8 : 4) / scale, 0, Math.PI * 2);
         ctx.fillStyle = active
           ? PARCEL_MARKER_BORDER
-          : props.parcelColors?.[feature.properties.footprint] ??
-            (props.colorPropertyMarkers ? PARCEL_COLORS[feature.properties.category] : PARCEL_MARKER_FILL);
+          : (props.parcelColors?.[feature.properties.footprint] ??
+            (props.colorPropertyMarkers
+              ? PARCEL_COLORS[feature.properties.category]
+              : PARCEL_MARKER_FILL));
         const estimate = props.estimateStatus[feature.properties.footprint];
         ctx.strokeStyle = active
           ? PARCEL_MARKER_FILL
-          : estimate ? PARCEL_ESTIMATE_STYLES[estimate].color : props.markerStageColor ?? PARCEL_MARKER_BORDER;
+          : estimate
+            ? PARCEL_ESTIMATE_STYLES[estimate].color
+            : (props.markerStageColor ?? PARCEL_MARKER_BORDER);
         ctx.lineWidth = 1.5 / scale;
         ctx.fill();
         ctx.stroke();
@@ -735,7 +752,8 @@ export default function ParcelMapCanvas(props: Props) {
     for (const { properties, x, y } of localMarkers) {
       ctx.beginPath();
       const active = properties.footprint === props.selected?.properties.footprint;
-      const radius = view.zoom < PARCEL_MIN_ZOOM ? 5 : active ? 15 : OUTREACH_MAP_STYLE.markerRadius;
+      const radius =
+        view.zoom < PARCEL_MIN_ZOOM ? 5 : active ? 15 : OUTREACH_MAP_STYLE.markerRadius;
       ctx.arc(x, y, radius / scale, 0, Math.PI * 2);
       ctx.fillStyle = properties.fill;
       ctx.strokeStyle = properties.outline;
@@ -824,7 +842,10 @@ export default function ParcelMapCanvas(props: Props) {
           label(properties.label, [x, y + 24 / scale], "600 12px system-ui", "#10281d");
       }
     }
-    if (props.selected?.properties.address && !props.outreachColors?.[props.selected.properties.footprint]) {
+    if (
+      props.selected?.properties.address &&
+      !props.outreachColors?.[props.selected.properties.footprint]
+    ) {
       label(
         props.selected.properties.address,
         project(...mapBoundsCenter(parcelBounds(props.selected))),
@@ -1078,7 +1099,9 @@ export default function ParcelMapCanvas(props: Props) {
         nearest = distance;
         match = { location: [longitude, latitude], projected, footprint: properties.footprint };
       }
-      for (const { feature } of current.zoom >= PARCEL_MIN_ZOOM && parcelMarkers ? visibleParcels : []) {
+      for (const { feature } of current.zoom >= PARCEL_MIN_ZOOM && parcelMarkers
+        ? visibleParcels
+        : []) {
         const marker = parcelMarkers?.get(feature);
         if (!marker) continue;
         const distance = Math.hypot(x - marker.projected[0], y - marker.projected[1]);
@@ -1091,7 +1114,10 @@ export default function ParcelMapCanvas(props: Props) {
       if (match) {
         update({
           center: match.projected,
-          zoom: Math.max(current.zoom, Math.min(Math.max(current.zoom + 0.45, PARCEL_MIN_ZOOM + 0.4), 17.5)),
+          zoom: Math.max(
+            current.zoom,
+            Math.min(Math.max(current.zoom + 0.45, PARCEL_MIN_ZOOM + 0.4), 17.5),
+          ),
         });
         props.onPoint(...match.location, match.footprint);
         return;
@@ -1190,8 +1216,15 @@ export default function ParcelMapCanvas(props: Props) {
           <Minus aria-hidden="true" />
         </Button>
         {props.onFit && (
-          <Button type="button" variant="outline" size="icon" className="size-11 bg-card"
-            aria-label={props.fitLabel} title={props.fitLabel} onClick={props.onFit}>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="size-11 bg-card"
+            aria-label={props.fitLabel}
+            title={props.fitLabel}
+            onClick={props.onFit}
+          >
             <LocateFixed aria-hidden="true" />
           </Button>
         )}
@@ -1232,7 +1265,9 @@ export default function ParcelMapCanvas(props: Props) {
       )}
       {lockedPoint && size && (
         <ParcelHoverCard point={lockedPoint} size={size}>
-          <div className="p-3"><StatusLabel status="restricted" /></div>
+          <div className="p-3">
+            <StatusLabel status="restricted" />
+          </div>
         </ParcelHoverCard>
       )}
       {hover && hovered && size && (

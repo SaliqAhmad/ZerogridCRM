@@ -1216,10 +1216,7 @@ function MessageBubble({
       >
         {!compact && (
           <div
-            className={cn(
-              "mb-1 flex flex-wrap items-baseline gap-x-2 px-1",
-              mine && "justify-end",
-            )}
+            className={cn("mb-1 flex flex-wrap items-baseline gap-x-2 px-1", mine && "justify-end")}
           >
             <span className="text-xs font-semibold [overflow-wrap:anywhere]">{author}</span>
             <time
@@ -1593,10 +1590,19 @@ function Composer({
           <Button
             type="submit"
             className="h-11 shrink-0 rounded-lg px-3 shadow-none active:scale-[.97] motion-reduce:transform-none sm:px-4"
-            aria-label={mutation.isPending
-              ? message ? "Saving message edit" : "Sending message"
-              : mutation.isError ? message ? "Retry saving message edit" : "Retry sending message"
-              : message ? "Save message edit" : "Send message"}
+            aria-label={
+              mutation.isPending
+                ? message
+                  ? "Saving message edit"
+                  : "Sending message"
+                : mutation.isError
+                  ? message
+                    ? "Retry saving message edit"
+                    : "Retry sending message"
+                  : message
+                    ? "Save message edit"
+                    : "Send message"
+            }
             title={message ? "Save message edit" : "Send message"}
             disabled={!canSubmit || mutation.isPending}
           >
@@ -1619,9 +1625,18 @@ function Composer({
         {mutation.error && (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-destructive" role="alert">
-              {userErrorMessage(mutation.error, "We couldn’t save the message. Your draft is still here.")}
+              {userErrorMessage(
+                mutation.error,
+                "We couldn’t save the message. Your draft is still here.",
+              )}
             </p>
-            <Button type="submit" size="sm" variant="outline" className="min-h-11" disabled={!canSubmit}>
+            <Button
+              type="submit"
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              disabled={!canSubmit}
+            >
               Try again
             </Button>
           </div>

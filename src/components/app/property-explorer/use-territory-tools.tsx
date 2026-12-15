@@ -161,7 +161,10 @@ export function useTerritoryTools(
     </select>
   );
   const tools = enabled && townId && (
-    <section aria-label="Sales territories" className="max-h-[40dvh] shrink-0 overflow-y-auto border-b bg-card px-3 py-1.5 text-xs">
+    <section
+      aria-label="Sales territories"
+      className="max-h-[40dvh] shrink-0 overflow-y-auto border-b bg-card px-3 py-1.5 text-xs"
+    >
       <fieldset disabled={mutation.isPending} className="flex min-w-0 flex-wrap items-center gap-2">
         <Button
           size="sm"
@@ -190,7 +193,10 @@ export function useTerritoryTools(
               <span role="status">Checking territories…</span>
             ) : drawing ? (
               <>
-                <span>Draw around up to 100 residential assessments in this town. Map filters do not apply.</span>
+                <span>
+                  Draw around up to 100 residential assessments in this town. Map filters do not
+                  apply.
+                </span>
                 <Button size="sm" variant="outline" onClick={reset}>
                   Cancel drawing
                 </Button>

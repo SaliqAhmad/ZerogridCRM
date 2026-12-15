@@ -72,10 +72,7 @@ export function useExplorerFuel(
   const rows = useMemo(
     () =>
       new Map(
-        [...(townRows ?? []), ...(query.data?.rows ?? [])].map((row) => [
-          row.parcel_key,
-          row,
-        ]),
+        [...(townRows ?? []), ...(query.data?.rows ?? [])].map((row) => [row.parcel_key, row]),
       ),
     [townRows, query.data],
   );

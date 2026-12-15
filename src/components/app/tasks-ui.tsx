@@ -671,7 +671,10 @@ function TaskRow({
         busy={mutation.isPending}
         onCancel={() => setConfirmDone(false)}
         onConfirm={() =>
-          mutation.mutate({ taskId: task.id, done: true }, { onSuccess: () => setConfirmDone(false) })
+          mutation.mutate(
+            { taskId: task.id, done: true },
+            { onSuccess: () => setConfirmDone(false) },
+          )
         }
       />
     </li>

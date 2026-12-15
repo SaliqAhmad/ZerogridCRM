@@ -29,8 +29,7 @@ export function ExplorerPropertyFilters({
   onFuels: (value: ParcelFuel[]) => void;
 }) {
   const count =
-    Number(management && owner !== "all") + Number(stage !== "all") +
-    Number(fuels.length > 0);
+    Number(management && owner !== "all") + Number(stage !== "all") + Number(fuels.length > 0);
   const [open, setOpen] = useState(false);
   const filterId = useId();
   return (
@@ -106,7 +105,10 @@ export function ExplorerPropertyFilters({
           <div className="grid grid-cols-2 gap-2">
             {management && (
               <div className="flex min-w-0 flex-col gap-1">
-                <label htmlFor={`${filterId}-owner`} className="flex flex-1 items-center text-xs font-medium text-foreground">
+                <label
+                  htmlFor={`${filterId}-owner`}
+                  className="flex flex-1 items-center text-xs font-medium text-foreground"
+                >
                   Sales owner
                 </label>
                 <select
@@ -128,7 +130,10 @@ export function ExplorerPropertyFilters({
             )}
             <div className={`flex min-w-0 flex-col gap-1 ${management ? "" : "col-span-full"}`}>
               <div className="flex flex-1 items-center gap-1">
-                <label htmlFor={`${filterId}-stage`} className="text-xs font-medium text-foreground">
+                <label
+                  htmlFor={`${filterId}-stage`}
+                  className="text-xs font-medium text-foreground"
+                >
                   CRM stage
                 </label>
                 <ContextualHelp

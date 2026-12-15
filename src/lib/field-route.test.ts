@@ -105,8 +105,16 @@ describe("field-route", () => {
                 distance: 240,
                 duration: 185,
                 steps: [
-                  { distance: 120, duration: 90, maneuver: { instruction: "Head north on Cedar St" } },
-                  { distance: 120, duration: 95, maneuver: { instruction: "Arrive at 10 Cedar St" } },
+                  {
+                    distance: 120,
+                    duration: 90,
+                    maneuver: { instruction: "Head north on Cedar St" },
+                  },
+                  {
+                    distance: 120,
+                    duration: 95,
+                    maneuver: { instruction: "Arrive at 10 Cedar St" },
+                  },
                 ],
               },
             ],
@@ -133,7 +141,12 @@ describe("field-route", () => {
     const route = parseOptimizationResponse(
       {
         code: "Ok",
-        waypoints: [{ waypoint_index: 0 }, { waypoint_index: 2 }, { waypoint_index: 1 }, { waypoint_index: 3 }],
+        waypoints: [
+          { waypoint_index: 0 },
+          { waypoint_index: 2 },
+          { waypoint_index: 1 },
+          { waypoint_index: 3 },
+        ],
         trips: [
           {
             distance: 510,
@@ -146,7 +159,13 @@ describe("field-route", () => {
               {
                 distance: 260,
                 duration: 190,
-                steps: [{ distance: 260, duration: 190, maneuver: { instruction: "Walk to 20 Cedar St" } }],
+                steps: [
+                  {
+                    distance: 260,
+                    duration: 190,
+                    maneuver: { instruction: "Walk to 20 Cedar St" },
+                  },
+                ],
               },
               { distance: 150, duration: 120, steps: [] },
               { distance: 100, duration: 80, steps: [] },

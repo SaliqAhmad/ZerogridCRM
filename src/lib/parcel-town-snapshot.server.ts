@@ -23,7 +23,10 @@ type TownVersion = { version: string; chunk_count: number; record_count: number 
 const townVersions = new Map<number, { expires: number; value: Promise<TownVersion | null> }>();
 const catalogs = new Map<string, Promise<ReturnType<typeof propertyCatalogRows.parse> | null>>();
 // Key by the cached snapshot itself so refreshes and eviction also retire the index.
-const assessmentIndexes = new WeakMap<PropertyCatalogRow[], Map<string, PropertyCatalogRow | null>>();
+const assessmentIndexes = new WeakMap<
+  PropertyCatalogRow[],
+  Map<string, PropertyCatalogRow | null>
+>();
 const mapOverviews = new Map<string, Promise<TownMapParcel[]>>();
 const parcelChunks = new Map<string, Promise<ReturnType<typeof normalizeParcelResponse> | null>>();
 
@@ -146,9 +149,10 @@ export async function readStoredAssessmentByKey(townId: number, key: string, obj
   }
   const unique = index.get(key);
   // An ambiguous assessment still requires the exact source object ID.
-  const match = unique === null && objectId !== undefined
-    ? catalog.rows.find((row) => row[1] === key && row[0] === objectId)
-    : unique;
+  const match =
+    unique === null && objectId !== undefined
+      ? catalog.rows.find((row) => row[1] === key && row[0] === objectId)
+      : unique;
   return match ? readCatalogAssessmentMatch(townId, catalog.version, match) : null;
 }
 
@@ -171,7 +175,9 @@ export async function readStoredPropertyCardPage(
   if (!catalog) return null;
   const { version, rows } = catalog;
   const matchingAddresses = searchPropertyCatalog(rows, text);
-  const matches = residentialOnly ? matchingAddresses.filter(isResidentialPropertyCard) : matchingAddresses;
+  const matches = residentialOnly
+    ? matchingAddresses.filter(isResidentialPropertyCard)
+    : matchingAddresses;
   const cards = matches
     .slice(offset, offset + PROPERTY_CARD_PAGE_SIZE)
     .map(([objectId, key, address, , useDescription, category, chunk]) => ({
@@ -191,7 +197,7 @@ export async function readStoredCardParcel(
   let pending = parcelChunks.get(path);
   if (!pending) {
     if (parcelChunks.size >= 8) parcelChunks.delete(parcelChunks.keys().next().value!);
-    pending = storedJson(path).then((raw) => raw === null ? null : normalizeParcelResponse(raw));
+    pending = storedJson(path).then((raw) => (raw === null ? null : normalizeParcelResponse(raw)));
     parcelChunks.set(path, pending);
     const lookup = pending;
     const forget = () => {
@@ -202,9 +208,11 @@ export async function readStoredCardParcel(
     }, forget);
   }
   const page = await pending;
-  return page?.collection.features.find(
-    ({ properties }) => properties.townId === townId && properties.objectId === objectId,
-  ) ?? null;
+  return (
+    page?.collection.features.find(
+      ({ properties }) => properties.townId === townId && properties.objectId === objectId,
+    ) ?? null
+  );
 }
 
 export async function readTownParcelSnapshot(townId: number): Promise<TownParcelSnapshot | null> {
@@ -250,14 +258,23 @@ export async function readStoredStreet(townId: number, text: string) {
   if (!rows.length) return null;
   const features = [];
   for (let offset = 0; offset < rows.length; offset += 12) {
-    const matches = await Promise.all(rows.slice(offset, offset + 12).map((row) => readCatalogAssessmentMatch(townId, catalog.version, row)));
-    if (matches.some((match) => !match)) throw new Error("Saved street data is incomplete. Retry loading the street.");
+    const matches = await Promise.all(
+      rows
+        .slice(offset, offset + 12)
+        .map((row) => readCatalogAssessmentMatch(townId, catalog.version, row)),
+    );
+    if (matches.some((match) => !match))
+      throw new Error("Saved street data is incomplete. Retry loading the street.");
     features.push(...matches.map((match) => match!.feature));
   }
   const collection = { type: "FeatureCollection" as const, features };
   return {
-    collection, townId, truncated: false, retrievedAt: new Date().toISOString(),
+    collection,
+    townId,
+    truncated: false,
+    retrievedAt: new Date().toISOString(),
     scope: makeParcelScope("street", `${street}, ${features[0]!.properties.town}`, collection),
-    notice: "Showing properties from the saved street catalog. Select markers or use the lasso to assign them.",
+    notice:
+      "Showing properties from the saved street catalog. Select markers or use the lasso to assign them.",
   };
 }

@@ -22,7 +22,10 @@ import { resolveStreetScope } from "./parcel-scope.server";
 import { normalizeParcelResponse } from "./parcels";
 import { readStoredAssessmentByKey } from "./parcel-town-snapshot.server";
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
-vi.mock("./parcel-fuel.server", () => ({ savedParcelOwner: vi.fn(), withSavedParcelAssessment: vi.fn() }));
+vi.mock("./parcel-fuel.server", () => ({
+  savedParcelOwner: vi.fn(),
+  withSavedParcelAssessment: vi.fn(),
+}));
 vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
 vi.mock("./parcel-town-snapshot.server", () => ({
   readStoredAssessmentByKey: vi.fn(),
@@ -70,12 +73,15 @@ const assignmentParcel = (id: number) => ({
 it("only recovers an exact assessment key when the live match is unique", async () => {
   const parcel = assignmentParcel(26);
   const key = '[347,"lot","26"]';
-  const fetch = vi.fn()
+  const fetch = vi
+    .fn()
     .mockResolvedValueOnce(Response.json({ type: "FeatureCollection", features: [parcel] }))
-    .mockResolvedValueOnce(Response.json({
-      type: "FeatureCollection",
-      features: [parcel, { ...parcel, properties: { ...parcel.properties, OBJECTID: 27 } }],
-    }));
+    .mockResolvedValueOnce(
+      Response.json({
+        type: "FeatureCollection",
+        features: [parcel, { ...parcel, properties: { ...parcel.properties, OBJECTID: 27 } }],
+      }),
+    );
   vi.stubGlobal("fetch", fetch);
 
   expect((await fetchUniqueParcelsByKeys([key])).get(key)?.properties.objectId).toBe(26);
@@ -88,7 +94,11 @@ it("assigns an exact saved assessment without a live MassGIS request", async () 
     type: "FeatureCollection",
     features: [assignmentParcel(26)],
   }).collection.features[0]!;
-  vi.mocked(readStoredAssessmentByKey).mockResolvedValueOnce({ feature, version: "current", chunk: 1 });
+  vi.mocked(readStoredAssessmentByKey).mockResolvedValueOnce({
+    feature,
+    version: "current",
+    chunk: 1,
+  });
   const fetch = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
   vi.stubGlobal("fetch", fetch);
 
@@ -103,7 +113,11 @@ it("loads only the owner supplement once for repeated list keys", async () => {
     type: "FeatureCollection",
     features: [assignmentParcel(26)],
   }).collection.features[0]!;
-  vi.mocked(readStoredAssessmentByKey).mockResolvedValueOnce({ feature, version: "current", chunk: 1 });
+  vi.mocked(readStoredAssessmentByKey).mockResolvedValueOnce({
+    feature,
+    version: "current",
+    chunk: 1,
+  });
   vi.mocked(savedParcelOwner).mockResolvedValueOnce("Updated owner");
   const parcels = await resolveHouseholdAssignmentParcels([key, key], "owner");
   expect(parcels.get(key)?.properties.owner).toBe("Updated owner");
@@ -114,8 +128,11 @@ it("loads only the owner supplement once for repeated list keys", async () => {
 
 it("uses MassGIS for uncovered keys and reports an unavailable assessment source", async () => {
   const key = '[347,"lot","26"]';
-  vi.mocked(readStoredAssessmentByKey).mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("Storage offline"));
-  const fetch = vi.fn()
+  vi.mocked(readStoredAssessmentByKey)
+    .mockResolvedValueOnce(null)
+    .mockRejectedValueOnce(new Error("Storage offline"));
+  const fetch = vi
+    .fn()
     .mockResolvedValueOnce(
       Response.json({ type: "FeatureCollection", features: [assignmentParcel(26)] }),
     )
@@ -969,9 +986,25 @@ it("suggests statewide locations without a separate town lookup", async () => {
 
 it("loads the same saved assessment facts as the map when household details are requested", async () => {
   const key = '[347,"lot","26"]';
-  const feature = normalizeParcelResponse({ type: "FeatureCollection", features: [assignmentParcel(26)] }).collection.features[0]!;
-  const detailed = { ...feature, properties: { ...feature.properties, owner: "MARIA PICANCO", yearBuilt: 1900, residentialArea: 3067, assessedValue: 563400 } };
-  vi.mocked(readStoredAssessmentByKey).mockResolvedValueOnce({ feature, version: "current", chunk: 1 });
+  const feature = normalizeParcelResponse({
+    type: "FeatureCollection",
+    features: [assignmentParcel(26)],
+  }).collection.features[0]!;
+  const detailed = {
+    ...feature,
+    properties: {
+      ...feature.properties,
+      owner: "MARIA PICANCO",
+      yearBuilt: 1900,
+      residentialArea: 3067,
+      assessedValue: 563400,
+    },
+  };
+  vi.mocked(readStoredAssessmentByKey).mockResolvedValueOnce({
+    feature,
+    version: "current",
+    chunk: 1,
+  });
   vi.mocked(withSavedParcelAssessment).mockResolvedValueOnce(detailed);
   expect((await resolveHouseholdAssignmentParcels([key], true)).get(key)).toEqual(detailed);
   expect(withSavedParcelAssessment).toHaveBeenCalledWith(feature, "current", 1);

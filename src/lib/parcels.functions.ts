@@ -51,8 +51,17 @@ import {
   readStoredAssessmentByKey,
   readTownParcelSnapshot,
 } from "./parcel-town-snapshot.server";
-import { queryParcelPilot, readParcelPilot, snapshotPointWithFallback, suggestParcelPilot } from "./parcel-pilot.server";
-import { LOWELL_PARCEL_TOWN_ID, parcelPilotTownId, type TownParcelSnapshot } from "./parcel-town-snapshot";
+import {
+  queryParcelPilot,
+  readParcelPilot,
+  snapshotPointWithFallback,
+  suggestParcelPilot,
+} from "./parcel-pilot.server";
+import {
+  LOWELL_PARCEL_TOWN_ID,
+  parcelPilotTownId,
+  type TownParcelSnapshot,
+} from "./parcel-town-snapshot";
 
 const orgInput = z.object({ orgId: crmUuid() });
 const townIdInput = z.number().int().min(1).max(351);
@@ -119,11 +128,15 @@ export const getPropertyCardParcel = createServerFn({ method: "GET" })
 
 export const getSavedAssessmentParcel = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .validator((input: unknown) => orgInput.extend({
-    townId: townIdInput,
-    key: z.string().min(1).max(250),
-    objectId: z.number().int().positive(),
-  }).parse(input))
+  .validator((input: unknown) =>
+    orgInput
+      .extend({
+        townId: townIdInput,
+        key: z.string().min(1).max(250),
+        objectId: z.number().int().positive(),
+      })
+      .parse(input),
+  )
   .handler(async ({ data, context }) => {
     await requireParcelAccess(context.supabase, context.userId, data.orgId);
     const match = await readStoredAssessmentByKey(data.townId, data.key, data.objectId);
@@ -234,8 +247,20 @@ export const suggestParcelAddresses = createServerFn({ method: "GET" })
           const input = location?.query ?? data.search.text;
           if (!/^\d/.test(input.trim())) {
             const stored = await readStoredPropertyCatalog(town.id).catch(() => null);
-            const streets = [...new Set((stored?.rows ?? []).map((row) => normalizeStreet(row[3])).filter((street) => street && street.startsWith(normalizeStreet(input))))].sort().slice(0, 8);
-            if (streets.length) return streets.map((street) => ({ text: `${mapLabel(street)}, ${mapLabel(town.name)}, MA`, magicKey: `monthly-parcels:street:${street}` }));
+            const streets = [
+              ...new Set(
+                (stored?.rows ?? [])
+                  .map((row) => normalizeStreet(row[3]))
+                  .filter((street) => street && street.startsWith(normalizeStreet(input))),
+              ),
+            ]
+              .sort()
+              .slice(0, 8);
+            if (streets.length)
+              return streets.map((street) => ({
+                text: `${mapLabel(street)}, ${mapLabel(town.name)}, MA`,
+                magicKey: `monthly-parcels:street:${street}`,
+              }));
           }
           const catalog = await readStoredPropertyCardPage(
             town.id,
@@ -265,21 +290,26 @@ export const suggestParcelAddresses = createServerFn({ method: "GET" })
 export const getPropertyProspect = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) => orgInput.extend({ key: z.string().min(1).max(250) }).parse(input))
-  .handler(async ({ data, context }): Promise<{ prospect: PropertyProspect | null; unavailable: boolean }> => {
-    await requireParcelAccess(context.supabase, context.userId, data.orgId);
-    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
-    const { data: row, error } = await crm
-      .from("property_prospects")
-      .select(columns)
-      .eq("org_id", data.orgId)
-      .eq("parcel_key", data.key)
-      .maybeSingle();
-    if (error) {
-      if (isProspectSchemaMissing(error)) return { prospect: null, unavailable: true };
-      throw new Error("Could not check saved property");
-    }
-    return { prospect: (row as PropertyProspect | null) ?? null, unavailable: false };
-  });
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<{ prospect: PropertyProspect | null; unavailable: boolean }> => {
+      await requireParcelAccess(context.supabase, context.userId, data.orgId);
+      const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
+      const { data: row, error } = await crm
+        .from("property_prospects")
+        .select(columns)
+        .eq("org_id", data.orgId)
+        .eq("parcel_key", data.key)
+        .maybeSingle();
+      if (error) {
+        if (isProspectSchemaMissing(error)) return { prospect: null, unavailable: true };
+        throw new Error("Could not check saved property");
+      }
+      return { prospect: (row as PropertyProspect | null) ?? null, unavailable: false };
+    },
+  );
 export const queryParcels = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) =>
@@ -307,9 +337,19 @@ export const queryParcels = createServerFn({ method: "GET" })
         () => fetchParcels(data.query, data.townId),
       );
     }
-    if (data.query.mode === "search" && data.query.field === "address" && !/^\d/.test(data.query.term.trim())) {
-      const townId = data.query.town.trim().toLowerCase() === "lowell" ? LOWELL_PARCEL_TOWN_ID
-        : parcelPilotTownId(data.query.town) ?? (await fetchParcelTownDirectory().catch(() => [])).find((town) => town.name.toLowerCase() === (data.query as { town: string }).town.toLowerCase())?.id;
+    if (
+      data.query.mode === "search" &&
+      data.query.field === "address" &&
+      !/^\d/.test(data.query.term.trim())
+    ) {
+      const townId =
+        data.query.town.trim().toLowerCase() === "lowell"
+          ? LOWELL_PARCEL_TOWN_ID
+          : (parcelPilotTownId(data.query.town) ??
+            (await fetchParcelTownDirectory().catch(() => [])).find(
+              (town) =>
+                town.name.toLowerCase() === (data.query as { town: string }).town.toLowerCase(),
+            )?.id);
       if (townId) {
         const street = await readStoredStreet(townId, data.query.term).catch(() => null);
         if (street) return street;
@@ -338,10 +378,12 @@ export const getParcelAssessorRecord = createServerFn({ method: "GET" })
       .extend({
         objectId: z.number().int().positive(),
         expectedKey: z.string().min(1).max(250),
-        location: z.object({
-          townId: townIdInput,
-          address: z.string().trim().min(1).max(160),
-        }).optional(),
+        location: z
+          .object({
+            townId: townIdInput,
+            address: z.string().trim().min(1).max(160),
+          })
+          .optional(),
       })
       .parse(input),
   )
@@ -351,7 +393,8 @@ export const getParcelAssessorRecord = createServerFn({ method: "GET" })
       ? await readStoredExactProperty(data.location.townId, data.location.address).catch(() => null)
       : null;
     const parcel =
-      snapshot?.properties.key === data.expectedKey && snapshot.properties.objectId === data.objectId
+      snapshot?.properties.key === data.expectedKey &&
+      snapshot.properties.objectId === data.objectId
         ? snapshot.properties
         : (await fetchParcels({ mode: "detail", objectId: data.objectId })).collection.features[0]
             ?.properties;
@@ -369,12 +412,14 @@ export const getParcelAssessorRecord = createServerFn({ method: "GET" })
 export const listPropertyProspects = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) =>
-    orgInput.extend({
-      page: z.number().int().min(1).default(1),
-      residentialOnly: z.boolean().optional(),
-      mine: z.boolean().optional(),
-      countOnly: z.boolean().optional(),
-    }).parse(input),
+    orgInput
+      .extend({
+        page: z.number().int().min(1).default(1),
+        residentialOnly: z.boolean().optional(),
+        mine: z.boolean().optional(),
+        countOnly: z.boolean().optional(),
+      })
+      .parse(input),
   )
   .handler(
     async ({
@@ -390,16 +435,30 @@ export const listPropertyProspects = createServerFn({ method: "GET" })
       if (data.mine) {
         const keys: string[] = [];
         for (let offset = 0; ; offset += 500) {
-          const page = await context.supabase.from("leads").select("property_key").eq("org_id", data.orgId).eq("assigned_to", context.userId).is("deleted_at", null).not("property_key", "is", null).order("id").range(offset, offset + 499);
+          const page = await context.supabase
+            .from("leads")
+            .select("property_key")
+            .eq("org_id", data.orgId)
+            .eq("assigned_to", context.userId)
+            .is("deleted_at", null)
+            .not("property_key", "is", null)
+            .order("id")
+            .range(offset, offset + 499);
           if (page.error) throw new Error("Could not load your saved assignments.");
-          keys.push(...(page.data ?? []).flatMap((row) => row.property_key ? [row.property_key] : []));
+          keys.push(
+            ...(page.data ?? []).flatMap((row) => (row.property_key ? [row.property_key] : [])),
+          );
           if ((page.data?.length ?? 0) < 500) break;
         }
         if (!keys.length) return { prospects: [], unavailable: false, total: 0 };
         query = query.filter("parcel_key", "in", parcelKeyFilter([...new Set(keys)]));
       }
       if (data.residentialOnly) query = query.eq("snapshot->properties->>category", "residential");
-      const { data: rows, error, count } = await query
+      const {
+        data: rows,
+        error,
+        count,
+      } = await query
         .order("created_at", { ascending: false })
         .range((data.page - 1) * 50, data.page * 50 - 1);
       if (error) {
@@ -425,23 +484,32 @@ export const savePropertyProspect = createServerFn({ method: "POST" })
     await requireParcelAccess(context.supabase, context.userId, data.orgId, true);
     // Never trust browser-supplied ownership, values or geometry.
     const [, currentParcels] = await Promise.all([
-      requireParcelAssignment(context.supabase, context.userId, data.orgId, data.expectedKey, "single"),
+      requireParcelAssignment(
+        context.supabase,
+        context.userId,
+        data.orgId,
+        data.expectedKey,
+        "single",
+      ),
       fetchUniqueParcelsByKeys([data.expectedKey]),
     ]);
     const feature = currentParcels.get(data.expectedKey);
     if (!feature || feature.properties.key !== data.expectedKey)
       throw new Error("The source record changed. Refresh the map and select this property again.");
     const savedProperties = getSupabaseAdmin().from("property_prospects");
-    const { data: inserted, error } = await savedProperties.upsert(
-      {
-        org_id: data.orgId,
-        parcel_key: feature.properties.key,
-        snapshot: feature,
-        retrieved_at: new Date().toISOString(),
-        created_by: context.userId,
-      },
-      { onConflict: "org_id,parcel_key", ignoreDuplicates: true },
-    ).select(columns).maybeSingle();
+    const { data: inserted, error } = await savedProperties
+      .upsert(
+        {
+          org_id: data.orgId,
+          parcel_key: feature.properties.key,
+          snapshot: feature,
+          retrieved_at: new Date().toISOString(),
+          created_by: context.userId,
+        },
+        { onConflict: "org_id,parcel_key", ignoreDuplicates: true },
+      )
+      .select(columns)
+      .maybeSingle();
     if (error)
       throw new Error(
         isProspectSchemaMissing(error)

@@ -496,8 +496,20 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               tabIndex={-1}
               className="workspace-content min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto focus:outline-none"
             >
-              <MobileFormDragContext.Provider value={pathname === "/dashboard" || pathname === "/inbox" || pathname === "/leads" || pathname.startsWith("/leads/") || pathname === "/tasks"}>
-                <VisitSync key={activeOrg.org_id + session.userId} orgId={activeOrg.org_id} actorId={session.userId}>
+              <MobileFormDragContext.Provider
+                value={
+                  pathname === "/dashboard" ||
+                  pathname === "/inbox" ||
+                  pathname === "/leads" ||
+                  pathname.startsWith("/leads/") ||
+                  pathname === "/tasks"
+                }
+              >
+                <VisitSync
+                  key={activeOrg.org_id + session.userId}
+                  orgId={activeOrg.org_id}
+                  actorId={session.userId}
+                >
                   {children}
                 </VisitSync>
               </MobileFormDragContext.Provider>
