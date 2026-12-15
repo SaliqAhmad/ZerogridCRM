@@ -979,7 +979,6 @@ export const logLeadActivity = createServerFn({ method: "POST" })
       .maybeSingle();
     if (leadError || !lead) throw new Error("Lead not found");
 
-    const occurredAt = data.activity.occurredAt ?? new Date().toISOString();
     const { error } = await supabase.from("lead_activities").insert({
       org_id: data.orgId,
       lead_id: data.leadId,
@@ -990,7 +989,8 @@ export const logLeadActivity = createServerFn({ method: "POST" })
         type: data.activity.type,
         outcome: data.activity.outcome ?? null,
         note: data.activity.note,
-        occurred_at: occurredAt,
+        // PostgreSQL supplies the current time when the caller did not choose a contact time.
+        ...(data.activity.occurredAt ? { occurred_at: data.activity.occurredAt } : {}),
       },
     });
     if (error?.message === "Do Not Knock")
