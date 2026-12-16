@@ -85,7 +85,7 @@ The December 16 app shares automatically while the Sales workspace is visible an
 | `0062_sales_territories.sql` | Named boundaries, household coverage and guarded handoffs. Apply after 0061 | Applied | Pending |
 | `0063_offline_visits.sql` | Phase 5 offline visit sync and capability check. Requires 0061. Adds service-only crm_sync_door and crm_field_summary_offline | Applied | Pending |
 | `0064_live_sales_locations.sql` | Sales location sessions and 45-second expiry. Adds service-only crm_live_locations | Applied | Pending |
-| `0065_sales_timing_and_routes.sql` | Apply after 0064. Adds outreach rollback checks, `household_status_intervals`, `crm_sales_timing`, `sales_live_locations.route` and `crm_live_routes` | Pending | Pending |
+| `0065_sales_timing_and_routes.sql` | Apply after 0064. Adds outreach rollback checks, `household_status_intervals`, `crm_sales_timing`, `sales_live_locations.route` and `crm_live_routes` | Applied | Pending |
 | `0066_explorer_assignment_filter.sql` | Optional Phase 4 map filter. One invoker-rights lookup for up to 800 assessment keys, with the existing per-table reads retained for older installations. | Applied and verified December 16 (authenticated Admin) | Pending |
 
 ## Updating This Ledger
