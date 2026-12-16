@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isUnbuiltParcel } from "./parcel-fuel";
+import { isUnbuiltParcel } from "./parcel-fuel.ts";
 
 export const propertyCatalogRow = z.tuple([
   z.number().int().positive(), // Object ID

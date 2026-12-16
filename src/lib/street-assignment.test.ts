@@ -139,3 +139,43 @@ it("keeps nonresidential assessments out of the residential street preview", asy
     "5 Pilot Street",
   ]);
 });
+
+it("loads full snapshots only for new households when confirming a catalog preview", async () => {
+  const data = result();
+  const snapshots = vi.fn(
+    async (ids: Set<number>) =>
+      new Map(
+        data.collection.features
+          .filter((f) => ids.has(f.properties.objectId))
+          .map((f) => [f.properties.objectId, f]),
+      ),
+  );
+  mocks.fetch.mockResolvedValue({
+    ...data,
+    snapshots,
+    collection: { features: data.collection.features.map(({ properties }) => ({ properties })) },
+  });
+  mocks.rpc.mockResolvedValue({
+    data: [
+      {
+        key: data.collection.features[0]!.properties.key,
+        unit: "single",
+        id: "existing",
+        is_prelead: true,
+        status: "new",
+        assigned_to: null,
+      },
+    ],
+    error: null,
+  });
+  const preview = await loadStreetAssignment("org", request);
+  expect(snapshots).not.toHaveBeenCalled();
+  const confirmed = await loadStreetAssignment("org", request, true);
+  expect(confirmed.fingerprint).toBe(preview.fingerprint);
+  expect(snapshots).toHaveBeenCalledWith(new Set([2, 4, 5]));
+  expect(confirmed.targets[1]!.property!.snapshot).toEqual(data.collection.features[1]);
+  snapshots.mockResolvedValueOnce(new Map());
+  await expect(loadStreetAssignment("org", request, true)).rejects.toThrow(
+    "Street records changed",
+  );
+});

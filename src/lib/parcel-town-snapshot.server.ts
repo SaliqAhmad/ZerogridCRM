@@ -1,14 +1,20 @@
-import { normalizeStreet, makeParcelScope } from "./parcel-scope";
+import { catalogStreetName, normalizeStreet, makeParcelScope } from "./parcel-scope";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
 import { exactPropertyAddress } from "./exact-property-address";
-import { normalizeParcelResponse, PROPERTY_CARD_PAGE_SIZE, type PropertyCardPage } from "./parcels";
+import {
+  normalizeParcelResponse,
+  PROPERTY_CARD_PAGE_SIZE,
+  type PropertyCardPage,
+  type ParcelFeature,
+} from "./parcels";
 import { townMapOverviewPath, townMapParcel, type TownMapParcel } from "./town-map-overview";
 import {
   isResidentialPropertyCard,
   propertyCatalogPath,
   propertyCatalogRows,
+  type PropertyCatalogRow,
   searchPropertyCatalog,
 } from "./property-card-catalog";
 import {
@@ -21,6 +27,11 @@ const unzip = promisify(gunzip);
 type TownVersion = { version: string; chunk_count: number; record_count: number };
 const townVersions = new Map<number, { expires: number; value: Promise<TownVersion | null> }>();
 const catalogs = new Map<string, Promise<ReturnType<typeof propertyCatalogRows.parse> | null>>();
+// Key by the cached snapshot itself so refreshes and eviction also retire the index.
+const assessmentIndexes = new WeakMap<
+  PropertyCatalogRow[],
+  Map<string, PropertyCatalogRow | null>
+>();
 const mapOverviews = new Map<string, Promise<TownMapParcel[]>>();
 const parcelChunks = new Map<string, Promise<ReturnType<typeof normalizeParcelResponse> | null>>();
 
@@ -132,8 +143,21 @@ export async function readStoredExactPropertyMatch(townId: number, text: string)
 export async function readStoredAssessmentByKey(townId: number, key: string, objectId?: number) {
   const catalog = await readStoredPropertyCatalog(townId);
   if (!catalog) return null;
-  const matches = catalog.rows.filter((row) => row[1] === key);
-  const match = matches.find((row) => row[0] === objectId) ?? (matches.length === 1 ? matches[0] : undefined);
+  let index = assessmentIndexes.get(catalog.rows);
+  if (!index) {
+    index = new Map();
+    for (const row of catalog.rows) {
+      const parcelKey = row[1];
+      if (parcelKey) index.set(parcelKey, index.has(parcelKey) ? null : row);
+    }
+    assessmentIndexes.set(catalog.rows, index);
+  }
+  const unique = index.get(key);
+  // An ambiguous assessment still requires the exact source object ID.
+  const match =
+    unique === null && objectId !== undefined
+      ? catalog.rows.find((row) => row[1] === key && row[0] === objectId)
+      : unique;
   return match ? readCatalogAssessmentMatch(townId, catalog.version, match) : null;
 }
 
@@ -156,7 +180,9 @@ export async function readStoredPropertyCardPage(
   if (!catalog) return null;
   const { version, rows } = catalog;
   const matchingAddresses = searchPropertyCatalog(rows, text);
-  const matches = residentialOnly ? matchingAddresses.filter(isResidentialPropertyCard) : matchingAddresses;
+  const matches = residentialOnly
+    ? matchingAddresses.filter(isResidentialPropertyCard)
+    : matchingAddresses;
   const cards = matches
     .slice(offset, offset + PROPERTY_CARD_PAGE_SIZE)
     .map(([objectId, key, address, , useDescription, category, chunk]) => ({
@@ -176,7 +202,7 @@ export async function readStoredCardParcel(
   let pending = parcelChunks.get(path);
   if (!pending) {
     if (parcelChunks.size >= 8) parcelChunks.delete(parcelChunks.keys().next().value!);
-    pending = storedJson(path).then((raw) => raw === null ? null : normalizeParcelResponse(raw));
+    pending = storedJson(path).then((raw) => (raw === null ? null : normalizeParcelResponse(raw)));
     parcelChunks.set(path, pending);
     const lookup = pending;
     const forget = () => {
@@ -187,9 +213,11 @@ export async function readStoredCardParcel(
     }, forget);
   }
   const page = await pending;
-  return page?.collection.features.find(
-    ({ properties }) => properties.townId === townId && properties.objectId === objectId,
-  ) ?? null;
+  return (
+    page?.collection.features.find(
+      ({ properties }) => properties.townId === townId && properties.objectId === objectId,
+    ) ?? null
+  );
 }
 
 export async function readTownParcelSnapshot(townId: number): Promise<TownParcelSnapshot | null> {
@@ -226,23 +254,121 @@ export async function readTownParcelSnapshot(townId: number): Promise<TownParcel
   };
 }
 
-/** Complete street selection from a published catalog, without live road-service dependency. */
-export async function readStoredStreet(townId: number, text: string) {
+// Cache only public assessments for the lifetime of this catalog version.
+// Assignment ownership and eligibility are checked again on every request.
+const streetNames = new WeakMap<PropertyCatalogRow[], Set<string>>();
+const streets = new WeakMap<PropertyCatalogRow[], Map<string, PropertyCatalogRow[]>>();
+
+async function loadStreetRows(townId: number, version: string, rows: PropertyCatalogRow[]) {
+  // One download per chunk even when neighboring addresses span many files.
+  const chunks = new Map<number, PropertyCatalogRow[]>();
+  for (const row of rows) {
+    const group = chunks.get(row[6]) ?? [];
+    group.push(row);
+    chunks.set(row[6], group);
+  }
+  const groups = [...chunks.values()];
+  const found = new Map<number, ParcelFeature>();
+  let next = 0;
+  async function worker() {
+    while (next < groups.length) {
+      const group = groups[next++]!;
+      const read = () =>
+        Promise.all(group.map((row) => readCatalogAssessmentMatch(townId, version, row)));
+      const matches = await read().catch(read);
+      for (const match of matches) {
+        if (!match) throw new Error("Saved street data is incomplete. Retry loading the street.");
+        found.set(match.feature.properties.objectId, match.feature);
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(10, groups.length) }, worker));
+  return rows.map((row) => found.get(row[0])!);
+}
+
+async function streetRows(townId: number, source: string | number) {
   const catalog = await readStoredPropertyCatalog(townId);
   if (!catalog) return null;
-  const street = normalizeStreet(text);
-  const rows = catalog.rows.filter((row) => normalizeStreet(row[3]) === street);
-  if (!rows.length) return null;
-  const features = [];
-  for (let offset = 0; offset < rows.length; offset += 12) {
-    const matches = await Promise.all(rows.slice(offset, offset + 12).map((row) => readCatalogAssessmentMatch(townId, catalog.version, row)));
-    if (matches.some((match) => !match)) throw new Error("Saved street data is incomplete. Retry loading the street.");
-    features.push(...matches.map((match) => match!.feature));
+  const text =
+    typeof source === "number" ? catalog.rows.find((row) => row[0] === source)?.[3] : source;
+  if (!text) return null;
+  let recorded = streetNames.get(catalog.rows);
+  if (!recorded) {
+    recorded = new Set(catalog.rows.map((row) => normalizeStreet(row[3])));
+    streetNames.set(catalog.rows, recorded);
   }
+  const street =
+    typeof source === "number" ? catalogStreetName(text, recorded) : normalizeStreet(text);
+  if (!street) return null;
+  let cache = streets.get(catalog.rows);
+  if (!cache) {
+    cache = new Map();
+    streets.set(catalog.rows, cache);
+  }
+  let rows = cache.get(street);
+  if (!rows) {
+    rows = catalog.rows.filter((row) => catalogStreetName(row[3], recorded) === street);
+    if (!rows.length) return null;
+    if (cache.size >= 8) cache.delete(cache.keys().next().value!);
+    cache.set(street, rows);
+  }
+  return { street, rows, version: catalog.version };
+}
+
+// The published catalog contains the same uses and keys as the town chunks.
+// Verify the selected parcel now, then hydrate only new prospects on confirmation.
+export async function readStoredStreetAssessments(townId: number, source: string | number) {
+  const match = await streetRows(townId, source);
+  if (!match) return null;
+  const { street, rows, version } = match;
+  const anchor = typeof source === "number" ? rows.find((row) => row[0] === source) : undefined;
+  const selected = anchor
+    ? (await readCatalogAssessmentMatch(townId, version, anchor))?.feature.properties
+    : undefined;
+  if (typeof source === "number" && !selected) return null;
+  const features = rows.map(([objectId, key, address, , useDescription, category]) => ({
+    properties: {
+      objectId,
+      key,
+      address,
+      useDescription,
+      category,
+      units: null as number | null,
+    },
+  }));
+  return {
+    street,
+    selected,
+    collection: { features },
+    truncated: false,
+    async snapshots(ids: Set<number>) {
+      const parcels = await loadStreetRows(
+        townId,
+        version,
+        rows.filter((row) => ids.has(row[0])),
+      );
+      return new Map(parcels.map((p) => [p.properties.objectId, p]));
+    },
+  };
+}
+
+export async function readStoredStreet(townId: number, text: string) {
+  const result = await streetRows(townId, text);
+  if (!result) return null;
+  const { street, rows, version } = result;
+  const features = await loadStreetRows(townId, version, rows);
   const collection = { type: "FeatureCollection" as const, features };
   return {
-    collection, townId, truncated: false, retrievedAt: new Date().toISOString(),
-    scope: makeParcelScope("street", `${street}, ${features[0]!.properties.town}`, collection),
-    notice: "Showing properties from the saved street catalog. Select markers or use the lasso to assign them.",
+    collection,
+    townId,
+    truncated: false,
+    retrievedAt: new Date().toISOString(),
+    scope: makeParcelScope(
+      "street",
+      `${street}, ${collection.features[0]!.properties.town}`,
+      collection,
+    ),
+    notice:
+      "Showing properties from the saved street catalog. Select markers or use the lasso to assign them.",
   };
 }

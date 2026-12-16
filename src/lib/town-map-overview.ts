@@ -1,4 +1,5 @@
 import type { FeatureCollection, Point } from "geojson";
+import type { HouseholdMarker } from "./household-sales";
 import { parcelMarkerPosition } from "./parcel-map-marker.ts";
 import type { ParcelCategory, ParcelFeature } from "./parcels";
 import { combineParcelFuels, matchesParcelFuel, type ParcelFuel } from "./parcel-fuel.ts";
@@ -14,7 +15,14 @@ export type TownMapParcel = {
 export type TownMapPoint = Omit<TownMapParcel, "key"> & { fuel: ParcelFuel; count: number };
 export type TownMapMarkers = FeatureCollection<
   Point,
-  { footprint: string; fill: string; outline: string; count: number }
+  {
+    footprint: string;
+    fill: string;
+    outline: string;
+    count: number;
+    status?: HouseholdMarker;
+    label?: string;
+  }
 >;
 
 export function townMapParcel({ geometry, properties }: ParcelFeature): TownMapParcel | null {

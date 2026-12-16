@@ -1,6 +1,13 @@
 # Massachusetts property explorer
 
-Property Explorer starts with a single centered search field for towns, streets, and addresses. **Incoming inquiries** keeps the existing CSV import/export, review, qualification and archive flow. Parcel records do not become leads automatically and do not affect the inbox badge or pipeline totals.
+Open **Sales → Households** to review assignments or **Property Explorer** for the map. Legacy Incoming inquiries links open Households. Browsing a parcel does not create a lead.
+
+## Field sales
+
+- Sales needs browser location permission to open the map. Once granted, the visible Sales workspace attempts to share a fresh position every three seconds, including on other CRM screens. Only Admin and Super Admin in that workspace can view live positions and destinations. A fix outside the Massachusetts map bounds clears the shared position. Hidden tabs pause publishing. Live results exclude fixes after 45 seconds without an update.
+- Choose **Start tracking** on an eligible assignment to open walking directions and visit actions. Converted, declined and blocked homes are excluded. Pan to pause camera follow, recenter to resume, or use the route overview. If routing fails, the straight-line estimate does not describe a walkable path. Ending directions clears the route on the next successful position update. Location sharing continues while the workspace is visible and permission remains granted.
+- Sales can advance outreach. An Admin moving a household back must confirm. With migration 0065, a rollback or reassignment discards the unfinished interval and restarts timing. Completed intervals and activity history remain. Team Performance averages completed intervals and measures conversion from a known assignment or reset time. For existing assignments, status timing starts at migration and a matching assignment event can supply the conversion baseline.
+- Apply [0065 after 0064](../db/migrations/README.md) for live routes, timing and the database rollback guard. With only 0064, admins can still see positions. The territory toolbar and built-in Sales simulator have been removed. See [field checks](staging-browser-checks.md#sales-location-routes-and-outreach-timing) for remote QA.
 
 ## Enable saved prospects
 
@@ -14,6 +21,26 @@ Until SQL is applied, parcel exploration still works and the interface explains 
 
 A confirmed address with one assessment opens directly in the property sidebar. Clicking a parcel opens its details when the click resolves to one assessment. Shared footprints and ambiguous matches keep the assessment picker available. The sidebar groups municipal heating and living-area details, MassGIS building information, and the full source records. On smaller screens it opens over the map.
 
+### Neighborhood cache
+
+Boston, Lowell and Woburn use small geographic cells for published snapshot views of up to 64 cells. Edge cells cover only the requested bounds. Adjacent views reuse matching coverage and merge by assessment ID so units sharing one outline remain distinct. After a pan pauses for 600 ms, Explorer can prefetch up to eight cells ahead. It skips background tabs, offline connections, data saver and 2G.
+
+Memory entries last five minutes. IndexedDB entries are scoped to workspace, user and town and expire after 24 hours. They include parcel geometry, street addresses and assessment facts. Owner names, mailing addresses, saved assessments, CRM records and GPS data stay out of this store. A reload checks server access and the published snapshot version before reusing stored data. A changed version triggers a full response. Slow or unavailable browser storage falls back to network reads. Large views, live MassGIS data and truncated responses bypass persistent caching.
+
+### Phase 4 startup and filtering
+
+On explicit Property Explorer navigation, a saved workspace ID lets the browser start the municipality and neighborhood queries alongside the session summary. Each endpoint still authorizes the signed-in user. Both requests reuse the same query keys as the mounted map.
+
+The three pilot towns have a private `startup-v1.json.gz` under each published pilot version. It contains all assessments intersecting the default neighborhood plus a short pan buffer. After a pilot refresh run `node --env-file=.env scripts/refresh-parcel-startup.mjs --publish` with trusted server credentials. Omit `--publish` to validate without uploading. The publisher verifies the base revision, pilot version, object IDs and readback. The workflow runs it after the pilot refresh. Older versions remain intact. A missing or invalid file or a view outside coverage uses the original cells. Version checks and household permissions still apply.
+
+For filters over 40 keys, optional migration `0066_explorer_assignment_filter.sql` joins visible leads, estimate households and prospects in one database call per batch of up to 800. It uses caller permissions and row-level security. Missing-function errors use the earlier query batches. Other errors stop the filter. Apply the migration in the target Supabase SQL Editor and test Sales and manager results before relying on the reduced query count.
+
+### Private vector preview
+
+Phase 3 is restricted to Lowell (town 160) in the publisher, server and browser. The local app is enabled. Other deployments default to off. The scheduled refresh workflow requests Lowell tiles. For a manual refresh, verify the Lowell base revision and set `PARCEL_PILOT_TOWN_IDS=160` and `PARCEL_VECTOR_TILES=1` when running `scripts/refresh-parcel-pilot.mjs` against that environment. This writes versioned private files and updates the pilot manifest. Use the same flag on the CRM server and build the client with `VITE_PARCEL_VECTOR_TILES=1`. Disable the server flag to stop tile reads without deleting files.
+
+The publisher builds zoom 15 vector tiles from residential boundary lines with no assessment attributes. A cold viewport can stream up to 12 tiles inside the same authenticated response. Full data starts first. After 75 ms, a pending request can also read outline tiles. The manifest includes the four initial Lowell tiles (128 KB combined budget) so the startup view needs no separate tile downloads. Other areas use versioned files. The browser decodes them into a temporary Mapbox line layer for unfiltered area views. Counts, selection, unit details and CRM actions continue to use the full data. Failed or missing tiles leave the usual flow intact. Check for streaming support on the deployment and compare time to visible outlines and complete data separately. Extra bucket reads and storage may incur costs.
+
 ### Address and street autocomplete
 
 Start by searching for a town, address, or street, for example `Lowell` or `Heritage Dr, Woburn`. The explorer waits for a search before requesting property cards. Suggestions appear after three characters and a 300 ms pause. Town suggestions use a cached directory with no parcel geometry. The field supports keyboard and touch selection.
@@ -22,12 +49,12 @@ Public municipality metadata is cached for one hour in a bounded per-instance ca
 
 The grid displays up to 24 cards on each numbered page in source street and address order. Each page can be retried independently. Open a card to zoom directly to its parcel. **Back to properties** restores the search, current page, scroll position, and keyboard focus. In the map, **Whole town** fits the municipality's boundary. Users still choose and verify the correct property or condo assessment before saving.
 
-The explorer fits the workspace height on desktop, with an independently scrolling results/details panel. Smaller screens split the available map/results area vertically; very short screens retain a minimum usable workspace height. The Incoming inquiries workflow remains available.
+The explorer fits the workspace height on desktop, with an independently scrolling results/details panel. Smaller screens split the available map/results area vertically; very short screens retain a minimum usable workspace height. Return to Households to review outreach.
 
 ### Town boundaries and visible parcels
 
 - The map opens with the selected parcel and requests a buffered neighborhood. Panning within that area reuses loaded parcels and moving farther requests the new area. The map draws shared footprints once and fetches richer details on hover or click.
-- The simplified OpenStreetMap basemap from [OpenFreeMap](https://openfreemap.org/) is clipped to the selected town. If the street layer does not render, the selected town can use MassGIS roads while the basemap retries.
+- Mapbox uses the build-time `VITE_MAPBOX_PUBLIC_TOKEN`. Map and directions requests can count toward provider usage. If Mapbox is unavailable, the fallback OpenStreetMap basemap from [OpenFreeMap](https://openfreemap.org/) is clipped to the selected town. If the street layer does not render, the selected town can use MassGIS roads while the basemap retries.
 - Heating fuel and property type filters apply to the loaded neighborhood and current results. The explorer filters each assessment separately, including units that share an outline. CRM filters use live, permission-checked records for the current results and visible neighborhood.
 - Nearby properties lists the parcels in view. The assessment picker remains available for shared footprints such as condominiums. A failed search leaves the current town open.
 
@@ -61,6 +88,8 @@ Zoomed-out map views use a compact town overview derived from the private parcel
 
 After the regular refresh, `scripts/refresh-parcel-pilot.mjs` builds a property search index and geographic cells in the existing private bucket. It verifies the current MassGIS source revision and parcel identity before publishing each town. Set `PARCEL_PILOT_TOWN_IDS=160` to publish Lowell only, or leave it unset to refresh all pilot towns.
 
+For a Boston-only repair, first compare the base revision to MassGIS. If they agree, only the pilot needs a refresh. Set `PARCEL_PILOT_TOWN_IDS=35` and `PARCEL_VECTOR_TILES=0` for the pilot publisher. Newly generated manifests record the base version. The publisher rechecks the version and revision before switching the manifest. Boston reads verify freshness against the base in parallel with the manifest download and fall back to MassGIS if verification fails. Allow up to 60 seconds for the server manifest cache, then run the [read-only benchmark](staging-browser-checks.md#mobile-property-explorer) with `--town=35`.
+
 Mapbox clicks within Lowell try the private spatial snapshot first when the Lowell boundary is cached. A missing, empty, unreadable, or slow snapshot falls back to the statewide MassGIS point lookup. Lowell uses smaller geographic cells for point lookups and keeps all assessments in each cell. The property panel can show basic assessment fields from the first response while it loads supplemental data. Boston and Woburn retain their existing snapshot-enabled searches. Assignment and lead status continue through live permission-checked CRM endpoints.
 
 General viewport and point queries have a 15-second upstream timeout, and complete property or street scope searches have a 30-second deadline. The server reads up to two pages of 500 assessments per viewport and up to 50 assessments per point. Scope construction paginates road and assessment records in batches of 500, up to a limit of 5,000. A truncated, failed, or incomplete scope leaves the previous scope in place. The deployment must allow server requests to the MassGIS parcel, road, town and locator endpoints.
@@ -77,13 +106,13 @@ Saved properties retain their source timestamp and assessment FY. Public owner d
 - Test a dense area with truncated results, missing fields, zoom-out behavior and upstream outage/retry.
 - Verify mobile layout, keyboard results selection, map resizing, attribution and slow connections/WebGL failure.
 - Apply SQL in staging; save the same property twice, reload, link/unlink an existing lead, remove a prospect and verify the lead remains.
-- Confirm Viewer cannot save/link/remove, pending/suspended members are denied and one organization cannot access another organization's saved property or lead.
-- Verify Incoming inquiries still supports CSV, qualification, archive and timelines.
+- Confirm users without the required permissions cannot save/link/remove, pending/suspended members are denied and one organization cannot access another organization's saved property or lead.
+- Verify legacy inquiry links open Households and test outreach, conversion, archive and timelines.
 - Verify property/street scope survives parcel clicks, land-use changes and saved-list navigation; failed searches retain the prior scope; clear restores general browsing. Check both ends of long/curved streets, border roads, rear lots, condo units and mobile resizing. Confirm outside-area dragging/zooming works while clicks cannot open unrelated records or request new parcels.
 
-No production SQL is applied by the coding agent. No existing production records are created/updated by local tests. Bulk prospect imports, contact enrichment, automatic address matching and new-lead conversion remain later phases.
+Use a disposable workspace for authenticated writes. Check the target database before testing.
 
-### Verified locally
+### Original saved-prospect verification
 
 The isolated UI preview used the actual map and live MassGIS adapter with CRM writes disabled. Parcel rendering, result selection, full-address lookup and highlighting were checked against public Chelmsford records. The saved-prospect migration and real authenticated database writes still require the staging checks above; mocked regression tests do not replace those checks.
 

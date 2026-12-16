@@ -1,4 +1,8 @@
-import { readStoredStreet, readStoredPropertyCatalog } from "./parcel-town-snapshot.server";
+import {
+  readStoredAssessmentByKey,
+  readStoredStreet,
+  readStoredPropertyCatalog,
+} from "./parcel-town-snapshot.server";
 import { suggestParcelPilot } from "./parcel-pilot.server";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
@@ -9,9 +13,11 @@ import {
   savePropertyProspect,
   suggestParcelAddresses,
   getParcelAssessorRecord,
+  getNearbyParcels,
+  getSavedAssessmentParcel,
   queryParcels,
 } from "./parcels.functions";
-import { queryParcelPilot } from "./parcel-pilot.server";
+import { queryParcelPilot, readParcelOutlines } from "./parcel-pilot.server";
 import { fetchAssessorRecord } from "./assessor.server";
 import {
   fetchAddressSuggestions,
@@ -20,6 +26,8 @@ import {
   findMunicipalityByPoint,
   requireParcelAccess,
 } from "./parcels.server";
+import { requireAssignedCrmAccessReady } from "./record-access.server";
+import { unpackViewport } from "./parcel-viewport";
 import { requireOrgMembership } from "./org.server";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 
@@ -42,6 +50,9 @@ vi.mock("@tanstack/react-start", () => ({
 }));
 // Record-level authorization is exercised independently in record-access.server.test.ts and SQL integration checks.
 vi.mock("./record-access.server", () => ({
+  requireAssignedCrmAccessReady: vi.fn(),
+  crmReadClientForMember: async () =>
+    (await import("@/integrations/supabase/client.server")).getSupabaseAdmin(),
   crmReadClient: async () =>
     (await import("@/integrations/supabase/client.server")).getSupabaseAdmin(),
   requireEstimateRecord: vi.fn(),
@@ -56,6 +67,7 @@ vi.mock("./parcel-pilot.server", async (original) => ({
   ...(await original<typeof import("./parcel-pilot.server")>()),
   suggestParcelPilot: vi.fn().mockResolvedValue(null),
   queryParcelPilot: vi.fn(),
+  readParcelOutlines: vi.fn(),
 }));
 vi.mock("./parcels.server", async (original) => ({
   ...(await original<typeof import("./parcels.server")>()),
@@ -98,7 +110,9 @@ function query(result: unknown) {
 }
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(requireParcelAccess).mockResolvedValue(undefined);
+  vi.mocked(requireParcelAccess).mockResolvedValue({ access: {} } as Awaited<
+    ReturnType<typeof requireParcelAccess>
+  >);
 });
 
 it("distinguishes an unsaved property from a workspace without saved prospects", async () => {
@@ -108,8 +122,14 @@ it("distinguishes an unsaved property from a workspace without saved prospects",
     .mockReturnValueOnce(missingTable.client as unknown as ReturnType<typeof getSupabaseAdmin>)
     .mockReturnValueOnce(emptyTable.client as unknown as ReturnType<typeof getSupabaseAdmin>);
   const data = { orgId, key: "160:assessment" };
-  await expect(call(getPropertyProspect, data)).resolves.toEqual({ prospect: null, unavailable: true });
-  await expect(call(getPropertyProspect, data)).resolves.toEqual({ prospect: null, unavailable: false });
+  await expect(call(getPropertyProspect, data)).resolves.toEqual({
+    prospect: null,
+    unavailable: true,
+  });
+  await expect(call(getPropertyProspect, data)).resolves.toEqual({
+    prospect: null,
+    unavailable: false,
+  });
 });
 
 const lowellPoint = { mode: "point", longitude: -71.31, latitude: 42.63 } as const;
@@ -196,7 +216,9 @@ it("degrades gracefully for unapplied schema and scopes paginated reads", async 
   vi.mocked(getSupabaseAdmin).mockReturnValue(
     f.client as unknown as ReturnType<typeof getSupabaseAdmin>,
   );
-  await expect(call(listPropertyProspects, { orgId, page: 2, residentialOnly: true })).resolves.toEqual({
+  await expect(
+    call(listPropertyProspects, { orgId, page: 2, residentialOnly: true }),
+  ).resolves.toEqual({
     prospects: [],
     unavailable: true,
     total: 0,
@@ -204,6 +226,16 @@ it("degrades gracefully for unapplied schema and scopes paginated reads", async 
   expect(f.q.eq).toHaveBeenCalledWith("org_id", orgId);
   expect(f.q.eq).toHaveBeenCalledWith("snapshot->properties->>category", "residential");
   expect(f.q.range).toHaveBeenCalledWith(50, 99);
+});
+it("uses a count-only request for the Saved badge without fetching snapshot rows", async () => {
+  const f = query({ data: null, count: 75, error: null });
+  vi.mocked(getSupabaseAdmin).mockReturnValue(f.client as never);
+  await expect(
+    call(listPropertyProspects, { orgId, residentialOnly: true, countOnly: true }),
+  ).resolves.toEqual({ prospects: [], unavailable: false, total: 75 });
+  expect(f.q.select).toHaveBeenCalledWith(expect.any(String), { count: "exact", head: true });
+  expect(f.q.eq).toHaveBeenCalledWith("org_id", orgId);
+  expect(f.q.eq).toHaveBeenCalledWith("snapshot->properties->>category", "residential");
 });
 it("does not suppress real storage errors", async () => {
   const f = query({ data: null, error: { code: "42501" } });
@@ -231,7 +263,8 @@ it("saves the current assessment when MassGIS has reassigned the object ID", asy
   vi.mocked(fetchUniqueParcelsByKeys).mockResolvedValueOnce(new Map([[expectedKey, current]]));
 
   await expect(call(savePropertyProspect, { orgId, objectId: 1, expectedKey })).resolves.toEqual({
-    ok: true, prospect,
+    ok: true,
+    prospect,
   });
 
   expect(fetchUniqueParcelsByKeys).toHaveBeenCalledWith([expectedKey]);
@@ -251,14 +284,17 @@ it("saves only fresh upstream data and does not overwrite a prior CRM link on re
   >["collection"]["features"][number];
   const existing = { id, parcel_key: "original", lead_id: id };
   vi.mocked(fetchUniqueParcelsByKeys).mockResolvedValueOnce(new Map([["original", feature]]));
-  f.q.maybeSingle.mockResolvedValueOnce({ error: null, data: null })
+  f.q.maybeSingle
+    .mockResolvedValueOnce({ error: null, data: null })
     .mockResolvedValueOnce({ error: null, data: existing });
-  await expect(call(savePropertyProspect, {
-    orgId,
-    objectId: 1,
-    expectedKey: "original",
-    snapshot: "forged",
-  })).resolves.toEqual({ ok: true, prospect: existing });
+  await expect(
+    call(savePropertyProspect, {
+      orgId,
+      objectId: 1,
+      expectedKey: "original",
+      snapshot: "forged",
+    }),
+  ).resolves.toEqual({ ok: true, prospect: existing });
   expect(f.q.upsert).toHaveBeenCalledWith(
     {
       org_id: orgId,
@@ -296,23 +332,47 @@ it("rejects a lead from another organization without updating prospects", async 
 
 vi.mock("./parcel-town-snapshot.server", async (original) => ({
   ...(await original<typeof import("./parcel-town-snapshot.server")>()),
+  readStoredAssessmentByKey: vi.fn(),
   readStoredStreet: vi.fn().mockResolvedValue(null),
   readStoredPropertyCatalog: vi.fn().mockResolvedValue(null),
 }));
 it("serves a saved Lowell street without querying MassGIS", async () => {
-  const result = { townId: 160, collection: { type: "FeatureCollection", features: [] }, scope: { kind: "street" } };
+  const result = {
+    townId: 160,
+    collection: { type: "FeatureCollection", features: [] },
+    scope: { kind: "street" },
+  };
   vi.mocked(readStoredStreet).mockResolvedValueOnce(result as never);
-  expect(await call(queryParcels, { orgId, query: { mode: "search", town: "Lowell", term: "Gorham Street, Lowell", field: "address", category: "all" } })).toEqual(result);
+  expect(
+    await call(queryParcels, {
+      orgId,
+      query: {
+        mode: "search",
+        town: "Lowell",
+        term: "Gorham Street, Lowell",
+        field: "address",
+        category: "all",
+      },
+    }),
+  ).toEqual(result);
   expect(readStoredStreet).toHaveBeenCalledWith(160, "Gorham Street, Lowell");
   expect(fetchParcels).not.toHaveBeenCalled();
 });
 it("keeps street autocomplete from the saved catalog", async () => {
-  vi.mocked(readStoredPropertyCatalog).mockResolvedValueOnce({ version: "test", rows: [
-    [1, "key1", "10 GORHAM ST", "GORHAM ST", "Residential", "residential", 0],
-    [2, "key2", "12 GORHAM ST", "GORHAM ST", "Residential", "residential", 0],
-  ] });
-  const result = await call(suggestParcelAddresses, { orgId, search: { town: "Lowell", text: "Gor", includeTowns: true } });
-  expect(result).toEqual([{ text: "Gorham Street, Lowell, MA", magicKey: "monthly-parcels:street:GORHAM STREET" }]);
+  vi.mocked(readStoredPropertyCatalog).mockResolvedValueOnce({
+    version: "test",
+    rows: [
+      [1, "key1", "10 GORHAM ST", "GORHAM ST", "Residential", "residential", 0],
+      [2, "key2", "12 GORHAM ST", "GORHAM ST", "Residential", "residential", 0],
+    ],
+  });
+  const result = await call(suggestParcelAddresses, {
+    orgId,
+    search: { town: "Lowell", text: "Gor", includeTowns: true },
+  });
+  expect(result).toEqual([
+    { text: "Gorham Street, Lowell, MA", magicKey: "monthly-parcels:street:GORHAM STREET" },
+  ]);
   expect(fetchAddressSuggestions).not.toHaveBeenCalled();
 });
 it("resolves the viewport town from map center when searching streets after panning", async () => {
@@ -347,11 +407,122 @@ it("counts and paginates Saved only after filtering to the current user's assign
   const saved = query({ data: [], error: null, count: 3 });
   const key = '[160,"182_2675","598"]';
   const assigned = query({ data: [{ property_key: key }], error: null });
-  const leadQuery = Object.assign(assigned.q, { not: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis() });
+  const leadQuery = Object.assign(assigned.q, {
+    not: vi.fn().mockReturnThis(),
+    in: vi.fn().mockReturnThis(),
+  });
   const savedQuery = Object.assign(saved.q, { filter: vi.fn().mockReturnThis() });
-  vi.mocked(getSupabaseAdmin).mockReturnValue({ from: vi.fn().mockReturnValue(savedQuery) } as never);
-  await expect(call(listPropertyProspects, { orgId, mine: true }, { userId: "actor", supabase: { from: vi.fn().mockReturnValue(leadQuery) } } as never)).resolves.toEqual({ prospects: [], unavailable: false, total: 3 });
+  vi.mocked(getSupabaseAdmin).mockReturnValue({
+    from: vi.fn().mockReturnValue(savedQuery),
+  } as never);
+  await expect(
+    call(listPropertyProspects, { orgId, mine: true }, {
+      userId: "actor",
+      supabase: { from: vi.fn().mockReturnValue(leadQuery) },
+    } as never),
+  ).resolves.toEqual({ prospects: [], unavailable: false, total: 3 });
   expect(assigned.q.eq).toHaveBeenCalledWith("assigned_to", "actor");
-  expect(savedQuery.filter).toHaveBeenCalledWith("parcel_key", "in", String.raw`("[160,\"182_2675\",\"598\"]")`);
+  expect(savedQuery.filter).toHaveBeenCalledWith(
+    "parcel_key",
+    "in",
+    String.raw`("[160,\"182_2675\",\"598\"]")`,
+  );
   expect(saved.q.range).toHaveBeenCalledWith(0, 49);
+});
+
+it("checks CRM access before fetching any viewport and falls back on a failed storage read", async () => {
+  const data = {
+    orgId,
+    townId: 160,
+    bounds: [-71.315, 42.63, -71.304, 42.637],
+  };
+  vi.mocked(requireAssignedCrmAccessReady).mockRejectedValueOnce(new Error("unavailable"));
+  await expect(call(getNearbyParcels, data)).rejects.toThrow("unavailable");
+  expect(queryParcelPilot).not.toHaveBeenCalled();
+  expect(fetchParcels).not.toHaveBeenCalled();
+  vi.mocked(queryParcelPilot).mockRejectedValueOnce(new Error("storage"));
+  vi.mocked(fetchParcels).mockResolvedValueOnce(emptySnapshot);
+  expect(unpackViewport((await call(getNearbyParcels, data)) as string)).toEqual(emptySnapshot);
+  const query = {
+    mode: "viewport",
+    bounds: data.bounds,
+    category: "residential",
+  };
+  expect(queryParcelPilot).toHaveBeenCalledWith(160, query, true, undefined, {
+    knownVersion: undefined,
+    cached: undefined,
+  });
+  expect(fetchParcels).toHaveBeenCalledWith(query, 160);
+});
+
+it("restores detail facts from an exact pilot match when the saved catalog misses", async () => {
+  vi.mocked(readStoredAssessmentByKey).mockResolvedValue(null);
+  const data = { orgId, townId: 160, key: "unit2", objectId: 17 };
+  const feature = {
+    properties: { objectId: 17, key: "unit2", owner: "Fixture owner", townId: 160 },
+  };
+  vi.mocked(queryParcelPilot).mockResolvedValue({
+    ...emptySnapshot,
+    collection: { type: "FeatureCollection", features: [feature] },
+  } as Awaited<ReturnType<typeof queryParcelPilot>>);
+  expect(await call(getSavedAssessmentParcel, data)).toEqual(feature);
+  expect(await call(getSavedAssessmentParcel, { ...data, key: "unit1" })).toBeNull();
+});
+it("never calls live MassGIS for a speculative preload", async () => {
+  vi.mocked(queryParcelPilot).mockResolvedValueOnce(null);
+  await expect(
+    call(getNearbyParcels, {
+      orgId,
+      townId: 160,
+      bounds: [-71.31, 42.63, -71.308, 42.632],
+      preload: true,
+    }),
+  ).rejects.toThrow("preloading");
+  expect(fetchParcels).not.toHaveBeenCalled();
+});
+
+it("streams preview and assessment data after access checks, tolerating tile failures", async () => {
+  vi.stubEnv("PARCEL_VECTOR_TILES", "1");
+  try {
+    const data = { orgId, townId: 160, bounds: [-71.315, 42.63, -71.304, 42.637], outlines: true };
+    vi.mocked(requireAssignedCrmAccessReady).mockRejectedValueOnce(new Error("unavailable"));
+    await expect(call(getNearbyParcels, data)).rejects.toThrow("unavailable");
+    expect(readParcelOutlines).not.toHaveBeenCalled();
+    vi.mocked(readParcelOutlines).mockRejectedValueOnce(new Error("storage"));
+    let finish!: () => void;
+    vi.mocked(queryParcelPilot).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(emptySnapshot);
+        }),
+    );
+    const result = (await call(getNearbyParcels, data)) as {
+      outlines: Promise<unknown[]>;
+      viewport: Promise<string>;
+    };
+    expect(await result.outlines).toEqual([]);
+    finish();
+    expect(unpackViewport(await result.viewport)).toEqual(emptySnapshot);
+    vi.mocked(queryParcelPilot).mockResolvedValueOnce(emptySnapshot);
+    expect(
+      typeof (await call(getNearbyParcels, { ...data, cached: [0], knownVersion: "a".repeat(64) })),
+    ).toBe("string");
+    expect(readParcelOutlines).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it.each([35, 347])("keeps the Lowell preview disabled for town %i", async (townId) => {
+  vi.stubEnv("PARCEL_VECTOR_TILES", "1");
+  try {
+    vi.mocked(queryParcelPilot).mockResolvedValueOnce(emptySnapshot);
+    const result = await call(getNearbyParcels, {
+      orgId, townId, bounds: [-71.315, 42.63, -71.304, 42.637], outlines: true,
+    });
+    expect(typeof result).toBe("string");
+    expect(readParcelOutlines).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

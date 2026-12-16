@@ -1,4 +1,4 @@
-import { withSavedParcelAssessment } from "./parcel-fuel.server";
+import { savedParcelOwner, withSavedParcelAssessment } from "./parcel-fuel.server";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -17,16 +17,28 @@ import {
   isProspectSchemaMissing,
   requireParcelAccess,
 } from "./parcels.server";
-import { requireOrgMembership } from "./org.server";
+
 import { resolveStreetScope } from "./parcel-scope.server";
 import { normalizeParcelResponse } from "./parcels";
-import { readStoredAssessmentByKey } from "./parcel-town-snapshot.server";
+import {
+  readStoredAssessmentByKey,
+  readStoredStreetAssessments,
+} from "./parcel-town-snapshot.server";
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
-vi.mock("./parcel-fuel.server", () => ({ withSavedParcelAssessment: vi.fn() }));
-vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
+vi.mock("./parcel-fuel.server", () => ({
+  savedParcelOwner: vi.fn(),
+  withSavedParcelAssessment: vi.fn(),
+}));
+vi.mock("./super-admin.server", () => ({
+  workspaceSuperAdmins: async () => [],
+  isWorkspaceDev: () => false,
+}));
+vi.mock("@tanstack/react-start/server", () => ({
+  getRequestHeader: () => undefined,
+}));
 vi.mock("./parcel-town-snapshot.server", () => ({
   readStoredAssessmentByKey: vi.fn(),
-  readStoredStreet: vi.fn().mockResolvedValue(null),
+  readStoredStreetAssessments: vi.fn().mockResolvedValue(null),
 }));
 vi.mock("./parcel-scope.server", async (original) => ({
   ...(await original<typeof import("./parcel-scope.server")>()),
@@ -70,12 +82,15 @@ const assignmentParcel = (id: number) => ({
 it("only recovers an exact assessment key when the live match is unique", async () => {
   const parcel = assignmentParcel(26);
   const key = '[347,"lot","26"]';
-  const fetch = vi.fn()
+  const fetch = vi
+    .fn()
     .mockResolvedValueOnce(Response.json({ type: "FeatureCollection", features: [parcel] }))
-    .mockResolvedValueOnce(Response.json({
-      type: "FeatureCollection",
-      features: [parcel, { ...parcel, properties: { ...parcel.properties, OBJECTID: 27 } }],
-    }));
+    .mockResolvedValueOnce(
+      Response.json({
+        type: "FeatureCollection",
+        features: [parcel, { ...parcel, properties: { ...parcel.properties, OBJECTID: 27 } }],
+      }),
+    );
   vi.stubGlobal("fetch", fetch);
 
   expect((await fetchUniqueParcelsByKeys([key])).get(key)?.properties.objectId).toBe(26);
@@ -88,7 +103,11 @@ it("assigns an exact saved assessment without a live MassGIS request", async () 
     type: "FeatureCollection",
     features: [assignmentParcel(26)],
   }).collection.features[0]!;
-  vi.mocked(readStoredAssessmentByKey).mockResolvedValueOnce({ feature, version: "current", chunk: 1 });
+  vi.mocked(readStoredAssessmentByKey).mockResolvedValueOnce({
+    feature,
+    version: "current",
+    chunk: 1,
+  });
   const fetch = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
   vi.stubGlobal("fetch", fetch);
 
@@ -97,10 +116,32 @@ it("assigns an exact saved assessment without a live MassGIS request", async () 
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it("loads only the owner supplement once for repeated list keys", async () => {
+  const key = '[347,"lot","26"]';
+  const feature = normalizeParcelResponse({
+    type: "FeatureCollection",
+    features: [assignmentParcel(26)],
+  }).collection.features[0]!;
+  vi.mocked(readStoredAssessmentByKey).mockResolvedValueOnce({
+    feature,
+    version: "current",
+    chunk: 1,
+  });
+  vi.mocked(savedParcelOwner).mockResolvedValueOnce("Updated owner");
+  const parcels = await resolveHouseholdAssignmentParcels([key, key], "owner");
+  expect(parcels.get(key)?.properties.owner).toBe("Updated owner");
+  expect(savedParcelOwner).toHaveBeenCalledExactlyOnceWith(347, key);
+  expect(withSavedParcelAssessment).not.toHaveBeenCalled();
+  expect(feature.properties.owner).not.toBe("Updated owner");
+});
+
 it("uses MassGIS for uncovered keys and reports an unavailable assessment source", async () => {
   const key = '[347,"lot","26"]';
-  vi.mocked(readStoredAssessmentByKey).mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("Storage offline"));
-  const fetch = vi.fn()
+  vi.mocked(readStoredAssessmentByKey)
+    .mockResolvedValueOnce(null)
+    .mockRejectedValueOnce(new Error("Storage offline"));
+  const fetch = vi
+    .fn()
     .mockResolvedValueOnce(
       Response.json({ type: "FeatureCollection", features: [assignmentParcel(26)] }),
     )
@@ -387,6 +428,48 @@ function streetFixture() {
     ],
   };
 }
+it("uses the verified saved street for a map selection without live MassGIS", async () => {
+  const saved = {
+    ...normalizeParcelResponse(streetFixture()),
+    townId: 56,
+    street: "WESTFORD STREET",
+    snapshots: vi.fn(),
+  };
+  saved.collection.features[0]!.properties.street = "";
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  vi.mocked(readStoredStreetAssessments).mockResolvedValueOnce({
+    ...saved,
+    selected: saved.collection.features[0]!.properties,
+  });
+  const result = await fetchStreetForParcel(
+    10,
+    saved.collection.features[0]!.properties.footprint,
+    AbortSignal.timeout(1000),
+  );
+  expect(readStoredStreetAssessments).toHaveBeenCalledWith(56, 10);
+  expect(result.label).toBe("WESTFORD STREET, CHELMSFORD");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("does not assign a cached street when the footprint changed", async () => {
+  const saved = {
+    ...normalizeParcelResponse(streetFixture()),
+    townId: 56,
+    street: "WESTFORD STREET",
+    snapshots: vi.fn(),
+  };
+  saved.collection.features[0]!.properties.street = "";
+  vi.mocked(readStoredStreetAssessments).mockResolvedValueOnce({
+    ...saved,
+    selected: saved.collection.features[0]!.properties,
+  });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(streetFixture()))));
+  await expect(fetchStreetForParcel(10, '[56,"old"]', AbortSignal.timeout(1000))).rejects.toThrow(
+    "parcel reference changed",
+  );
+});
+
 it("loads the same exact parcel data for map and typed street previews without requesting road or town geometry", async () => {
   const raw = streetFixture();
   const footprint = normalizeParcelResponse(raw).collection.features[0]!.properties.footprint;
@@ -461,42 +544,40 @@ function membership(joined: string | null, status = "active", theme = {}) {
   const client = {
     from: vi.fn((table: string) =>
       q(
-        table === "organization_members" ? { joined_at: joined, role: "sales" } : { status, theme },
+        table === "organization_members"
+          ? { joined_at: joined, role: "sales" }
+          : status === "active"
+            ? { theme }
+            : null,
       ),
     ),
   } as unknown as SupabaseClient;
   vi.mocked(getSupabaseAdmin).mockReturnValue(client);
   return client;
 }
-it("checks read/write permissions before accessing privileged storage", async () => {
-  await requireParcelAccess(membership("today"), "user", "org");
-  expect(requireOrgMembership).toHaveBeenLastCalledWith(
-    expect.anything(),
-    "user",
-    "org",
-    "inbox.view",
-  );
-  await requireParcelAccess(membership("today"), "user", "org", true);
-  expect(requireOrgMembership).toHaveBeenLastCalledWith(
-    expect.anything(),
-    "user",
-    "org",
-    "inbox.qualify",
-  );
+it("uses one membership and one active theme read for parcel access", async () => {
+  const client = membership("today");
+  const authorized = await requireParcelAccess(client, "user", "org");
+  expect(authorized.access.permissions).toContain("inbox.view");
+  expect(client.from).toHaveBeenCalledTimes(2);
+  expect(client.from).toHaveBeenCalledWith("organization_members");
+  expect(client.from).toHaveBeenCalledWith("organizations");
+  const query = vi.mocked(client.from).mock.results[1]!.value;
+  expect(query.eq).toHaveBeenCalledWith("status", "active");
 });
 it.each([
   [null, "active"],
   ["today", "suspended"],
 ])("denies pending memberships and suspended workspaces", async (joined, status) => {
   await expect(requireParcelAccess(membership(joined, status!), "user", "org")).rejects.toThrow(
-    "active workspace",
+    /active workspace|not a member/,
   );
 });
-it("stops immediately when permission resolution fails", async () => {
-  const client = membership("today");
-  vi.mocked(requireOrgMembership).mockRejectedValueOnce(new Error("denied"));
-  await expect(requireParcelAccess(client, "user", "org", true)).rejects.toThrow("denied");
-  expect(client.from).not.toHaveBeenCalled();
+it("denies unknown role overrides even when normal role resolution falls back to Sales", async () => {
+  const client = membership("today", "active", {
+    member_roles: { user: "retired" },
+  });
+  await expect(requireParcelAccess(client, "user", "org")).rejects.toThrow(/permission/i);
 });
 it("does not grant default sales writes if a custom role has read-only permissions", async () => {
   const client = membership("today", "active", {
@@ -510,8 +591,10 @@ it("does not grant default sales writes if a custom role has read-only permissio
       },
     ],
   });
-  await expect(requireParcelAccess(client, "user", "org", true)).rejects.toThrow("permission");
-  await expect(requireParcelAccess(client, "user", "org", false)).resolves.toBeUndefined();
+  await expect(requireParcelAccess(client, "user", "org", true)).rejects.toThrow(/permission/i);
+  await expect(requireParcelAccess(client, "user", "org", false)).resolves.toMatchObject({
+    memberRole: "sales",
+  });
 });
 it("requires lead-edit permission as well as prospect-write permission for linking", async () => {
   const client = membership("today", "active", {
@@ -525,7 +608,9 @@ it("requires lead-edit permission as well as prospect-write permission for linki
       },
     ],
   });
-  await expect(requireParcelAccess(client, "user", "org", true)).resolves.toBeUndefined();
+  await expect(requireParcelAccess(client, "user", "org", true)).resolves.toMatchObject({
+    memberRole: "sales",
+  });
   await expect(requireParcelAccess(client, "user", "org", true, "leads.edit")).rejects.toThrow(
     "permission",
   );
@@ -954,9 +1039,25 @@ it("suggests statewide locations without a separate town lookup", async () => {
 
 it("loads the same saved assessment facts as the map when household details are requested", async () => {
   const key = '[347,"lot","26"]';
-  const feature = normalizeParcelResponse({ type: "FeatureCollection", features: [assignmentParcel(26)] }).collection.features[0]!;
-  const detailed = { ...feature, properties: { ...feature.properties, owner: "MARIA PICANCO", yearBuilt: 1900, residentialArea: 3067, assessedValue: 563400 } };
-  vi.mocked(readStoredAssessmentByKey).mockResolvedValueOnce({ feature, version: "current", chunk: 1 });
+  const feature = normalizeParcelResponse({
+    type: "FeatureCollection",
+    features: [assignmentParcel(26)],
+  }).collection.features[0]!;
+  const detailed = {
+    ...feature,
+    properties: {
+      ...feature.properties,
+      owner: "MARIA PICANCO",
+      yearBuilt: 1900,
+      residentialArea: 3067,
+      assessedValue: 563400,
+    },
+  };
+  vi.mocked(readStoredAssessmentByKey).mockResolvedValueOnce({
+    feature,
+    version: "current",
+    chunk: 1,
+  });
   vi.mocked(withSavedParcelAssessment).mockResolvedValueOnce(detailed);
   expect((await resolveHouseholdAssignmentParcels([key], true)).get(key)).toEqual(detailed);
   expect(withSavedParcelAssessment).toHaveBeenCalledWith(feature, "current", 1);

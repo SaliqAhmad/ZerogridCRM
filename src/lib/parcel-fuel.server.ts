@@ -71,6 +71,11 @@ function savedCardSupplement(kind: "owners" | "heating" | "heating-bulk", townId
   return data;
 }
 
+export async function savedParcelOwner(townId: number, key: string) {
+  const owners = await savedCardSupplement("owners", townId);
+  return owners?.[key]?.value;
+}
+
 export async function withPropertyCardDetails(
   pageOrRequest: PropertyCardPage | Promise<PropertyCardPage | null>,
   townId: number,

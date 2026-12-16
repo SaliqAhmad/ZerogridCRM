@@ -1,15 +1,18 @@
 import { expect, it, vi } from "vitest";
+import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import {
   filterMapPropertyAssignments,
   getHouseholdPropertyDetails,
+  getAssignmentGeometry,
   getPropertyAssignments,
   getSalesPerformance,
   getTownHouseholdStatuses,
   listAssignedMapProperties,
   listAssignmentNavigation,
 } from "./household-sales.functions";
-import { fetchParcelsByKeys } from "./parcels.server";
-import { matchesParcelCrmFilter } from "./parcel-crm-filter";
+import { fetchParcelsByKeys, savedAssignmentParcels } from "./parcels.server";
+import { readTownMapOverview } from "./parcel-town-snapshot.server";
+import { mapFilterBatches, matchesParcelCrmFilter } from "./parcel-crm-filter";
 import { prioritizeDueFollowups } from "./assignment-navigation";
 import { requireOrgMembership } from "./org.server";
 import { loadOrgTrainingSummaries } from "./training-summary.server";
@@ -32,12 +35,22 @@ vi.mock("@tanstack/react-start", () => ({
   },
 }));
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
-vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: () => ({}) }));
-vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
+vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn(() => ({})) }));
+vi.mock("./org.server", () => ({
+  requireOrgMembership: vi.fn(),
+  requireOrgMembershipWithTheme: async (...args: Parameters<typeof requireOrgMembership>) => ({
+    access: await requireOrgMembership(...args),
+    theme: {},
+  }),
+}));
 vi.mock("./parcels.server", () => ({
   fetchParcels: vi.fn(),
   fetchParcelsByKeys: vi.fn(),
-  requireParcelAccess: vi.fn(),
+  savedAssignmentParcels: vi.fn(async () => new Map()),
+  requireParcelAccess: vi.fn(async (...args: Parameters<typeof requireOrgMembership>) => ({
+    access: await requireOrgMembership(...args),
+    theme: {},
+  })),
 }));
 vi.mock("./parcel-town-snapshot.server", () => ({ readTownMapOverview: vi.fn() }));
 vi.mock("./training-summary.server", () => ({
@@ -121,6 +134,12 @@ it.each(["sales", "admin", "super_admin"] as const)(
       role: canViewTeam ? "admin" : "sales",
       customRoleId: roleId,
     } as Awaited<ReturnType<typeof requireOrgMembership>>);
+    const timing = vi
+      .fn()
+      .mockResolvedValue({ data: { sales: { conversion: 3600 } }, error: null });
+    vi.mocked(getSupabaseAdmin).mockReturnValueOnce({ rpc: timing } as unknown as ReturnType<
+      typeof getSupabaseAdmin
+    >);
     const run = getSalesPerformance as unknown as (
       args: unknown,
     ) => ReturnType<typeof getSalesPerformance>;
@@ -129,6 +148,16 @@ it.each(["sales", "admin", "super_admin"] as const)(
       context: { supabase: { rpc }, userId: "sales" },
     });
     const visibleIds = canViewTeam ? ["sales", "other"] : ["sales"];
+    if (canViewTeam) {
+      expect(timing).toHaveBeenCalledWith("crm_sales_timing", {
+        p_org: orgId,
+        p_users: visibleIds,
+      });
+      expect(result.rows[0]?.timing?.["conversion"]).toBe(3600);
+    } else {
+      expect(timing).not.toHaveBeenCalled();
+      expect(result.rows[0]?.timing).toBeNull();
+    }
     expect(result.canViewTeam).toBe(canViewTeam);
     expect(result.total).toBe(canViewTeam ? 3 : 1);
     expect(result.rows.map((row) => row.user_id)).toEqual(visibleIds);
@@ -296,6 +325,55 @@ it("combines unit outcomes and keeps town markers scoped to the salesperson", as
   const result = await run({ data, context });
   expect(leads.eq).toHaveBeenCalledWith("assigned_to", userId);
   expect(result).toEqual({ statuses: { [key]: "mixed" }, points: [] });
+  const point = {
+    key,
+    footprint: "building",
+    location: [-71.15, 42.48] as [number, number],
+    category: "residential" as const,
+  };
+  vi.mocked(readTownMapOverview).mockResolvedValueOnce({
+    points: [point, { ...point, key: "unassigned", footprint: "next door" }],
+    complete: true,
+  });
+  leads.range.mockClear();
+  await expect(run({ data: { ...data, includeMatches: true }, context })).resolves.toMatchObject({
+    statuses: { [key]: "mixed" },
+    points: [point],
+    matches: { count: 1, complete: true, points: [{ footprint: "building" }] },
+  });
+  expect(leads.range).toHaveBeenCalledTimes(1);
+  const otherAssignments = {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    neq: vi.fn().mockReturnThis(),
+    is: vi.fn().mockReturnThis(),
+    like: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(),
+    range: vi.fn().mockResolvedValue({
+      data: [
+        { property_key: '[347,"lot","private-unit"]', name: "Private name" },
+        { property_key: '[347,"lot","other-unit"]' },
+        { property_key: '[160,"wrong-town","unit"]' },
+        { property_key: "invalid" },
+      ],
+    }),
+  };
+  vi.mocked(getSupabaseAdmin).mockReturnValueOnce({ from: () => otherAssignments } as never);
+  vi.mocked(readTownMapOverview).mockResolvedValueOnce({
+    points: [{ ...point, key: '[347,"lot","private-unit"]', footprint: '[347,"lot"]' }],
+    complete: true,
+  });
+  const limited = await run({ data: { ...data, showRestricted: true }, context });
+  expect(limited).toEqual({
+    statuses: { [key]: "mixed" },
+    points: [],
+    restricted: [{ footprint: '[347,"lot"]', location: point.location }],
+  });
+  expect(otherAssignments.select).toHaveBeenCalledExactlyOnceWith("property_key");
+  expect(otherAssignments.eq).toHaveBeenCalledWith("org_id", orgId);
+  expect(otherAssignments.neq).toHaveBeenCalledWith("assigned_to", userId);
+  expect(otherAssignments.neq).toHaveBeenCalledWith("status", "lost");
+  expect(otherAssignments.is).toHaveBeenCalledWith("deleted_at", null);
 });
 
 it("promotes due follow-ups while preserving the list order within both groups", () => {
@@ -459,10 +537,104 @@ it("loads workspace assignments by owner and stage, resolving exact parcels whil
   });
   expect(leads.neq).toHaveBeenCalledWith("status", "lost");
   expect(leads.eq).toHaveBeenCalledWith("is_prelead", true);
+  vi.mocked(fetchParcelsByKeys).mockClear();
+  const deferred = await run({
+    data: {
+      orgId,
+      owner: "mine",
+      stage: "prelead",
+      queue: true,
+      residentialOnly: true,
+      deferGeometry: true,
+    },
+    context,
+  });
+  expect(deferred).toMatchObject({
+    missingKeys: [exact],
+    parcels: [],
+    records: [{ id: "mapped", parcelKeys: [exact] }],
+  });
+  expect(fetchParcelsByKeys).not.toHaveBeenCalled();
   expect(queue).toMatchObject({
     parcels: [],
     records: [
       { id: "unmapped", parcelKeys: [], unit: "unit:2", outcome: "interested", followupDue: true },
     ],
   });
+});
+
+it("authorizes a large filter once while keeping individual reads scoped and bounded", async () => {
+  const orgId = "11111111-1111-4111-8111-111111111111";
+  vi.mocked(requireOrgMembership)
+    .mockClear()
+    .mockResolvedValue({
+      role: "sales",
+      customRoleId: "sales",
+      permissions: ["inbox.view", "leads.view"],
+    } as Awaited<ReturnType<typeof requireOrgMembership>>);
+  const keys = Array.from({ length: 400 }, (_, i) => JSON.stringify([160, "lot", String(i)]));
+  const query = {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    is: vi.fn().mockReturnThis(),
+    not: vi.fn().mockReturnThis(),
+    filter: vi.fn().mockResolvedValue({ data: [], error: null }),
+  };
+  const run = filterMapPropertyAssignments as unknown as (args: unknown) => Promise<unknown>;
+  const rpc = vi.fn().mockResolvedValue({ error: { code: "PGRST202" } });
+  const context = { supabase: { from: () => query, rpc }, userId: "sales" };
+  const data = { orgId, owner: "mine", stage: "all", keys };
+  await expect(run({ data, context })).resolves.toEqual({ keys: [] });
+  expect(requireOrgMembership).toHaveBeenCalledTimes(1);
+  expect(rpc).toHaveBeenCalledWith("explorer_assignment_filter", {
+    p_org_id: orgId, p_keys: keys, p_mine: true,
+  });
+  const groups = mapFilterBatches(keys).length;
+  expect(groups).toBeLessThan(10);
+  expect(query.filter).toHaveBeenCalledTimes(3 * groups);
+  rpc.mockResolvedValueOnce({data:[[keys[1],"sales",true],[keys[2],"sales",false]],error:null});
+  await expect(run({data:{...data,stage:"lead"},context})).resolves.toEqual({keys:[keys[2]]});
+  rpc.mockResolvedValueOnce({error:{code:"42501"}});
+  await expect(run({data,context})).rejects.toThrow("Could not check CRM filters");
+  expect(query.filter).toHaveBeenCalledTimes(3 * groups);
+  expect(query.eq.mock.calls.filter(([field]) => field === "assigned_to")).toHaveLength(groups);
+  expect(() => run({ data: { ...data, keys: [...keys, ...keys, "overflow"] }, context })).toThrow();
+  expect(requireOrgMembership).toHaveBeenCalledTimes(3);
+});
+
+it("retains residential shapes on partial upstream failure", async () => {
+  vi.mocked(requireOrgMembership).mockResolvedValue({
+    role: "admin",
+    customRoleId: "admin",
+    permissions: ["inbox.view"],
+  } as Awaited<ReturnType<typeof requireOrgMembership>>);
+  const residential = { properties: { key: "one", category: "residential" } };
+  vi.mocked(fetchParcelsByKeys)
+    .mockResolvedValueOnce([residential, { properties: { category: "commercial" } }] as Awaited<
+      ReturnType<typeof fetchParcelsByKeys>
+    >)
+    .mockRejectedValueOnce(new Error("timeout"));
+  const run = getAssignmentGeometry as unknown as (args: unknown) => Promise<unknown>;
+  const data = {
+    orgId: "11111111-1111-4111-8111-111111111111",
+    keys: Array.from({ length: 26 }, (_, i) => String(i)),
+  };
+  await expect(run({ data, context: { supabase: {}, userId: "admin" } })).resolves.toEqual({
+    parcels: [residential],
+    unavailable: true,
+  });
+});
+
+it("keeps saved Sales queue shapes when live geometry fails for another key", async () => {
+  const saved = { properties: { key: "saved", category: "residential" } } as ParcelShape;
+  type ParcelShape = Awaited<ReturnType<typeof fetchParcelsByKeys>>[number];
+  vi.mocked(savedAssignmentParcels).mockResolvedValueOnce(new Map([["saved", saved]]));
+  vi.mocked(fetchParcelsByKeys).mockRejectedValueOnce(new Error("timeout"));
+  const run = getAssignmentGeometry as unknown as (args: unknown) => Promise<unknown>;
+  const data = { orgId: "11111111-1111-4111-8111-111111111111", keys: ["saved", "missing"] };
+  await expect(run({ data, context: { supabase: {}, userId: "admin" } })).resolves.toEqual({
+    parcels: [saved],
+    unavailable: true,
+  });
+  expect(fetchParcelsByKeys).toHaveBeenLastCalledWith(["missing"]);
 });

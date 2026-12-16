@@ -1,3 +1,4 @@
+import { AUTH_UNAVAILABLE } from "@/lib/auth-availability";
 import { createMiddleware } from "@tanstack/react-start";
 import { getRequestHeader } from "@tanstack/react-start/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -24,7 +25,7 @@ export const requireSupabaseAuth = createMiddleware({ type: "function" }).server
 
     const { data, error } = await supabase.auth.getUser();
     if (error && (!error.status || error.status === 429 || error.status >= 500))
-      throw new Error("The authentication service is unavailable. Try again.");
+      throw new Error(AUTH_UNAVAILABLE);
     if (error || !data.user) throw new Response("Unauthorized", { status: 401 });
 
     return next({ context: { supabase, userId: data.user.id, email: data.user.email ?? "" } });

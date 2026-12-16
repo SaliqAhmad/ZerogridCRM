@@ -1,3 +1,6 @@
+import { ArrowUpRight, House } from "lucide-react";
+import type { HouseholdMarker } from "@/lib/household-sales";
+import { StatusLabel } from "./status-marker";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { parcelFuelLabel, type ParcelFuel } from "@/lib/parcel-fuel";
 import { FuelIcon } from "../fuel-icon";
@@ -16,7 +19,14 @@ export type ParcelPreview = ParcelHoverTarget & {
   heatingType?: string | undefined;
   crmError?: boolean;
   records?:
-    | { id: string; unit: string | null; placement: string; status: string; assignee: string }[]
+    | {
+        id: string;
+        unit: string | null;
+        placement: string;
+        marker: HouseholdMarker | undefined;
+        status: string;
+        assignee: string;
+      }[]
     | undefined;
   extraRecords?: number;
 };
@@ -24,7 +34,7 @@ export type ParcelPreview = ParcelHoverTarget & {
 export function ParcelHoverCard({
   point: [x, y],
   size,
-  maxWidth = 272,
+  maxWidth = 304,
   children,
 }: {
   point: [number, number];
@@ -74,14 +84,16 @@ export function ParcelHoverDetails({
   parcelFuel?: ParcelFuel | undefined;
 }) {
   const preview =
-    crm && crm.key === parcel.key && crm.objectId === parcel.objectId && crm.footprint === parcel.footprint
+    crm &&
+    crm.key === parcel.key &&
+    crm.objectId === parcel.objectId &&
+    crm.footprint === parcel.footprint
       ? crm
       : undefined;
   const facts = preview?.property ?? parcel;
   const fuel = preview?.fuel ?? parcelFuel ?? facts.savedAssessment?.fuel;
   const heatingType = preview?.heatingType || facts.savedAssessment?.heatingType;
   const details = [
-    facts.useDescription || mapLabel(facts.category.toUpperCase()),
     facts.residentialArea && facts.residentialArea > 0
       ? `${facts.residentialArea.toLocaleString()} sq ft living area`
       : null,
@@ -89,32 +101,23 @@ export function ParcelHoverDetails({
     facts.units && facts.units > 1 ? `${facts.units} units` : null,
   ].filter(Boolean);
   return (
-    <>
-      <div className="space-y-2.5 px-3 py-2.5">
-        <div className="space-y-0.5">
-          <p className="break-words text-sm font-semibold leading-snug">
-            {facts.address
-              ? mapLabel(facts.address)
-              : "Property address unavailable"}
+    <div className="[overflow-wrap:anywhere]">
+      <div className="flex items-center gap-2.5 px-3.5 py-3">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-primary">
+          <House className="size-4" />
+        </span>
+        <div>
+          <p className="text-[15px] font-semibold leading-tight">
+            {facts.address ? mapLabel(facts.address) : "Property address unavailable"}
           </p>
           {facts.town && (
-            <p className="text-muted-foreground">
+            <p className="mt-0.5 text-muted-foreground">
               {mapLabel(facts.town)}, MA {facts.zip}
             </p>
           )}
         </div>
-        {details.length > 0 && (
-          <p className="text-muted-foreground">{details.join(" · ")}</p>
-        )}
-        {fuel && fuel !== "unknown" && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 font-medium">
-            <FuelIcon fuel={fuel} className="size-3.5 shrink-0" />
-            {parcelFuelLabel(fuel)}
-            {heatingType ? ` · ${heatingType}` : ""}
-          </span>
-        )}
       </div>
-      <div className="space-y-1.5 border-t px-3 py-2">
+      <div className="mx-2.5 space-y-1.5 rounded-lg bg-background px-2.5 py-2">
         {preview?.crmError ? (
           <p className="text-muted-foreground">CRM status is unavailable.</p>
         ) : !parcel.key ? (
@@ -125,20 +128,18 @@ export function ParcelHoverDetails({
           <p className="text-muted-foreground">No visible CRM assignment</p>
         ) : (
           preview.records.map((record) => (
-            <div className="space-y-0.5" key={record.id}>
-              <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                <span className="font-medium">
-                  {record.placement}
-                  {record.unit ? ` · Unit ${record.unit}` : ""}
+            <div className="space-y-1 border-t pt-2 first:border-0 first:pt-0" key={record.id}>
+              <p className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1">
+                {record.marker ? <StatusLabel status={record.marker} /> : record.status}
+                <span className="text-[11px] text-muted-foreground">
+                  {[record.placement, record.unit && `Unit ${record.unit}`]
+                    .filter(Boolean)
+                    .join(" \u00b7 ")}
                 </span>
-                {record.status && (
-                  <span className="rounded-full border bg-muted px-1.5 py-px capitalize">
-                    {record.status}
-                  </span>
-                )}
               </p>
-              <p className="break-words font-medium">
-                {record.assignee === "Unassigned" ? "Unassigned" : `Assigned to ${record.assignee}`}
+              <p className="flex items-baseline justify-between gap-2">
+                <span className="shrink-0 text-muted-foreground">Sales owner</span>
+                <span className="text-right font-medium">{record.assignee}</span>
               </p>
             </div>
           ))
@@ -148,7 +149,34 @@ export function ParcelHoverDetails({
         )}
         {estimate && <p className="font-medium">{PARCEL_ESTIMATE_STYLES[estimate].label}</p>}
       </div>
-      <p className="border-t px-3 py-1.5 text-muted-foreground">Click to open property details</p>
-    </>
+      <div className="space-y-2 px-3.5 py-3">
+        {preview?.records?.length && facts.owner ? (
+          <div>
+            <p className="text-[11px] font-medium text-muted-foreground">Property owner</p>
+            <p className="font-medium leading-snug">{facts.owner}</p>
+          </div>
+        ) : null}
+        <div>
+          <p className="font-medium">
+            {facts.useDescription || mapLabel(facts.category.toUpperCase())}
+          </p>
+          {details.length > 0 && (
+            <p className="mt-0.5 text-muted-foreground">{details.join(" · ")}</p>
+          )}
+        </div>
+        {fuel && fuel !== "unknown" && (
+          <p className="flex items-center gap-1.5">
+            <FuelIcon fuel={fuel} className="size-3.5 shrink-0" />
+            <span>
+              {parcelFuelLabel(fuel)}
+              {heatingType ? ` · ${heatingType}` : ""}
+            </span>
+          </p>
+        )}
+      </div>
+      <p className="flex items-center justify-between border-t px-3.5 py-2 font-medium text-primary">
+        Click for property details <ArrowUpRight className="size-3.5" />
+      </p>
+    </div>
   );
 }

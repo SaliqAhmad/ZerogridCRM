@@ -48,6 +48,20 @@ const directions: Record<string, string> = {
   SE: "SOUTHEAST",
   SW: "SOUTHWEST",
 };
+// Some town catalogs retain part of the house range or a unit number.
+// Only merge these variants when the plain street exists in the same town.
+const streetEndings = new Set(Object.values(suffixes));
+export function catalogStreetName(value: string, recorded: ReadonlySet<string>) {
+  const name = normalizeStreet(value);
+  const stripped = name.replace(/^\d+(?:-\d+)*\s+/, "").replace(/\s+\d+(?:-\d+)*$/, "");
+  if (stripped === name) return name;
+  const candidate = normalizeStreet(stripped);
+  const words = candidate.split(" ");
+  return words.length > 1 && streetEndings.has(words.at(-1)!) && recorded.has(candidate)
+    ? candidate
+    : name;
+}
+
 export function normalizeStreet(value: string) {
   const words = value
     .split(",")[0]!

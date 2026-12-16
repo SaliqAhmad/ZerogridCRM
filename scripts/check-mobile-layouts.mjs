@@ -7,7 +7,7 @@ import { chromium } from "../tmp/mobile-qa/node_modules/playwright-core/index.mj
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { resolve, basename } from "node:path";
 import assert from "node:assert/strict";
-const root = resolve("tmp/mobile-qa");
+const root = resolve("tmp/mobile-qa-generated");
 mkdirSync(root, { recursive: true });
 const session = {
   userId: "qa-user",
@@ -74,6 +74,30 @@ const explorerParcels = ["Gas", "Oil", "Unknown", "Shop"].map((label, index) => 
   },
 }));
 const values = {
+  listSalesHouseholds: { rows: [], total: 0 },
+  getParcelOwners: {},
+  getAssignmentGeometry: { parcels: [], unavailable:false },
+  getParcelListSummary: { ownersByKey: {}, savedKeys: [], statusesByKey: {}, propertyOwners: {} },
+  getFieldSummary: {
+    offline: true,
+    attempted: [],
+    blocked: [],
+    visited: [],
+    knocks: 0,
+    conversations: 0,
+    missed: 0,
+    interested: 0,
+    followups: 0,
+  },
+  listTerritories: { unavailable: false, territories: [], doors: [], complete: true, missing: 0 },
+  listSalesLocations: {
+    unavailable: false,
+    locations: [{ userId: "qa-sales", name: "QA Rep", point: [-71.344, 42.6], simulated: false }],
+  },
+  listTrackedSalesHomes: {
+    homes: [{ id: "gas", address: "Gas Test Street", name: "Local assignment", outreach_status: "contacted" }],
+    total: 1,
+  },
   listLeads: {
     total: 26,
     leads: Array.from({ length: 25 }, (_, index) => ({
@@ -206,7 +230,7 @@ const plugin = {
   },
   load(id) {
     if (id === "\0qa-map")
-      return `import React,{useEffect} from 'react'; export default function MapFixture(props){useEffect(()=>{props.onViewport([-71.36,42.59,-71.34,42.61],16);window.qaPanExplorer=()=>props.onViewport([-71.35,42.59,-71.33,42.61],16)},[props.onViewport,props.focusRequest]); return React.createElement('div',{'data-testid':'explorer-map','data-visible':props.collection.features.map(f=>f.properties.address).join('|'),'data-colors':JSON.stringify(props.parcelColors||{}),'data-filter-bounds':JSON.stringify(props.filterBounds),'data-focus-key':props.focus?.properties.key,style:{height:'100%'}});}`;
+      return `import React,{useEffect} from 'react'; export default function MapFixture(props){useEffect(()=>{props.onViewport([-71.36,42.59,-71.34,42.61],16);window.qaPanExplorer=()=>props.onViewport([-71.35,42.59,-71.33,42.61],16)},[props.onViewport,props.focusRequest]); return React.createElement('div',{'data-testid':'explorer-map','data-route':props.fieldRoute?.coordinates.length,'data-visible':props.collection.features.map(f=>f.properties.address).join('|'),'data-colors':JSON.stringify(props.parcelColors||{}),'data-filter-bounds':JSON.stringify(props.filterBounds),'data-focus-key':props.focus?.properties.key,style:{height:'100%'}});}`;
     if (id === "\0qa-start") return "export const useServerFn = fn => fn;";
     if (id === "\0qa-router")
       return `import React from 'react'; export const Link=({to,search,params,state,...props})=>React.createElement('a',{...props,href:to+(search?'?'+new URLSearchParams(search):'')});export const createFileRoute=()=>options=>({...options,useSearch:()=>({view:'inquiries'})});export const useNavigate=()=>()=>{};export const useRouter=()=>({});export const useLocation=()=>({state:{}});export const useRouterState=({select})=>select({location:{pathname:'/leads'}});`;
@@ -222,7 +246,7 @@ const plugin = {
         names
           .map((n) => {
             if (n === "previewStreetAssignment")
-              return `export const ${n}=async({data,signal})=>{ window.qaStreetRequest=data; if(data.objectId && !window.qaPreviewAttempt) { window.qaPreviewAttempt=true; window.qaPreviewSignal=signal; await new Promise((_,reject)=>{window.qaTimeoutPreview=()=>reject(new Error('The operation was aborted due to timeout')); signal.addEventListener('abort',()=>reject(signal.reason),{once:true});}); } return values.previewStreetAssignment; };`;
+              return `export const ${n}=async({data,signal})=>{ window.qaStreetRequest=data; if(data.objectId && !window.qaPreviewReady) { window.qaPreviewSignal=signal; await new Promise((_,reject)=>{window.qaTimeoutPreview=()=>reject(new Error('The operation was aborted due to timeout')); signal.addEventListener('abort',()=>reject(signal.reason),{once:true});}); } return values.previewStreetAssignment; };`;
             if (n === "assignStreetHouseholds")
               return `export const ${n}=async({data})=>{ window.qaStreetRequest=data; if(data.objectId && !window.qaSaveAttempt) { window.qaSaveAttempt=true; await new Promise((_,reject)=>{window.qaRejectSave=()=>reject(new Error('Street assignment was not saved'));}); } return values.assignStreetHouseholds; };`;
             if (n === "assignSalesHouseholds")
@@ -235,12 +259,18 @@ const plugin = {
               return "export const listArchivedLeads=async()=>{ const rows=values.listLeads.leads.filter(row=>window.qaDeletedInquiries?.includes(row.id)); return {rows,total:rows.length}; };";
             if (n === "bulkCrmAction")
               return "export const bulkCrmAction=async({data})=>{ const ids=data.targets.map(({id})=>id); window.qaDeletedInquiries=data.action==='archive'?ids:(window.qaDeletedInquiries??[]).filter(id=>!ids.includes(id)); return {count:ids.length}; };";
+            if (n === "syncDoorVisit")
+              return "export const syncDoorVisit=async({data})=>{window.qaVisit=data;return 'saved';};";
+            if (n === "shareSalesLocation")
+              return "export const shareSalesLocation=async({data})=>{if(window.qaSharingFails)throw new Error('offline');window.qaShared=data;return {unavailable:false};};";
             if (n === "getSessionSummary")
               return "export const getSessionSummary=async()=>{ const session=values.getSessionSummary; return /mode=(new-lead|explorer-sales)/.test(location.search)?{...session,userId:'33333333-3333-4333-8333-333333333333',memberships:session.memberships.map(m=>({...m,role:'sales'}))}:session; };";
             if (n === "filterMapPropertyAssignments")
               return "export const filterMapPropertyAssignments=async({data})=>{ window.qaCrmFilter=data;const assignments={'qa-0':['A','prelead'],'qa-1':['B','lead']};const owner=data.owner==='mine'?'A':data.owner;return {keys:data.keys.filter(k=>{const row=assignments[k];return row?(owner==='all'||owner===row[0])&&(data.stage==='all'||data.stage===row[1]):owner==='unassigned'&&data.stage==='all';})}; };";
             if (n === "listAssignedMapProperties")
-              return "export const listAssignedMapProperties=async({data})=>{window.qaAssignmentRequest=data;const gas=values.queryParcels.collection.features[0];const remote={...gas,properties:{...gas.properties,key:'qa-remote',footprint:'remote',objectId:44,address:'Remote Test Property'},geometry:{...gas.geometry,coordinates:gas.geometry.coordinates.map(r=>r.map(([x,y])=>[x-1,y]))}};return data.stage==='lead'?{parcels:[],records:[],geometryUnavailable:false}:{parcels:[gas,remote],records:[{id:'remote',name:'Remote assignment',isPrelead:true,followupDue:true,parcelKeys:['qa-remote']},{id:'gas',name:'Local assignment',isPrelead:true,followupDue:false,parcelKeys:['qa-0']},{id:'unmapped',name:'Unmapped assignment',isPrelead:true,followupDue:false,parcelKeys:[]}],geometryUnavailable:false};};";
+              return "export const listAssignedMapProperties=async({data})=>{window.qaAssignmentRequest=data;const gas=values.queryParcels.collection.features[0];const remote={...gas,properties:{...gas.properties,key:'qa-remote',footprint:'remote',objectId:44,address:'Remote Test Property'},geometry:{...gas.geometry,coordinates:gas.geometry.coordinates.map(r=>r.map(([x,y])=>[x-1,y]))}};return data.stage==='lead'?{parcels:[],records:[],geometryUnavailable:false}:{parcels:[gas,remote],records:[{id:'remote',name:'Remote assignment',address:'Remote Test Property',directKey:'qa-remote',outcome:'not_contacted',isPrelead:true,followupDue:true,parcelKeys:['qa-remote']},{id:'gas',name:'Local assignment',address:'Gas Test Street',directKey:'qa-0',outcome:'contacted',isPrelead:true,followupDue:false,parcelKeys:['qa-0']},{id:'unmapped',name:'Unmapped assignment',isPrelead:true,followupDue:false,parcelKeys:[]}],geometryUnavailable:false};};";
+            if (n === "getNearbyParcels")
+              return "import {packViewport} from '@/lib/parcel-viewport';export const getNearbyParcels=async()=>packViewport(values.queryParcels);";
             if (n === "queryParcels")
               return "export const queryParcels=async({data})=>data.query.mode==='search'?{...values.queryParcels,scope:{kind:'street',label:'QA Street, Chelmsford',footprints:values.queryParcels.collection.features.map(f=>f.properties.footprint)}}:values.queryParcels;";
             if (n === "getExactPropertyParcel")
@@ -269,6 +299,7 @@ import {Dialog,DialogTrigger,DialogContent,DialogTitle,DialogDescription,DialogF
 import {Button} from '@/components/ui/button';import {Input} from '@/components/ui/input';
 import {PropertyEstimateSummary} from '@/components/app/property-estimate-summary';
 import PropertyExplorer from '@/components/app/property-explorer';
+import {SalesMapGate} from '@/components/app/sales-location';
 import {AssignExplorerHousehold} from '@/components/app/household-sales';
 import {AssignStreet} from '@/components/app/assign-street';
 import {IncomeQualification} from '@/components/app/income-qualification';
@@ -279,14 +310,15 @@ import {NewLeadDialog} from '@/components/app/leads-ui';
 const mode=new URLSearchParams(location.search).get('mode');
 function ContextProbe(){useWorkspace();window.__crmContextRenders=(window.__crmContextRenders||0)+1;return null;}
 function PropertyActions(){const [basket,setBasket]=React.useState([]);return <AssignExplorerHousehold property={{key:"qa-parcel",objectId:1,address:"10 Pilot Street",street:"PILOT ST",town:"CHELMSFORD",townId:56,footprint:"qa-footprint",category:"residential",units:1,useDescription:"Single Family"}} basket={basket} setBasket={setBasket}/>;}
-function App(){return <QueryClientProvider client={new QueryClient()}><WorkspaceShell><ContextProbe/>{mode==='new-lead'?<NewLeadDialog orgId="qa-org"/>:mode==='inquiries'?<InboxRoute.component/>:mode?.startsWith('explorer')?<div className="flex flex-col" style={{height:800}}><PropertyExplorer/></div>:mode==='chat'?<ChatWorkspace orgId="qa-org" userId="qa-user" initialRoom="qa-general-room"/>:<>
+function App(){return <QueryClientProvider client={new QueryClient()}><WorkspaceShell><ContextProbe/>{mode==='new-lead'?<NewLeadDialog orgId="qa-org"/>:mode==='inquiries'?<InboxRoute.component/>:mode?.startsWith('explorer')?<div className="flex flex-col" style={{height:"calc(100dvh - 80px)"}}><SalesMapGate><PropertyExplorer/></SalesMapGate></div>:mode==='chat'?<ChatWorkspace orgId="qa-org" userId="qa-user" initialRoom="qa-general-room"/>:<>
 <PageHeader title="Households and property estimates" description="Synthetic mobile layout checks" action={<><Button>Assign household</Button><Button variant="outline">Archive selected</Button></>}/>
 <div className="space-y-4 p-4 md:p-8">
 {mode==='dashboard'?<DashboardOverviewMetrics totals={{pipelineValue:12345678,wonValue:3456,leads:123,open:120,won:2,lost:1,newLast30:22,winRate:67,avgDealValue:1728}}/>:<>
 <Table mobileLayout="cards"><TableHeader><TableRow><TableHead><input type="checkbox" aria-label="Select all"/></TableHead>{['Name','Contact','Status','Stage','Owner','Actions'].map(x=><TableHead key={x}>{x}</TableHead>)}</TableRow></TableHeader><TableBody>{[1,2].map(n=><TableRow key={n}><TableCell><input type="checkbox" aria-label={'Select '+n}/></TableCell><TableCell><a href="#detail">A household with a long name and a long address</a></TableCell><TableCell>averylongemailaddresswithoutspaces@example.invalid</TableCell><TableCell>Qualified</TableCell><TableCell>Send Signed Proposal and Disclosure to HPC</TableCell><TableCell>Salesperson Name</TableCell><TableCell><Button size="sm">Open household</Button></TableCell></TableRow>)}</TableBody></Table>
 <PropertyEstimateSummary property={{residentialArea:2426,yearBuilt:1942,useDescription:"Single Family Residential"}} assessor={{status:"found",record:{sections:[{title:"Building 1",headers:[],rows:[["Total Rooms","8"],["Bedrooms","3"]]}]}}}/>
 <PropertyActions/>
-<AssignStreet town="Chelmsford" street="Pilot Street"/>
+<section aria-label="Parcel street fixture"><AssignStreet objectId={1} expectedFootprint="qa-footprint"/></section>
+<section aria-label="Street search fixture"><AssignStreet town="Chelmsford" street="Pilot Street"/></section>
 <IncomeQualification zip="02118" town="BOSTON"/>
 <Dialog><DialogTrigger asChild><Button>Open long form</Button></DialogTrigger><DialogContent><DialogTitle>Edit household</DialogTitle><DialogDescription>Long form viewport check</DialogDescription><div className="grid gap-4 sm:grid-cols-2">{Array.from({length:20},(_,n)=><label key={n}>Field {n+1}<Input aria-label={'Field '+n}/></label>)}</div><DialogFooter><Button>Save changes</Button></DialogFooter></DialogContent></Dialog>
 </>}
@@ -319,6 +351,45 @@ try {
   );
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  page.setDefaultTimeout(10000);
+  // Use real browser IndexedDB across a navigation. No live household information.
+  writeFileSync(resolve(root,"parcel-cache.html"), `<script type="module">
+    import {createParcelCache} from "@/components/app/property-explorer/parcel-cache";
+    import {parcelStorage} from "@/components/app/property-explorer/parcel-storage";
+    import {packViewport} from "@/lib/parcel-viewport";
+    import {normalizeParcelResponse} from "@/lib/parcels";
+    const scope={orgId:"fixture",userId:"user",townId:160};
+    const bounds=[-71.31,42.63,-71.306,42.632];
+    const features=[1,2].map(id=>({type:"Feature",properties:{
+      OBJECTID:id,PROP_ID:String(id),LOC_ID:"parcel",TOWN_ID:160,USE_CODE:"101",OWNER1:"Private name",OWN_ADDR:"Private address"
+    },geometry:{type:"Polygon",coordinates:[[[-71.309,42.631],[-71.307,42.631],[-71.307,42.6305],[-71.309,42.631]]]}}));
+    let saved=Promise.resolve();
+    const cache=createParcelCache({...parcelStorage,write:rows=>saved=parcelStorage.write(rows)});
+    let calls=0,reused=0;
+    const read=async({data})=>{
+      calls++;
+      reused=data.cached?.length??0;
+      const snapshot=normalizeParcelResponse({type:"FeatureCollection",features:reused===2?[]:features});
+      return packViewport({...snapshot,snapshotVersion:"f".repeat(64)});
+    };
+    window.checkCache=async()=>{
+      const data=await cache.load(scope,bounds,read,new AbortController().signal);
+      await saved;
+      await cache.load(scope,bounds,read,new AbortController().signal);
+      return {calls,reused,keys:data.collection.features.map(x=>x.properties.key),personal:JSON.stringify(data).includes("Private")};
+    };
+  </script>`);
+  await page.goto("http://127.0.0.1:5187/parcel-cache.html");
+  const cold=await page.evaluate(()=>window.checkCache());
+  assert.equal(cold.calls,1);
+  assert.equal(cold.personal,true);
+  await page.reload();
+  const warm=await page.evaluate(()=>window.checkCache());
+  assert.equal(warm.calls,1);
+  assert.equal(warm.reused,2);
+  assert.deepEqual(warm.keys,cold.keys);
+  assert.equal(warm.personal,false);
+  console.log("PASS IndexedDB reload, version recheck, owner redaction and shared condo outlines");
   const viewports = [
     [320, 568],
     [360, 640],
@@ -401,8 +472,9 @@ try {
         await property.getByRole("button", { name: "Owner, Salesperson B. View names" }).waitFor();
         await property.getByRole("button", { name: "Change owner", exact: true }).waitFor();
         assert.deepEqual(await page.evaluate(() => window.qaAssignment.owners), ["B"]);
-        await property.locator("summary").filter({ hasText: "More actions" }).click();
-        const mapStreet = property.getByRole("button", { name: "Assign this street" });
+        const mapStreet = page
+          .getByRole("region", { name: "Parcel street fixture" })
+          .getByRole("button", { name: "Assign street", exact: true });
         await mapStreet.focus();
         await page.keyboard.press("Enter");
         const mapStreetDialog = page.getByRole("dialog", { name: "Assign street households" });
@@ -410,33 +482,26 @@ try {
           .getByRole("status")
           .filter({ hasText: "Loading street households" });
         await loading.waitFor();
-        await page.emulateMedia({ reducedMotion: "no-preference" });
-        const spinner = loading.locator(".lucide-loader-circle");
-        await spinner.waitFor();
-        assert.equal(await spinner.evaluate((el) => getComputedStyle(el).animationName), "spin");
-        const firstTransform = await spinner.evaluate((el) => getComputedStyle(el).transform);
-        await page.waitForFunction((previous) => {
-          const icon = document.querySelector('[role="dialog"] .lucide-loader-circle');
-          return icon && getComputedStyle(icon).transform !== previous;
-        }, firstTransform);
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        assert(await spinner.isVisible());
-        assert.equal(
-          await spinner.evaluate((el) => getComputedStyle(el).animationDuration),
-          "2.5s",
-        );
-        const reducedTransform = await spinner.evaluate((el) => getComputedStyle(el).transform);
-        await page.waitForFunction((previous) => {
-          const icon = document.querySelector('[role="dialog"] .lucide-loader-circle');
-          return icon && getComputedStyle(icon).transform !== previous;
-        }, reducedTransform);
-        await page.emulateMedia({ reducedMotion: "no-preference" });
+        assert.equal(await loading.getAttribute("aria-atomic"), "true");
+        await page.waitForFunction(() => Boolean(window.qaPreviewSignal));
+        await mapStreetDialog.getByRole("button", { name: "Close", exact: true }).click();
+        await mapStreetDialog.waitFor({ state: "hidden" });
+        await page.waitForFunction(() => window.qaPreviewSignal.aborted);
+        assert(await mapStreet.evaluate((el) => el === document.activeElement));
+        await page.evaluate(() => {
+          window.qaTimeoutPreview = undefined;
+        });
+        await mapStreet.click();
+        await loading.waitFor();
         await page.waitForFunction(() => typeof window.qaTimeoutPreview === "function");
         await page.evaluate(() => window.qaTimeoutPreview());
         await mapStreetDialog
           .getByRole("alert")
           .getByText("The street data took too long to load", { exact: false })
           .waitFor();
+        await page.evaluate(() => {
+          window.qaPreviewReady = true;
+        });
         await mapStreetDialog.getByRole("button", { name: "Try again", exact: true }).click();
         await mapStreetDialog.getByText("Pilot Street", { exact: true }).waitFor();
         assert.deepEqual(await page.evaluate(() => window.qaStreetRequest), {
@@ -465,18 +530,10 @@ try {
         await mapStreetDialog.waitFor({ state: "hidden" });
         assert(await mapStreet.evaluate((el) => el === document.activeElement));
         assert.equal((await page.evaluate(() => window.qaStreetRequest)).objectId, 1);
-        await page.evaluate(() => {
-          window.qaPreviewAttempt = false;
-          window.qaPreviewSignal = undefined;
-        });
-        await mapStreet.click();
-        await loading.waitFor();
-        await page.waitForFunction(() => Boolean(window.qaPreviewSignal));
-        await mapStreetDialog.getByRole("button", { name: "Close", exact: true }).click();
-        await mapStreetDialog.waitFor({ state: "hidden" });
-        assert(await page.evaluate(() => window.qaPreviewSignal.aborted));
-        assert(await mapStreet.evaluate((el) => el === document.activeElement));
-        await page.getByRole("button", { name: "Assign street", exact: true }).click();
+        await page
+          .getByRole("region", { name: "Street search fixture" })
+          .getByRole("button", { name: "Assign street", exact: true })
+          .click();
         const street = page.getByRole("dialog", { name: "Assign street households" });
         await street.getByText("Salesperson A", { exact: true }).click();
         await street.getByText("Salesperson B", { exact: true }).click();
@@ -488,13 +545,16 @@ try {
         await street.waitFor({ state: "hidden" });
         await page.getByRole("button", { name: "Open long form" }).click();
         const dialog = page.getByRole("dialog", { name: "Edit household" });
+        await dialog.evaluate((el) =>
+          Promise.allSettled(el.getAnimations().map((animation) => animation.finished)),
+        );
         const rect = await dialog.boundingBox();
         assert(
           rect.x >= 0 &&
             rect.x + rect.width <= width + 1 &&
             rect.y >= 0 &&
             rect.y + rect.height <= height + 1,
-          "Dialog exceeds viewport",
+          "Dialog exceeds viewport " + JSON.stringify({ rect, width, height }),
         );
         await dialog.getByRole("button", { name: "Save changes" }).scrollIntoViewIfNeeded();
         assert(await dialog.getByRole("button", { name: "Save changes" }).isVisible());
@@ -528,7 +588,13 @@ try {
     assert(searchBox && filtersBox && mapBox);
     assert(searchBox.y >= mapBox.y && searchBox.y + searchBox.height <= mapBox.y + mapBox.height);
     assert(filtersBox.y >= mapBox.y && filtersBox.y + filtersBox.height <= mapBox.y + mapBox.height);
-    assert.equal(Math.abs(searchBox.y - filtersBox.y) < 8, width >= 864);
+    assert(
+      searchBox.x + searchBox.width <= filtersBox.x + 1 ||
+        filtersBox.x + filtersBox.width <= searchBox.x + 1 ||
+        searchBox.y + searchBox.height <= filtersBox.y + 1 ||
+        filtersBox.y + filtersBox.height <= searchBox.y + 1,
+      "Search and filter controls overlap",
+    );
     await page.waitForFunction(() =>
       document
         .querySelector('[data-testid="explorer-map"]')
@@ -536,10 +602,7 @@ try {
         ?.includes("Gas Test Street"),
     );
     assert(!(await map.getAttribute("data-visible")).includes("20 Test Street"));
-    await page.getByText("Residential properties", { exact: true }).first().waitFor();
     await page.evaluate(() => window.qaPanExplorer());
-    await page.getByLabel("Property search scope").selectOption("area");
-    await page.getByLabel("Property search scope").selectOption("town");
     const resultsToggle = page.getByRole("button", { name: "Results", exact: true });
     await resultsToggle.press("Enter");
     const panel = page.getByRole("complementary", { name: "Property details and results" });
@@ -561,13 +624,16 @@ try {
     assert.equal(await panel.getByRole("button", { name: /Oil Test Street/ }).count(), 0);
     assert.equal(JSON.parse(await map.getAttribute("data-colors"))["footprint-0"], "#1763aa");
     const gasBounds = await map.getAttribute("data-filter-bounds");
-    const legend = page.locator("summary").filter({ hasText: "Legend" });
+    await panel.getByRole("button", { name: "Hide results panel" }).click();
+    await panel.waitFor({ state: "hidden" });
+    const legend = page.locator('summary[aria-label="Map legend"]');
     await legend.click();
     assert.equal(await page.getByLabel("Map colors").isDisabled(), true);
     assert.equal(await page.getByLabel("Map colors").inputValue(), "fuel");
     await legend.click();
     assert.equal(await map.getAttribute("data-visible"), "Gas Test Street");
     assert.equal(await map.getAttribute("data-filter-bounds"), gasBounds);
+    await resultsToggle.click();
     await page.getByRole("button", { name: "Filters (1)" }).click();
     await openFuels();
     await page.getByRole("checkbox", { name: "Gas", exact: true }).uncheck();
@@ -586,14 +652,14 @@ try {
     await panel.getByRole("button", { name: "Results", exact: true }).click();
     await panel.getByRole("button", { name: /Unknown Test Street/ }).waitFor();
     await page.waitForFunction(() => document.activeElement?.hasAttribute("data-parcel-result"));
-    await page.keyboard.press("Escape");
+    await panel.getByRole("button", { name: "Hide results panel" }).click();
     await panel.waitFor({ state: "hidden" });
-    assert(await resultsToggle.evaluate((button) => button === document.activeElement));
+    await resultsToggle.and(page.locator(":focus")).waitFor();
     const savedToggle = page.getByRole("button", { name: /^Saved/ });
     await savedToggle.press("Enter");
-    await panel.getByRole("heading", { name: /Saved properties/ }).waitFor();
+    await panel.getByRole("button", { name: /^Saved properties/, expanded: true }).waitFor();
     await panel.getByRole("button", { name: "Hide results panel" }).click();
-    assert(await savedToggle.evaluate((button) => button === document.activeElement));
+    await savedToggle.and(page.locator(":focus")).waitFor();
     await resultsToggle.click();
     await page.getByRole("button", { name: "Filters (1)" }).click();
     await openFuels();
@@ -605,10 +671,13 @@ try {
       return parcelMap?.getAttribute("data-visible") === "Oil Test Street";
     });
     await page.getByRole("button", { name: "Filters (1)" }).click();
-    await page.getByRole("button", { name: "Reset filters" }).click();
+    await page.getByRole("button", { name: "Reset", exact: true }).click();
     await closeFilters();
+    if (width < 640) await search.getByRole("button", { name: "Search properties" }).click();
     await search.getByRole("combobox").fill("QA Street, Chelmsford");
     await search.getByRole("button", { name: "Search properties", exact: true }).click();
+    await page.getByRole("toolbar", { name: "Street selection and assignment" }).waitFor();
+    await resultsToggle.click();
     await panel.getByRole("heading", { name: "Search results" }).waitFor();
     await page.getByRole("button", { name: "Filters", exact: true }).click();
     await page.getByLabel("Sales owner", { exact: true }).selectOption({ label: "Salesperson A" });
@@ -618,7 +687,9 @@ try {
       return parcelMap?.getAttribute("data-visible") === "Gas Test Street";
     });
     await closeFilters();
-    await page.getByRole("button", { name: "Clear search" }).click();
+    if (width < 640) await search.getByRole("button", { name: "Search properties" }).click();
+    await search.getByRole("combobox").fill("");
+    await search.getByRole("combobox").press("Enter");
     await page.getByRole("button", { name: "Filters (2)" }).click();
     await page.getByLabel("Sales owner", { exact: true }).selectOption("all");
     await page.getByLabel("CRM stage", { exact: true }).selectOption("lead");
@@ -641,6 +712,7 @@ try {
         .locator("#workspace-content")
         .evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
     );
+    if (width < 640) await search.getByRole("button", { name: "Search properties" }).click();
     await search.getByRole("combobox").fill("20 Test Street");
     await search.getByRole("button", { name: "Search properties", exact: true }).click();
     await page.getByRole("alert").filter({ hasText: "This address is classified as commercial." }).waitFor();
@@ -652,6 +724,87 @@ try {
     );
   }
   if (!newLeadOnly && !process.env.CRM_QA_INQUIRIES_ONLY) {
+    await page.setViewportSize({ width: 390, height: 780 });
+    await page.goto("http://127.0.0.1:5187/?mode=explorer");
+    await page.getByRole("button", { name: "Open live tracking" }).click();
+    const live = page.getByRole("complementary", { name: "Live sales tracking" });
+    await live.getByRole("button", { name: /Gas Test Street/ }).click();
+    await live.getByText("Viewing home").waitFor();
+    await live.getByRole("button", { name: "Back to salesperson" }).click();
+    await live.getByText("Following").waitFor();
+    await page.getByRole("button", { name: "Collapse live tracking" }).click();
+    await live.waitFor({ state: "hidden" });
+    console.log("PASS Admin tracking, home focus, return and collapse");
+    await page.addInitScript(() => {
+      if (!location.search.includes("blocked=true")) return;
+      Object.defineProperty(navigator.permissions, "query", {
+        value: async () => ({ state: "denied" }),
+      });
+      Object.defineProperty(navigator.geolocation, "getCurrentPosition", {
+        value: (_, fail) => fail({ code: 1 }),
+      });
+    });
+    await page.goto("http://127.0.0.1:5187/?mode=explorer-sales&blocked=true");
+    const permission = page.getByRole("dialog", { name: "Enable Sales location" });
+    await permission.getByText(/Location is blocked/).waitFor();
+    await permission.getByRole("button", { name: "Retry location" }).click();
+    await page.getByRole("status").filter({ hasText: "Location is blocked" }).waitFor();
+    assert.equal(await page.getByTestId("explorer-map").count(), 0);
+    console.log("PASS Sales permission denial and retry keep the map gated");
+    await page.context().grantPermissions(["geolocation"]);
+    await page.context().setGeolocation({ longitude: -71.344, latitude: 42.6 });
+    for (const width of [320, 390, 563]) {
+      await page.setViewportSize({ width, height: 780 });
+      await page.goto("http://127.0.0.1:5187/?mode=explorer-sales");
+      const panel = page.getByRole("complementary", { name: "Property details and results" });
+      const sheet = page.getByRole("region", { name: "Household navigation" });
+      await panel.getByRole("heading", { name: "Remote Test Property" }).waitFor();
+      await page.getByRole("button", { name: "Next household" }).click();
+      await panel.getByRole("heading", { name: "Gas Test Street" }).waitFor();
+      await panel.getByRole("button", { name: "Start tracking" }).click();
+      await page.getByRole("button", { name: "Route overview" }).click();
+      await page.getByRole("button", { name: "Recenter on my location" }).click();
+      assert.equal(await sheet.getByRole("combobox").inputValue(), "gas");
+      assert(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      await sheet.getByRole("button", { name: "Visit & details" }).click();
+      await panel.getByRole("button", { name: "Household navigation" }).click();
+      await sheet.getByRole("button", { name: "Collapse household navigation" }).click();
+      await sheet.getByRole("button", { name: "Open household navigation" }).click();
+      if (width === 390) {
+        await page.waitForFunction(() => window.qaShared?.route?.stops[0]?.label === "Gas Test Street");
+        await page.evaluate(() => { window.qaSharingFails = true; window.dispatchEvent(new Event("focus")); });
+        await sheet.getByText(/Location sharing failed/).waitFor();
+        assert(await page.getByRole("button", { name: "Recenter on my location" }).isVisible());
+      }
+      if (width === 320) {
+        await sheet.getByRole("button", { name: "Log contact" }).click();
+        const dialog = page.getByRole("dialog", { name: "Log contact" });
+        assert(await dialog.getByRole("radio", { name: "Not Contacted" }).isDisabled());
+        assert(await dialog.getByRole("radio", { name: "Contacted Current" }).isDisabled());
+        await dialog.getByText("Add a call, text or visit", { exact: false }).click();
+        await dialog.getByLabel("Contact method").selectOption("visit");
+        await dialog.getByLabel("Contact result").selectOption("Completed");
+        assert(await dialog.getByRole("radio", { name: "Visited" }).isChecked());
+        await dialog.getByLabel("Contact result").selectOption("No one home");
+        assert(await dialog.getByRole("radio", { name: "Contacted Current" }).isChecked());
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+      }
+      if (width === 563) {
+        await sheet.getByRole("button", { name: "Visit & details" }).click();
+        await panel.getByRole("button", { name: "No one home" }).click();
+        await panel.getByRole("button", { name: "Save visit" }).click();
+        await page.waitForFunction(() => window.qaVisit?.leadId === "gas" && window.qaVisit.action === "missed");
+        assert.equal(await sheet.getByRole("combobox").inputValue(), "");
+        assert.equal(await page.getByTestId("explorer-map").getAttribute("data-route"), null);
+      }
+      await sheet.getByText("Direction options").click();
+      await sheet.getByRole("button", { name: "End directions" }).click();
+      await sheet.waitFor({ state: "hidden" });
+      assert.equal(await page.getByTestId("explorer-map").getAttribute("data-route"), null);
+      console.log("PASS Sales tracking, recenter, details and return", width);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("http://127.0.0.1:5187/?mode=explorer-sales");
     const map = page.getByTestId("explorer-map");
     await page.waitForFunction(
@@ -666,72 +819,30 @@ try {
     await review.getByRole("button", { name: "Next household" }).click();
     await panel.getByRole("heading", { name: "Gas Test Street" }).waitFor();
     await page.getByRole("button", { name: "Filters", exact: true }).click();
-    await page.getByText("Showing your assignments", { exact: true }).waitFor();
+    await page.getByRole("dialog", { name: "Property filters" }).waitFor();
     assert.equal(await page.getByLabel("Sales owner", { exact: true }).count(), 0);
     await page.getByLabel("CRM stage", { exact: true }).selectOption("lead");
-    await page.getByRole("status").filter({ hasText: "No matches" }).waitFor();
-    assert.equal(await map.getAttribute("data-visible"), "");
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="explorer-map"]')?.getAttribute("data-visible") === "",
+    );
     console.log("PASS Sales Explorer scope and lead-stage filter");
   }
   for (const width of newLeadOnly || process.env.CRM_QA_EXPLORER_ONLY ? [] : [390, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("http://127.0.0.1:5187/?mode=inquiries");
     const workspace = page.getByRole("main");
-    const last = workspace.getByRole("link", { name: "Inquiry 25", exact: true });
-    await last.waitFor();
-    await workspace.evaluate((element) => {
-      element.scrollTop = element.scrollHeight;
-    });
-    const lastBox = await last.boundingBox();
-    assert(lastBox && lastBox.y >= 0 && lastBox.y + lastBox.height <= 800);
-    const footer = await workspace.getByRole("button", { name: "Next" }).boundingBox();
-    assert(footer && footer.y + footer.height <= 800);
-    const scroll = await workspace.evaluate((element) => ({
-      documentHeight: document.scrollingElement.scrollHeight,
-      viewport: window.innerHeight,
-      documentTop: window.scrollY,
-      workspaceTop: element.scrollTop,
-    }));
-    assert.equal(scroll.documentHeight, scroll.viewport, JSON.stringify(scroll));
-    assert.equal(scroll.documentTop, 0);
-    assert(scroll.workspaceTop > 0);
-    await workspace.getByRole("checkbox", { name: "Select this page" }).check();
-    await workspace.getByText("25 selected", { exact: true }).waitFor();
-    await workspace.getByRole("button", { name: "Clear selection" }).click();
-    for (const index of [1, 2])
-      await workspace
-        .getByRole("checkbox", { name: `Select inquiry from Inquiry ${index}`, exact: true })
-        .check();
-    await workspace.getByRole("button", { name: "Delete selected" }).click();
-    const confirmation = page.getByRole("alertdialog");
-    await confirmation.getByRole("heading", { name: "Delete 2 selected inquiries?" }).waitFor();
-    await confirmation.getByRole("button", { name: "Cancel" }).click();
-    assert.equal(await page.evaluate(() => window.qaDeletedInquiries), undefined);
-    await workspace.getByRole("button", { name: "Delete selected" }).click();
-    await confirmation.getByRole("button", { name: "Delete inquiries" }).click();
-    await workspace
-      .getByRole("link", { name: "Inquiry 1", exact: true })
-      .waitFor({ state: "hidden" });
-    if (width < 640) await workspace.getByRole("button", { name: "More inquiry list actions" }).click();
-    await page.getByRole("button", { name: "Deleted inquiries", exact: true }).click();
-    await workspace.getByRole("checkbox", { name: "Select this page" }).check();
-    await workspace.getByRole("button", { name: "Restore" }).click();
-    await confirmation.getByRole("button", { name: "Confirm" }).click();
-    await workspace.getByText("No deleted inquiries.", { exact: true }).waitFor();
-    await workspace.getByRole("button", { name: "Back to incoming inquiries" }).click();
-    await workspace.getByRole("link", { name: "Inquiry 1", exact: true }).waitFor();
-    console.log(
-      "PASS Incoming inquiries",
-      width,
-      "scroll boundary, pagination, bulk delete and restore",
+    await workspace.getByText(/No households yet/).waitFor();
+    assert.equal(await workspace.getByRole("heading", { name: "Incoming inquiries" }).count(), 0);
+    assert(
+      await workspace.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
     );
+    console.log("PASS Legacy inquiries link opens the Households view at", width);
   }
   if (!process.env.CRM_QA_EXPLORER_ONLY && !process.env.CRM_QA_INQUIRIES_ONLY) {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.goto("http://127.0.0.1:5187/?mode=new-lead");
     await page.getByRole("button", { name: "New lead" }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("button", { name: "Enter address manually" }).click();
     assert.equal(await dialog.getByText("Service", { exact: true }).count(), 0);
     await dialog.getByLabel("Property address", { exact: true }).fill("10 Pilot Street, Chelmsford");
     await dialog.getByLabel("Name", { exact: true }).fill("Sales lead");

@@ -12,7 +12,11 @@ import {
   readLeadImportCsv,
 } from "./lead-import";
 import { crmUuid } from "@/lib/validation";
-import { crmReadClient, requireLeadRecord, requireLeadRecordForMember } from "./record-access.server";
+import {
+  crmReadClient,
+  requireLeadRecord,
+  requireLeadRecordForMember,
+} from "./record-access.server";
 import { fetchParcels, requireParcelAccess } from "./parcels.server";
 import { searchLocation, singleParcelSelection } from "./parcels";
 import { isMultifamily, unitKey } from "./properties/household";
@@ -113,8 +117,7 @@ function buildLeadQuery(
     .select(columns, count ? { count } : undefined)
     .eq("org_id", data.orgId)
     .is("deleted_at", null);
-  if (data.mode !== "all")
-    query = query.or(leadPlacementFilter(data.mode, data.inboxTab, legacy));
+  if (data.mode !== "all") query = query.or(leadPlacementFilter(data.mode, data.inboxTab, legacy));
   if (data.wonOnly) query = query.eq("status", "won");
   else if (data.status) query = query.eq("status", data.status);
   if (data.serviceType) query = query.eq("service_type", data.serviceType);
@@ -146,7 +149,9 @@ function filterLeadStage(
   const matchingIds = workflows
     .filter(([, workflow]) => {
       const stage = workflow.installation_stage ?? "not_started";
-      return (workflow.workflow_type ? `${workflow.workflow_type}:${stage}` : stage) === stageFilter;
+      return (
+        (workflow.workflow_type ? `${workflow.workflow_type}:${stage}` : stage) === stageFilter
+      );
     })
     .map(([id]) => id);
   return matchingIds.length ? query.in("id", matchingIds) : null;
@@ -317,13 +322,18 @@ export const getLeadConversionPreview = createServerFn({ method: "GET" })
       await requireLeadRecord(context.supabase, context.userId, data.orgId, data.leadId);
     const lead = await context.supabase
       .from("leads")
-      .select(data.household ? "estimated_value,assigned_to,email,phone" : "estimated_value,assigned_to")
+      .select(
+        data.household ? "estimated_value,assigned_to,email,phone" : "estimated_value,assigned_to",
+      )
       .eq("org_id", data.orgId)
       .eq("id", data.leadId)
       .eq("is_prelead", true)
       .is("deleted_at", null)
       .maybeSingle()
-      .overrideTypes<{ estimated_value: number | null; email?: string | null; phone?: string | null }, { merge: false }>();
+      .overrideTypes<
+        { estimated_value: number | null; email?: string | null; phone?: string | null },
+        { merge: false }
+      >();
     if (lead.error || !lead.data)
       throw new Error("This inquiry is no longer available for conversion.");
     if (data.household) {
@@ -373,7 +383,10 @@ export const qualifyWebsiteLead = createServerFn({ method: "POST" })
     if (currentError || !current)
       throw new Error("This CRM record is unavailable or is not assigned to you.");
     if (!current.is_prelead) throw new Error("This pre-lead has already moved or is unavailable.");
-    if (data.household && (current.status === "lost" || !canMoveHouseholdToLeads(current.outreach_status)))
+    if (
+      data.household &&
+      (current.status === "lost" || !canMoveHouseholdToLeads(current.outreach_status))
+    )
       throw new Error("Mark the household as Interested before moving it to Leads.");
     const contact = data.household ? data.contact : undefined;
     const effectiveEmail = contact?.email || current.email;
@@ -382,16 +395,18 @@ export const qualifyWebsiteLead = createServerFn({ method: "POST" })
       throw new Error("Add an email or phone in household details before moving it to Leads.");
     const owner = await conversionOwner(supabase, data.orgId, userId, current.assigned_to);
     const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const savedValue = data.household && !preLeadEstimateGenerationEnabled
-      ? { value: null, unavailable: false }
-      : await savedLeadEstimateValue(getSupabaseAdmin(), data.orgId, data.leadId);
+    const savedValue =
+      data.household && !preLeadEstimateGenerationEnabled
+        ? { value: null, unavailable: false }
+        : await savedLeadEstimateValue(getSupabaseAdmin(), data.orgId, data.leadId);
     if (savedValue.unavailable)
       throw new Error("Apply migration 0025 before converting pre-leads.");
     const config = await getOrgWorkflowConfig(getSupabaseAdmin(), data.orgId);
     if (!configuredWorkflow(config, data.workflowType))
       throw new Error("Choose a configured workflow.");
     if (contact?.email || contact?.phone) {
-      const { data: saved, error: contactError } = await supabase.from("leads")
+      const { data: saved, error: contactError } = await supabase
+        .from("leads")
         .update({
           ...(contact.email ? { email: contact.email } : {}),
           ...(contact.phone ? { phone: contact.phone } : {}),
@@ -403,7 +418,8 @@ export const qualifyWebsiteLead = createServerFn({ method: "POST" })
         .is("deleted_at", null)
         .select("id")
         .maybeSingle();
-      if (contactError || !saved) throw new Error("Could not save the household contact. Check the details and retry.");
+      if (contactError || !saved)
+        throw new Error("Could not save the household contact. Check the details and retry.");
     }
     const { data: updated, error } = await getSupabaseAdmin().rpc("convert_prelead_workflow", {
       p_org_id: data.orgId,
@@ -551,7 +567,9 @@ export const getLead = createServerFn({ method: "GET" })
         .eq("org_id", data.orgId)
         .eq("lead_id", data.leadId)
         .order("created_at", { ascending: false });
-      return seesAllHouseholds(access) ? query : query.not("event_type", "in", TASK_ACTIVITY_FILTER);
+      return seesAllHouseholds(access)
+        ? query
+        : query.not("event_type", "in", TASK_ACTIVITY_FILTER);
     };
     const [
       { data: notes, error: notesError },
@@ -961,7 +979,6 @@ export const logLeadActivity = createServerFn({ method: "POST" })
       .maybeSingle();
     if (leadError || !lead) throw new Error("Lead not found");
 
-    const occurredAt = data.activity.occurredAt ?? new Date().toISOString();
     const { error } = await supabase.from("lead_activities").insert({
       org_id: data.orgId,
       lead_id: data.leadId,
@@ -972,9 +989,12 @@ export const logLeadActivity = createServerFn({ method: "POST" })
         type: data.activity.type,
         outcome: data.activity.outcome ?? null,
         note: data.activity.note,
-        occurred_at: occurredAt,
+        // PostgreSQL supplies the current time when the caller did not choose a contact time.
+        ...(data.activity.occurredAt ? { occurred_at: data.activity.occurredAt } : {}),
       },
     });
+    if (error?.message === "Do Not Knock")
+      throw new Error("Do Not Knock is active for this property.");
     if (error) throw new Error("Could not save activity");
     return { ok: true, suggestContacted: lead["status"] === "new" };
   });
@@ -1205,7 +1225,12 @@ async function validateCsvImportRow(
     return { kind: "duplicate", reason: "Duplicate of an earlier row in this file" } as const;
   }
   if (
-    await findDuplicateLead(options.admin ?? getSupabaseAdmin(), options.orgId, lead.email, lead.phone)
+    await findDuplicateLead(
+      options.admin ?? getSupabaseAdmin(),
+      options.orgId,
+      lead.email,
+      lead.phone,
+    )
   ) {
     return { kind: "duplicate", reason: "A lead with this email or phone already exists" } as const;
   }

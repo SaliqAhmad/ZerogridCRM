@@ -1,16 +1,56 @@
+import { packViewport } from "@/lib/parcel-viewport";
 import { QueryClient } from "@tanstack/react-query";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { booleanPointInPolygon } from "@turf/boolean-point-in-polygon";
-import type { queryParcels } from "@/lib/parcels.functions";
+import type { getNearbyParcels, queryParcels } from "@/lib/parcels.functions";
 import { mapBoundsCenter } from "@/lib/parcel-map-view";
 import type { MunicipalityFeature } from "@/lib/parcels";
 import {
   DEFAULT_TOWN_ID,
   INITIAL_PARCEL_BOUNDS,
+  initialParcelBounds,
+  explorerStart,
+  rememberExplorerArea,
   nearbyParcelOptions,
   parcelSearchOptions,
   townNeighborhoodBounds,
 } from "./startup";
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("restores only an in-town neighborhood for the same user and workspace", () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => storage.get(key),
+    setItem: (key: string, value: string) => storage.set(key, value),
+  });
+  const town: MunicipalityFeature = {
+    type: "Feature",
+    properties: { id: 348, name: "Worcester" },
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [-71.9, 42.2],
+          [-71.7, 42.2],
+          [-71.7, 42.4],
+          [-71.9, 42.4],
+          [-71.9, 42.2],
+        ],
+      ],
+    },
+  };
+  rememberExplorerArea("org", "alice", town, [-71.81, 42.25, -71.79, 42.27]);
+  rememberExplorerArea("org", "alice", town, INITIAL_PARCEL_BOUNDS);
+  const restored = explorerStart("org", "alice");
+  expect(restored.townId).toBe(348);
+  expect(mapBoundsCenter(initialParcelBounds(restored.focus))).toEqual([-71.8, 42.26]);
+  expect(mapBoundsCenter(restored.focus)).toEqual([-71.8, 42.26]);
+  expect(explorerStart("org", "bob").townId).toBe(DEFAULT_TOWN_ID);
+  expect(explorerStart("other", "alice").townId).toBe(DEFAULT_TOWN_ID);
+  vi.stubGlobal("sessionStorage", { getItem: () => "bad json" });
+  expect(explorerStart("org", "alice").townId).toBe(DEFAULT_TOWN_ID);
+});
 
 it("opens a small neighborhood inside a town when its bounding-box center is outside", () => {
   const town: MunicipalityFeature = {
@@ -46,10 +86,10 @@ it("shares the in-flight startup parcel request with the explorer", async () => 
     retrievedAt: "2026-01-01T00:00:00Z",
     townId: DEFAULT_TOWN_ID,
   };
-  const read = vi.fn<typeof queryParcels>().mockResolvedValue(result);
+  const read = vi.fn<typeof getNearbyParcels>().mockResolvedValue(packViewport(result));
   const client = new QueryClient();
   const options = () =>
-    nearbyParcelOptions(read, "workspace-1", DEFAULT_TOWN_ID, INITIAL_PARCEL_BOUNDS);
+    nearbyParcelOptions(read, "workspace-1", DEFAULT_TOWN_ID, INITIAL_PARCEL_BOUNDS, "alice");
 
   const prefetch = client.prefetchQuery(options());
   await expect(client.fetchQuery(options())).resolves.toEqual(result);
@@ -60,10 +100,13 @@ it("shares the in-flight startup parcel request with the explorer", async () => 
     data: {
       orgId: "workspace-1",
       townId: DEFAULT_TOWN_ID,
-      fullAssessments: true,
-      query: { mode: "viewport", bounds: INITIAL_PARCEL_BOUNDS, category: "residential" },
+      bounds: INITIAL_PARCEL_BOUNDS,
     },
   });
+  await client.fetchQuery(
+    nearbyParcelOptions(read, "workspace-1", DEFAULT_TOWN_ID, INITIAL_PARCEL_BOUNDS, "bob"),
+  );
+  expect(read).toHaveBeenCalledTimes(2);
   client.clear();
 });
 

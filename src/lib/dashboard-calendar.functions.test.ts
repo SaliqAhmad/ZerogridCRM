@@ -147,10 +147,16 @@ it.each([
   vi.mocked(getSupabaseAdmin).mockReturnValue(
     admin as unknown as ReturnType<typeof getSupabaseAdmin>,
   );
-  vi.mocked(requireOrgMembershipWithTheme).mockClear().mockResolvedValue({
-    access: { customRoleId, role: canViewTeam ? "admin" : "sales" } as OrgContext,
-    theme,
-  });
+  vi.mocked(requireOrgMembershipWithTheme)
+    .mockClear()
+    .mockResolvedValue({
+      memberRole: canViewTeam ? "admin" : "sales",
+      access: {
+        customRoleId,
+        role: canViewTeam ? "admin" : "sales",
+      } as OrgContext,
+      theme,
+    });
   const result = await load({
     data: { orgId, month },
     context: { supabase: client, userId: memberId },

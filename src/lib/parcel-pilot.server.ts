@@ -1,3 +1,6 @@
+import { decodeStartup } from "./parcel-startup";
+import { outlineTiles, type OutlineTile } from "./parcel-vector";
+import { parcelCells, overlaps } from "./parcel-cells";
 import { gunzipSync } from "node:zlib";
 import { booleanPointInPolygon } from "@turf/boolean-point-in-polygon";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
@@ -11,6 +14,8 @@ import {
 } from "./parcels";
 import { makeParcelScope, normalizeStreet, propertyAddress } from "./parcel-scope";
 import {
+  STARTUP_FILE,
+  startupCoverage,
   PARCEL_PILOT_TOWNS,
   PARCEL_POINT_CELL_DENSITY,
   TOWN_PARCEL_BUCKET,
@@ -34,19 +39,22 @@ export async function readParcelPilot(townId: number) {
   const cached = manifests.get(townId);
   if (cached && cached.expires > Date.now()) return cached.result;
   const result = (async () => {
-    const { data, error } = await downloadPilotObject(parcelPilotPath(townId));
+    const [{ data, error }, snapshot] = await Promise.all([
+      downloadPilotObject(parcelPilotPath(townId)),
+      townId === 35
+        ? getSupabaseAdmin()
+            .from("town_parcel_snapshots")
+            .select("published_at,version")
+            .eq("town_id", townId)
+            .maybeSingle()
+        : null,
+    ]);
     if (error || !data) return null;
     const manifest = JSON.parse(await data.text()) as ParcelPilotManifest;
     if (townId === 35) {
-      const snapshot = await getSupabaseAdmin()
-        .from("town_parcel_snapshots")
-        .select("published_at")
-        .eq("town_id", townId)
-        .maybeSingle();
-      if (
-        snapshot.error ||
-        (snapshot.data && Date.parse(snapshot.data.published_at) > Date.parse(manifest.publishedAt))
-      )
+      if (snapshot?.error || !snapshot?.data) return null;
+      if (manifest.baseVersion && snapshot.data.version !== manifest.baseVersion) return null;
+      if (!(Date.parse(snapshot.data.published_at) <= Date.parse(manifest.publishedAt)))
         return null;
     }
     return /^[a-f0-9]{64}$/.test(manifest.version) && manifest.cells ? manifest : null;
@@ -74,6 +82,28 @@ async function readFile<T>(path: string, decode: (raw: unknown) => T): Promise<T
   return result as Promise<T>;
 }
 
+export async function readParcelOutlines(townId: number, bounds: number[]): Promise<OutlineTile[]> {
+  const manifest = await readParcelPilot(townId);
+  if (!manifest?.outlineTiles) return [];
+  const available = new Set(manifest.outlineTiles);
+  const tiles = outlineTiles(bounds).filter((t) => available.has(t.key));
+  return Promise.all(
+    tiles.map(async ({ x, y, key }) => {
+      const inline = manifest.startupOutlines?.[key];
+      if (typeof inline === "string" && inline.length) return { x, y, pbf: inline };
+      const pbf = await readFile(
+        parcelPilotPath(townId, manifest.version, "outline-" + key),
+        (raw) => {
+          if (typeof raw !== "string" || raw.length > 512000)
+            throw new Error("Invalid parcel tile.");
+          return raw;
+        },
+      );
+      return { x, y, pbf };
+    }),
+  );
+}
+
 async function readCells(
   townId: number,
   manifest: ParcelPilotManifest,
@@ -87,16 +117,28 @@ async function readCells(
       parcelPilotPath(townId, manifest.version, `${prefix}${cell}-${i}`),
     ),
   );
-  const features = new Map<number, ParcelFeature>();
-  for (let i = 0; i < paths.length; i += 8) {
-    const parts = await Promise.all(
-      paths
-        .slice(i, i + 8)
-        .map((path) => readFile(path, (raw) => normalizeParcelResponse(raw).collection.features)),
-    );
-    for (const part of parts)
-      for (const feature of part) features.set(feature.properties.objectId, feature);
+  // Dense Boston blocks span dozens of files. Refill each slot independently
+  // while retaining source order for duplicate assessments across cell borders.
+  const parts: ParcelFeature[][] = [];
+  let next = 0;
+  async function worker() {
+    while (next < paths.length) {
+      const index = next++;
+      try {
+        parts[index] = await readFile(
+          paths[index]!,
+          (raw) => normalizeParcelResponse(raw).collection.features,
+        );
+      } catch (error) {
+        next = paths.length;
+        throw error;
+      }
+    }
   }
+  await Promise.all(Array.from({ length: Math.min(townId === 35 ? 12 : 8, paths.length) }, worker));
+  const features = new Map<number, ParcelFeature>();
+  for (const part of parts)
+    for (const feature of part) features.set(feature.properties.objectId, feature);
   return [...features.values()];
 }
 
@@ -157,38 +199,59 @@ export async function queryParcelPilot(
   query: ParcelQuery,
   fullAssessments = false,
   snapshotVersion?: string,
+  reuse?: { knownVersion?: string | undefined; cached?: number[] | undefined },
 ) {
   const manifest = await readParcelPilot(townId);
   if (!manifest || (snapshotVersion && manifest.version !== snapshotVersion)) return null;
   if (query.mode === "viewport") {
-    const [west, south, east, north] = query.bounds;
+    // Only trust coverage against the currently published manifest. A new version
+    // returns the whole grid in this same response so the client never mixes revisions.
+    const grid = reuse && fullAssessments ? parcelCells(query.bounds) : [];
+    const cached = new Set(reuse?.knownVersion === manifest.version ? reuse.cached : []);
+    const areas = grid.length ? grid.filter((_, i) => !cached.has(i)) : [query.bounds];
     const available =
       manifest.displayCells && !fullAssessments ? new Set(manifest.displayCells) : null;
-    const rows = available
-      ? (
-          await Promise.all(
-            parcelPilotCells(query.bounds, 400)
-              .filter((cell) => available.has(cell))
-              .map((cell) =>
-                readFile(parcelPilotPath(townId, manifest.version, `display-${cell}`), (raw) =>
-                  (raw as unknown[]).flatMap(
-                    (part) => normalizeParcelResponse(part).collection.features,
+    const coverage = fullAssessments && reuse && areas.length ? startupCoverage(townId) : null;
+    const startup =
+      coverage &&
+      areas.every(
+        ([w, s, e, n]) =>
+          w >= coverage[0] && s >= coverage[1] && e <= coverage[2] && n <= coverage[3],
+      )
+        ? await readFile(parcelPilotPath(townId, manifest.version, STARTUP_FILE), (raw) =>
+            decodeStartup(raw, townId, manifest.version),
+          ).catch(() => null)
+        : null;
+    const rows =
+      startup ??
+      (available
+        ? (
+            await Promise.all(
+              parcelPilotCells(query.bounds, 400)
+                .filter((cell) => available.has(cell))
+                .map((cell) =>
+                  readFile(parcelPilotPath(townId, manifest.version, `display-${cell}`), (raw) =>
+                    (raw as unknown[]).flatMap(
+                      (part) => normalizeParcelResponse(part).collection.features,
+                    ),
                   ),
                 ),
-              ),
-          )
-        ).flat()
-      : await readCells(townId, manifest, parcelPilotCells(query.bounds));
+            )
+          ).flat()
+        : await readCells(townId, manifest, [
+            ...new Set(areas.flatMap((area) => parcelPilotCells(area))),
+          ]));
     const seen = new Set<number>();
     const visible = rows.filter((feature) => {
       if (query.category !== "all" && feature.properties.category !== query.category) return false;
       const id = feature.properties.objectId;
       if (seen.has(id)) return false;
       seen.add(id);
-      const [left, bottom, right, top] = parcelBounds(feature);
-      return left <= east && right >= west && bottom <= north && top >= south;
+      const box = parcelBounds(feature);
+      return areas.some((area) => overlaps(box, area));
     });
-    return parcelResult(manifest, visible);
+    const result = parcelResult(manifest, visible);
+    return grid.length ? { ...result, snapshotVersion: manifest.version } : result;
   }
   if (query.mode === "point") {
     const { longitude, latitude } = query;

@@ -1,17 +1,22 @@
+import { retryHouseholdRead } from "@/lib/auth-availability";
+import { useParcelOwners } from "./use-parcel-owners";
+import { StatusIcon } from "./property-explorer/status-marker";
 import { useHoldSelection } from "@/hooks/use-hold-selection";
-import { suggestedOutreachStatus, OUTREACH_HELP } from "@/lib/household-sales";
+import { outreachRollback, suggestedOutreachStatus, OUTREACH_HELP } from "@/lib/household-sales";
 import { preLeadEstimateGenerationEnabled } from "@/lib/prelead-estimates";
 import { cn } from "@/lib/utils";
 import { userErrorMessage } from "@/lib/user-error";
 import { PendingLabel, PreLeadLoading } from "./prelead-feedback";
 import { useRefreshSales } from "./use-sales-refresh";
 import { SalesTeamPicker } from "./sales-team-picker";
+import { catalogStreet } from "@/lib/property-card-catalog";
 import { AssignStreet } from "./assign-street";
 import { householdAssignmentEligibility, unitKey } from "@/lib/properties/household";
 import { ArchivedLeads } from "./archived-leads";
 import { BulkActions } from "./bulk-actions";
-import { useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
+  AlertTriangle,
   ArrowRight,
   Calculator,
   CheckCircle2,
@@ -30,6 +35,7 @@ import {
   Phone,
   Search,
   StickyNote,
+  Star,
   Pencil,
   ListFilter,
   UsersRound,
@@ -39,7 +45,7 @@ import {
 } from "lucide-react";
 import { countLabel } from "@/lib/count-label";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { AssignmentNavigation } from "@/lib/assignment-navigation";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -113,7 +119,9 @@ import { FuelIcon } from "./fuel-icon";
 import { useParcelAssessor } from "./use-parcel-assessor";
 import {
   canMoveHouseholdToLeads,
-  householdOutcome,
+  householdMarker,
+  householdLabels,
+  type Lifecycle,
   HOUSEHOLD_MAP_STATUS,
   isInquiryLead,
   OUTREACH_STATUSES,
@@ -358,11 +366,11 @@ export function AssignExplorerHousehold({
   saveAction?: ReactNode;
   activeAssignment?: string | null;
 }) {
-  const { isAdmin, activeOrg, hasPermission } = useWorkspace();
+  const { isAdmin, activeOrg, hasPermission, session } = useWorkspace();
   const headingId = useId();
   const fetchAssignments = useServerFn(getPropertyAssignments);
   const assignments = useQuery({
-    queryKey: ["property-assignments", activeOrg.org_id, property.key],
+    queryKey: ["property-assignments", activeOrg.org_id, property.key, session.userId],
     queryFn: () => fetchAssignments({ data: { orgId: activeOrg.org_id, key: property.key! } }),
     enabled: Boolean(property.key),
     retry: false,
@@ -395,7 +403,11 @@ export function AssignExplorerHousehold({
       : null;
   const hasOwner = visibleHouseholds.some((row) => row.assigned_to);
   const hasStreetAction = Boolean(
-    isAdmin && eligibility && property.street?.trim() && property.town?.trim() && property.townId,
+    isAdmin &&
+    eligibility &&
+    catalogStreet(property.street, property.address).trim() &&
+    property.town?.trim() &&
+    property.townId,
   );
   const hasFooterActions = Boolean(
     (isAdmin && eligibility) || hasStreetAction || saveAction || (canEstimate && eligibility),
@@ -584,21 +596,82 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
   const { activeOrg, session } = useWorkspace();
   return (
     <WorkspaceSalesPerformance
-      key={JSON.stringify([activeOrg.org_id, session.userId, activeOrg.role, activeOrg.custom_role])}
+      key={JSON.stringify([
+        activeOrg.org_id,
+        session.userId,
+        activeOrg.role,
+        activeOrg.custom_role,
+      ])}
       full={full}
     />
   );
 }
 
+function elapsed(seconds: number | undefined) {
+  if (seconds == null) return "—";
+  if (seconds < 60) return "<1m";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return minutes + "m";
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? hours + "h " + minutes % 60 + "m" : Math.floor(hours / 24) + "d " + hours % 24 + "h";
+}
+
+function StatusTimes({ timing }: { timing: Record<string, number> | null }) {
+  if (!timing) return <p className="text-xs text-muted-foreground">Timing unavailable</p>;
+  const measured = OUTREACH_STATUSES.filter((status) => timing[status] != null);
+  if (!measured.length)
+    return <p className="text-xs text-muted-foreground">No completed intervals yet.</p>;
+  return (
+    <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3 lg:grid-cols-6">
+      {measured.map((status) => (
+        <div key={status}>
+          <dt className="text-muted-foreground">{OUTREACH_LABELS[status]}</dt>
+          <dd className="mt-1 font-semibold tabular-nums">{elapsed(timing[status])}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+const activityMetrics = [
+  ["assigned", "Assigned"],
+  ["contacted", "Contacted"],
+  ["visited", "Visited"],
+  ["hits", "Reached"],
+  ["followups", "Follow-ups"],
+  ["interested", "Interested"],
+  ["converted", "Converted"],
+] as const;
+
 function WorkspaceSalesPerformance({ full }: { full: boolean }) {
   const [page, setPage] = useState(1),
     [search, setSearch] = useState(""),
     [inspectMember, setInspectMember] = useState<InspectableTrainingMember | null>(null);
+  const [term, setTerm] = useState("");
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [activity, setActivity] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(term.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [term]);
   const { activeOrg, session } = useWorkspace();
   const fetch = useServerFn(getSalesPerformance);
   const report = useQuery({
-    queryKey: ["sales-performance", activeOrg.org_id, session.userId, activeOrg.role, activeOrg.custom_role, page, full, search],
+    queryKey: [
+      "sales-performance",
+      activeOrg.org_id,
+      session.userId,
+      activeOrg.role,
+      activeOrg.custom_role,
+      page,
+      full,
+      search,
+    ],
     queryFn: () => fetch({ data: { orgId: activeOrg.org_id, page, size: full ? 25 : 5, search } }),
+    placeholderData: keepPreviousData,
     refetchInterval: 30_000,
     retry: false,
   });
@@ -629,43 +702,111 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
       </section>
     );
   const { canViewTeam, trainingUnavailable } = report.data;
+  const showTiming = full && canViewTeam;
+  const { rows, total } = report.data;
+  const metrics = !showTiming
+    ? activityMetrics
+    : activity
+      ? activityMetrics.slice(0, 5)
+      : activityMetrics.filter(([key]) =>
+          ["assigned", "followups", "interested", "converted"].includes(key),
+        );
+  const updating = report.isPlaceholderData || term.trim() !== search;
   return (
     <div className="space-y-5">
-      <section className="min-w-0 space-y-2.5 rounded-xl border bg-card p-3 sm:space-y-3 sm:p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold sm:text-lg">{canViewTeam ? "Household outreach" : "My household outreach"}</h2>
+      <section className="min-w-0 space-y-4 rounded-xl border bg-card p-3 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">
+              {canViewTeam ? "Household outreach" : "My household outreach"}
+            </h2>
+            <p className="text-xs text-muted-foreground" role="status">
+              {updating
+                ? "Updating results..."
+                : canViewTeam
+                  ? `${total} ${total === 1 ? "salesperson" : "salespeople"}${search ? " matching your search" : ""}`
+                  : "Your current assignments and recorded outreach"}
+            </p>
+          </div>
+          {showTiming && (
+            <div className="relative w-full sm:w-64">
+              <Search
+                aria-hidden="true"
+                className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <input
+                type="search"
+                className="field w-full pl-9!"
+                aria-label="Search salespeople"
+                maxLength={100}
+                placeholder="Search salespeople"
+                value={term}
+                onChange={(e) => setTerm(e.target.value)}
+              />
+            </div>
+          )}
           {!full && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 px-2.5 text-xs sm:h-9 sm:px-3 sm:text-sm"
-              asChild
-            >
+            <Button variant="outline" size="sm" asChild>
               <Link to="/inbox" search={{ view: "performance" }}>
                 {canViewTeam ? "View all performance" : "View my performance"}
               </Link>
             </Button>
           )}
         </div>
-        {full && canViewTeam && (
-          <input
-            className="field max-w-sm"
-            aria-label="Search salespeople"
-            placeholder="Search salesperson"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-          />
+        {showTiming && rows.length > 0 && (
+          <>
+            {total > rows.length && (
+              <p className="text-xs text-muted-foreground">Totals for this page</p>
+            )}
+            <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-4">
+              {(
+                [
+                  ["assigned", "Assigned", Home],
+                  ["followups", "Follow-ups", Clock],
+                  ["interested", "Interested", Star],
+                  ["converted", "Converted", CheckCircle2],
+                ] as const
+              ).map(([key, label, Icon]) => (
+                <div
+                  key={key}
+                  className={cn(
+                    "bg-card px-4 py-3",
+                    key === "converted" && "bg-primary text-primary-foreground",
+                  )}
+                >
+                  <dt className="flex items-center gap-2 text-xs font-medium">
+                    <Icon className="size-4" aria-hidden="true" />
+                    {label}
+                  </dt>
+                  <dd className="mt-1 text-2xl font-semibold tabular-nums">
+                    {rows.reduce((sum, row) => sum + Number(row[key]), 0)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="hidden rounded-lg bg-muted p-1 md:flex">
+                {["Results", "Activity"].map((label, i) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={activity === !!i}
+                    onClick={() => setActivity(!!i)}
+                    className="rounded-md px-3 py-1.5 text-xs font-medium aria-pressed:bg-card aria-pressed:shadow-sm"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <details className="max-w-md text-xs text-muted-foreground">
+                <summary className="cursor-pointer py-2 md:text-right">How metrics work</summary>
+                Counts reflect logged activity. Conversion credit starts at rollout. Average time to
+                lead runs from assignment to conversion. Status averages include completed intervals
+                only. Reassignment or rollback restarts timing. A dash means no measured interval.
+              </details>
+            </div>
+          </>
         )}
-        <p className="text-xs text-muted-foreground">
-          {canViewTeam ? `${report.data.total} salesperson(s) · Current assignments and recorded outreach.` : "Your current assignments and recorded outreach."}
-          <span className="hidden sm:inline">
-            {" "}
-            Counts reflect logged activity; conversion credit starts at rollout.
-          </span>
-        </p>
         <div className="space-y-2.5 md:hidden">
           {report.data.rows.map((r) => {
             const trainingBadge = compactTrainingLabel(r.training);
@@ -677,6 +818,7 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
               ["Follow-ups", r.followups],
               ["Interested", r.interested],
               ["Converted", r.converted],
+              ...(showTiming ? [["Avg. to lead", elapsed(r.timing?.["conversion"])] as const] : []),
             ] as const;
             return (
               <div key={r.user_id} className="rounded-xl border border-border/80 bg-muted/15 p-2.5">
@@ -716,7 +858,7 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
                     </button>
                   )}
                 </div>
-                <div className="mt-2 grid grid-cols-4 gap-1.5">
+                <div className="mt-2 grid grid-cols-2 gap-1.5 min-[440px]:grid-cols-4">
                   {metrics.map(([label, val]) => (
                     <div
                       key={label}
@@ -727,116 +869,143 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
                     </div>
                   ))}
                 </div>
+                {showTiming && (
+                  <details className="mt-2 text-xs">
+                    <summary className="cursor-pointer py-2 font-medium">
+                      Average time per status
+                    </summary>
+                    <StatusTimes timing={r.timing} />
+                  </details>
+                )}
               </div>
             );
           })}
         </div>
-        <div className="hidden max-h-[30rem] overflow-auto md:block">
+        <div className="hidden max-h-[32rem] overflow-auto rounded-lg border md:block">
           <table className="w-full text-left text-sm">
-            <thead className="sticky top-0 bg-card">
+            <thead className="sticky top-0 z-10 bg-muted text-xs text-muted-foreground">
               <tr>
                 {[
                   "Salesperson",
-                  "Assigned",
-                  "Contacted",
-                  "Visited",
-                  "Reached",
-                  "Follow-ups",
-                  "Interested",
-                  "Converted",
+                  ...metrics.map(([, label]) => label),
+                  ...(showTiming ? ["Avg. to lead"] : []),
                   "Training",
-                ].map((x) => (
-                  <th key={x} className="whitespace-nowrap border-b p-2 font-medium">
-                    {x}
+                  ...(showTiming ? ["Timing"] : []),
+                ].map((label) => (
+                  <th
+                    key={label}
+                    scope="col"
+                    className="whitespace-nowrap border-b px-2 py-3 text-center font-medium first:text-left"
+                  >
+                    {label}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {report.data.rows.map((r) => {
+              {rows.map((r) => {
                 const trainingBadge = compactTrainingLabel(r.training);
+                const open = expanded === r.user_id;
                 return (
-                  <tr key={r.user_id}>
-                    <td data-label="Salesperson" className="p-2">
-                      <Link
-                        to="/inbox"
-                        search={{ view: "assigned", owner: r.user_id }}
-                        className="flex items-center gap-2 underline-offset-4 hover:underline"
-                      >
-                        <ProfileAvatar
-                          name={r.profile.name}
-                          path={r.profile.avatarPath}
-                          className="size-7"
-                        />
-                        {r.profile.name}
-                      </Link>
-                    </td>
-                    {[
-                      r.assigned,
-                      r.contacted,
-                      r.visited,
-                      r.hits,
-                      r.followups,
-                      r.interested,
-                      r.converted,
-                    ].map((v, i) => (
-                      <td
-                        key={i}
-                        data-label={
-                          [
-                            "Assigned",
-                            "Contacted",
-                            "Visited",
-                            "Reached",
-                            "Follow-ups",
-                            "Interested",
-                            "Converted",
-                          ][i]
-                        }
-                        className="p-2 tabular-nums"
-                      >
-                        {v}
-                      </td>
-                    ))}
-                    <td data-label="Training" className="p-2">
-                      {trainingUnavailable || !r.training || !trainingBadge ? (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setInspectMember({
-                              name: r.profile.name,
-                              subtitle: "Salesperson training progress",
-                              summary: r.training!,
-                            })
-                          }
-                          className="inline-flex items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  <Fragment key={r.user_id}>
+                    <tr className="border-b last:border-0 hover:bg-muted/30">
+                      <td data-label="Salesperson" className="p-3 font-medium">
+                        <Link
+                          to="/inbox"
+                          search={{ view: "assigned", owner: r.user_id }}
+                          className="flex items-center gap-2 underline-offset-4 hover:underline"
                         >
-                          <Badge
-                            variant="secondary"
-                            className={`cursor-pointer whitespace-nowrap hover:opacity-85 ${trainingBadge.tone}`}
-                          >
-                            {trainingBadge.label}
-                          </Badge>
-                        </button>
+                          <ProfileAvatar
+                            name={r.profile.name}
+                            path={r.profile.avatarPath}
+                            className="size-7"
+                          />
+                          {r.profile.name}
+                        </Link>
+                      </td>
+                      {metrics.map(([key, label]) => (
+                        <td
+                          key={key}
+                          data-label={label}
+                          className={cn(
+                            "p-2 text-center tabular-nums",
+                            !r[key] && "text-muted-foreground",
+                            key === "converted" && "bg-primary/5 font-semibold text-primary",
+                          )}
+                        >
+                          {r[key]}
+                        </td>
+                      ))}
+                      {showTiming && (
+                        <td className="whitespace-nowrap p-2 text-center tabular-nums">
+                          {elapsed(r.timing?.["conversion"])}
+                        </td>
                       )}
-                    </td>
-                  </tr>
+                      <td data-label="Training" className="p-2 text-center">
+                        {trainingUnavailable || !r.training || !trainingBadge ? (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setInspectMember({
+                                name: r.profile.name,
+                                subtitle: "Salesperson training progress",
+                                summary: r.training!,
+                              })
+                            }
+                            className="inline-flex items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                          >
+                            <Badge
+                              variant="secondary"
+                              className={`cursor-pointer whitespace-nowrap hover:opacity-85 ${trainingBadge.tone}`}
+                            >
+                              {trainingBadge.label}
+                            </Badge>
+                          </button>
+                        )}
+                      </td>
+                      {showTiming && (
+                        <td className="text-center">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Average time per status for ${r.profile.name}`}
+                            aria-expanded={open}
+                            onClick={() => setExpanded(open ? null : r.user_id)}
+                          >
+                            <ChevronDown className={cn("size-4", open && "rotate-180")} />
+                          </Button>
+                        </td>
+                      )}
+                    </tr>
+                    {showTiming && open && (
+                      <tr className="border-b bg-muted/30">
+                        <td colSpan={metrics.length + 4} className="p-4">
+                          <p className="mb-3 text-xs font-semibold">Average time per status</p>
+                          <StatusTimes timing={r.timing} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
             </tbody>
           </table>
         </div>
-        {full && canViewTeam && (
+        {showTiming && (total > 25 || page > 1) && (
           <div className="flex items-center justify-between gap-2">
-            <Button variant="outline" disabled={page === 1} onClick={() => setPage((p) => p - 1)}>
+            <Button
+              variant="outline"
+              disabled={updating || page === 1}
+              onClick={() => setPage((p) => p - 1)}
+            >
               Previous
             </Button>
             <span className="text-xs">Page {page}</span>
             <Button
               variant="outline"
-              disabled={page * 25 >= report.data.total}
+              disabled={updating || page * 25 >= total}
               onClick={() => setPage((p) => p + 1)}
             >
               Next
@@ -844,7 +1013,13 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
           </div>
         )}
         {!report.data.rows.length && (
-          <p className="text-sm text-muted-foreground">{canViewTeam ? "No joined salespersons to report yet." : "Your performance is unavailable."}</p>
+          <p className="text-sm text-muted-foreground">
+            {canViewTeam
+              ? search
+                ? "No salespeople match your search."
+                : "No salespeople have joined yet."
+              : "Your performance is unavailable."}
+          </p>
         )}
       </section>
 
@@ -853,7 +1028,9 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <GraduationCap className="size-5 text-primary" aria-hidden="true" />
-              <h2 className="text-lg font-semibold">{canViewTeam ? "Sales training & certifications" : "My training & certifications"}</h2>
+              <h2 className="text-lg font-semibold">
+                {canViewTeam ? "Sales training & certifications" : "My training & certifications"}
+              </h2>
             </div>
             <Button variant="outline" size="sm" asChild>
               <Link to="/training">Open Training</Link>
@@ -868,7 +1045,9 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
           ) : (
             <>
               <p className="text-xs text-muted-foreground">
-                {canViewTeam ? "Live module completion and quiz results per salesperson across Mass Save courses." : "Your module completion and quiz results across Mass Save courses."}
+                {canViewTeam
+                  ? "Live module completion and quiz results per salesperson across Mass Save courses."
+                  : "Your module completion and quiz results across Mass Save courses."}
               </p>
               <div className="max-h-[30rem] overflow-auto">
                 <table className="mobile-record-cards w-full text-left text-sm">
@@ -971,7 +1150,7 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
               </div>
               {!report.data.rows.length && (
                 <p className="text-sm text-muted-foreground">
-                  No joined salespersons to report yet.
+                  {search ? "No salespeople match your search." : "No salespeople have joined yet."}
                 </p>
               )}
             </>
@@ -983,7 +1162,6 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
     </div>
   );
 }
-
 
 type HouseholdStatusFilter = OutreachStatus | "converted" | "";
 
@@ -1106,9 +1284,19 @@ export function AssignedHouseholds({
   });
   const { data: members } = useOrgMembers(orgId);
   const query = useQuery({
-    queryKey: ["sales-households", orgId, session.userId, page, search, owner, status, recordId],
-    queryFn: () =>
+    queryKey: [
+      "sales-households",
+      orgId,
+      session.userId,
+      page,
+      search,
+      owner,
+      status,
+      recordId,
+    ],
+    queryFn: ({ signal }) =>
       fetch({
+        signal,
         data: {
           orgId,
           page,
@@ -1119,9 +1307,18 @@ export function AssignedHouseholds({
         },
       }),
     enabled: !archived,
-    retry: false,
+    retry: retryHouseholdRead,
     refetchInterval: 30_000,
   });
+  const propertyOwners = useParcelOwners(
+    orgId,
+    session.userId,
+    archived
+      ? []
+      : (query.data?.rows ?? []).flatMap((row) =>
+          row.property_key ? [row.property_key] : [],
+        ),
+  );
   const headerUtilities = (
     <div className="flex flex-wrap items-center gap-2">
       {!broad && (
@@ -1216,7 +1413,10 @@ export function AssignedHouseholds({
         backLabel="Back to households"
       />
     );
-  const rows = query.data?.rows ?? [];
+  const rows = (query.data?.rows ?? []).map((row) => ({
+    ...row,
+    propertyOwner: propertyOwners?.[row.property_key ?? ""],
+  }));
   const allRowsSelected = rows.length > 0 && rows.every((r) => selected.includes(r.id));
   const someRowsSelected = !allRowsSelected && rows.some((r) => selected.includes(r.id));
   return (
@@ -1314,8 +1514,15 @@ export function AssignedHouseholds({
         </div>
         <div className="max-sm:contents sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 lg:shrink-0 lg:justify-end">
           {!query.isPending && !query.isError && !query.data?.unavailable && (
-            <p className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground" aria-label={`${query.data.total} households · Page ${page}`}>
-              {query.data.total.toLocaleString()}<span className="hidden sm:inline"> {countLabel(query.data.total, "household")} · Page {page}</span>
+            <p
+              className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
+              aria-label={`${query.data.total} households · Page ${page}`}
+            >
+              {query.data.total.toLocaleString()}
+              <span className="hidden sm:inline">
+                {" "}
+                {countLabel(query.data.total, "household")} · Page {page}
+              </span>
             </p>
           )}
           <div className="hidden sm:block">{headerUtilities}</div>
@@ -1510,9 +1717,11 @@ export function AssignedHouseholds({
                         key={row.id}
                         {...holdSelection(row.id)}
                         data-mobile-selected={selected.includes(row.id) || undefined}
-                        style={{
-                          "--household-status": HOUSEHOLD_MAP_STATUS[householdOutcome(row)],
-                        } as CSSProperties}
+                        style={
+                          {
+                            "--household-status": HOUSEHOLD_MAP_STATUS[householdMarker(row)],
+                          } as CSSProperties
+                        }
                         className="household-status-row"
                       >
                         {canBulk && (
@@ -1541,15 +1750,37 @@ export function AssignedHouseholds({
                                 onClick={() => setDetailsTarget(row)}
                                 className="flex min-w-0 flex-1 items-center gap-2 break-words text-left font-medium text-foreground hover:underline"
                               >
-                                <span className="shrink-0 sm:hidden"><ProfileAvatar name={row.propertyOwner || row.name} className="size-7 text-[10px]" /></span>
+                                <span className="shrink-0 sm:hidden">
+                                  <ProfileAvatar
+                                    name={row.propertyOwner || row.name}
+                                    className="size-7 text-[10px]"
+                                  />
+                                </span>
                                 <span className="min-w-0">
-                                  <span className="block truncate sm:whitespace-normal" title={row.propertyOwner || row.name}>{row.propertyOwner || row.name}</span>
-                                  {row.address && <span className="block truncate text-[11px] font-normal text-muted-foreground sm:hidden" title={row.address}>{row.address}</span>}
+                                  <span
+                                    className="block truncate sm:whitespace-normal"
+                                    title={row.propertyOwner || row.name}
+                                  >
+                                    {row.propertyOwner || row.name}
+                                  </span>
+                                  {row.address && (
+                                    <span
+                                      className="block truncate text-[11px] font-normal text-muted-foreground sm:hidden"
+                                      title={row.address}
+                                    >
+                                      {row.address}
+                                    </span>
+                                  )}
                                 </span>
                               </button>
                             </div>
                             {row.address && (
-                              <p className="hidden truncate text-[11px] font-normal text-muted-foreground sm:block" title={row.address}>{row.address}</p>
+                              <p
+                                className="hidden truncate text-[11px] font-normal text-muted-foreground sm:block"
+                                title={row.address}
+                              >
+                                {row.address}
+                              </p>
                             )}
                             <div className="household-labels flex flex-wrap items-center gap-1.5">
                               {row.source === "website" ? (
@@ -1575,7 +1806,6 @@ export function AssignedHouseholds({
                                   </span>
                                 )}
                             </div>
-
                           </div>
                         </TableCell>
                         <TableCell className="household-contact text-xs text-muted-foreground">
@@ -1598,16 +1828,30 @@ export function AssignedHouseholds({
                                 {row.phone}
                               </a>
                             )}
-                            {!row.email && !row.phone && <span className="text-muted-foreground/75">No contact details</span>}
+                            {!row.email && !row.phone && (
+                              <span className="text-muted-foreground/75">No contact details</span>
+                            )}
                           </div>
                         </TableCell>
                         <TableCell className="household-status">
                           <HouseholdStatus record={row} />
+                          {!broad && activeOrg.role === "sales" && row.is_prelead && row.property_key && row.assigned_to === session.userId &&
+                            row.outreach_status !== "not_interested" && (
+                            <Button variant="outline" size="sm" asChild>
+                              <Link to="/inbox" search={{ view: "properties", record: row.id }}
+                                aria-label={`Start tracking to ${row.address || row.name}`}>
+                                <MapPin /> Start tracking
+                              </Link>
+                            </Button>
+                          )}
                         </TableCell>
                         <TableCell className="household-owner text-xs text-muted-foreground">
                           {row.assigned_to ? (
                             <span className="inline-flex min-w-0 items-center gap-1.5">
-                              <AssigneeAvatars label="Owner" people={[{ ...row.owner, id: row.assigned_to }]} />
+                              <AssigneeAvatars
+                                label="Owner"
+                                people={[{ ...row.owner, id: row.assigned_to }]}
+                              />
                               <span className="truncate sm:hidden">{row.owner.name}</span>
                             </span>
                           ) : (
@@ -1621,50 +1865,57 @@ export function AssignedHouseholds({
                         </TableCell>
                         <TableCell className="household-actions">
                           <div className="flex flex-wrap items-center justify-end gap-2 sm:flex-nowrap">
-                            {(tags.length > 0 || text || showInlineAssign || (canEdit && !interested) || canMove) && (
+                            {(tags.length > 0 ||
+                              text ||
+                              showInlineAssign ||
+                              (canEdit && !interested) ||
+                              canMove) && (
                               <div className="household-primary-actions flex items-center gap-1.5">
-                              {(tags.length > 0 || text) ? (
-                                <Popover>
-                                  <PopoverTrigger asChild>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
-                                      aria-label={`View notes for ${row.propertyOwner || row.name}`}
-                                      title="View notes"
+                                {tags.length > 0 || text ? (
+                                  <Popover>
+                                    <PopoverTrigger asChild>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                                        aria-label={`View notes for ${row.propertyOwner || row.name}`}
+                                        title="View notes"
+                                      >
+                                        <StickyNote className="size-4" aria-hidden="true" />
+                                      </Button>
+                                    </PopoverTrigger>
+                                    <PopoverContent
+                                      align="start"
+                                      className="w-80 space-y-3 text-xs"
+                                      aria-label={`Notes for ${row.propertyOwner || row.name}`}
                                     >
-                                      <StickyNote className="size-4" aria-hidden="true" />
-                                    </Button>
-                                  </PopoverTrigger>
-                                  <PopoverContent
-                                    align="start"
-                                    className="w-80 space-y-3 text-xs"
-                                    aria-label={`Notes for ${row.propertyOwner || row.name}`}
-                                  >
-                                    <h3 className="text-sm font-semibold">Household notes</h3>
-                                    {tags.length > 0 && (
-                                      <div className="flex flex-wrap gap-1.5">
-                                        {tags.map((tag, i) => (
-                                          <span
-                                            key={i}
-                                            className="inline-flex items-center rounded-md border border-border/60 bg-card px-2 py-0.5 text-[11px] font-medium text-foreground/85"
-                                          >
-                                            {tag}
-                                          </span>
-                                        ))}
-                                      </div>
-                                    )}
-                                    {text && (
-                                      <p className="whitespace-pre-line leading-relaxed text-foreground/90">
-                                        {text}
-                                      </p>
-                                    )}
-                                  </PopoverContent>
-                                </Popover>
-                              ) : (
-                                <span aria-hidden="true" className="hidden size-8 shrink-0 sm:block" />
-                              )}
+                                      <h3 className="text-sm font-semibold">Household notes</h3>
+                                      {tags.length > 0 && (
+                                        <div className="flex flex-wrap gap-1.5">
+                                          {tags.map((tag, i) => (
+                                            <span
+                                              key={i}
+                                              className="inline-flex items-center rounded-md border border-border/60 bg-card px-2 py-0.5 text-[11px] font-medium text-foreground/85"
+                                            >
+                                              {tag}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                      {text && (
+                                        <p className="whitespace-pre-line leading-relaxed text-foreground/90">
+                                          {text}
+                                        </p>
+                                      )}
+                                    </PopoverContent>
+                                  </Popover>
+                                ) : (
+                                  <span
+                                    aria-hidden="true"
+                                    className="hidden size-8 shrink-0 sm:block"
+                                  />
+                                )}
                                 {showInlineAssign && (
                                   <Button
                                     size="sm"
@@ -1677,7 +1928,8 @@ export function AssignedHouseholds({
                                     }
                                   >
                                     <UserRoundPlus className="size-3.5" aria-hidden="true" />
-                                    <span className="sm:hidden">Assign</span><span className="hidden sm:inline">Assign owner</span>
+                                    <span className="sm:hidden">Assign</span>
+                                    <span className="hidden sm:inline">Assign owner</span>
                                   </Button>
                                 )}
                                 {canEdit && !interested && (
@@ -1752,7 +2004,9 @@ export function AssignedHouseholds({
                                         }
                                       >
                                         <UserRoundPlus className="size-4" aria-hidden="true" />
-                                        <span>{row.assigned_to ? "Change owner" : "Assign owner"}</span>
+                                        <span>
+                                          {row.assigned_to ? "Change owner" : "Assign owner"}
+                                        </span>
                                       </DropdownMenuItem>
                                     )}
                                     {overflowItems.estimate && (
@@ -1874,6 +2128,10 @@ export function AssignedHouseholds({
           key={detailsTarget.id}
           target={detailsTarget}
           reviewContext={reviewContext}
+          trackingId={!broad && activeOrg.role === "sales" && detailsTarget.assigned_to === session.userId &&
+            detailsTarget.is_prelead && rows.some((row) => row.id === detailsTarget.id && row.property_key &&
+              row.outreach_status !== "not_interested")
+            ? detailsTarget.id : undefined}
           onClose={() => setDetailsTarget(null)}
           onOutreach={
             hasPermission("leads.edit")
@@ -1958,13 +2216,18 @@ type HouseholdActionRecord = {
 export function HouseholdStatus({
   record,
 }: {
-  record: { is_prelead: boolean; outreach_status: unknown };
+  record: { is_prelead: boolean; outreach_status: unknown; lifecycle?: Lifecycle | undefined };
 }) {
-  const outcome = householdOutcome(record);
-  const label = outcome === "converted" ? "Converted" : OUTREACH_LABELS[outcome];
-  const shortLabel = outcome === "not_contacted" ? "Not contacted"
-    : outcome === "follow_up" ? "Follow-up"
-    : outcome === "not_interested" ? "Declined" : label;
+  const outcome = householdMarker(record);
+  const label = householdLabels[outcome];
+  const shortLabel =
+    outcome === "not_contacted"
+      ? "Not contacted"
+      : outcome === "follow_up"
+        ? "Follow-up"
+        : outcome === "not_interested"
+          ? "Declined"
+          : label;
   return (
     <span
       className="household-status-badge inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium sm:text-xs"
@@ -1972,8 +2235,13 @@ export function HouseholdStatus({
       title={label}
       style={{ "--household-status": HOUSEHOLD_MAP_STATUS[outcome] } as CSSProperties}
     >
-      <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[var(--household-status)]" />
-      <span className="sm:hidden" aria-hidden="true">{shortLabel}</span><span className="hidden sm:inline" aria-hidden="true">{label}</span>
+      <StatusIcon status={outcome} />
+      <span className="sm:hidden" aria-hidden="true">
+        {shortLabel}
+      </span>
+      <span className="hidden sm:inline" aria-hidden="true">
+        {label}
+      </span>
     </span>
   );
 }
@@ -2253,6 +2521,7 @@ function PropertyDetailCell({
 }
 
 function PreLeadDetailsDialog({
+  trackingId,
   target,
   reviewContext,
   onClose,
@@ -2269,6 +2538,7 @@ function PreLeadDetailsDialog({
     created_at?: string | undefined;
   };
   reviewContext?: AssignmentNavigation | undefined;
+  trackingId?: string | undefined;
   onClose: () => void;
   onOutreach?: (() => void) | undefined;
   onMove?: (() => void) | undefined;
@@ -2321,6 +2591,7 @@ function PreLeadDetailsDialog({
               record={{
                 is_prelead: target.is_prelead,
                 outreach_status: target.outreach_status,
+                lifecycle: lead?.lifecycle,
               }}
             />
             {(lead?.source ?? target.source) === "website" && (
@@ -2468,11 +2739,30 @@ function PreLeadDetailsDialog({
         </div>
 
         <DialogFooter className="flex-row items-center gap-1 border-t border-border px-3 py-2 sm:space-x-0 [&_button]:px-2 [&_button]:text-xs">
-          <Button type="button" size="sm" variant="ghost" className="mr-auto min-h-11" onClick={onClose}>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="mr-auto min-h-11"
+            onClick={onClose}
+          >
             Close
           </Button>
+          {trackingId && (
+            <Button size="sm" asChild>
+              <Link to="/inbox" search={{view: "properties", record: trackingId}}>
+                <MapPin className="size-4" /> Start tracking
+              </Link>
+            </Button>
+          )}
           {onOutreach && (
-            <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={onOutreach}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              onClick={onOutreach}
+            >
               Log contact
             </Button>
           )}
@@ -2508,7 +2798,7 @@ function HouseholdOutreachDialog({
   onClose: () => void;
   onMove?: (() => void) | undefined;
 }) {
-  const { activeOrg } = useWorkspace();
+  const { activeOrg, isAdmin } = useWorkspace();
   const orgId = activeOrg.org_id;
   const initialStatus =
     OUTREACH_STATUSES.find((status) => status === target.outreach_status) ?? "not_contacted";
@@ -2517,15 +2807,19 @@ function HouseholdOutreachDialog({
   const [date, setDate] = useState("");
   const [activity, setActivity] = useState<ActivityInput["type"] | "status">("status");
   const [outcome, setOutcome] = useState("");
+  const effectiveStatus = activity === "status" ? initialStatus : suggestedOutreachStatus(initialStatus, activity, outcome);
   const activitySaved = useRef(false);
   const [partialSave, setPartialSave] = useState(false);
+  const [rollbackIntent, setRollbackIntent] = useState<boolean | null>(null);
   const update = useServerFn(updateHouseholdOutreach);
   const log = useServerFn(logLeadActivity);
   const refresh = useRefreshSales();
   const changeActivity = (type: ActivityInput["type"] | "status", result: string) => {
     setActivity(type);
     setOutcome(result);
-    if (type !== "status") setNext((current) => suggestedOutreachStatus(current, type, result));
+    // Changing an unsaved activity should also undo its automatic suggestion.
+    const base = next === effectiveStatus ? initialStatus : next;
+    setNext(type === "status" ? base : suggestedOutreachStatus(base, type, result));
   };
   const mutation = useMutation({
     mutationFn: async (_moveToSales: boolean = false) => {
@@ -2560,6 +2854,10 @@ function HouseholdOutreachDialog({
     },
     onError: (error) => toast.error(userErrorMessage(error, "Could not save outreach. Try again.")),
   });
+  const submitUpdate = (move: boolean) => {
+    if (isAdmin && outreachRollback(effectiveStatus,next)) setRollbackIntent(move);
+    else mutation.mutate(move);
+  };
   const locked = mutation.isPending || partialSave;
   return (
     <Dialog
@@ -2582,27 +2880,34 @@ function HouseholdOutreachDialog({
               {OUTREACH_STATUSES.map((status) => (
                 <label
                   key={status}
-                  className={`flex cursor-pointer items-center gap-2 rounded-lg border p-3 text-sm max-sm:gap-1.5 max-sm:p-2.5 max-sm:text-xs transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${next === status ? "border-primary bg-brand-soft font-semibold" : "border-border bg-card hover:bg-muted/50"}`}
+                  className={`flex cursor-pointer items-center gap-2 rounded-lg border p-3 text-sm max-sm:gap-1.5 max-sm:p-2.5 max-sm:text-xs transition-colors has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${next === status ? "border-primary bg-brand-soft font-semibold" : "border-border bg-card hover:bg-muted/50"}`}
                 >
                   <input
                     type="radio"
                     className="size-4 shrink-0 accent-primary"
                     name="household-outreach-status"
                     disabled={
-                      status === "not_contacted" &&
-                      activity !== "status" &&
-                      suggestedOutreachStatus("not_contacted", activity, outcome) !==
-                        "not_contacted"
+                      !isAdmin && (status === effectiveStatus || outreachRollback(effectiveStatus, status))
                     }
                     value={status}
                     checked={next === status}
                     onChange={() => setNext(status)}
                     aria-describedby="outreach-status-help"
                   />
-                  {OUTREACH_LABELS[status]}
+                  <span className="flex-1">{OUTREACH_LABELS[status]}</span>
+                  {status === initialStatus && <span className="text-[10px] font-medium">Current</span>}
                 </label>
               ))}
             </div>
+            {isAdmin && outreachRollback(effectiveStatus, next) && (
+              <div role="alert" className="flex gap-3 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900">
+                <AlertTriangle className="mt-0.5 size-5 shrink-0 text-red-700" aria-hidden="true" />
+                <div className="space-y-1">
+                  <p className="font-bold">Moving back resets performance timers</p>
+                  <p>The status and conversion timers restart. The current interval will be excluded from performance averages. Activity history is retained.</p>
+                </div>
+              </div>
+            )}
             <p id="outreach-status-help" className="text-xs leading-relaxed text-muted-foreground">
               {OUTREACH_HELP[next]}
             </p>
@@ -2641,6 +2946,7 @@ function HouseholdOutreachDialog({
                 <select
                   className="field"
                   value={activity}
+                  disabled={locked}
                   onChange={(event) => changeActivity(event.target.value as typeof activity, "")}
                 >
                   <option value="status">No activity to record</option>
@@ -2655,6 +2961,7 @@ function HouseholdOutreachDialog({
                   <select
                     className="field"
                     value={outcome}
+                    disabled={locked}
                     onChange={(event) => changeActivity(activity, event.target.value)}
                   >
                     <option value="" disabled>
@@ -2689,7 +2996,7 @@ function HouseholdOutreachDialog({
             <Button
               variant="outline"
               disabled={mutation.isPending || (activity !== "status" && !outcome)}
-              onClick={() => mutation.mutate(true)}
+              onClick={() => submitUpdate(true)}
             >
               Move to sales <ArrowRight className="size-4" />
             </Button>
@@ -2700,13 +3007,31 @@ function HouseholdOutreachDialog({
               (activity !== "status" && !outcome) ||
               (next === "follow_up" && !date)
             }
-            onClick={() => mutation.mutate(false)}
+            onClick={() => submitUpdate(false)}
           >
             <PendingLabel pending={mutation.isPending} label="Saving outreach…">
               {partialSave && mutation.isError ? "Retry status update" : "Save update"}
             </PendingLabel>
           </Button>
         </DialogFooter>
+        <AlertDialog open={rollbackIntent !== null} onOpenChange={(open) => { if (!open) setRollbackIntent(null); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Move back to {OUTREACH_LABELS[next]}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                This restarts the status and conversion timers. The unfinished interval will be excluded from performance averages. Completed intervals and activity history are retained.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep editing</AlertDialogCancel>
+              <AlertDialogAction onClick={() => {
+                const move = rollbackIntent;
+                setRollbackIntent(null);
+                if (move !== null) mutation.mutate(move);
+              }}>Confirm reset and save</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </DialogContent>
     </Dialog>
   );

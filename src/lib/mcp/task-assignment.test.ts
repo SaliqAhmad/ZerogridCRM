@@ -101,19 +101,21 @@ it("creates and reassigns tasks using the exact teammates selected by an admin",
   expect(writes[1]?.url.searchParams.get("id")).toBe(`eq.${taskId}`);
 });
 
-it("prevents Sales from looking up teammates or changing assignments and keeps self-creation", async () => {
+it("lets Sales find and assign active teammates when creating a task or editing one they created", async () => {
   const { call, requests } = fixture("sales");
-  expect((await call("list_task_assignees", { search: "Alex" })).isError).toBe(true);
+  expect((await call("list_task_assignees", { search: "Alex" })).isError).toBeFalsy();
   expect(
     (await call("add_task", { title: "Call", due_date: "2026-12-11", assignee_ids: [teammate] }))
       .isError,
-  ).toBe(true);
-  expect((await call("update_task", { task_id: taskId, assignee_ids: [userId] })).isError).toBe(
-    true,
-  );
-  expect(requests).toHaveLength(0);
+  ).toBeFalsy();
+  expect(
+    (await call("update_task", { task_id: taskId, assignee_ids: [another] })).isError,
+  ).toBeFalsy();
   expect((await call("add_task", { title: "Call", due_date: "2026-12-11" })).isError).toBeFalsy();
-  expect(requests[0]?.body["assignee_ids"]).toEqual([userId]);
+  const writes = requests.filter(({ table }) => table === "lead_tasks");
+  expect(writes[0]?.body["assignee_ids"]).toEqual([teammate]);
+  expect(writes[1]?.url.searchParams.get("created_by")).toBe(`eq.${userId}`);
+  expect(writes[2]?.body["assignee_ids"]).toEqual([userId]);
 });
 
 it("rejects a user who is not an active member of the selected workspace", async () => {
@@ -124,12 +126,22 @@ it("rejects a user who is not an active member of the selected workspace", async
   expect(requests.map(({ table }) => table)).toEqual(["organization_members"]);
 });
 
-it("continues to scope an ordinary Sales task update to tasks assigned to that user", async () => {
+it("requires Sales to be the creator for task detail edits, including mixed status and detail edits", async () => {
   const { call, requests } = fixture("sales");
-  const result = await call("update_task", { task_id: taskId, title: "Follow up" });
+  const result = await call("update_task", { task_id: taskId, title: "Follow up", status: "done" });
   expect(result.isError).toBeFalsy();
-  expect(requests[0]?.url.searchParams.get("assignee_ids")).toBe(`cs.{${userId}}`);
-  expect(requests[0]?.body).toEqual({ title: "Follow up" });
+  expect(requests[0]?.url.searchParams.get("created_by")).toBe(`eq.${userId}`);
+  expect(requests[0]?.url.searchParams.get("or")).toBeNull();
+});
+
+it("allows Sales to complete or reopen a task assigned to them", async () => {
+  const { call, requests } = fixture("sales");
+  const result = await call("update_task", { task_id: taskId, status: "open" });
+  expect(result.isError).toBeFalsy();
+  expect(requests[0]?.url.searchParams.get("or")).toBe(
+    `(created_by.eq.${userId},assignee_ids.cs.{${userId}})`,
+  );
+  expect(requests[0]?.body).toEqual({ status: "open", completed_at: null });
 });
 
 it("includes current assignees when listing tasks on the legacy schema", async () => {

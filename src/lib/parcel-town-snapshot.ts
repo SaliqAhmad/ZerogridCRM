@@ -4,6 +4,7 @@ export const TOWN_PARCEL_FIELDS =
   "OBJECTID,TOWN_ID,LOC_ID,PROP_ID,MAP_PAR_ID,SITE_ADDR,CITY,USE_CODE,USE_DESC,FY";
 
 export const LOWELL_PARCEL_TOWN_ID = 160;
+export const LOWELL_START_BOUNDS: [number, number, number, number] = [-71.315, 42.63, -71.304, 42.637];
 export const PARCEL_POINT_CELL_DENSITY = 400;
 export const PARCEL_PILOT_TOWNS = {
   35: "Boston",
@@ -15,6 +16,17 @@ export const PARCEL_PILOT_CENTERS = {
   35: [-71.059, 42.36],
   347: [-71.152, 42.48],
 } as const;
+// Version the file name whenever coverage or encoding changes.
+export const STARTUP_FILE = "startup-v1";
+export function startupCoverage(townId: number): [number, number, number, number] | null {
+  const center = townId === LOWELL_PARCEL_TOWN_ID
+    ? [-71.3095, 42.6335] as const
+    : townId === 35 || townId === 347 ? PARCEL_PILOT_CENTERS[townId] : null;
+  if (!center) return null;
+  const [x, y] = center;
+  return [x - 0.008, y - 0.006, x + 0.008, y + 0.006];
+}
+
 export const PARCEL_PILOT_DETAIL_FIELDS =
   "OBJECTID,TOWN_ID,LOC_ID,PROP_ID,FULL_STR,ZIP,OWNER1,TOTAL_VAL,YEAR_BUILT,BLD_AREA,RES_AREA,LOT_SIZE,LOT_UNITS,UNITS,LS_DATE,LS_PRICE";
 
@@ -56,12 +68,15 @@ export function parcelPilotPath(townId: number, version?: string, file?: string)
 }
 
 export type ParcelPilotManifest = {
+  baseVersion?: string;
   version: string;
   publishedAt: string;
   recordCount: number;
   cells: Record<string, number>;
   pointCells?: Record<string, number>;
   displayCells?: string[];
+  outlineTiles?: string[];
+  startupOutlines?: Record<string, string>;
 };
 
 export type ParcelPilotSearchEntry = [

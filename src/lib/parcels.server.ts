@@ -1,8 +1,8 @@
-import { withSavedParcelAssessment } from "./parcel-fuel.server";
-import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
+import { requestReadSignal } from "./server-timing.server";
+import { savedParcelOwner, withSavedParcelAssessment } from "./parcel-fuel.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { requireOrgMembership } from "./org.server";
+import { requireOrgMembershipWithTheme } from "./org.server";
 import { resolveOrgRoles, type RoleDefinition, type PermissionKey } from "./permissions";
 import {
   buildParcelParams,
@@ -23,8 +23,15 @@ import {
   normalizeAddressSuggestions,
 } from "./parcels";
 import { mapLabel } from "./parcel-map-view";
-import { parcelPilotTownId, TOWN_PARCEL_FIELDS } from "./parcel-town-snapshot";
-import { readStoredAssessmentByKey, readStoredStreet } from "./parcel-town-snapshot.server";
+import {
+  LOWELL_PARCEL_TOWN_ID,
+  parcelPilotTownId,
+  TOWN_PARCEL_FIELDS,
+} from "./parcel-town-snapshot";
+import {
+  readStoredAssessmentByKey,
+  readStoredStreetAssessments,
+} from "./parcel-town-snapshot.server";
 import { matchedAddressFootprints, normalizeStreet } from "./parcel-scope";
 import {
   readStreetParcels,
@@ -71,7 +78,10 @@ export async function fetchParcelsByObjectIds(objectIds: readonly number[]) {
     if (batch.length === 1) throw new Error("Incomplete parcel response");
     // Split smaller if the service could not return the entire batch.
     const middle = Math.floor(batch.length / 2);
-    return [...(await readBatch(batch.slice(0, middle))), ...(await readBatch(batch.slice(middle)))];
+    return [
+      ...(await readBatch(batch.slice(0, middle))),
+      ...(await readBatch(batch.slice(middle))),
+    ];
   };
   const sources = new Map<number, ParcelFeature>();
   try {
@@ -244,12 +254,13 @@ export async function fetchParcelsByKeys(keys: string[]): Promise<ParcelFeature[
   const params = parcelQueryParams();
   params.set("where", matches.join(" OR "));
   const response = await fetch(`${PARCEL_SERVICE}/query?${params}`, {
-    signal: AbortSignal.timeout(8_000),
+    signal: requestReadSignal(8_000),
   });
   if (!response.ok) throw new Error("Could not load assigned parcel geometry.");
   const requested = new Set(keys);
   const result = normalizeParcelResponse(await response.json());
-  if (result.truncated) throw new Error("Could not confirm the complete set of parcel assessments.");
+  if (result.truncated)
+    throw new Error("Could not confirm the complete set of parcel assessments.");
   return result.collection.features.filter(
     ({ properties }) => properties.key && requested.has(properties.key),
   );
@@ -275,7 +286,10 @@ export async function fetchUniqueParcelsByKeys(keys: readonly string[]) {
   return parcels;
 }
 
-export async function resolveHouseholdAssignmentParcels(keys: readonly string[], details = false) {
+export async function savedAssignmentParcels(
+  keys: readonly string[],
+  details: boolean | "owner" = false,
+) {
   const uniqueKeys = [...new Set(keys)];
   const saved = await Promise.all(
     uniqueKeys.map(async (key) => {
@@ -283,13 +297,31 @@ export async function resolveHouseholdAssignmentParcels(keys: readonly string[],
       if (!identity) return null;
       const match = await readStoredAssessmentByKey(identity[0], key).catch(() => null);
       if (match?.feature.properties.key !== key) return null;
+      if (details === "owner") {
+        const owner = await savedParcelOwner(identity[0], key);
+        const { feature } = match;
+        return [
+          key,
+          owner ? { ...feature, properties: { ...feature.properties, owner } } : feature,
+        ] as const;
+      }
       const feature = details
-        ? await withSavedParcelAssessment(match.feature, match.version, match.chunk).catch(() => match.feature)
+        ? await withSavedParcelAssessment(match.feature, match.version, match.chunk).catch(
+            () => match.feature,
+          )
         : match.feature;
       return [key, feature] as const;
     }),
   );
-  const parcels = new Map(saved.filter((match) => match !== null));
+  return new Map(saved.filter((match) => match !== null));
+}
+
+export async function resolveHouseholdAssignmentParcels(
+  keys: readonly string[],
+  details: boolean | "owner" = false,
+) {
+  const uniqueKeys = [...new Set(keys)];
+  const parcels = await savedAssignmentParcels(uniqueKeys, details);
   const missing = uniqueKeys.filter((key) => !parcels.has(key));
   if (missing.length) {
     const live = await fetchUniqueParcelsByKeys(missing).catch((cause) => {
@@ -333,41 +365,36 @@ export async function requireParcelAccess(
   write = false,
   extraPermission?: PermissionKey,
 ) {
-  await requireOrgMembership(client, userId, orgId, write ? "inbox.qualify" : "inbox.view");
-  const [{ data: member, error: memberError }, { data: org, error: orgError }] = await Promise.all([
-    client
-      .from("organization_members")
-      .select("joined_at,role")
-      .eq("org_id", orgId)
-      .eq("user_id", userId)
-      .maybeSingle(),
-    getSupabaseAdmin().from("organizations").select("status,theme").eq("id", orgId).maybeSingle(),
-  ]);
-  if (memberError || orgError || !member?.joined_at || org?.status !== "active")
-    throw new Error("An active workspace membership is required");
-  // The legacy role loader falls back to defaults on a theme read failure.
-  // Recheck against this successful read before accessing service-only storage.
-  const theme = (org.theme ?? {}) as {
+  // This lookup already requires a joined member, an active org and a successful theme read.
+  const authorized = await requireOrgMembershipWithTheme(
+    client,
+    userId,
+    orgId,
+    write ? "inbox.qualify" : "inbox.view",
+  );
+  // Keep checking the configured role explicitly. Unknown overrides must fail closed.
+  const theme = authorized.theme as {
     custom_roles?: RoleDefinition[];
     member_roles?: Record<string, string>;
   };
-  const roleId = theme.member_roles?.[userId] || member.role;
+  const roleId = theme.member_roles?.[userId] || authorized.memberRole;
   const role = resolveOrgRoles(theme.custom_roles).find((r) => r.id === roleId);
   const required: PermissionKey[] = [
     write ? "inbox.qualify" : "inbox.view",
     ...(extraPermission ? [extraPermission] : []),
   ];
   if (
-    member.role !== "admin" &&
+    authorized.memberRole !== "admin" &&
     role?.baseRole !== "admin" &&
     !required.every((permission) => role?.permissions.includes(permission))
   )
     throw new Error("You do not have permission to access property prospects");
+  return authorized;
 }
 
 export async function fetchParcels(input: ParcelQuery, townId?: number): Promise<ParcelResult> {
   try {
-    const signal = AbortSignal.timeout(
+    const signal = requestReadSignal(
       input.mode === "search" || input.mode === "property" ? 30_000 : 15_000,
     );
     if (input.mode === "town") {
@@ -594,6 +621,30 @@ export async function fetchStreetForParcel(
   expectedFootprint: string,
   signal: AbortSignal,
 ) {
+  // The footprint supplies a lookup hint only. Verify both identifiers against
+  // the published assessment before trusting its street.
+  let townId: number | undefined;
+  try {
+    townId = z
+      .tuple([z.number().int().min(1).max(351), z.string().min(1)])
+      .parse(JSON.parse(expectedFootprint))[0];
+  } catch {
+    // Older references still go through the live verification below.
+  }
+  if (townId) {
+    const stored = await readStoredStreetAssessments(townId, objectId).catch(() => null);
+    signal.throwIfAborted();
+    const selected = stored?.selected;
+    if (
+      stored &&
+      selected?.town.trim() &&
+      selected.townId === townId &&
+      selected.objectId === objectId &&
+      selected.footprint === expectedFootprint
+    ) {
+      return { ...stored, label: `${stored.street}, ${selected.town.toUpperCase()}` };
+    }
+  }
   const params = buildParcelParams({ mode: "detail", objectId });
   const response = await fetch(`${PARCEL_SERVICE}/query?${params}`, { signal });
   if (!response.ok) throw new Error("Could not verify the selected parcel. Try again.");
@@ -615,7 +666,11 @@ export async function fetchStreetForAssignment(street: string, town: string, sig
   const townName = town.trim().toUpperCase();
   const cached = municipalities.get(townName);
   let id =
-    parcelPilotTownId(town) ??
+    (townName === "LOWELL" ? LOWELL_PARCEL_TOWN_ID : parcelPilotTownId(town)) ??
+    (townDirectory && townDirectory.expires > Date.now()
+      ? (await townDirectory.names.catch(() => [])).find((t) => t.name.toUpperCase() === townName)
+          ?.id
+      : undefined) ??
     (cached && cached.expires > Date.now() ? cached.value.townId : undefined);
   if (!id) {
     const params = new URLSearchParams({
@@ -637,7 +692,7 @@ export async function fetchStreetForAssignment(street: string, town: string, sig
     id = result.features[0]?.attributes.TOWN_ID;
   }
   if (!id) throw new Error("Choose a recorded street and town before assigning households.");
-  const stored = await readStoredStreet(id, name).catch(() => null);
+  const stored = await readStoredStreetAssessments(id, name).catch(() => null);
   if (stored?.collection.features.length) {
     return { ...stored, label: `${name}, ${townName}` };
   }

@@ -1,5 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { timedSupabaseFetch, withServerFunctionTiming } from "./server-timing.server";
+import {
+  requestReadSignal,
+  timedSupabaseFetch,
+  withServerFunctionTiming,
+} from "./server-timing.server";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -23,4 +27,17 @@ it("isolates concurrent request timings and preserves the response body and stat
   );
   expect(data.status).toBe(422);
   expect(await data.text()).toBe("unchanged");
+});
+
+it("cancels obsolete upstream reads without cancelling unrelated work", async () => {
+  const controller = new AbortController();
+  const unrelated = requestReadSignal(5000);
+  await withServerFunctionTiming(async () => {
+    const upstream = requestReadSignal(5000);
+    expect(upstream.aborted).toBe(false);
+    controller.abort();
+    expect(upstream.aborted).toBe(true);
+    expect(unrelated.aborted).toBe(false);
+    return new Response();
+  }, controller.signal);
 });

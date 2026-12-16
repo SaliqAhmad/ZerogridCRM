@@ -142,20 +142,23 @@ export const orgSettingsSchema = z.object({
   theme: orgThemeSchema,
 });
 
-export const taskInputSchema = z
-  .object({
-    title: z.string().trim().min(1, "Title is required").max(200),
-    due_date: z.iso
-      .date()
-      .nullish()
-      .transform((value) => value ?? null),
-    assigned_to: crmUuid().optional().or(z.literal("")),
-    assignee_ids: z.array(crmUuid()).max(50).optional(),
-  })
-  .refine((task) => Boolean(task.assignee_ids ? task.assignee_ids.length : task.assigned_to), {
+export const taskUpdateInputSchema = z.object({
+  title: z.string().trim().min(1, "Title is required").max(200),
+  due_date: z.iso
+    .date()
+    .nullish()
+    .transform((value) => value ?? null),
+  assigned_to: crmUuid().optional().or(z.literal("")),
+  assignee_ids: z.array(crmUuid()).min(1, "Choose at least one assignee.").max(50).optional(),
+});
+
+export const taskInputSchema = taskUpdateInputSchema.refine(
+  (task) => Boolean(task.assignee_ids?.length || task.assigned_to),
+  {
     message: "Choose at least one assignee.",
     path: ["assignee_ids"],
-  });
+  },
+);
 
 export type LeadUpdate = z.infer<typeof leadUpdateSchema>;
 

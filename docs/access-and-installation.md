@@ -6,7 +6,7 @@
 2. Run `db/migrations/0024_super_admin_financial_access.sql` in the current project's Supabase SQL Editor, after migrations through 0023. This is an additive migration, not a fresh-project installer.
 3. The migration requires **mohsin@zerogridhomes.com** to exist as a joined workspace member. It stops and rolls back if that account cannot be found. It preserves account IDs, passwords, CRM records, estimate history and linked leads.
 4. Sign out and sign in again (or refresh the workspace) to refresh role information. Confirm that this account shows **Super Admin**, and that other Admins still show **Admin**.
-5. Verify permissions using separate browser profiles for Super Admin, Admin, Manager, Sales and Viewer. Complete the checks below before treating this as a verified production release.
+5. Verify permissions using separate browser profiles for Super Admin, Admin and Sales. Complete the checks below before treating this as a verified production release.
 
 The migration is required to close raw Supabase access to sensitive organization JSON. Deploying UI/server changes alone does **not** complete the database security boundary. Apply the migration immediately after deploying the matching app. Old app builds that directly read or write organization themes/member roles are incompatible with these database grants; deploy the matching app before applying the migration, and avoid rolling back to an older app alone.
 
@@ -14,22 +14,22 @@ No SMTP, environment-variable or auth-provider changes are required for these fe
 
 ## Roles
 
-| Capability | Super Admin | Admin | Manager | Sales | Viewer |
-| --- | --- | --- | --- | --- | --- |
-| View leads, incoming queries, team | Yes | Yes | Yes | Yes | Yes |
-| Create/edit leads, convert incoming queries | Yes | Yes | Yes | Yes | No |
-| Task changes | Yes | Yes | Yes | Yes | No |
-| Create proposals and estimates | Yes | Yes | Yes | Only with explicit proposal grant | No |
-| View proposals | Yes | Yes | Yes | Yes | No by default |
-| Invite members | Yes | Yes | Roles within own authority | No | No |
-| Manage roles/workflow/settings | Yes | Yes, except Super Admin and private pricing | No; settings-view permission remains | No | No |
-| Material ordering / installation scheduling stages | Yes | Yes | No | No | No |
-| Assign partner or installer | Yes | Yes | No | No | No |
-| Individual lead values and customer-facing prices | Yes | Yes | Where relevant module is allowed | Where relevant module is allowed | Lead values only |
-| Organization financial totals | Yes | No | No | No | No |
-| Wholesale catalog, margins, profit | Yes | No | No | No | No |
+Manager and Viewer have been retired from the app. Check migration 0058 in the [ledger](../db/migrations/README.md) for database cleanup.
 
-Custom operational roles still use configured permissions. `finances.view` and `proposals.manage_catalog` are reserved for Super Admin, even if a custom role has an Admin base role. Chat and personal profile settings remain available to active members; Viewer is read-only for CRM records rather than being barred from team communication.
+| Capability | Super Admin | Admin | Sales |
+| --- | --- | --- | --- |
+| Leads and household outreach | Yes | Yes | Within record scope, forward outreach only |
+| Live Sales map and routes for the team | Yes | Yes | No |
+| Task changes | Team | Team | Edit/delete own tasks, complete or reopen created or assigned tasks |
+| Create proposals | Yes | Yes | Only with explicit proposal grant |
+| View proposals | Yes | Yes | Within record scope |
+| View team directory and invite members | Yes | Yes | No |
+| Manage roles/workflow/settings | Yes | Except Super Admin and private pricing | No |
+| Material ordering, scheduling and installer assignment | Yes | Yes | No |
+| Individual lead values and customer-facing prices | Yes | Yes | Where the relevant module is allowed |
+| Organization totals, wholesale catalog, margins and profit | Yes | No | No |
+
+Custom operational roles still use configured permissions. `finances.view` and `proposals.manage_catalog` are reserved for Super Admin, even if a custom role has an Admin base role. Chat and personal profile settings remain available to active members.
 
 Super Admin is **workspace-scoped** and does not grant access to unrelated tenants or platform administration. A protected `workspace_super_admins` table is the authority, not the editable role label in organization JSON. Initial access is assigned only to the approved existing account. Subsequent promotions/demotions use the protected member-role action; invitations cannot directly grant Super Admin. The last Super Admin cannot be demoted. Demote a Super Admin before removing their membership.
 
@@ -75,7 +75,7 @@ The lead list displays workflow type under the lead name. The Installation Stage
 2. Admin can view customer proposal/estimate prices, including old versions; network responses contain no wholesale line costs, actual margins or catalog overrides. Financial dashboard cards are omitted.
 3. Using the browser Supabase client, an organization `theme` read/update and direct membership update fail. Metadata-only organization reads still work. A forged Super Admin JSON label grants no authority.
 4. Admin cannot grant or demote Super Admin. Super Admin can promote an existing joined member; demoting the last Super Admin is rejected.
-5. Sales/Manager cannot advance into, modify, or skip material ordering/scheduling. Admin/Super Admin can. Viewer cannot mutate leads/tasks through either CRM actions or direct REST.
+5. Sales cannot advance into, modify, or skip material ordering/scheduling. Admin/Super Admin can. Verify that Sales cannot edit details or delete a task assigned by another user.
 6. On a Turnkey lead, choose Colt Home Services, refresh, and inspect both document handoff stages. Confirm the partner persists and the existing stage, due date and history remain intact. General Rebates has no Turnkey partner selector.
 7. Assign an installer, refresh, edit contacts, then unassign. Existing notes, tasks and workflow history stay unchanged.
 8. Open an estimate with a covered ZIP and one with missing coverage; verify Qualified/Not qualified ZIP-screening labels, covered charts, and the missing-reference explanation. Saved household-size changes remain versioned.

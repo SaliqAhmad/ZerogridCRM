@@ -9,7 +9,18 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
 import { seesAllHouseholds } from "@/lib/household-sales";
-import { Check, Pencil, Plus, Trash2, UserPlus, UsersRound, ListChecks, X } from "lucide-react";
+import {
+  CalendarDays,
+  Check,
+  CircleCheck,
+  Pencil,
+  Plus,
+  Trash2,
+  UserPlus,
+  UsersRound,
+  ListChecks,
+  X,
+} from "lucide-react";
 import {
   createTask,
   deleteTask,
@@ -34,6 +45,7 @@ import {
 import { Label } from "@/components/ui/label";
 import {
   AlertDialog,
+  AlertDialogAction,
   AlertDialogTrigger,
   AlertDialogContent,
   AlertDialogHeader,
@@ -63,10 +75,10 @@ export function todayLocal(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-export function formatDue(date: string | null): string {
+export function formatDue(date: string | null, month: "long" | "short" = "long"): string {
   if (!date) return "No deadline";
   return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
-    month: "long",
+    month,
     day: "numeric",
     year: "numeric",
   });
@@ -84,7 +96,7 @@ const taskViewKeys = new Set<unknown>([
   "lead",
 ]);
 
-function useRefreshTaskViews(orgId: string) {
+export function useRefreshTaskViews(orgId: string) {
   const client = useQueryClient();
   return () => {
     void client.invalidateQueries({
@@ -99,11 +111,59 @@ export function useToggleTask(orgId: string) {
   return useMutation({
     mutationFn: (input: { taskId: string; done: boolean }) => toggle({ data: { orgId, ...input } }),
     onSuccess: refreshTaskViews,
-    onError: () => toast.error("Could not update the task"),
+    onError: () => {
+      refreshTaskViews();
+      toast.error("Could not update the task");
+    },
   });
 }
 
-function useTaskMembers(orgId: string, enabled = true) {
+/** Confirmation dialog before marking a task as done to prevent accidental clicks. */
+export function ConfirmTaskDoneDialog({
+  task,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  task: Pick<Task, "id" | "title"> | null;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <AlertDialog
+      open={Boolean(task)}
+      onOpenChange={(open) => {
+        if (!open && !busy) onCancel();
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Mark task as done?</AlertDialogTitle>
+          <AlertDialogDescription className="break-words">
+            {task ? `“${task.title}” will move to Completed.` : null}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy} onClick={onCancel}>
+            Cancel
+          </AlertDialogCancel>
+          <AlertDialogAction
+            disabled={busy}
+            onClick={(event) => {
+              event.preventDefault();
+              onConfirm();
+            }}
+          >
+            {busy ? "Saving…" : "Mark as done"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+export function useTaskMembers(orgId: string, enabled = true) {
   const query = useOrgMembers(orgId, enabled);
   const directory = useMemo(
     () => query.data && new Map(query.data.map((member) => [member.user_id, member])),
@@ -316,7 +376,7 @@ function TaskAssigneePicker({
   );
 }
 
-function taskAssigneeIdentities(
+export function taskAssigneeIdentities(
   ids: string[],
   members: ReadonlyMap<string, AssignableMember> | undefined,
   session: { userId: string; fullName: string; avatarPath?: string | null | undefined },
@@ -344,7 +404,7 @@ export function TaskRows({
   orgId: string;
   showLead?: boolean;
   showDueStatus?: boolean;
-  layout?: "inline" | "queue";
+  layout?: "inline" | "queue" | "mobile";
   isOverdue?: (task: Task) => boolean;
   deadlineRules?: DeadlineRulesConfig | undefined;
 }) {
@@ -360,12 +420,20 @@ export function TaskRows({
       orgId={orgId}
       showLead={showLead}
       showDueStatus={showDueStatus}
-      queue={layout === "queue"}
+      layout={layout}
       overdue={isOverdue?.(task) ?? false}
       assignees={taskAssigneeIdentities(task.assignee_ids, directory, session)}
       deadlineRules={deadlineRules}
     />
   ));
+}
+
+export function useTaskPermissions(task: Task) {
+  const { activeOrg, hasPermission, session } = useWorkspace();
+  const writable = hasPermission("leads.edit");
+  const canEdit = writable && (seesAllHouseholds(activeOrg) || task.created_by === session.userId);
+  const canChangeStatus = canEdit || (writable && task.assignee_ids.includes(session.userId));
+  return { canEdit, canChangeStatus };
 }
 
 function TaskRow({
@@ -374,7 +442,7 @@ function TaskRow({
   showLead,
   overdue,
   showDueStatus,
-  queue,
+  layout,
   assignees,
   deadlineRules,
 }: {
@@ -383,14 +451,16 @@ function TaskRow({
   showLead: boolean;
   overdue: boolean;
   showDueStatus: boolean;
-  queue: boolean;
+  layout: "inline" | "queue" | "mobile";
   assignees: AssigneeIdentity[];
   deadlineRules?: DeadlineRulesConfig | undefined;
 }) {
-  const { hasPermission } = useWorkspace();
-  const canEdit = hasPermission("leads.edit");
+  const mobile = layout === "mobile";
+  const queue = layout !== "inline";
+  const { canEdit, canChangeStatus } = useTaskPermissions(task);
   const mutation = useToggleTask(orgId);
   const [editing, setEditing] = useState(false);
+  const [confirmDone, setConfirmDone] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
   const done = task.status === "done";
   const completedDate = task.completed_at
@@ -422,9 +492,11 @@ function TaskRow({
       id={rowId}
       className={cn(
         "task-row group grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-start gap-x-2 gap-y-1 py-2.5 text-sm",
-        queue
-          ? "task-queue-row px-2 sm:px-4 lg:grid-cols-[2.75rem_minmax(0,1fr)_11rem_7rem_2.75rem_2.75rem] lg:items-center lg:gap-x-3"
-          : "md:flex md:gap-3",
+        mobile
+          ? "gap-x-1 gap-y-0 rounded-xl border bg-card px-1.5 py-1.5"
+          : queue
+            ? "task-queue-row px-2 sm:px-4 lg:grid-cols-[2.75rem_minmax(0,1fr)_11rem_7rem_2.75rem_2.75rem] lg:items-center lg:gap-x-3"
+            : "md:flex md:gap-3",
         target && "bg-accent",
         showDueStatus &&
           "border-l-4 px-3 py-3 sm:px-4 grid md:grid grid-cols-[2rem_minmax(0,1fr)_2.75rem] md:grid-cols-[2rem_minmax(0,1fr)_auto_2.75rem] items-center gap-x-3",
@@ -433,8 +505,14 @@ function TaskRow({
     >
       <Checkbox
         checked={done}
-        disabled={!canEdit || mutation.isPending}
-        onCheckedChange={(v) => mutation.mutate({ taskId: task.id, done: v === true })}
+        disabled={!canChangeStatus || mutation.isPending}
+        onCheckedChange={(v) => {
+          if (v === true) {
+            setConfirmDone(true);
+          } else {
+            mutation.mutate({ taskId: task.id, done: false });
+          }
+        }}
         aria-label={
           queue
             ? `${done ? "Reopen" : "Complete"} task: ${task.title}`
@@ -447,12 +525,15 @@ function TaskRow({
           showDueStatus && "mt-0 size-5 md:size-5",
           queue &&
             "relative mt-0 size-11 rounded-md border-0 bg-transparent shadow-none before:absolute before:inset-3 before:rounded-full before:border before:border-current hover:bg-muted focus-visible:ring-2 data-[state=checked]:bg-transparent data-[state=checked]:text-primary md:size-11 [&_svg]:size-3 [&_svg]:translate-y-px",
+          mobile &&
+            "text-(--task-color) data-[state=checked]:text-white data-[state=checked]:before:border-(--task-color) data-[state=checked]:before:bg-(--task-color) [&_svg]:relative [&_svg]:translate-y-0",
         )}
       />
-      <div className="min-w-0 flex-1">
+      <div className={cn("min-w-0 flex-1", mobile && "pt-3")}>
         <div
           className={cn(
             "font-medium [overflow-wrap:anywhere]",
+            mobile && "text-[0.9375rem] leading-5 font-semibold",
             showDueStatus && "font-semibold",
             done && "text-muted-foreground line-through",
           )}
@@ -467,6 +548,7 @@ function TaskRow({
         <div
           className={cn(
             "text-xs text-muted-foreground",
+            mobile && showLead && task.lead_id && "mt-1 text-[0.8125rem] [overflow-wrap:anywhere]",
             showDueStatus && "mt-0.5 flex flex-wrap items-center gap-x-2",
           )}
         >
@@ -499,9 +581,11 @@ function TaskRow({
       </div>
       <div
         className={
-          queue
-            ? "col-start-2 row-start-2 flex flex-wrap items-center gap-x-2 lg:contents"
-            : "contents"
+          mobile
+            ? "col-span-2 col-start-2 row-start-2 flex flex-wrap items-center justify-between gap-x-2 pr-2 min-h-10"
+            : queue
+              ? "col-start-2 row-start-2 flex flex-wrap items-center gap-x-2 lg:contents"
+              : "contents"
         }
       >
         <span
@@ -517,8 +601,17 @@ function TaskRow({
               : overdue
                 ? "font-medium text-destructive"
                 : "text-muted-foreground",
+            mobile &&
+              "inline-flex items-center gap-1.5 rounded-md bg-(--task-color)/10 px-2 py-1 font-medium text-(--task-color)",
           )}
         >
+          {mobile &&
+            (done ? (
+              <CircleCheck className="size-3.5" aria-hidden />
+            ) : (
+              <CalendarDays className="size-3.5" aria-hidden />
+            ))}
+          {mobile && done && <span className="sr-only">Completed </span>}
           {showDueStatus ? (
             overdue ? (
               `Overdue · ${formatDue(task.due_date)}`
@@ -532,7 +625,9 @@ function TaskRow({
               "Date unavailable"
             )
           ) : queue && task.due_date ? (
-            <time dateTime={task.due_date}>{formatDue(task.due_date)}</time>
+            <time dateTime={task.due_date}>
+              {formatDue(task.due_date, mobile ? "short" : "long")}
+            </time>
           ) : (
             formatDue(task.due_date)
           )}
@@ -543,7 +638,7 @@ function TaskRow({
           </div>
         )}
       </div>
-      {(!queue || canEdit) && (
+      {canEdit && (
         <Button
           ref={editButton}
           variant="ghost"
@@ -552,16 +647,18 @@ function TaskRow({
             "col-start-3 row-start-1 size-11 shrink-0 md:-my-1 md:size-7",
             showDueStatus && "md:col-start-4 md:my-0 md:size-11",
             queue && "md:my-0 md:size-11 lg:col-start-5",
+            mobile && "text-muted-foreground",
           )}
           aria-label={queue ? `Edit task: ${task.title}` : "Edit task"}
-          disabled={!canEdit}
           onClick={() => setEditing(true)}
         >
           <Pencil className="h-3.5 w-3.5" />
         </Button>
       )}
-      {done && canEdit && <CompletedTaskDelete task={task} orgId={orgId} queue={queue} />}
-      {editing ? (
+      {done && canEdit && !mobile && (
+        <CompletedTaskDelete task={task} orgId={orgId} queue={queue} />
+      )}
+      {editing && canEdit ? (
         <EditTaskDialog
           task={task}
           orgId={orgId}
@@ -569,6 +666,17 @@ function TaskRow({
           onReturnFocus={() => editButton.current?.focus()}
         />
       ) : null}
+      <ConfirmTaskDoneDialog
+        task={confirmDone ? task : null}
+        busy={mutation.isPending}
+        onCancel={() => setConfirmDone(false)}
+        onConfirm={() =>
+          mutation.mutate(
+            { taskId: task.id, done: true },
+            { onSuccess: () => setConfirmDone(false) },
+          )
+        }
+      />
     </li>
   );
 }
@@ -640,7 +748,7 @@ function CompletedTaskDelete({
   );
 }
 
-function EditTaskDialog({
+export function EditTaskDialog({
   task,
   orgId,
   onClose,
@@ -652,11 +760,6 @@ function EditTaskDialog({
   onReturnFocus: () => void;
 }) {
   const refreshTaskViews = useRefreshTaskViews(orgId);
-  const { activeOrg, session } = useWorkspace();
-  const canAssign = seesAllHouseholds({
-    role: activeOrg.role,
-    customRoleId: activeOrg.custom_role ?? activeOrg.role,
-  });
   const save = useServerFn(updateTask);
   const remove = useServerFn(deleteTask);
   const [title, setTitle] = useState(task.title);
@@ -675,7 +778,7 @@ function EditTaskDialog({
           task: {
             title: title.trim(),
             due_date: due || null,
-            assignee_ids: canAssign ? assignee : [session.userId],
+            assignee_ids: assignee,
           },
         },
       }),
@@ -717,7 +820,7 @@ function EditTaskDialog({
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (title.trim() && (assignee.length || !canAssign)) saveMutation.mutate();
+            if (title.trim() && assignee.length) saveMutation.mutate();
           }}
         >
           <div className="space-y-1.5">
@@ -745,11 +848,7 @@ function EditTaskDialog({
               <option value="done">Completed</option>
             </select>
           </div>
-          <TaskAssigneePicker
-            orgId={orgId}
-            ids={assignee}
-            {...(canAssign ? { onChange: setAssignee } : {})}
-          />
+          <TaskAssigneePicker orgId={orgId} ids={assignee} onChange={setAssignee} />
           <DialogFooter className="gap-2 sm:justify-between">
             {confirmDelete ? (
               <div className="flex items-center gap-2">
@@ -783,10 +882,7 @@ function EditTaskDialog({
                 <Trash2 className="mr-1.5 h-4 w-4" /> Delete
               </Button>
             )}
-            <Button
-              type="submit"
-              disabled={busy || !title.trim() || (canAssign && !assignee.length)}
-            >
+            <Button type="submit" disabled={busy || !title.trim() || !assignee.length}>
               Save
             </Button>
           </DialogFooter>
@@ -798,18 +894,16 @@ function EditTaskDialog({
 
 export function CreateTaskForm({
   orgId,
+  initialDue = "",
   fixedLeadId,
   onCreated,
 }: {
   orgId: string;
+  initialDue?: string;
   fixedLeadId?: string;
   onCreated?: () => void;
 }) {
   const { activeOrg, session } = useWorkspace();
-  const canAssign = seesAllHouseholds({
-    role: activeOrg.role,
-    customRoleId: activeOrg.custom_role ?? activeOrg.role,
-  });
   const [linked, setLinked] = useState(false);
   const [search, setSearch] = useState("");
   const [target, setTarget] = useState<{ id: string; name: string } | null>(null);
@@ -822,7 +916,7 @@ export function CreateTaskForm({
   const add = useServerFn(createTask);
   const refreshTaskViews = useRefreshTaskViews(orgId);
   const [title, setTitle] = useState("");
-  const [due, setDue] = useState("");
+  const [due, setDue] = useState(initialDue);
   const [assignee, setAssignee] = useState<string[]>([session.userId]);
 
   const mutation = useMutation({
@@ -931,11 +1025,7 @@ export function CreateTaskForm({
           Deadline (optional)
           <Input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
         </label>
-        <TaskAssigneePicker
-          orgId={orgId}
-          ids={assignee}
-          {...(canAssign ? { onChange: setAssignee } : {})}
-        />
+        <TaskAssigneePicker orgId={orgId} ids={assignee} onChange={setAssignee} />
       </div>
       <Button type="submit" disabled={!ready}>
         {mutation.isPending ? "Creating…" : "Create task"}

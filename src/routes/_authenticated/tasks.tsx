@@ -2,13 +2,19 @@ import { userErrorMessage } from "@/lib/user-error";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Bell, Plus, Search, X } from "lucide-react";
 
 import { listMyTasks, markTaskAssignmentsRead } from "@/lib/tasks.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { toast } from "sonner";
 import { countLabel } from "@/lib/count-label";
 import {
@@ -28,6 +34,8 @@ import {
 import { seesAllHouseholds } from "@/lib/household-sales";
 import { CreateTaskForm, TASKS_UNAVAILABLE, todayLocal } from "@/components/app/tasks-ui";
 import { TaskQueue } from "@/components/app/task-queue";
+import { useOrgMembers } from "@/components/app/leads-ui";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { crmUuid } from "@/lib/validation";
 import { cn } from "@/lib/utils";
 
@@ -73,8 +81,14 @@ function WorkspaceTasks({
   teamAccess: boolean;
 }) {
   const [creating, setCreating] = useState(false);
+  const [initialDue, setInitialDue] = useState("");
+  const mobile = useIsMobile();
+  const [member, setMember] = useState("all");
   const [selectedScope, setScope] = useState<"mine" | "team">("mine");
   const scope = teamAccess ? selectedScope : "mine";
+  const showAssignees = scope === "team" && !mobile;
+  const { data: members } = useOrgMembers(orgId, showAssignees);
+  const assigneeId = showAssignees && member !== "all" ? member : undefined;
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const searchId = useId();
@@ -83,17 +97,46 @@ function WorkspaceTasks({
   const fetchTasks = useServerFn(listMyTasks);
   const markRead = useServerFn(markTaskAssignmentsRead);
   const queryClient = useQueryClient();
-  const today = todayLocal();
+  const [today, setToday] = useState(() => todayLocal());
+  useEffect(() => {
+    let timer: number;
+    function syncDate() {
+      window.clearTimeout(timer);
+      const now = new Date();
+      setToday(todayLocal(now));
+      const midnight = new Date(now);
+      midnight.setHours(24, 0, 0, 0);
+      timer = window.setTimeout(syncDate, midnight.getTime() - now.getTime());
+    }
+    syncDate();
+    document.addEventListener("visibilitychange", syncDate);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", syncDate);
+    };
+  }, []);
   const hash = useLocation({ select: (location) => location.hash });
   const taskId = hash.startsWith("task-") ? crmUuid().safeParse(hash.slice(5)).data : undefined;
   const [searchTarget, setSearchTarget] = useState(taskId);
   if (searchTarget !== taskId) {
     setSearchTarget(taskId);
     setSearch("");
+    setMember("all");
   }
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["tasks", orgId, scope, today, taskId, userId, teamAccess],
-    queryFn: () => fetchTasks({ data: { orgId, scope, today, taskId, includeCompleted: true } }),
+    queryKey: ["tasks", orgId, scope, today, taskId, userId, teamAccess, assigneeId],
+    queryFn: () =>
+      fetchTasks({
+        data: {
+          orgId,
+          scope,
+          today,
+          taskId,
+          assigneeId,
+          includeCompleted: true,
+          includeCreated: true,
+        },
+      }),
     staleTime: 60_000,
     refetchInterval: 30_000,
   });
@@ -123,7 +166,7 @@ function WorkspaceTasks({
       });
     },
     onError: (error) =>
-      toast.error(userErrorMessage(error, "We couldn’t save the task change. Try again.")),
+      toast.error(userErrorMessage(error, "Could not mark assignments as read. Try again.")),
   });
   const showSearch = searchOpen || Boolean(search);
   const toggleSearch = () => {
@@ -137,30 +180,55 @@ function WorkspaceTasks({
     window.requestAnimationFrame(() => searchInput.current?.focus());
   };
 
-  return (
+  const filters = (
     <>
-      <StickyPageHeader className="border-b border-border">
-        <div className="mx-auto max-w-7xl px-4 py-2 md:px-6 md:py-3 lg:px-8">
-          <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap lg:gap-3">
-            <h1
-              className={cn(
-                "shrink-0 font-display text-xl lg:text-3xl",
-                teamAccess ? "sr-only md:not-sr-only" : "mr-auto",
-              )}
-            >
-              {teamAccess ? "Tasks" : "My tasks"}
-            </h1>
-            {teamAccess && (
-              <Select value={scope} onValueChange={(value) => setScope(value === "team" ? "team" : "mine")}>
-                <SelectTrigger aria-label="Task scope" className="mr-auto min-h-11 min-w-0 flex-1 bg-card text-sm font-medium sm:w-40 sm:flex-none">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="mine">My tasks</SelectItem>
-                  <SelectItem value="team">Whole team</SelectItem>
-                </SelectContent>
-              </Select>
-            )}
+      {teamAccess && (
+        <Select
+          value={scope}
+          onValueChange={(value) => {
+            setScope(value === "team" ? "team" : "mine");
+            setMember("all");
+          }}
+        >
+          <SelectTrigger
+            aria-label="Task scope"
+            className="min-h-11 w-40 bg-card text-sm font-medium md:min-h-10 md:w-36 md:shadow-none"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="mine">My tasks</SelectItem>
+            <SelectItem value="team">Whole team</SelectItem>
+          </SelectContent>
+        </Select>
+      )}
+      {showAssignees && (
+        <Select value={member} onValueChange={setMember}>
+          <SelectTrigger
+            aria-label="Filter by assignee"
+            className="min-h-10 w-44 bg-card shadow-none"
+          >
+            <SelectValue placeholder="All assignees" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All assignees</SelectItem>
+            {members?.map((person) => (
+              <SelectItem key={person.user_id} value={person.user_id}>
+                {person.full_name || person.email}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+    </>
+  );
+  return (
+    <div className="md:flex md:h-full md:min-h-96 md:flex-col">
+      <StickyPageHeader className="shrink-0 border-b border-border md:shadow-none">
+        <div className="mx-auto max-w-[112rem] px-4 py-2 md:px-5 md:py-3 xl:px-6">
+          <div className="flex flex-wrap items-center gap-2 sm:max-md:flex-nowrap">
+            <h1 className="mr-auto shrink-0 font-display text-xl md:mr-3 md:text-2xl">Tasks</h1>
+            {!mobile && filters}
             <Button
               ref={searchTrigger}
               type="button"
@@ -177,7 +245,7 @@ function WorkspaceTasks({
             <div
               id={searchId}
               className={cn(
-                "relative order-last w-full sm:order-none sm:block sm:min-w-32 sm:flex-1 sm:max-w-56 lg:max-w-64",
+                "relative order-last w-full sm:order-none sm:ml-auto sm:block sm:min-w-32 sm:flex-1 sm:max-w-56 lg:max-w-64",
                 !showSearch && "hidden",
               )}
             >
@@ -190,7 +258,7 @@ function WorkspaceTasks({
                 type="search"
                 aria-label="Find a task"
                 placeholder="Find a task"
-                className="min-h-11 bg-background pl-9 shadow-none"
+                className="min-h-11 bg-background pl-9 shadow-none md:min-h-10"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
@@ -198,8 +266,13 @@ function WorkspaceTasks({
             {canCreate && (
               <Dialog open={creating} onOpenChange={setCreating}>
                 <DialogTrigger asChild>
-                  <Button className="min-h-11 shrink-0 px-3">
-                    <Plus aria-hidden="true" /> New task
+                  <Button
+                    aria-label="New task"
+                    onClick={() => setInitialDue("")}
+                    className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 size-14 shrink-0 rounded-full p-0 shadow-lg md:static md:z-auto md:h-11 md:w-auto md:rounded-md md:px-3 md:shadow"
+                  >
+                    <Plus aria-hidden="true" className="max-md:size-6" />
+                    <span className="hidden md:inline">New task</span>
                   </Button>
                 </DialogTrigger>
                 <DialogContent className="max-h-[90dvh] overflow-y-auto">
@@ -209,29 +282,40 @@ function WorkspaceTasks({
                       Add a standalone task or link it to a lead or installation project.
                     </DialogDescription>
                   </DialogHeader>
-                  <CreateTaskForm orgId={orgId} onCreated={() => setCreating(false)} />
+                  <CreateTaskForm
+                    orgId={orgId}
+                    initialDue={initialDue}
+                    onCreated={() => setCreating(false)}
+                  />
                 </DialogContent>
               </Dialog>
             )}
           </div>
         </div>
       </StickyPageHeader>
-      <div className="mx-auto max-w-7xl space-y-3 px-4 pt-3 pb-20 md:px-8 md:pt-5">
-        {unread.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-x-2 rounded-lg border border-l-2 border-l-primary/50 bg-card px-3 py-1 sm:px-4">
-            <p role="status" className="flex items-center gap-2 text-sm font-medium">
-              <Bell className="size-4 shrink-0" aria-hidden="true" />
-              {unread.length} {countLabel(unread.length, "new assignment")}
-            </p>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="min-h-11"
-              disabled={markReadMutation.isPending}
-              onClick={() => markReadMutation.mutate()}
-            >
-              {markReadMutation.isPending ? "Marking as read…" : "Mark as read"}
-            </Button>
+      <div className="mx-auto w-full min-w-0 max-w-[112rem] px-4 pt-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] max-md:space-y-3 md:flex md:min-h-0 md:flex-1 md:flex-col md:gap-2 md:px-5 md:pb-4 xl:px-6">
+        {((mobile && teamAccess) || unread.length > 0) && (
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {mobile && filters}
+            {unread.length > 0 && (
+              <div className="inline-flex max-w-full flex-wrap items-center gap-x-2 rounded-lg border border-primary/15 bg-primary/5 px-2.5 text-sm">
+                <p role="status" className="flex min-w-0 items-center gap-2 py-2 font-medium">
+                  <span className="grid size-7 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
+                    <Bell className="size-4" aria-hidden="true" />
+                  </span>
+                  {unread.length} {countLabel(unread.length, "new assignment")}
+                </p>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="min-h-11 shrink-0 px-2 font-semibold text-primary hover:bg-primary/10"
+                  disabled={markReadMutation.isPending}
+                  onClick={() => markReadMutation.mutate()}
+                >
+                  {markReadMutation.isPending ? "Marking as read…" : "Mark as read"}
+                </Button>
+              </div>
+            )}
           </div>
         )}
         {isLoading && !data ? (
@@ -250,7 +334,16 @@ function WorkspaceTasks({
           <EmptyState title="Tasks aren't set up yet" description={TASKS_UNAVAILABLE} />
         ) : data ? (
           <TaskQueue
-            key={taskId}
+            key={`${scope}:${assigneeId ?? ""}:${taskId ?? ""}`}
+            mobile={mobile}
+            onCreate={
+              canCreate
+                ? (date) => {
+                    setInitialDue(date);
+                    setCreating(true);
+                  }
+                : undefined
+            }
             data={data}
             orgId={orgId}
             taskId={taskId}
@@ -263,6 +356,6 @@ function WorkspaceTasks({
           />
         ) : null}
       </div>
-    </>
+    </div>
   );
 }

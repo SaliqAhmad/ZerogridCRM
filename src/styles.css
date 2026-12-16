@@ -229,6 +229,13 @@
   --positive-soft: #dcfce7;
 }
 
+.workspace-light .crm-primary-action.bg-primary:disabled {
+  background-color: var(--brand-soft);
+  color: color-mix(in srgb, var(--primary) 72%, var(--brand-soft));
+  box-shadow: none;
+  opacity: 1;
+}
+
 @utility dashboard-panel {
   border-radius: 0.5rem;
   border: 1px solid var(--border);
@@ -886,7 +893,10 @@ input[type="number"]::-webkit-outer-spin-button {
 
 /* Portalled Leads forms share a mobile bottom-sheet presentation. */
 @media (max-width: 639px) {
-  body:has([data-leads-page]) :is([role="dialog"], [role="alertdialog"])[data-state]:not([data-side]):not([data-workspace-navigation]):not([data-sidebar]):not([data-workspace-search]) {
+  body:has([data-leads-page])
+    :is([role="dialog"], [role="alertdialog"])[data-state]:not([data-side]):not(
+      [data-workspace-navigation]
+    ):not([data-sidebar]):not([data-workspace-search]) {
     top: auto !important;
     left: 0 !important;
     right: 0 !important;
@@ -912,9 +922,13 @@ input[type="number"]::-webkit-outer-spin-button {
 
 @media (max-width: 639px) {
   .household-list-table tbody td.household-select,
-  .mobile-leads-table tbody td.mobile-lead-select { display: none; }
+  .mobile-leads-table tbody td.mobile-lead-select {
+    display: none;
+  }
   .household-list-table tr:has(.household-select) .household-name,
-  .mobile-leads-table tr:has(.mobile-lead-select) .mobile-lead-name > a { padding-left: 0; }
+  .mobile-leads-table tr:has(.mobile-lead-select) .mobile-lead-name > a {
+    padding-left: 0;
+  }
   :is(.household-list-table, .mobile-leads-table) tr[data-mobile-selected="true"] {
     outline: 2px solid var(--primary);
     outline-offset: -2px;
@@ -956,15 +970,27 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 
 @media (max-width: 639px) {
-  .household-list-surface { border: 0; border-radius: 0; background: transparent; }
-  .household-list-surface .household-list-table tbody { display: grid; gap: 0.625rem; }
+  .household-list-surface {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .household-list-surface .household-list-table tbody {
+    display: grid;
+    gap: 0.625rem;
+  }
   .household-list-surface .household-list-table tbody tr {
     overflow: hidden;
     border: 1px solid var(--border);
     border-radius: 0.75rem;
     padding: 0.5rem 0.75rem;
   }
-  .household-list-table tbody td.household-status { display: block; grid-column: 1; grid-row: 4; min-width: 0; }
+  .household-list-table tbody td.household-status {
+    display: block;
+    grid-column: 1;
+    grid-row: 4;
+    min-width: 0;
+  }
   .household-list-table tbody td.household-contact {
     margin-top: 0.25rem;
     border-radius: 0.5rem;
@@ -980,10 +1006,22 @@ input[type="number"]::-webkit-outer-spin-button {
     align-items: center;
     gap: 0.25rem 0.5rem;
   }
-  .household-list-table tbody td.household-name { grid-column: 1 / -1; grid-row: 1; padding-right: 5rem; font-size: 12px; }
-  .household-list-table .household-title { align-items: start; flex-wrap: nowrap; }
-  .household-list-table .household-title > button[data-selection-target] { flex-basis: auto; }
-  .household-list-table .household-labels:empty { display: none; }
+  .household-list-table tbody td.household-name {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    padding-right: 5rem;
+    font-size: 12px;
+  }
+  .household-list-table .household-title {
+    align-items: start;
+    flex-wrap: nowrap;
+  }
+  .household-list-table .household-title > button[data-selection-target] {
+    flex-basis: auto;
+  }
+  .household-list-table .household-labels:empty {
+    display: none;
+  }
   .household-list-table tbody td.household-contact,
   .household-list-table tbody td.household-contact:not(:has(a)) {
     display: block;
@@ -994,13 +1032,29 @@ input[type="number"]::-webkit-outer-spin-button {
     padding: 4px 6px;
     font-size: 11px;
   }
-  .household-list-table tbody td.household-contact:not(:has(a)) { display: none; }
-  .household-list-table .household-contact a { overflow-wrap: anywhere; }
-  .household-list-table tbody td.household-owner { grid-column: 1; grid-row: 3; min-width: 0; }
-  .household-list-table .household-owner > span { max-width: 100%; }
-  .household-list-table tbody td.household-created { grid-column: 2; grid-row: 3; margin: 0; }
+  .household-list-table tbody td.household-contact:not(:has(a)) {
+    display: none;
+  }
+  .household-list-table .household-contact a {
+    overflow-wrap: anywhere;
+  }
+  .household-list-table tbody td.household-owner {
+    grid-column: 1;
+    grid-row: 3;
+    min-width: 0;
+  }
+  .household-list-table .household-owner > span {
+    max-width: 100%;
+  }
+  .household-list-table tbody td.household-created {
+    grid-column: 2;
+    grid-row: 3;
+    margin: 0;
+  }
   .household-list-table tbody td.household-actions,
-  .household-list-table .household-actions > div { display: contents; }
+  .household-list-table .household-actions > div {
+    display: contents;
+  }
   .household-list-table .household-primary-actions {
     grid-column: 2;
     grid-row: 4;
@@ -1025,14 +1079,29 @@ input[type="number"]::-webkit-outer-spin-button {
     padding-inline: 8px;
     min-height: 36px;
   }
-  .household-list-table .household-labels { padding-left: 36px; }
-  .household-list-table .household-owner { font-size: 11px; }
-  .household-list-table .household-created { font-size: 10px; }
-  .mobile-leads-table .mobile-lead-name > a { font-size: 12px; }
-  .mobile-leads-table tbody tr { padding: 8px; border-left: 1px solid var(--border); }
-  .household-list-surface .household-list-table tbody tr { padding: 8px; }
+  .household-list-table .household-labels {
+    padding-left: 36px;
+  }
+  .household-list-table .household-owner {
+    font-size: 11px;
+  }
+  .household-list-table .household-created {
+    font-size: 10px;
+  }
+  .mobile-leads-table .mobile-lead-name > a {
+    font-size: 12px;
+  }
+  .mobile-leads-table tbody tr {
+    padding: 8px;
+    border-left: 1px solid var(--border);
+  }
+  .household-list-surface .household-list-table tbody tr {
+    padding: 8px;
+  }
   .household-list-surface .household-list-table tbody,
-  .mobile-leads-table tbody { gap: 8px; }
+  .mobile-leads-table tbody {
+    gap: 8px;
+  }
 }
 
 @media (max-width: 639px) {
@@ -1072,8 +1141,12 @@ input[type="number"]::-webkit-outer-spin-button {
     padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
   }
   [data-mobile-draggable][data-mobile-expanded],
-  [data-mobile-draggable][data-mobile-dragging] { max-height: 100dvh !important; }
-  [data-mobile-draggable][data-mobile-expanded] { border-radius: 0 !important; }
+  [data-mobile-draggable][data-mobile-dragging] {
+    max-height: 100dvh !important;
+  }
+  [data-mobile-draggable][data-mobile-expanded] {
+    border-radius: 0 !important;
+  }
   .mobile-form-drag-handle {
     position: sticky;
     top: 0;
@@ -1091,12 +1164,25 @@ input[type="number"]::-webkit-outer-spin-button {
     cursor: ns-resize;
     user-select: none;
   }
-  .mobile-form-drag-handle > span { width: 2.5rem; height: 0.25rem; border-radius: 1rem; background: var(--muted-foreground); opacity: 0.45; }
-  .mobile-form-drag-handle:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-  [data-mobile-draggable] > .mx-auto[aria-hidden="true"] { display: none; }
+  .mobile-form-drag-handle > span {
+    width: 2.5rem;
+    height: 0.25rem;
+    border-radius: 1rem;
+    background: var(--muted-foreground);
+    opacity: 0.45;
+  }
+  .mobile-form-drag-handle:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  [data-mobile-draggable] > .mx-auto[aria-hidden="true"] {
+    display: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-mobile-draggable] { transition: none; }
+  [data-mobile-draggable] {
+    transition: none;
+  }
 }
 
 /* Outreach uses the same status swatch as the map legend. */
@@ -1135,7 +1221,11 @@ input[type="number"]::-webkit-outer-spin-button {
 
 /* Compact navigation feedback, without a surrounding card. */
 .workspace-light .preleads-nav-item {
-  transition: background-color 160ms ease-out, color 160ms ease-out, border-color 160ms ease-out, transform 160ms ease-out;
+  transition:
+    background-color 160ms ease-out,
+    color 160ms ease-out,
+    border-color 160ms ease-out,
+    transform 160ms ease-out;
 }
 .workspace-light .preleads-nav-item > svg {
   transition: transform 180ms ease-out;
@@ -1160,5 +1250,23 @@ input[type="number"]::-webkit-outer-spin-button {
   .workspace-light .preleads-nav-item > svg {
     transition: none;
     transform: none !important;
+  }
+}
+
+/* Keep map credits inline on phones without the circular information control. */
+@media (max-width: 639px) {
+  .property-map-canvas .mapboxgl-ctrl-attrib-button {
+    display: none !important;
+  }
+  .property-map-canvas .mapboxgl-ctrl-attrib.mapboxgl-compact {
+    min-height: 0;
+    width: auto;
+    padding: 0 4px;
+    border-radius: 3px;
+  }
+  .property-map-canvas .mapboxgl-ctrl-attrib .mapboxgl-ctrl-attrib-inner {
+    display: block !important;
+    font-size: 9px;
+    line-height: 14px;
   }
 }
