@@ -13,7 +13,7 @@ import { AssignStreet } from "./assign-street";
 import { householdAssignmentEligibility, unitKey } from "@/lib/properties/household";
 import { ArchivedLeads } from "./archived-leads";
 import { BulkActions } from "./bulk-actions";
-import { useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -34,6 +34,7 @@ import {
   Phone,
   Search,
   StickyNote,
+  Star,
   Pencil,
   ListFilter,
   UsersRound,
@@ -43,7 +44,7 @@ import {
 } from "lucide-react";
 import { countLabel } from "@/lib/count-label";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { AssignmentNavigation } from "@/lib/assignment-navigation";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -615,25 +616,46 @@ function elapsed(seconds: number | undefined) {
 }
 
 function StatusTimes({ timing }: { timing: Record<string, number> | null }) {
-  if (!timing) return <span className="text-xs text-muted-foreground">Timing unavailable</span>;
+  if (!timing) return <p className="text-xs text-muted-foreground">Timing unavailable</p>;
+  const measured = OUTREACH_STATUSES.filter((status) => timing[status] != null);
+  if (!measured.length)
+    return <p className="text-xs text-muted-foreground">No completed intervals yet.</p>;
   return (
-    <details className="text-xs">
-      <summary className="cursor-pointer py-2 font-medium">Average time per status</summary>
-      <dl className="min-w-40 space-y-1 text-muted-foreground">
-        {OUTREACH_STATUSES.map((status) => (
-          <div key={status} className="flex justify-between gap-2">
-            <dt>{OUTREACH_LABELS[status]}</dt><dd>{elapsed(timing[status])}</dd>
-          </div>
-        ))}
-      </dl>
-    </details>
+    <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3 lg:grid-cols-6">
+      {measured.map((status) => (
+        <div key={status}>
+          <dt className="text-muted-foreground">{OUTREACH_LABELS[status]}</dt>
+          <dd className="mt-1 font-semibold tabular-nums">{elapsed(timing[status])}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
+
+const activityMetrics = [
+  ["assigned", "Assigned"],
+  ["contacted", "Contacted"],
+  ["visited", "Visited"],
+  ["hits", "Reached"],
+  ["followups", "Follow-ups"],
+  ["interested", "Interested"],
+  ["converted", "Converted"],
+] as const;
 
 function WorkspaceSalesPerformance({ full }: { full: boolean }) {
   const [page, setPage] = useState(1),
     [search, setSearch] = useState(""),
     [inspectMember, setInspectMember] = useState<InspectableTrainingMember | null>(null);
+  const [term, setTerm] = useState("");
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [activity, setActivity] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(term.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [term]);
   const { activeOrg, session } = useWorkspace();
   const fetch = useServerFn(getSalesPerformance);
   const report = useQuery({
@@ -648,6 +670,7 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
       search,
     ],
     queryFn: () => fetch({ data: { orgId: activeOrg.org_id, page, size: full ? 25 : 5, search } }),
+    placeholderData: keepPreviousData,
     refetchInterval: 30_000,
     retry: false,
   });
@@ -679,51 +702,110 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
     );
   const { canViewTeam, trainingUnavailable } = report.data;
   const showTiming = full && canViewTeam;
+  const { rows, total } = report.data;
+  const metrics = !showTiming
+    ? activityMetrics
+    : activity
+      ? activityMetrics.slice(0, 5)
+      : activityMetrics.filter(([key]) =>
+          ["assigned", "followups", "interested", "converted"].includes(key),
+        );
+  const updating = report.isPlaceholderData || term.trim() !== search;
   return (
     <div className="space-y-5">
-      <section className="min-w-0 space-y-2.5 rounded-xl border bg-card p-3 sm:space-y-3 sm:p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold sm:text-lg">
-            {canViewTeam ? "Household outreach" : "My household outreach"}
-          </h2>
+      <section className="min-w-0 space-y-4 rounded-xl border bg-card p-3 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">
+              {canViewTeam ? "Household outreach" : "My household outreach"}
+            </h2>
+            <p className="text-xs text-muted-foreground" role="status">
+              {updating
+                ? "Updating results..."
+                : canViewTeam
+                  ? `${total} ${total === 1 ? "salesperson" : "salespeople"}${search ? " matching your search" : ""}`
+                  : "Your current assignments and recorded outreach"}
+            </p>
+          </div>
+          {showTiming && (
+            <div className="relative w-full sm:w-64">
+              <Search
+                aria-hidden="true"
+                className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <input
+                type="search"
+                className="field w-full pl-9!"
+                aria-label="Search salespeople"
+                maxLength={100}
+                placeholder="Search salespeople"
+                value={term}
+                onChange={(e) => setTerm(e.target.value)}
+              />
+            </div>
+          )}
           {!full && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 px-2.5 text-xs sm:h-9 sm:px-3 sm:text-sm"
-              asChild
-            >
+            <Button variant="outline" size="sm" asChild>
               <Link to="/inbox" search={{ view: "performance" }}>
                 {canViewTeam ? "View all performance" : "View my performance"}
               </Link>
             </Button>
           )}
         </div>
-        {full && canViewTeam && (
-          <input
-            className="field max-w-sm"
-            aria-label="Search salespeople"
-            placeholder="Search salesperson"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-          />
+        {showTiming && rows.length > 0 && (
+          <>
+            {total > rows.length && (
+              <p className="text-xs text-muted-foreground">Totals for this page</p>
+            )}
+            <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-4">
+              {(
+                [
+                  ["assigned", "Assigned", Home],
+                  ["followups", "Follow-ups", Clock],
+                  ["interested", "Interested", Star],
+                  ["converted", "Converted", CheckCircle2],
+                ] as const
+              ).map(([key, label, Icon]) => (
+                <div
+                  key={key}
+                  className={cn(
+                    "bg-card px-4 py-3",
+                    key === "converted" && "bg-primary text-primary-foreground",
+                  )}
+                >
+                  <dt className="flex items-center gap-2 text-xs font-medium">
+                    <Icon className="size-4" aria-hidden="true" />
+                    {label}
+                  </dt>
+                  <dd className="mt-1 text-2xl font-semibold tabular-nums">
+                    {rows.reduce((sum, row) => sum + Number(row[key]), 0)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="hidden rounded-lg bg-muted p-1 md:flex">
+                {["Results", "Activity"].map((label, i) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={activity === !!i}
+                    onClick={() => setActivity(!!i)}
+                    className="rounded-md px-3 py-1.5 text-xs font-medium aria-pressed:bg-card aria-pressed:shadow-sm"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <details className="max-w-md text-xs text-muted-foreground">
+                <summary className="cursor-pointer py-2 md:text-right">How metrics work</summary>
+                Counts reflect logged activity. Conversion credit starts at rollout. Average time to
+                lead runs from assignment to conversion. Status averages include completed intervals
+                only. Reassignment or rollback restarts timing. A dash means no measured interval.
+              </details>
+            </div>
+          </>
         )}
-        <p className="text-xs text-muted-foreground">
-          {canViewTeam
-            ? `${report.data.total} salesperson(s) · Current assignments and recorded outreach.`
-            : "Your current assignments and recorded outreach."}
-          <span className="hidden sm:inline">
-            {" "}
-            Counts reflect logged activity; conversion credit starts at rollout.
-          </span>
-        </p>
-        {showTiming && <p className="text-xs text-muted-foreground">
-          Avg. to lead measures assignment to conversion. Status averages use completed intervals.
-          Reassignment or a rollback restarts timing. A dash means no measured interval.
-        </p>}
         <div className="space-y-2.5 md:hidden">
           {report.data.rows.map((r) => {
             const trainingBadge = compactTrainingLabel(r.training);
@@ -775,7 +857,7 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
                     </button>
                   )}
                 </div>
-                <div className="mt-2 grid grid-cols-4 gap-1.5">
+                <div className="mt-2 grid grid-cols-2 gap-1.5 min-[440px]:grid-cols-4">
                   {metrics.map(([label, val]) => (
                     <div
                       key={label}
@@ -786,124 +868,143 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
                     </div>
                   ))}
                 </div>
-                {showTiming && <StatusTimes timing={r.timing} />}
+                {showTiming && (
+                  <details className="mt-2 text-xs">
+                    <summary className="cursor-pointer py-2 font-medium">
+                      Average time per status
+                    </summary>
+                    <StatusTimes timing={r.timing} />
+                  </details>
+                )}
               </div>
             );
           })}
         </div>
-        <div className="hidden max-h-[30rem] overflow-auto md:block">
+        <div className="hidden max-h-[32rem] overflow-auto rounded-lg border md:block">
           <table className="w-full text-left text-sm">
-            <thead className="sticky top-0 bg-card">
+            <thead className="sticky top-0 z-10 bg-muted text-xs text-muted-foreground">
               <tr>
                 {[
                   "Salesperson",
-                  "Assigned",
-                  "Contacted",
-                  "Visited",
-                  "Reached",
-                  "Follow-ups",
-                  "Interested",
-                  "Converted",
-                  ...(showTiming ? ["Avg. to lead", "Status times"] : []),
+                  ...metrics.map(([, label]) => label),
+                  ...(showTiming ? ["Avg. to lead"] : []),
                   "Training",
-                ].map((x) => (
-                  <th key={x} className="whitespace-nowrap border-b p-2 font-medium">
-                    {x}
+                  ...(showTiming ? ["Timing"] : []),
+                ].map((label) => (
+                  <th
+                    key={label}
+                    scope="col"
+                    className="whitespace-nowrap border-b px-2 py-3 text-center font-medium first:text-left"
+                  >
+                    {label}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {report.data.rows.map((r) => {
+              {rows.map((r) => {
                 const trainingBadge = compactTrainingLabel(r.training);
+                const open = expanded === r.user_id;
                 return (
-                  <tr key={r.user_id}>
-                    <td data-label="Salesperson" className="p-2">
-                      <Link
-                        to="/inbox"
-                        search={{ view: "assigned", owner: r.user_id }}
-                        className="flex items-center gap-2 underline-offset-4 hover:underline"
-                      >
-                        <ProfileAvatar
-                          name={r.profile.name}
-                          path={r.profile.avatarPath}
-                          className="size-7"
-                        />
-                        {r.profile.name}
-                      </Link>
-                    </td>
-                    {[
-                      r.assigned,
-                      r.contacted,
-                      r.visited,
-                      r.hits,
-                      r.followups,
-                      r.interested,
-                      r.converted,
-                    ].map((v, i) => (
-                      <td
-                        key={i}
-                        data-label={
-                          [
-                            "Assigned",
-                            "Contacted",
-                            "Visited",
-                            "Reached",
-                            "Follow-ups",
-                            "Interested",
-                            "Converted",
-                          ][i]
-                        }
-                        className="p-2 tabular-nums"
-                      >
-                        {v}
-                      </td>
-                    ))}
-                    {showTiming && (
-                      <>
-                        <td className="whitespace-nowrap p-2 tabular-nums">{elapsed(r.timing?.["conversion"])}</td>
-                        <td className="p-2"><StatusTimes timing={r.timing} /></td>
-                      </>
-                    )}
-                    <td data-label="Training" className="p-2">
-                      {trainingUnavailable || !r.training || !trainingBadge ? (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setInspectMember({
-                              name: r.profile.name,
-                              subtitle: "Salesperson training progress",
-                              summary: r.training!,
-                            })
-                          }
-                          className="inline-flex items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  <Fragment key={r.user_id}>
+                    <tr className="border-b last:border-0 hover:bg-muted/30">
+                      <td data-label="Salesperson" className="p-3 font-medium">
+                        <Link
+                          to="/inbox"
+                          search={{ view: "assigned", owner: r.user_id }}
+                          className="flex items-center gap-2 underline-offset-4 hover:underline"
                         >
-                          <Badge
-                            variant="secondary"
-                            className={`cursor-pointer whitespace-nowrap hover:opacity-85 ${trainingBadge.tone}`}
-                          >
-                            {trainingBadge.label}
-                          </Badge>
-                        </button>
+                          <ProfileAvatar
+                            name={r.profile.name}
+                            path={r.profile.avatarPath}
+                            className="size-7"
+                          />
+                          {r.profile.name}
+                        </Link>
+                      </td>
+                      {metrics.map(([key, label]) => (
+                        <td
+                          key={key}
+                          data-label={label}
+                          className={cn(
+                            "p-2 text-center tabular-nums",
+                            !r[key] && "text-muted-foreground",
+                            key === "converted" && "bg-primary/5 font-semibold text-primary",
+                          )}
+                        >
+                          {r[key]}
+                        </td>
+                      ))}
+                      {showTiming && (
+                        <td className="whitespace-nowrap p-2 text-center tabular-nums">
+                          {elapsed(r.timing?.["conversion"])}
+                        </td>
                       )}
-                    </td>
-                  </tr>
+                      <td data-label="Training" className="p-2 text-center">
+                        {trainingUnavailable || !r.training || !trainingBadge ? (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setInspectMember({
+                                name: r.profile.name,
+                                subtitle: "Salesperson training progress",
+                                summary: r.training!,
+                              })
+                            }
+                            className="inline-flex items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                          >
+                            <Badge
+                              variant="secondary"
+                              className={`cursor-pointer whitespace-nowrap hover:opacity-85 ${trainingBadge.tone}`}
+                            >
+                              {trainingBadge.label}
+                            </Badge>
+                          </button>
+                        )}
+                      </td>
+                      {showTiming && (
+                        <td className="text-center">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Average time per status for ${r.profile.name}`}
+                            aria-expanded={open}
+                            onClick={() => setExpanded(open ? null : r.user_id)}
+                          >
+                            <ChevronDown className={cn("size-4", open && "rotate-180")} />
+                          </Button>
+                        </td>
+                      )}
+                    </tr>
+                    {showTiming && open && (
+                      <tr className="border-b bg-muted/30">
+                        <td colSpan={metrics.length + 4} className="p-4">
+                          <p className="mb-3 text-xs font-semibold">Average time per status</p>
+                          <StatusTimes timing={r.timing} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
             </tbody>
           </table>
         </div>
-        {full && canViewTeam && (
+        {showTiming && (total > 25 || page > 1) && (
           <div className="flex items-center justify-between gap-2">
-            <Button variant="outline" disabled={page === 1} onClick={() => setPage((p) => p - 1)}>
+            <Button
+              variant="outline"
+              disabled={updating || page === 1}
+              onClick={() => setPage((p) => p - 1)}
+            >
               Previous
             </Button>
             <span className="text-xs">Page {page}</span>
             <Button
               variant="outline"
-              disabled={page * 25 >= report.data.total}
+              disabled={updating || page * 25 >= total}
               onClick={() => setPage((p) => p + 1)}
             >
               Next
@@ -913,7 +1014,9 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
         {!report.data.rows.length && (
           <p className="text-sm text-muted-foreground">
             {canViewTeam
-              ? "No joined salespersons to report yet."
+              ? search
+                ? "No salespeople match your search."
+                : "No salespeople have joined yet."
               : "Your performance is unavailable."}
           </p>
         )}
