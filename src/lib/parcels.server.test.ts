@@ -17,7 +17,7 @@ import {
   isProspectSchemaMissing,
   requireParcelAccess,
 } from "./parcels.server";
-import { requireOrgMembership } from "./org.server";
+
 import { resolveStreetScope } from "./parcel-scope.server";
 import { normalizeParcelResponse } from "./parcels";
 import {
@@ -29,7 +29,13 @@ vi.mock("./parcel-fuel.server", () => ({
   savedParcelOwner: vi.fn(),
   withSavedParcelAssessment: vi.fn(),
 }));
-vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
+vi.mock("./super-admin.server", () => ({
+  workspaceSuperAdmins: async () => [],
+  isWorkspaceDev: () => false,
+}));
+vi.mock("@tanstack/react-start/server", () => ({
+  getRequestHeader: () => undefined,
+}));
 vi.mock("./parcel-town-snapshot.server", () => ({
   readStoredAssessmentByKey: vi.fn(),
   readStoredStreetAssessments: vi.fn().mockResolvedValue(null),
@@ -538,42 +544,40 @@ function membership(joined: string | null, status = "active", theme = {}) {
   const client = {
     from: vi.fn((table: string) =>
       q(
-        table === "organization_members" ? { joined_at: joined, role: "sales" } : { status, theme },
+        table === "organization_members"
+          ? { joined_at: joined, role: "sales" }
+          : status === "active"
+            ? { theme }
+            : null,
       ),
     ),
   } as unknown as SupabaseClient;
   vi.mocked(getSupabaseAdmin).mockReturnValue(client);
   return client;
 }
-it("checks read/write permissions before accessing privileged storage", async () => {
-  await requireParcelAccess(membership("today"), "user", "org");
-  expect(requireOrgMembership).toHaveBeenLastCalledWith(
-    expect.anything(),
-    "user",
-    "org",
-    "inbox.view",
-  );
-  await requireParcelAccess(membership("today"), "user", "org", true);
-  expect(requireOrgMembership).toHaveBeenLastCalledWith(
-    expect.anything(),
-    "user",
-    "org",
-    "inbox.qualify",
-  );
+it("uses one membership and one active theme read for parcel access", async () => {
+  const client = membership("today");
+  const authorized = await requireParcelAccess(client, "user", "org");
+  expect(authorized.access.permissions).toContain("inbox.view");
+  expect(client.from).toHaveBeenCalledTimes(2);
+  expect(client.from).toHaveBeenCalledWith("organization_members");
+  expect(client.from).toHaveBeenCalledWith("organizations");
+  const query = vi.mocked(client.from).mock.results[1]!.value;
+  expect(query.eq).toHaveBeenCalledWith("status", "active");
 });
 it.each([
   [null, "active"],
   ["today", "suspended"],
 ])("denies pending memberships and suspended workspaces", async (joined, status) => {
   await expect(requireParcelAccess(membership(joined, status!), "user", "org")).rejects.toThrow(
-    "active workspace",
+    /active workspace|not a member/,
   );
 });
-it("stops immediately when permission resolution fails", async () => {
-  const client = membership("today");
-  vi.mocked(requireOrgMembership).mockRejectedValueOnce(new Error("denied"));
-  await expect(requireParcelAccess(client, "user", "org", true)).rejects.toThrow("denied");
-  expect(client.from).not.toHaveBeenCalled();
+it("denies unknown role overrides even when normal role resolution falls back to Sales", async () => {
+  const client = membership("today", "active", {
+    member_roles: { user: "retired" },
+  });
+  await expect(requireParcelAccess(client, "user", "org")).rejects.toThrow(/permission/i);
 });
 it("does not grant default sales writes if a custom role has read-only permissions", async () => {
   const client = membership("today", "active", {
@@ -587,8 +591,10 @@ it("does not grant default sales writes if a custom role has read-only permissio
       },
     ],
   });
-  await expect(requireParcelAccess(client, "user", "org", true)).rejects.toThrow("permission");
-  await expect(requireParcelAccess(client, "user", "org", false)).resolves.toBeUndefined();
+  await expect(requireParcelAccess(client, "user", "org", true)).rejects.toThrow(/permission/i);
+  await expect(requireParcelAccess(client, "user", "org", false)).resolves.toMatchObject({
+    memberRole: "sales",
+  });
 });
 it("requires lead-edit permission as well as prospect-write permission for linking", async () => {
   const client = membership("today", "active", {
@@ -602,7 +608,9 @@ it("requires lead-edit permission as well as prospect-write permission for linki
       },
     ],
   });
-  await expect(requireParcelAccess(client, "user", "org", true)).resolves.toBeUndefined();
+  await expect(requireParcelAccess(client, "user", "org", true)).resolves.toMatchObject({
+    memberRole: "sales",
+  });
   await expect(requireParcelAccess(client, "user", "org", true, "leads.edit")).rejects.toThrow(
     "permission",
   );

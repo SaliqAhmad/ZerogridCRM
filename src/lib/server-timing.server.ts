@@ -5,6 +5,13 @@ type Timing = { count: number; duration: number };
 type RequestTiming = { auth: Timing; data: Timing; signal: AbortSignal };
 const timings = new AsyncLocalStorage<RequestTiming>();
 
+/** Bound a request-specific upstream read to the caller's lifetime and its own deadline. */
+export function requestReadSignal(timeout: number) {
+  const deadline = AbortSignal.timeout(timeout);
+  const caller = timings.getStore()?.signal;
+  return caller ? AbortSignal.any([caller, deadline]) : deadline;
+}
+
 /** Includes Supabase network time and time to response headers. Parallel calls can overlap. */
 export const timedSupabaseFetch: typeof fetch = async (input, init) => {
   const timing = timings.getStore();

@@ -33,12 +33,17 @@ export async function requireOrgMembershipWithTheme(
   userId: string,
   orgId: string,
   requiredAuth?: OrgRole | PermissionKey,
-): Promise<{ access: OrgContext; theme: Record<string, unknown> }> {
+): Promise<{
+  access: OrgContext;
+  theme: Record<string, unknown>;
+  memberRole: string;
+}> {
   if (!orgId) throw new Error("No organization selected");
 
   const {
     access: { roleId, roleDef, permissions, baseRole },
     theme,
+    memberRole,
   } = await getUserRoleAndTheme(supabase, orgId, userId, true);
 
   if (requiredAuth) {
@@ -69,6 +74,7 @@ export async function requireOrgMembershipWithTheme(
       userId,
     },
     theme: theme ?? {},
+    memberRole,
   };
 }
 

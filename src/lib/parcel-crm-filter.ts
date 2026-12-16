@@ -19,3 +19,24 @@ export function matchesParcelCrmFilter(
 export function parcelKeyFilter(keys: string[]) {
   return `(${keys.map((key) => `"${key.replace(/[\\"]/g, "\\$&")}"`).join(",")})`;
 }
+
+// One authenticated browser request. Keep PostgREST URL sizes and parallelism bounded.
+export const MAP_FILTER_LIMIT = 800;
+
+export function mapFilterBatches(keys: string[]) {
+  const batches: string[][] = [];
+  let batch: string[] = [];
+  let bytes = 0;
+  for (const key of keys) {
+    const length = new URLSearchParams({ k: parcelKeyFilter([key]) }).toString().length;
+    if (batch.length && (bytes + length > 5500 || batch.length === 100)) {
+      batches.push(batch);
+      batch = [];
+      bytes = 0;
+    }
+    batch.push(key);
+    bytes += length;
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
+}

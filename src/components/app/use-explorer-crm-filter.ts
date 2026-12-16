@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { filterMapPropertyAssignments } from "@/lib/household-sales.functions";
 import type { ParcelFeature } from "@/lib/parcels";
-import type { ParcelCrmStage } from "@/lib/parcel-crm-filter";
+import { MAP_FILTER_LIMIT, type ParcelCrmStage } from "@/lib/parcel-crm-filter";
 
 export function useExplorerCrmFilter(
   orgId: string,
@@ -42,19 +42,14 @@ export function useExplorerCrmFilter(
     retry: false,
     queryFn: async ({ signal }) => {
       const matched: string[] = [];
-      const batchSize = 40;
-      for (let offset = 0; offset < keys.length; offset += batchSize * 4) {
+      for (let offset = 0; offset < keys.length; offset += MAP_FILTER_LIMIT) {
         signal.throwIfAborted();
-        const batches = Array.from(
-          {
-            length: Math.min(4, Math.ceil((keys.length - offset) / batchSize)),
-          },
-          (_, index) => keys.slice(offset + index * batchSize, offset + (index + 1) * batchSize),
-        );
-        const results = await Promise.all(
-          batches.map((batch) => read({ data: { orgId, keys: batch, owner, stage }, signal })),
-        );
-        for (const result of results) matched.push(...result.keys);
+        const batch = keys.slice(offset, offset + MAP_FILTER_LIMIT);
+        const result = await read({
+          data: { orgId, keys: batch, owner, stage },
+          signal,
+        });
+        matched.push(...result.keys);
       }
       return matched;
     },

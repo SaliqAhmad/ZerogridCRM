@@ -1,3 +1,4 @@
+import { loadExplorer, warmMapModules } from "@/components/app/property-explorer/map-modules";
 import { SalesMapGate } from "@/components/app/sales-location";
 import { preLeadEstimateGenerationEnabled } from "@/lib/prelead-estimates";
 import { userErrorMessage } from "@/lib/user-error";
@@ -10,16 +11,15 @@ import {
   MobileListMore,
 } from "@/components/app/mobile-list-controls";
 import {
-  DEFAULT_NEIGHBORHOOD,
   explorerStart,
-  INITIAL_PARCEL_BOUNDS,
-  loadMapboxMap,
-  loadMapCanvas,
-  mapboxToken,
+  initialParcelBounds,
   municipalityOptions,
   nearbyParcelOptions,
 } from "@/components/app/property-explorer/startup";
-import { getParcelMunicipalities, queryParcels } from "@/lib/parcels.functions";
+import {
+  getParcelMunicipalities,
+  getNearbyParcels,
+} from "@/lib/parcels.functions";
 import {
   SalesPerformance,
   AssignHouseholds,
@@ -160,7 +160,7 @@ const inquiryViews = [
   { id: "all", label: "All Pre-Leads" },
 ] as const;
 
-const PropertyExplorer = lazy(() => import("@/components/app/property-explorer"));
+const PropertyExplorer = lazy(loadExplorer);
 
 function PreLeadsPage() {
   const { activeOrg, hasPermission, isAdmin, session } = useWorkspace();
@@ -180,7 +180,7 @@ function PreLeadsPage() {
   const orgId = activeOrg.org_id;
   const queryClient = useQueryClient();
   const readMunicipality = useServerFn(getParcelMunicipalities);
-  const readNearbyParcels = useServerFn(queryParcels);
+  const readNearbyParcels = useServerFn(getNearbyParcels);
   const loadEvaluations = useServerFn(getActiveEvaluationCount);
   const evaluations = useQuery({
     queryKey: ["property-evaluations", orgId, "active-count"],
@@ -189,16 +189,34 @@ function PreLeadsPage() {
     refetchInterval: 30_000,
     retry: false,
   });
-  useEffect(() => {
-    if (!canView || view !== "properties") return;
-    void (mapboxToken ? loadMapboxMap() : loadMapCanvas()).catch(() => {});
+  const warmMap = useCallback(() => {
+    if (!canView) return;
+    warmMapModules();
     const start = explorerStart(orgId, session.userId);
-    void queryClient.prefetchQuery(municipalityOptions(readMunicipality, orgId, start.townId));
-    if (start.focus !== DEFAULT_NEIGHBORHOOD) return;
     void queryClient.prefetchQuery(
-      nearbyParcelOptions(readNearbyParcels, orgId, start.townId, INITIAL_PARCEL_BOUNDS),
+      municipalityOptions(readMunicipality, orgId, start.townId),
     );
-  }, [canView, orgId, queryClient, readMunicipality, readNearbyParcels, session.userId, view]);
+    void queryClient.prefetchQuery(
+      nearbyParcelOptions(
+        readNearbyParcels,
+        orgId,
+        start.townId,
+        initialParcelBounds(start.focus),
+        session.userId,
+        queryClient,
+      ),
+    );
+  }, [
+    canView,
+    orgId,
+    queryClient,
+    readMunicipality,
+    readNearbyParcels,
+    session.userId,
+  ]);
+  useEffect(() => {
+    if (view === "properties") warmMap();
+  }, [view, warmMap]);
   if (!canView)
     return (
       <p className="p-8 text-sm text-muted-foreground">
@@ -219,6 +237,7 @@ function PreLeadsPage() {
       <PreLeadsNavLink
         presentation={presentation}
         view="properties"
+        onIntent={warmMap}
         current={view}
         label="Map"
         icon={Map}
@@ -355,6 +374,7 @@ function PreLeadsNavLink({
   icon: Icon,
   count,
   countLabel: meaning,
+  onIntent,
 }: {
   presentation: PreLeadsNavPresentation;
   view: "properties" | "inquiries" | "evaluations" | "assigned" | "performance";
@@ -363,11 +383,14 @@ function PreLeadsNavLink({
   icon: typeof Map;
   count?: number | null | undefined;
   countLabel?: string;
+  onIntent?: () => void;
 }) {
   const link = (
     <Link
       to="/inbox"
       search={{ view }}
+      onPointerEnter={onIntent}
+      onFocus={onIntent}
       aria-current={view === current ? "page" : undefined}
       className={cn(
         "preleads-nav-item relative inline-flex min-h-11 min-w-0 flex-none flex-col justify-center items-center gap-0.5 whitespace-normal text-center text-[10px] leading-tight font-medium sm:min-h-11 sm:flex-none sm:flex-row sm:gap-1.5 sm:whitespace-nowrap sm:text-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",

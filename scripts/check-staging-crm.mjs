@@ -55,12 +55,25 @@ try {
     for (let i = 0; i < 3; i++) {
       await open("/inbox?view=properties");
       await page.locator("canvas.mapboxgl-canvas, canvas.maplibregl-canvas").first().waitFor();
+      const canvasMs = await page.evaluate(() => Math.round(performance.now()));
+      await page
+        .locator('[data-parcel-state="ready"], [data-parcel-state="error"]')
+        .first()
+        .waitFor({ timeout: 45000 });
       samples.push(
-        await page.evaluate(() => {
-          const canvas = document.querySelector("canvas.mapboxgl-canvas, canvas.maplibregl-canvas");
+        await page.evaluate((canvasMs) => {
+          const explorer = document.querySelector("[data-parcel-state]");
+          const canvas = document.querySelector(
+            "canvas.mapboxgl-canvas, canvas.maplibregl-canvas",
+          );
           return {
-            canvasMs: Math.round(performance.now()),
-            provider: canvas?.classList.contains("mapboxgl-canvas") ? "Mapbox" : "OpenFreeMap",
+            canvasMs,
+            observedMs: Math.round(performance.now()),
+            parcelState: explorer.dataset.parcelState,
+            visibleFootprints: Number(explorer.dataset.parcelCount),
+            provider: canvas?.classList.contains("mapboxgl-canvas")
+              ? "Mapbox"
+              : "OpenFreeMap",
             assets: performance
               .getEntriesByType("resource")
               .filter((entry) =>
@@ -73,7 +86,7 @@ try {
                 endMs: Math.round(entry.responseEnd),
               })),
           };
-        }),
+        }, canvasMs),
       );
     }
     console.log(JSON.stringify(samples, null, 2));

@@ -1,8 +1,8 @@
+import { requestReadSignal } from "./server-timing.server";
 import { savedParcelOwner, withSavedParcelAssessment } from "./parcel-fuel.server";
-import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { requireOrgMembership } from "./org.server";
+import { requireOrgMembershipWithTheme } from "./org.server";
 import { resolveOrgRoles, type RoleDefinition, type PermissionKey } from "./permissions";
 import {
   buildParcelParams,
@@ -254,7 +254,7 @@ export async function fetchParcelsByKeys(keys: string[]): Promise<ParcelFeature[
   const params = parcelQueryParams();
   params.set("where", matches.join(" OR "));
   const response = await fetch(`${PARCEL_SERVICE}/query?${params}`, {
-    signal: AbortSignal.timeout(8_000),
+    signal: requestReadSignal(8_000),
   });
   if (!response.ok) throw new Error("Could not load assigned parcel geometry.");
   const requested = new Set(keys);
@@ -286,7 +286,7 @@ export async function fetchUniqueParcelsByKeys(keys: readonly string[]) {
   return parcels;
 }
 
-export async function resolveHouseholdAssignmentParcels(
+export async function savedAssignmentParcels(
   keys: readonly string[],
   details: boolean | "owner" = false,
 ) {
@@ -313,7 +313,15 @@ export async function resolveHouseholdAssignmentParcels(
       return [key, feature] as const;
     }),
   );
-  const parcels = new Map(saved.filter((match) => match !== null));
+  return new Map(saved.filter((match) => match !== null));
+}
+
+export async function resolveHouseholdAssignmentParcels(
+  keys: readonly string[],
+  details: boolean | "owner" = false,
+) {
+  const uniqueKeys = [...new Set(keys)];
+  const parcels = await savedAssignmentParcels(uniqueKeys, details);
   const missing = uniqueKeys.filter((key) => !parcels.has(key));
   if (missing.length) {
     const live = await fetchUniqueParcelsByKeys(missing).catch((cause) => {
@@ -357,41 +365,36 @@ export async function requireParcelAccess(
   write = false,
   extraPermission?: PermissionKey,
 ) {
-  await requireOrgMembership(client, userId, orgId, write ? "inbox.qualify" : "inbox.view");
-  const [{ data: member, error: memberError }, { data: org, error: orgError }] = await Promise.all([
-    client
-      .from("organization_members")
-      .select("joined_at,role")
-      .eq("org_id", orgId)
-      .eq("user_id", userId)
-      .maybeSingle(),
-    getSupabaseAdmin().from("organizations").select("status,theme").eq("id", orgId).maybeSingle(),
-  ]);
-  if (memberError || orgError || !member?.joined_at || org?.status !== "active")
-    throw new Error("An active workspace membership is required");
-  // The legacy role loader falls back to defaults on a theme read failure.
-  // Recheck against this successful read before accessing service-only storage.
-  const theme = (org.theme ?? {}) as {
+  // This lookup already requires a joined member, an active org and a successful theme read.
+  const authorized = await requireOrgMembershipWithTheme(
+    client,
+    userId,
+    orgId,
+    write ? "inbox.qualify" : "inbox.view",
+  );
+  // Keep checking the configured role explicitly. Unknown overrides must fail closed.
+  const theme = authorized.theme as {
     custom_roles?: RoleDefinition[];
     member_roles?: Record<string, string>;
   };
-  const roleId = theme.member_roles?.[userId] || member.role;
+  const roleId = theme.member_roles?.[userId] || authorized.memberRole;
   const role = resolveOrgRoles(theme.custom_roles).find((r) => r.id === roleId);
   const required: PermissionKey[] = [
     write ? "inbox.qualify" : "inbox.view",
     ...(extraPermission ? [extraPermission] : []),
   ];
   if (
-    member.role !== "admin" &&
+    authorized.memberRole !== "admin" &&
     role?.baseRole !== "admin" &&
     !required.every((permission) => role?.permissions.includes(permission))
   )
     throw new Error("You do not have permission to access property prospects");
+  return authorized;
 }
 
 export async function fetchParcels(input: ParcelQuery, townId?: number): Promise<ParcelResult> {
   try {
-    const signal = AbortSignal.timeout(
+    const signal = requestReadSignal(
       input.mode === "search" || input.mode === "property" ? 30_000 : 15_000,
     );
     if (input.mode === "town") {

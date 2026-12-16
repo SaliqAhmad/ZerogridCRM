@@ -49,3 +49,10 @@ jobs:
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          # The publisher restricts outline generation to Lowell.
+          PARCEL_VECTOR_TILES: "1"
+      - run: node scripts/refresh-parcel-startup.mjs --publish
+        if: github.event_name != 'workflow_dispatch' || inputs.coverage == 'statewide'
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

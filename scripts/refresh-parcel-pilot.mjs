@@ -1,3 +1,5 @@
+import { outlineTiles } from "../src/lib/parcel-vector.ts";
+import { buildOutlineTiles } from "./parcel-vector.mjs";
 import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { createClient } from "@supabase/supabase-js";
@@ -5,6 +7,7 @@ import { PARCEL_SERVICE, parcelBounds, parcelCategory } from "../src/lib/parcels
 import {
   PARCEL_PILOT_TOWNS,
   LOWELL_PARCEL_TOWN_ID,
+  LOWELL_START_BOUNDS,
   PARCEL_POINT_CELL_DENSITY,
   PARCEL_PILOT_DETAIL_FIELDS,
   TOWN_PARCEL_BUCKET,
@@ -14,6 +17,8 @@ import {
 } from "../src/lib/parcel-town-snapshot.ts";
 import { readSourceRevision, sourceRequest, townsForImport } from "./refresh-town-parcels.mjs";
 
+const buildOutlines = (townId) =>
+  townId === LOWELL_PARCEL_TOWN_ID && process.env.PARCEL_VECTOR_TILES === "1";
 const townIds = process.env.PARCEL_PILOT_TOWN_IDS
   ? townsForImport(process.env.PARCEL_PILOT_TOWN_IDS)
   : Object.keys(PARCEL_PILOT_TOWNS).map(Number);
@@ -43,6 +48,7 @@ for (const snapshot of snapshots) {
   if (previous?.version === versionFor(snapshot)) {
     if (
       !previous.displayCells ||
+      (buildOutlines(snapshot.town_id) && (!previous.outlineTiles || !previous.startupOutlines)) ||
       (snapshot.town_id === LOWELL_PARCEL_TOWN_ID && !previous.pointCells)
     )
       await addMapCells(snapshot.town_id, previous);
@@ -131,7 +137,36 @@ async function publishManifest(townId, manifest, rows) {
       features: features.slice(index * 500, (index + 1) * 500),
     })),
   ]);
+  if (buildOutlines(townId) && !manifest.outlineTiles) {
+    const outlines = buildOutlineTiles(rows.values());
+    await uploadFiles(townId, manifest.version, outlines);
+    manifest = {
+      ...manifest,
+      outlineTiles: outlines.map(([name]) => name.slice("outline-".length)),
+    };
+  }
+  if (buildOutlines(townId) && !manifest.startupOutlines) {
+    // Bundle only the default view so it can render before the assessment files arrive.
+    const keys = outlineTiles(LOWELL_START_BOUNDS).filter(({ key }) => manifest.outlineTiles.includes(key));
+    const entries = await Promise.all(keys.map(async ({ key }) => {
+      const { data, error } = await bucket.download(
+        parcelPilotPath(townId, manifest.version, "outline-" + key),
+      );
+      if (error || !data) throw new Error("Could not verify Lowell startup tiles.");
+      const value = JSON.parse(gunzipSync(Buffer.from(await data.arrayBuffer())).toString());
+      if (typeof value !== "string" || !value.length) throw new Error("Invalid startup tile.");
+      return [key, value];
+    }));
+    if (JSON.stringify(entries).length > 128_000) throw new Error("Lowell startup tiles exceed budget.");
+    manifest = { ...manifest, startupOutlines: Object.fromEntries(entries) };
+  }
   if (!manifest.displayCells) await uploadFiles(townId, manifest.version, files);
+  if (manifest.baseVersion) {
+    const { data, error } = await db.from("town_parcel_snapshots")
+      .select("version,source_revision").eq("town_id", townId).single();
+    if (error || data?.version !== manifest.baseVersion || data?.source_revision !== revision)
+      throw new Error("Base snapshot changed during publication. Retry the pilot refresh.");
+  }
   const { error } = await bucket.upload(
     parcelPilotPath(townId),
     JSON.stringify({ ...manifest, displayCells: [...cells.keys()] }),
@@ -142,6 +177,7 @@ async function publishManifest(townId, manifest, rows) {
     `Published ${PARCEL_PILOT_TOWNS[townId]} with ${cells.size} display cells, ${rows.size} assessment records.`,
   );
 }
+
 if (!pending.length) console.log("The selected parcel pilots are current.");
 else await refresh(pending);
 
@@ -242,6 +278,7 @@ async function publish(townId, snapshot, rows) {
   await uploadFiles(townId, version, files);
   const manifest = {
     version,
+    baseVersion: snapshot.version,
     publishedAt: new Date().toISOString(),
     recordCount: rows.size,
     cells: counts,

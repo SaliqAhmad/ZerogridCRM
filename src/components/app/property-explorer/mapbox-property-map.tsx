@@ -1,3 +1,5 @@
+import { decodeOutlines } from "@/lib/parcel-vector-decode";
+import type { OutlineTile } from "@/lib/parcel-vector";
 import type { LiveLocation } from "./live-locations";
 import { HOUSEHOLD_MAP_STATUS, type HouseholdMarker } from "@/lib/household-sales";
 import { drawStatusGlyph } from "./status-glyph";
@@ -88,6 +90,7 @@ type Props = {
         onFinish: () => void;
       }
     | undefined;
+  outlines?: OutlineTile[] | undefined;
   token: string;
   basemap: Basemap;
   onBasemapChange: (basemap: Basemap) => void;
@@ -123,6 +126,34 @@ type Props = {
 };
 
 const hasOutreach = ["!=", ["get", "outreachColor"], ""] as const;
+
+function syncOutlines(map: mapboxgl.Map, tiles: OutlineTile[] | undefined) {
+  const id = "property-outline-preview";
+  const existing = map.getSource<GeoJSONSource>(id);
+  if (!tiles?.length) {
+    existing?.setData(empty);
+    return;
+  }
+  try {
+    const data = decodeOutlines(tiles);
+    if (existing) existing.setData(data);
+    else {
+      map.addSource(id, { type: "geojson", data });
+      map.addLayer(
+        {
+          id,
+          type: "line",
+          source: id,
+          minzoom: PARCEL_MIN_ZOOM,
+          paint: { "line-color": "#37594b", "line-width": 1, "line-opacity": 0.8 },
+        },
+        parcelFill,
+      );
+    }
+  } catch {
+    /* Optional preview must never interrupt the authoritative parcel layer. */
+  }
+}
 
 function installLayers(map: mapboxgl.Map, overlay: GeoJSON, outline: GeoJSON) {
   map.addSource(parcelsSource, {
@@ -578,6 +609,7 @@ export default function MapboxPropertyMap(props: Props) {
         const active = current.current;
         if (!instance.getSource(parcelsSource))
           installLayers(instance, active.overlay, active.props.streetOutline ?? empty);
+        syncOutlines(instance, active.props.outlines);
         if (!instance.getLayer(markerLayer)) {
           buildingSource = installBuildingMarkers(instance);
           markerSignature = "";
@@ -798,6 +830,10 @@ export default function MapboxPropertyMap(props: Props) {
   useEffect(() => {
     map.current?.getSource<GeoJSONSource>(parcelsSource)?.setData(overlay);
   }, [overlay]);
+
+  useEffect(() => {
+    if (map.current?.getLayer(parcelFill)) syncOutlines(map.current, props.outlines);
+  }, [props.outlines]);
 
   useEffect(() => {
     if (map.current) syncStreetPresentation(map.current, current.current.props);

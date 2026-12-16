@@ -4,7 +4,11 @@ import { requireOrgMembership, requireOrgMembershipWithTheme, type OrgContext } 
 import { seesAllHouseholds } from "./household-sales";
 
 export async function crmReadClient(client: SupabaseClient, userId: string, orgId: string) {
-  const access = await requireCrmReadAccess(client, userId, orgId);
+  return crmReadClientForMember(client, await requireOrgMembership(client, userId, orgId));
+}
+
+export async function crmReadClientForMember(client: SupabaseClient, access: OrgContext) {
+  await requireAssignedCrmAccessReady(client, access);
   return seesAllHouseholds(access) ? getSupabaseAdmin() : client;
 }
 
@@ -30,7 +34,7 @@ export async function requireCrmReadAccessWithTheme(
   return authorized;
 }
 
-async function requireAssignedCrmAccessReady(client: SupabaseClient, access: OrgContext) {
+export async function requireAssignedCrmAccessReady(client: SupabaseClient, access: OrgContext) {
   if (!seesAllHouseholds(access)) {
     const { error } = await client.rpc("crm_access_ready");
     if (error)

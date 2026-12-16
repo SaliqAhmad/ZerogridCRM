@@ -1,3 +1,4 @@
+import { useParcelOwners } from "./use-parcel-owners";
 import { StatusIcon } from "./property-explorer/status-marker";
 import { useHoldSelection } from "@/hooks/use-hold-selection";
 import { outreachRollback, suggestedOutreachStatus, OUTREACH_HELP } from "@/lib/household-sales";
@@ -1179,9 +1180,19 @@ export function AssignedHouseholds({
   });
   const { data: members } = useOrgMembers(orgId);
   const query = useQuery({
-    queryKey: ["sales-households", orgId, session.userId, page, search, owner, status, recordId],
-    queryFn: () =>
+    queryKey: [
+      "sales-households",
+      orgId,
+      session.userId,
+      page,
+      search,
+      owner,
+      status,
+      recordId,
+    ],
+    queryFn: ({ signal }) =>
       fetch({
+        signal,
         data: {
           orgId,
           page,
@@ -1195,6 +1206,15 @@ export function AssignedHouseholds({
     retry: false,
     refetchInterval: 30_000,
   });
+  const propertyOwners = useParcelOwners(
+    orgId,
+    session.userId,
+    archived
+      ? []
+      : (query.data?.rows ?? []).flatMap((row) =>
+          row.property_key ? [row.property_key] : [],
+        ),
+  );
   const headerUtilities = (
     <div className="flex flex-wrap items-center gap-2">
       {!broad && (
@@ -1289,7 +1309,10 @@ export function AssignedHouseholds({
         backLabel="Back to households"
       />
     );
-  const rows = query.data?.rows ?? [];
+  const rows = (query.data?.rows ?? []).map((row) => ({
+    ...row,
+    propertyOwner: propertyOwners?.[row.property_key ?? ""],
+  }));
   const allRowsSelected = rows.length > 0 && rows.every((r) => selected.includes(r.id));
   const someRowsSelected = !allRowsSelected && rows.some((r) => selected.includes(r.id));
   return (

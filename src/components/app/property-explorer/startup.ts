@@ -1,5 +1,13 @@
+import { mapboxToken } from "./map-modules";
+import type { QueryClient } from "@tanstack/react-query";
+import { parcelCache } from "./parcel-cache";
+import type { ParcelResult } from "@/lib/parcels";
 import { booleanPointInPolygon } from "@turf/boolean-point-in-polygon";
-import type { getParcelMunicipalities, queryParcels } from "@/lib/parcels.functions";
+import type {
+  getParcelMunicipalities,
+  getNearbyParcels,
+  queryParcels,
+} from "@/lib/parcels.functions";
 import { parcelMarkerPosition } from "@/lib/parcel-map-marker";
 import {
   MASSACHUSETTS_BOUNDS,
@@ -8,12 +16,24 @@ import {
   type MapBounds,
 } from "@/lib/parcel-map-view";
 import type { MunicipalityFeature, ParcelQuery } from "@/lib/parcels";
-import { LOWELL_PARCEL_TOWN_ID, PARCEL_PILOT_CENTERS } from "@/lib/parcel-town-snapshot";
+import { LOWELL_PARCEL_TOWN_ID, LOWELL_START_BOUNDS, PARCEL_PILOT_CENTERS } from "@/lib/parcel-town-snapshot";
 
 export const DEFAULT_TOWN_ID = LOWELL_PARCEL_TOWN_ID;
 export const DEFAULT_NEIGHBORHOOD: MapBounds = [-71.311, 42.632, -71.308, 42.635];
 // Include room for the initial camera's aspect ratio and a short pan.
-export const INITIAL_PARCEL_BOUNDS: MapBounds = [-71.315, 42.63, -71.304, 42.637];
+export const INITIAL_PARCEL_BOUNDS: MapBounds = LOWELL_START_BOUNDS;
+
+// Start the saved neighborhood alongside the town boundary, as on first visit.
+export function initialParcelBounds(focus: MapBounds): MapBounds {
+  if (focus === DEFAULT_NEIGHBORHOOD) return INITIAL_PARCEL_BOUNDS;
+  const [lng, lat] = mapBoundsCenter(focus);
+  return [
+    Math.max(-73.6, lng - 0.0055),
+    Math.max(41, lat - 0.0035),
+    Math.min(-69.8, lng + 0.0055),
+    Math.min(43, lat + 0.0035),
+  ];
+}
 
 const areaKey = (orgId: string, userId: string) => `explorer-area:${orgId}:${userId}`;
 
@@ -77,12 +97,7 @@ export function townNeighborhoodBounds(town: MunicipalityFeature): MapBounds {
   return [lng - 0.0015, lat - 0.001, lng + 0.0015, lat + 0.001];
 }
 
-export const loadMapCanvas = () => import("../parcel-map");
-export const loadMapboxMap = () => import("./mapbox-property-map");
-export const mapboxToken = (() => {
-  const token = (import.meta.env["VITE_MAPBOX_PUBLIC_TOKEN"] as string | undefined)?.trim();
-  return token?.startsWith("pk.") ? token : "";
-})();
+export { loadMapCanvas, loadMapboxMap, mapboxToken } from "./map-modules";
 
 export function municipalityOptions(
   read: (
@@ -100,25 +115,45 @@ export function municipalityOptions(
   };
 }
 
-export function nearbyParcelOptions(
-  read: (...args: Parameters<typeof queryParcels>) => ReturnType<typeof queryParcels>,
+export function outlineKey(
   orgId: string,
+  userId: string,
   townId: number | null,
   bounds: MapBounds | null,
 ) {
+  return ["parcel-outlines", orgId, userId, townId, bounds];
+}
+export function nearbyParcelOptions(
+  read: (...args: Parameters<typeof getNearbyParcels>) => ReturnType<typeof getNearbyParcels>,
+  orgId: string,
+  townId: number | null,
+  bounds: MapBounds | null,
+  userId: string,
+  client?: QueryClient,
+) {
+  const scope = { orgId, userId, townId: townId! };
   return {
-    queryKey: ["property-nearby-parcels", orgId, townId, bounds],
+    queryKey: ["property-nearby-parcels", orgId, townId, bounds, userId],
     queryFn: ({ signal }: { signal: AbortSignal }) =>
-      read({
-        data: {
-          orgId,
-          townId: townId!,
-          fullAssessments: true,
-          query: { mode: "viewport", bounds: bounds!, category: "residential" },
-        },
+      parcelCache.load(
+        scope,
+        bounds!,
+        read,
         signal,
-      }),
-    staleTime: 5 * 60_000,
+        false,
+        client &&
+          townId === LOWELL_PARCEL_TOWN_ID &&
+          mapboxToken &&
+          import.meta.env["VITE_PARCEL_VECTOR_TILES"] === "1"
+          ? (tiles) => {
+              client.setQueryData(outlineKey(orgId, userId, townId, bounds), tiles);
+            }
+          : undefined,
+      ),
+    staleTime: (query: { state: { data: ParcelResult | undefined } }) => {
+      const version = query.state.data?.snapshotVersion;
+      return version && version !== parcelCache.version(scope) ? 0 : 5 * 60_000;
+    },
     retry: false as const,
   };
 }

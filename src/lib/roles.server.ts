@@ -56,7 +56,11 @@ export async function getOrgAccessConfig(
 async function readOrgAccess(orgId: string, requireActive: boolean, requireTheme = false) {
   const query = getSupabaseAdmin().from("organizations").select("theme").eq("id", orgId);
   if (requireActive) query.eq("status", "active");
-  const { data: org, error } = await query.maybeSingle();
+  // These independent reads stay request-scoped. Never cache grants across requests.
+  const [{ data: org, error }, grants] = await Promise.all([
+    query.maybeSingle(),
+    workspaceSuperAdmins(orgId),
+  ]);
 
   if (error || !org) {
     if (requireActive) throw new Error("An active workspace membership is required");
@@ -73,7 +77,7 @@ async function readOrgAccess(orgId: string, requireActive: boolean, requireTheme
   // Role JSON is descriptive; service-only grants are authoritative.
   for (const [id, role] of Object.entries(memberRoles))
     if (role === "super_admin") memberRoles[id] = "admin";
-  for (const id of await workspaceSuperAdmins(orgId)) memberRoles[id] = "super_admin";
+  for (const id of grants) memberRoles[id] = "super_admin";
   const proposalAccess = (theme["proposal_access"] as Record<string, boolean> | null) ?? {};
 
   return {
@@ -218,7 +222,11 @@ export async function getUserRoleAndTheme(
     throw new Error("User is not a member of this organization");
   }
 
-  return { access: resolveRequestMemberAccess(config, orgId, userId, member), theme };
+  return {
+    access: resolveRequestMemberAccess(config, orgId, userId, member),
+    theme,
+    memberRole: member.role as string,
+  };
 }
 
 /** Use only for a membership already read under the signed-in user's RLS. */

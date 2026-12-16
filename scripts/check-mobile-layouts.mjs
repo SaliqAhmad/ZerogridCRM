@@ -75,6 +75,8 @@ const explorerParcels = ["Gas", "Oil", "Unknown", "Shop"].map((label, index) => 
 }));
 const values = {
   listSalesHouseholds: { rows: [], total: 0 },
+  getParcelOwners: {},
+  getAssignmentGeometry: { parcels: [], unavailable:false },
   getParcelListSummary: { ownersByKey: {}, savedKeys: [], statusesByKey: {}, propertyOwners: {} },
   getFieldSummary: {
     offline: true,
@@ -267,6 +269,8 @@ const plugin = {
               return "export const filterMapPropertyAssignments=async({data})=>{ window.qaCrmFilter=data;const assignments={'qa-0':['A','prelead'],'qa-1':['B','lead']};const owner=data.owner==='mine'?'A':data.owner;return {keys:data.keys.filter(k=>{const row=assignments[k];return row?(owner==='all'||owner===row[0])&&(data.stage==='all'||data.stage===row[1]):owner==='unassigned'&&data.stage==='all';})}; };";
             if (n === "listAssignedMapProperties")
               return "export const listAssignedMapProperties=async({data})=>{window.qaAssignmentRequest=data;const gas=values.queryParcels.collection.features[0];const remote={...gas,properties:{...gas.properties,key:'qa-remote',footprint:'remote',objectId:44,address:'Remote Test Property'},geometry:{...gas.geometry,coordinates:gas.geometry.coordinates.map(r=>r.map(([x,y])=>[x-1,y]))}};return data.stage==='lead'?{parcels:[],records:[],geometryUnavailable:false}:{parcels:[gas,remote],records:[{id:'remote',name:'Remote assignment',address:'Remote Test Property',directKey:'qa-remote',outcome:'not_contacted',isPrelead:true,followupDue:true,parcelKeys:['qa-remote']},{id:'gas',name:'Local assignment',address:'Gas Test Street',directKey:'qa-0',outcome:'contacted',isPrelead:true,followupDue:false,parcelKeys:['qa-0']},{id:'unmapped',name:'Unmapped assignment',isPrelead:true,followupDue:false,parcelKeys:[]}],geometryUnavailable:false};};";
+            if (n === "getNearbyParcels")
+              return "import {packViewport} from '@/lib/parcel-viewport';export const getNearbyParcels=async()=>packViewport(values.queryParcels);";
             if (n === "queryParcels")
               return "export const queryParcels=async({data})=>data.query.mode==='search'?{...values.queryParcels,scope:{kind:'street',label:'QA Street, Chelmsford',footprints:values.queryParcels.collection.features.map(f=>f.properties.footprint)}}:values.queryParcels;";
             if (n === "getExactPropertyParcel")
@@ -348,6 +352,44 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(10000);
+  // Use real browser IndexedDB across a navigation. No live household information.
+  writeFileSync(resolve(root,"parcel-cache.html"), `<script type="module">
+    import {createParcelCache} from "@/components/app/property-explorer/parcel-cache";
+    import {parcelStorage} from "@/components/app/property-explorer/parcel-storage";
+    import {packViewport} from "@/lib/parcel-viewport";
+    import {normalizeParcelResponse} from "@/lib/parcels";
+    const scope={orgId:"fixture",userId:"user",townId:160};
+    const bounds=[-71.31,42.63,-71.306,42.632];
+    const features=[1,2].map(id=>({type:"Feature",properties:{
+      OBJECTID:id,PROP_ID:String(id),LOC_ID:"parcel",TOWN_ID:160,USE_CODE:"101",OWNER1:"Private name",OWN_ADDR:"Private address"
+    },geometry:{type:"Polygon",coordinates:[[[-71.309,42.631],[-71.307,42.631],[-71.307,42.6305],[-71.309,42.631]]]}}));
+    let saved=Promise.resolve();
+    const cache=createParcelCache({...parcelStorage,write:rows=>saved=parcelStorage.write(rows)});
+    let calls=0,reused=0;
+    const read=async({data})=>{
+      calls++;
+      reused=data.cached?.length??0;
+      const snapshot=normalizeParcelResponse({type:"FeatureCollection",features:reused===2?[]:features});
+      return packViewport({...snapshot,snapshotVersion:"f".repeat(64)});
+    };
+    window.checkCache=async()=>{
+      const data=await cache.load(scope,bounds,read,new AbortController().signal);
+      await saved;
+      await cache.load(scope,bounds,read,new AbortController().signal);
+      return {calls,reused,keys:data.collection.features.map(x=>x.properties.key),personal:JSON.stringify(data).includes("Private")};
+    };
+  </script>`);
+  await page.goto("http://127.0.0.1:5187/parcel-cache.html");
+  const cold=await page.evaluate(()=>window.checkCache());
+  assert.equal(cold.calls,1);
+  assert.equal(cold.personal,true);
+  await page.reload();
+  const warm=await page.evaluate(()=>window.checkCache());
+  assert.equal(warm.calls,1);
+  assert.equal(warm.reused,2);
+  assert.deepEqual(warm.keys,cold.keys);
+  assert.equal(warm.personal,false);
+  console.log("PASS IndexedDB reload, version recheck, owner redaction and shared condo outlines");
   const viewports = [
     [320, 568],
     [360, 640],

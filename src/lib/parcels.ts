@@ -247,6 +247,7 @@ export type MunicipalityFeature = Feature<Polygon | MultiPolygon, { id: number; 
 export type MapRoad = Feature<LineString | MultiLineString, { name: string; roadClass: number }>;
 export type ParcelCollection = FeatureCollection<Polygon | MultiPolygon, ParcelProperties>;
 export type ParcelResult = {
+  snapshotVersion?: string;
   collection: ParcelCollection;
   townId?: number;
   truncated: boolean;

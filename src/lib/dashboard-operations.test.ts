@@ -83,6 +83,7 @@ async function load(failAfter?: number, role: "admin" | "sales" = "admin", schem
   vi.mocked(requireOrgMembershipWithTheme)
     .mockClear()
     .mockResolvedValue({
+      memberRole: role,
       access: { customRoleId: role, role } as OrgContext,
       theme: { workflow_config: { deadlines: { warningThresholdDays: 5 } } },
     });
