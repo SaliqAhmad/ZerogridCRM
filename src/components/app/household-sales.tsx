@@ -1,3 +1,4 @@
+import { retryHouseholdRead } from "@/lib/auth-availability";
 import { useParcelOwners } from "./use-parcel-owners";
 import { StatusIcon } from "./property-explorer/status-marker";
 import { useHoldSelection } from "@/hooks/use-hold-selection";
@@ -1149,7 +1150,7 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
               </div>
               {!report.data.rows.length && (
                 <p className="text-sm text-muted-foreground">
-                  No joined salespersons to report yet.
+                  {search ? "No salespeople match your search." : "No salespeople have joined yet."}
                 </p>
               )}
             </>
@@ -1306,7 +1307,7 @@ export function AssignedHouseholds({
         },
       }),
     enabled: !archived,
-    retry: false,
+    retry: retryHouseholdRead,
     refetchInterval: 30_000,
   });
   const propertyOwners = useParcelOwners(
