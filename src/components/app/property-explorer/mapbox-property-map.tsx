@@ -5,7 +5,7 @@ import { StatusLabel } from "./status-marker";
 import { syncTerritories } from "./territory-layers";
 import { syncFieldRoute } from "./route-layers";
 import type { TerritoryOverlay } from "@/lib/territories";
-import type { FieldRoute } from "@/lib/field-route";
+import type { MapRoute } from "@/lib/field-route";
 import { MapSelection } from "./map-selection";
 import type { ParcelFeature } from "@/lib/parcels";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -71,9 +71,12 @@ const buildingFilter: FilterSpecification = [
 
 type Props = {
   territory: TerritoryOverlay | null;
-  fieldRoute: FieldRoute | null;
+  fieldRoute: MapRoute | null;
+  fitRoute?: boolean;
+  routePosition?: [number, number] | null;
   drawTerritory: ((points: [number, number][] | null) => void) | undefined;
   teamLocations?: LiveLocation[];
+  onSelectSalesperson?: (id: string) => void;
   fieldActive: boolean;
   position: [number, number] | null;
   selection?:
@@ -107,7 +110,9 @@ type Props = {
   wholeTown: boolean;
   showParcelZoom: boolean;
   panelOpen?: boolean;
+  trackingPanelOpen?: boolean;
   focusRequest: number;
+  onUserMove?: (() => void) | undefined;
   onViewport: (bounds: MapBounds, zoom: number, filterFit?: boolean) => void;
   onPoint: (longitude: number, latitude: number, footprint?: string) => void;
   onHoverParcel: (target: ParcelHoverTarget | ParcelHoverLocation | null) => void;
@@ -412,27 +417,35 @@ function fitMap(
   wholeTown = false,
   filterFit = false,
   detail = false,
+  trackingSheet = false,
 ) {
   const padding = Math.min(
     32,
     Math.floor(Math.min(map.getContainer().clientWidth, map.getContainer().clientHeight) / 8),
   );
   const camera = map.cameraForBounds(bounds, {
-    padding: detail
+    padding: trackingSheet
       ? {
           top: padding,
-          right: padding + desktopPanelInset(),
-          bottom: padding + propertySheetInset(map),
+          bottom: padding + Math.round(map.getContainer().clientHeight * 0.45),
           left: padding,
+          right: padding,
         }
-      : padding,
+      : detail
+        ? {
+            top: padding,
+            right: padding + desktopPanelInset(),
+            bottom: padding + propertySheetInset(map),
+            left: padding,
+          }
+        : padding,
     maxZoom: wholeTown ? 15 : filterFit ? 16.5 : 18,
   });
   if (!camera?.center || camera.zoom === undefined) return;
   map.jumpTo(
     {
       center: camera.center,
-      zoom: wholeTown ? camera.zoom : Math.max(camera.zoom, PARCEL_MIN_ZOOM),
+      zoom: wholeTown || filterFit ? camera.zoom : Math.max(camera.zoom, PARCEL_MIN_ZOOM),
     },
     { filterFit },
   );
@@ -574,7 +587,7 @@ export default function MapboxPropertyMap(props: Props) {
         updateMarkers();
         syncStreetPresentation(instance, active.props);
         syncTerritories(instance, active.props.territory);
-        syncFieldRoute(instance, active.props.fieldRoute);
+        syncFieldRoute(instance, active.props.fieldRoute, active.props.routePosition);
         const filter = footprintFilter(
           active.props.selectedFootprint ?? active.props.activeMatch ?? "",
         );
@@ -633,6 +646,10 @@ export default function MapboxPropertyMap(props: Props) {
     canvas.addEventListener("mouseleave", clearHover);
     window.addEventListener("keydown", dismissHover);
     instance.on("movestart", clearHover);
+    instance.on("dragstart", () => current.current.props.onUserMove?.());
+    instance.on("zoomstart", (event) => {
+      if ("originalEvent" in event && event.originalEvent) current.current.props.onUserMove?.();
+    });
     instance.on("mousemove", ({ point }) => {
       if (instance.isMoving()) return;
       if (current.current.props.fieldActive) {
@@ -821,8 +838,21 @@ export default function MapboxPropertyMap(props: Props) {
   }, [props.detailBounds]);
 
   useEffect(() => {
-    if (map.current && props.filterBounds) fitMap(map.current, props.filterBounds, false, true);
-  }, [props.filterBounds]);
+    const instance = map.current;
+    const bounds = props.filterBounds;
+    if (!instance || !bounds) return;
+    if (bounds[0] === bounds[2] && bounds[1] === bounds[3]) {
+      const inset = props.trackingPanelOpen && window.matchMedia("(max-width: 1023px)").matches ? instance.getContainer().clientHeight * 0.45
+        : props.panelOpen ? propertySheetInset(instance) : 0;
+      instance.easeTo({
+        center: [bounds[0], bounds[1]],
+        zoom: Math.max(instance.getZoom(), 17),
+        offset: [0, -inset / 2],
+        duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 500,
+      });
+    } else fitMap(instance, bounds, false, true, false,
+      !!props.trackingPanelOpen && window.matchMedia("(max-width: 1023px)").matches);
+  }, [props.filterBounds, props.trackingPanelOpen, props.panelOpen]);
 
   useEffect(() => {
     const instance = map.current;
@@ -849,11 +879,6 @@ export default function MapboxPropertyMap(props: Props) {
       "pointer-events-none size-5 rounded-full border-[3px] border-white bg-blue-600 shadow-[0_0_0_8px_#2563eb33]";
     dot.setAttribute("aria-label", "My location");
     const marker = new mapboxgl.Marker({ element: dot }).setLngLat(props.position).addTo(instance);
-    instance.easeTo({
-      center: props.position,
-      zoom: Math.max(instance.getZoom(), 17),
-      duration: 350,
-    });
     return () => {
       marker.remove();
     };
@@ -862,17 +887,52 @@ export default function MapboxPropertyMap(props: Props) {
     if (map.current?.getLayer(parcelFill)) syncTerritories(map.current, props.territory);
   }, [props.territory]);
   useEffect(() => {
-    if (map.current?.getLayer(parcelFill)) syncFieldRoute(map.current, props.fieldRoute);
-  }, [props.fieldRoute]);
+    if (map.current?.getLayer(parcelFill)) syncFieldRoute(map.current, props.fieldRoute, props.routePosition);
+  }, [props.fieldRoute, props.routePosition]);
   useEffect(() => {
     const instance = map.current;
     if (!instance) return;
     const markers = props.teamLocations?.map((l) => {
-      const el = document.createElement("div");
+      const el = document.createElement("button");
+      el.type = "button";
       el.className =
-        "pointer-events-none rounded-lg border-2 border-white bg-blue-700 px-2 py-1 text-xs font-semibold text-white shadow";
-      el.textContent = l.name + (l.simulated ? " · TEST" : "");
-      return new mapboxgl.Marker({ element: el, anchor: "bottom" })
+        "relative flex size-11 items-center justify-center rounded-full border-0 bg-transparent p-0 text-[#0c2417] focus-visible:outline-2 focus-visible:outline-ring";
+      const destination = l.route?.stops[0]?.label;
+      el.title = l.name + (destination ? " → " + destination : "");
+      el.addEventListener("click", (event) => {
+        event.stopPropagation();
+        current.current.props.onSelectSalesperson?.(l.userId);
+      });
+      el.setAttribute(
+        "aria-label",
+        l.name + (destination ? ", heading to " + destination : "") + ", show route",
+      );
+      const dot = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      dot.setAttribute("viewBox", "0 0 24 24");
+      dot.setAttribute("aria-hidden", "true");
+      dot.setAttribute("class", "size-6 overflow-visible drop-shadow-sm");
+      const arrow = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      arrow.setAttribute("d", "M21 3 14 21 10 14 3 10Z");
+      arrow.setAttribute("fill", "#0c2417");
+      arrow.setAttribute("stroke", "#ffffff");
+      arrow.setAttribute("stroke-width", "2");
+      arrow.setAttribute("stroke-linejoin", "round");
+      dot.append(arrow);
+      const label = document.createElement("div");
+      label.className =
+        "absolute bottom-full left-1/2 mb-1.5 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-md border border-black/10 bg-white/95 px-1.5 py-0.5 text-[10px] font-medium text-[#0c2417] shadow-sm";
+      const name = document.createElement("span");
+      name.className = "max-w-32 truncate";
+      name.textContent = l.name;
+      label.append(name);
+      if (destination) {
+        const heading = document.createElement("span");
+        heading.className = "max-w-40 truncate border-l border-black/10 pl-1 text-[#365042]";
+        heading.textContent = "→ " + destination;
+        label.append(heading);
+      }
+      el.append(dot, label);
+      return new mapboxgl.Marker({ element: el, anchor: "center" })
         .setLngLat(l.point)
         .addTo(instance);
     });
@@ -882,7 +942,7 @@ export default function MapboxPropertyMap(props: Props) {
   }, [props.teamLocations]);
   const routeCoordinates = props.fieldRoute?.coordinates;
   useEffect(() => {
-    if (!routeCoordinates || routeCoordinates.length < 2 || !map.current) return;
+    if (props.fitRoute === false || !routeCoordinates || routeCoordinates.length < 2 || !map.current) return;
     const bounds = new mapboxgl.LngLatBounds();
     for (const point of routeCoordinates) bounds.extend(point);
     map.current.fitBounds(bounds, {
@@ -890,12 +950,13 @@ export default function MapboxPropertyMap(props: Props) {
         top: 64,
         left: 48,
         right: 48,
-        bottom: Math.max(64, propertySheetInset(map.current) + 32),
+        bottom:
+          props.panelOpen || props.trackingPanelOpen ? propertySheetInset(map.current) + 32 : 48,
       },
       maxZoom: 18,
       duration: 350,
     });
-  }, [routeCoordinates]);
+  }, [routeCoordinates, props.panelOpen, props.trackingPanelOpen, props.fitRoute]);
   const territoryFocus = props.territory?.focus;
   useEffect(() => {
     if (!territoryFocus || !map.current) return;
@@ -909,7 +970,7 @@ export default function MapboxPropertyMap(props: Props) {
       <div
         className={`absolute inset-0 [&_.mapboxgl-ctrl-bottom-left]:bottom-[var(--property-map-inset,0px)] [&_.mapboxgl-ctrl-bottom-right]:bottom-[var(--property-map-inset,0px)] [&_.mapboxgl-ctrl-top-right]:top-[calc(19%+3rem)]! sm:[&_.mapboxgl-ctrl-top-right]:top-16! ${props.panelOpen ? "lg:[&_.mapboxgl-ctrl-top-right]:right-[var(--property-panel-width)]! [&_.mapboxgl-ctrl-bottom-right]:lg:right-[var(--property-panel-width)]" : ""}`}
       >
-        <div ref={container} className="size-full" />
+        <div ref={container} className="property-map-canvas size-full" />
       </div>
       {props.drawTerritory && map.current && (
         <MapSelection

@@ -1,6 +1,7 @@
 import type { GeoJSONSource, Map as MapboxMap } from "mapbox-gl";
 import type { FeatureCollection, LineString, Point } from "geojson";
-import type { FieldRoute } from "@/lib/field-route";
+import { remainingRouteCoordinates, type MapRoute } from "@/lib/field-route";
+import type { Position } from "@/lib/canvassing";
 
 const LINE_SOURCE = "crm-field-route-line";
 const CASING_LAYER = "crm-field-route-casing";
@@ -9,7 +10,11 @@ const STOPS_SOURCE = "crm-field-route-stops";
 const STOP_CIRCLES = "crm-field-route-stop-circles";
 const STOP_LABELS = "crm-field-route-stop-labels";
 
-export function syncFieldRoute(map: MapboxMap, route: FieldRoute | null) {
+export function syncFieldRoute(
+  map: MapboxMap,
+  route: MapRoute | null,
+  position: Position | null = null,
+) {
   if (!route && !map.getSource(LINE_SOURCE)) return;
 
   const lineData: FeatureCollection<LineString> = {
@@ -20,7 +25,10 @@ export function syncFieldRoute(map: MapboxMap, route: FieldRoute | null) {
             {
               type: "Feature",
               properties: { mode: route.mode },
-              geometry: { type: "LineString", coordinates: route.coordinates },
+              geometry: {
+                type: "LineString",
+                coordinates: remainingRouteCoordinates(route.coordinates, position),
+              },
             },
           ]
         : [],

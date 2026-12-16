@@ -3,13 +3,15 @@ import { watchFieldLocation } from "./field-location";
 
 function device(mode: "follow" | "locate" = "follow") {
   let callback!: PositionCallback;
+  let failCallback: PositionErrorCallback | null | undefined;
   const clearWatch = vi.fn(),
     center = vi.fn(),
     failure = vi.fn();
   const stop = watchFieldLocation(
     {
-      watchPosition(success) {
+      watchPosition(success, error) {
         callback = success;
+        failCallback = error;
         return 0;
       },
       clearWatch,
@@ -20,7 +22,14 @@ function device(mode: "follow" | "locate" = "follow") {
   );
   const fix = (longitude: number, latitude: number) =>
     callback({ coords: { longitude, latitude } } as GeolocationPosition);
-  return { clearWatch, center, failure, stop, fix };
+  return {
+    clearWatch,
+    center,
+    failure,
+    stop,
+    fix,
+    error: (code: number) => failCallback?.({ code } as GeolocationPositionError),
+  };
 }
 it.each(["follow", "locate"] as const)(
   "keeps the previous map view for out-of-area %s readings",
@@ -69,4 +78,15 @@ it("rejects invalid GPS coordinates and handles unavailable geolocation", () => 
     failure,
   );
   expect(failure).toHaveBeenCalledWith("unavailable");
+});
+
+it.each([
+  [1, "denied"],
+  [2, "unavailable"],
+  [3, "timeout"],
+])("reports GPS error %s clearly", (code, reason) => {
+  const gps = device();
+  gps.error(Number(code));
+  expect(gps.failure).toHaveBeenCalledExactlyOnceWith(reason);
+  expect(gps.clearWatch).toHaveBeenCalledOnce();
 });

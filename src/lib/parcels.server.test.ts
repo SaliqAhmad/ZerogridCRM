@@ -20,7 +20,10 @@ import {
 import { requireOrgMembership } from "./org.server";
 import { resolveStreetScope } from "./parcel-scope.server";
 import { normalizeParcelResponse } from "./parcels";
-import { readStoredAssessmentByKey } from "./parcel-town-snapshot.server";
+import {
+  readStoredAssessmentByKey,
+  readStoredStreetAssessments,
+} from "./parcel-town-snapshot.server";
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: vi.fn() }));
 vi.mock("./parcel-fuel.server", () => ({
   savedParcelOwner: vi.fn(),
@@ -29,7 +32,7 @@ vi.mock("./parcel-fuel.server", () => ({
 vi.mock("./org.server", () => ({ requireOrgMembership: vi.fn() }));
 vi.mock("./parcel-town-snapshot.server", () => ({
   readStoredAssessmentByKey: vi.fn(),
-  readStoredStreet: vi.fn().mockResolvedValue(null),
+  readStoredStreetAssessments: vi.fn().mockResolvedValue(null),
 }));
 vi.mock("./parcel-scope.server", async (original) => ({
   ...(await original<typeof import("./parcel-scope.server")>()),
@@ -419,6 +422,48 @@ function streetFixture() {
     ],
   };
 }
+it("uses the verified saved street for a map selection without live MassGIS", async () => {
+  const saved = {
+    ...normalizeParcelResponse(streetFixture()),
+    townId: 56,
+    street: "WESTFORD STREET",
+    snapshots: vi.fn(),
+  };
+  saved.collection.features[0]!.properties.street = "";
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  vi.mocked(readStoredStreetAssessments).mockResolvedValueOnce({
+    ...saved,
+    selected: saved.collection.features[0]!.properties,
+  });
+  const result = await fetchStreetForParcel(
+    10,
+    saved.collection.features[0]!.properties.footprint,
+    AbortSignal.timeout(1000),
+  );
+  expect(readStoredStreetAssessments).toHaveBeenCalledWith(56, 10);
+  expect(result.label).toBe("WESTFORD STREET, CHELMSFORD");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("does not assign a cached street when the footprint changed", async () => {
+  const saved = {
+    ...normalizeParcelResponse(streetFixture()),
+    townId: 56,
+    street: "WESTFORD STREET",
+    snapshots: vi.fn(),
+  };
+  saved.collection.features[0]!.properties.street = "";
+  vi.mocked(readStoredStreetAssessments).mockResolvedValueOnce({
+    ...saved,
+    selected: saved.collection.features[0]!.properties,
+  });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(streetFixture()))));
+  await expect(fetchStreetForParcel(10, '[56,"old"]', AbortSignal.timeout(1000))).rejects.toThrow(
+    "parcel reference changed",
+  );
+});
+
 it("loads the same exact parcel data for map and typed street previews without requesting road or town geometry", async () => {
   const raw = streetFixture();
   const footprint = normalizeParcelResponse(raw).collection.features[0]!.properties.footprint;

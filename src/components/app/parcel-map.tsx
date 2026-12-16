@@ -2,7 +2,7 @@ import type { LiveLocation } from "./property-explorer/live-locations";
 import { drawStatusGlyph } from "./property-explorer/status-glyph";
 import { StatusLabel } from "./property-explorer/status-marker";
 import { Button } from "@/components/ui/button";
-import { LocateFixed, Map as MapIcon, Minus, Plus } from "lucide-react";
+import { Navigation, LocateFixed, Map as MapIcon, Minus, Plus } from "lucide-react";
 import {
   lazy,
   Suspense,
@@ -15,7 +15,7 @@ import {
   type PointerEvent,
 } from "react";
 import type { MultiPolygon, Polygon } from "geojson";
-import type { FieldRoute } from "@/lib/field-route";
+import { remainingRouteCoordinates, type MapRoute } from "@/lib/field-route";
 import { type ParcelFuel } from "@/lib/parcel-fuel";
 import type { TownMapMarkers } from "@/lib/town-map-overview";
 import {
@@ -90,6 +90,7 @@ type Props = {
   filterBounds?: MapBounds | null;
   activeMatch?: string | undefined;
   panelOpen?: boolean;
+  trackingPanelOpen?: boolean;
   townMinZoom?: number;
   townBoundary?: MunicipalityFeature;
   initialFocus?: MapBounds | null;
@@ -99,11 +100,14 @@ type Props = {
   parcelFuels?: Record<string, ParcelFuel>;
   restrictToVisible?: boolean;
   teamLocations?: LiveLocation[];
-  fieldRoute?: FieldRoute | null;
+  onSelectSalesperson?: (id: string) => void;
+  fieldRoute?: MapRoute | null;
+  routePosition?: [number, number] | null;
   crmPreview?: ParcelPreview;
   onBrowse: (townId: number | null, center?: Point) => void;
   onHoverParcel?: (target: ParcelHoverTarget | null) => void;
   onTownIntent?: (townId: number | null) => void;
+  onUserMove?: (() => void) | undefined;
   onViewport: (bounds: MapBounds, zoom: number, filterFit?: boolean) => void;
   onPoint: (longitude: number, latitude: number, footprint?: string) => void;
   onVisibleParcel?: (key: string) => void;
@@ -233,6 +237,8 @@ export default function ParcelMapCanvas(props: Props) {
   const publishTimer = useRef<number>(undefined);
   const [mapUnavailable, setMapUnavailable] = useState(false);
   const [streetsReady, setStreetsReady] = useState(false);
+  const onUserMove = useRef(props.onUserMove);
+  useLayoutEffect(() => { onUserMove.current = props.onUserMove; }, [props.onUserMove]);
   const onStreetReady = props.onStreetReady;
   const updateStreetReady = useCallback(
     (ready: boolean) => {
@@ -526,9 +532,11 @@ export default function ParcelMapCanvas(props: Props) {
     (bounds: MapBounds) => {
       if (!size) return null;
       const inset =
-        window.matchMedia("(max-width: 1023px)").matches && panelOpen.current
-          ? Math.round(size.height * 0.52)
-          : 0;
+        props.trackingPanelOpen && window.matchMedia("(max-width: 1023px)").matches
+          ? Math.round(size.height * 0.45)
+          : window.matchMedia("(max-width: 1023px)").matches && panelOpen.current
+            ? Math.round(size.height * 0.52)
+            : 0;
       return mapFit(
         bounds,
         size,
@@ -537,7 +545,7 @@ export default function ParcelMapCanvas(props: Props) {
         inset,
       );
     },
-    [size],
+    [size, props.trackingPanelOpen],
   );
 
   useEffect(() => {
@@ -768,7 +776,7 @@ export default function ParcelMapCanvas(props: Props) {
     if (props.fieldRoute && props.fieldRoute.coordinates.length >= 2) {
       ctx.save();
       ctx.beginPath();
-      props.fieldRoute.coordinates.forEach(([lng, lat], idx) => {
+      remainingRouteCoordinates(props.fieldRoute.coordinates, props.routePosition ?? null).forEach(([lng, lat], idx) => {
         const [rx, ry] = project(lng, lat);
         if (idx === 0) ctx.moveTo(rx, ry);
         else ctx.lineTo(rx, ry);
@@ -901,15 +909,6 @@ export default function ParcelMapCanvas(props: Props) {
           );
       }
     }
-    for (const l of props.teamLocations ?? []) {
-      label(
-        l.name + (l.simulated ? " · TEST" : ""),
-        project(...l.point),
-        "700 14px system-ui",
-        "#1d4ed8",
-        6,
-      );
-    }
   }, [
     view,
     size,
@@ -936,6 +935,7 @@ export default function ParcelMapCanvas(props: Props) {
     localMarkers,
     props.outreachColors,
     props.fieldRoute,
+    props.routePosition,
     props.teamLocations,
     parcelMarkers,
   ]);
@@ -1023,6 +1023,7 @@ export default function ParcelMapCanvas(props: Props) {
     const surface = canvas.current;
     if (!surface || !size) return;
     const wheel = (event: WheelEvent) => {
+      onUserMove.current?.();
       event.preventDefault();
       if (!camera.current) return;
       const bounds = surface.getBoundingClientRect();
@@ -1150,6 +1151,7 @@ export default function ParcelMapCanvas(props: Props) {
   };
 
   const changeZoom = (delta: number) => {
+    onUserMove.current?.();
     if (!size || !camera.current) return;
     hideHover();
     const center: Point = [size.width / 2, size.height / 2];
@@ -1192,16 +1194,44 @@ export default function ParcelMapCanvas(props: Props) {
           const offset = offsets[event.key];
           if (!offset) return;
           event.preventDefault();
+          onUserMove.current?.();
           hideHover();
           panOrZoom([0, 0], offset, camera.current.zoom);
         }}
-        onPointerDown={beginPointer}
+        onPointerDown={(event) => {
+          props.onUserMove?.();
+          beginPointer(event);
+        }}
         onPointerMove={movePointer}
         onPointerUp={(event) => finishPointer(event)}
         onPointerCancel={(event) => finishPointer(event, true)}
         onLostPointerCapture={(event) => finishPointer(event, true)}
         onPointerLeave={hideHover}
       />
+      {view && size && props.teamLocations?.map((location) => {
+        const point = project(...location.point);
+        const scale = mapScale(view.zoom);
+        const left = (point[0] - view.center[0]) * scale + size.width / 2;
+        const top = (point[1] - view.center[1]) * scale + size.height / 2;
+        const destination = location.route?.stops[0]?.label;
+        return (
+          <button
+            key={location.userId}
+            type="button"
+            className="absolute flex size-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring"
+            style={{left, top}}
+            aria-label={location.name + (destination ? ", heading to " + destination : "") + ", show route"}
+            title={location.name + (destination ? " → " + destination : "")}
+            onClick={() => props.onSelectSalesperson?.(location.userId)}
+          >
+            <Navigation className="size-6 fill-primary text-white drop-shadow-sm" />
+            <span className="absolute bottom-full left-1/2 mb-1.5 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-md border border-black/10 bg-white/95 px-1.5 py-0.5 text-[10px] font-medium text-[#0c2417] shadow-sm">
+              <span className="max-w-32 truncate">{location.name}</span>
+              {destination && <span className="max-w-40 truncate border-l border-black/10 pl-1 text-[#365042]">→ {destination}</span>}
+            </span>
+          </button>
+        );
+      })}
       <div
         className={`absolute right-3 flex flex-col gap-1.5 ${props.showPropertyMarkers ? "max-sm:hidden" : ""} ${props.showPropertyMarkers ? "bottom-[calc(var(--property-map-inset,0px)+2rem)]" : "top-3"}`}
       >

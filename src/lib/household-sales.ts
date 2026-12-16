@@ -7,6 +7,10 @@ export const OUTREACH_STATUSES = [
   "not_interested",
 ] as const;
 export type OutreachStatus = (typeof OUTREACH_STATUSES)[number];
+export function outreachRollback(current: unknown, next: OutreachStatus) {
+  return OUTREACH_STATUSES.indexOf(next) < OUTREACH_STATUSES.findIndex((s) => s === current);
+}
+
 export const OUTREACH_LABELS: Record<OutreachStatus, string> = {
   not_contacted: "Not Contacted",
   contacted: "Contacted",

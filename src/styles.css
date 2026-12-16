@@ -1252,3 +1252,21 @@ input[type="number"]::-webkit-outer-spin-button {
     transform: none !important;
   }
 }
+
+/* Keep map credits inline on phones without the circular information control. */
+@media (max-width: 639px) {
+  .property-map-canvas .mapboxgl-ctrl-attrib-button {
+    display: none !important;
+  }
+  .property-map-canvas .mapboxgl-ctrl-attrib.mapboxgl-compact {
+    min-height: 0;
+    width: auto;
+    padding: 0 4px;
+    border-radius: 3px;
+  }
+  .property-map-canvas .mapboxgl-ctrl-attrib .mapboxgl-ctrl-attrib-inner {
+    display: block !important;
+    font-size: 9px;
+    line-height: 14px;
+  }
+}

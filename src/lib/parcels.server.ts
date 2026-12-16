@@ -23,8 +23,15 @@ import {
   normalizeAddressSuggestions,
 } from "./parcels";
 import { mapLabel } from "./parcel-map-view";
-import { parcelPilotTownId, TOWN_PARCEL_FIELDS } from "./parcel-town-snapshot";
-import { readStoredAssessmentByKey, readStoredStreet } from "./parcel-town-snapshot.server";
+import {
+  LOWELL_PARCEL_TOWN_ID,
+  parcelPilotTownId,
+  TOWN_PARCEL_FIELDS,
+} from "./parcel-town-snapshot";
+import {
+  readStoredAssessmentByKey,
+  readStoredStreetAssessments,
+} from "./parcel-town-snapshot.server";
 import { matchedAddressFootprints, normalizeStreet } from "./parcel-scope";
 import {
   readStreetParcels,
@@ -611,6 +618,30 @@ export async function fetchStreetForParcel(
   expectedFootprint: string,
   signal: AbortSignal,
 ) {
+  // The footprint supplies a lookup hint only. Verify both identifiers against
+  // the published assessment before trusting its street.
+  let townId: number | undefined;
+  try {
+    townId = z
+      .tuple([z.number().int().min(1).max(351), z.string().min(1)])
+      .parse(JSON.parse(expectedFootprint))[0];
+  } catch {
+    // Older references still go through the live verification below.
+  }
+  if (townId) {
+    const stored = await readStoredStreetAssessments(townId, objectId).catch(() => null);
+    signal.throwIfAborted();
+    const selected = stored?.selected;
+    if (
+      stored &&
+      selected?.town.trim() &&
+      selected.townId === townId &&
+      selected.objectId === objectId &&
+      selected.footprint === expectedFootprint
+    ) {
+      return { ...stored, label: `${stored.street}, ${selected.town.toUpperCase()}` };
+    }
+  }
   const params = buildParcelParams({ mode: "detail", objectId });
   const response = await fetch(`${PARCEL_SERVICE}/query?${params}`, { signal });
   if (!response.ok) throw new Error("Could not verify the selected parcel. Try again.");
@@ -632,7 +663,11 @@ export async function fetchStreetForAssignment(street: string, town: string, sig
   const townName = town.trim().toUpperCase();
   const cached = municipalities.get(townName);
   let id =
-    parcelPilotTownId(town) ??
+    (townName === "LOWELL" ? LOWELL_PARCEL_TOWN_ID : parcelPilotTownId(town)) ??
+    (townDirectory && townDirectory.expires > Date.now()
+      ? (await townDirectory.names.catch(() => [])).find((t) => t.name.toUpperCase() === townName)
+          ?.id
+      : undefined) ??
     (cached && cached.expires > Date.now() ? cached.value.townId : undefined);
   if (!id) {
     const params = new URLSearchParams({
@@ -654,7 +689,7 @@ export async function fetchStreetForAssignment(street: string, town: string, sig
     id = result.features[0]?.attributes.TOWN_ID;
   }
   if (!id) throw new Error("Choose a recorded street and town before assigning households.");
-  const stored = await readStoredStreet(id, name).catch(() => null);
+  const stored = await readStoredStreetAssessments(id, name).catch(() => null);
   if (stored?.collection.features.length) {
     return { ...stored, label: `${name}, ${townName}` };
   }

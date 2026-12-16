@@ -20,6 +20,7 @@ export function useFieldRoute(
   token: string,
   position: Position | null,
   stops: RouteCandidate[],
+  destinations: RouteCandidate[] = stops,
 ) {
   const [route, setRoute] = useState<FieldRoute | null>(null);
   const [pending, setPending] = useState(false);
@@ -46,16 +47,16 @@ export function useFieldRoute(
 
   useEffect(() => () => cancelInflight(), [cancelInflight]);
 
-  // Keep only queued stops that have not yet been visited or blocked.
+  // Hide a route if a destination is reassigned, blocked, converted or declined.
   const activeRoute = useMemo(() => {
     if (!route) return null;
-    const queued = new Set(stops.map((s) => s.record.id));
+    const queued = new Set(destinations.map((s) => s.record.id));
     const remainingStops = route.stops.filter((s) => queued.has(s.recordId));
     if (!remainingStops.length) return null;
     if (remainingStops.length === route.stops.length) return route;
     // Geometry and walking instructions may still lead to a blocked door.
     return null;
-  }, [route, stops]);
+  }, [route, destinations]);
 
   const walkToStop = useCallback(
     async (target: RouteCandidate) => {
@@ -67,6 +68,8 @@ export function useFieldRoute(
         setError("Enable My location inside Massachusetts for walking directions.");
         return;
       }
+      cancelInflight();
+      setPending(false);
       const key = buildRouteCacheKey("directions", position, [target.record.id]);
       const cached = cache.current.get(key);
       if (cached) {
@@ -75,7 +78,6 @@ export function useFieldRoute(
         return;
       }
 
-      cancelInflight();
       const controller = new AbortController();
       inflight.current = controller;
       setPending(true);
@@ -93,7 +95,9 @@ export function useFieldRoute(
           );
         } else {
           const url = buildDirectionsUrl(position, target.point, token);
-          const response = await fetch(url, { signal: controller.signal });
+          const response = await fetch(url, {
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+          });
           setApiCalls((n) => n + 1);
           if (!response.ok) throw new Error(`Mapbox directions returned ${response.status}`);
           const payload = (await response.json()) as unknown;
@@ -135,6 +139,8 @@ export function useFieldRoute(
       return;
     }
 
+    cancelInflight();
+    setPending(false);
     const origin = hasGps ? position : batch[0]!.point;
     const key = buildRouteCacheKey(
       "optimized",
@@ -148,7 +154,6 @@ export function useFieldRoute(
       return;
     }
 
-    cancelInflight();
     const controller = new AbortController();
     inflight.current = controller;
     setPending(true);
@@ -169,7 +174,9 @@ export function useFieldRoute(
           ? [position, ...batch.map((c) => c.point)]
           : batch.map((c) => c.point);
         const url = buildOptimizationUrl(coords, token);
-        const response = await fetch(url, { signal: controller.signal });
+        const response = await fetch(url, {
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+        });
         setApiCalls((n) => n + 1);
         if (!response.ok) throw new Error(`Mapbox optimization returned ${response.status}`);
         const payload = (await response.json()) as unknown;

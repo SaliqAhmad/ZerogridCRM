@@ -1,5 +1,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { shareSalesLocation, listSalesLocations } from "./live-location.functions";
+import {
+  listTrackedSalesHomes,
+  shareSalesLocation,
+  listSalesLocations,
+} from "./live-location.functions";
 
 const { rpc, membership } = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -78,7 +82,63 @@ it("rejects Sales reads and out-of-area writes", async () => {
   await expect(invoke(shareSalesLocation, { ...fix, position: [77, 28] })).rejects.toThrow();
   expect(rpc).not.toHaveBeenCalled();
 });
+it("shares the destination label and route geometry and falls back to GPS on older databases", async () => {
+  const route = {
+    mode: "directions",
+    coordinates: [fix.position, [-71.32, 42.63]],
+    stops: [{ point: fix.position, followupDue: false, label: "Private home" }],
+  };
+  rpc.mockResolvedValueOnce({ error: { code: "PGRST202" } });
+  expect(await invoke(shareSalesLocation, { ...fix, route })).toMatchObject({
+    routeUnavailable: true,
+  });
+  expect(rpc.mock.calls[0]?.[0]).toBe("crm_live_routes");
+  expect(rpc.mock.calls[0]?.[1].p_route.stops[0]).toEqual({
+    point: fix.position,
+    followupDue: false,
+    label: "Private home",
+  });
+  expect(rpc.mock.calls[1]?.[0]).toBe("crm_live_locations");
+  await expect(
+    invoke(shareSalesLocation, {
+      ...fix,
+      route: { ...route, coordinates: [[77, 28], fix.position] },
+    }),
+  ).rejects.toThrow();
+});
 it("reports missing database support", async () => {
   rpc.mockResolvedValue({ error: { code: "PGRST202" } });
   expect(await invoke(shareSalesLocation, fix)).toEqual({ unavailable: true });
 });
+
+it("blocks Sales from reading another salesperson's homes", async () => {
+  await expect(invoke(listTrackedSalesHomes, { orgId, owner: userId })).rejects.toThrow(
+    "Administrator",
+  );
+});
+it.each(["admin", "super_admin"])(
+  "scopes %s tracking homes to the workspace and salesperson",
+  async (customRoleId) => {
+    membership.mockResolvedValue({ role: "admin", customRoleId });
+    const query = {
+      select: vi.fn(),
+      eq: vi.fn(),
+      is: vi.fn(),
+      neq: vi.fn(),
+      order: vi.fn(),
+      range: vi.fn().mockResolvedValue({ data: [], count: 0, error: null }),
+    };
+    for (const method of ["select", "eq", "is", "neq", "order"] as const)
+      query[method].mockReturnValue(query);
+    const supabase = { from: vi.fn().mockReturnValue(query) };
+    const result = await (listTrackedSalesHomes as unknown as (args: unknown) => Promise<unknown>)({
+      data: { orgId, owner: userId, page: 2 },
+      context: { ...context, supabase },
+    });
+    expect(query.eq).toHaveBeenCalledWith("org_id", orgId);
+    expect(query.eq).toHaveBeenCalledWith("assigned_to", userId);
+    expect(query.eq).toHaveBeenCalledWith("is_prelead", true);
+    expect(query.range).toHaveBeenCalledWith(25, 49);
+    expect(result).toEqual({ homes: [], total: 0 });
+  },
+);

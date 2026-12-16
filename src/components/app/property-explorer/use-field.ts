@@ -1,13 +1,18 @@
+import { useSalesLocation } from "../sales-location";
 import { useVisitSync } from "../use-visit-sync";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { isValidMassachusettsPosition } from "@/lib/field-route";
-import { watchFieldLocation } from "./field-location";
+import { watchFieldLocation, type LocationFailure } from "./field-location";
 import { useFieldRoute } from "./use-field-route";
 import { mapboxToken } from "./startup";
 import { getFieldSummary } from "@/lib/canvassing.functions";
-import { fieldQueue, type FieldRecord, type Position } from "@/lib/canvassing";
+import {
+  householdDestinations,
+  fieldQueue,
+  type FieldRecord,
+  type Position,
+} from "@/lib/canvassing";
 import { parcelBounds, type ParcelFeature } from "@/lib/parcels";
 import { mapBoundsCenter } from "@/lib/parcel-map-view";
 export function useField(
@@ -17,30 +22,27 @@ export function useField(
   records?: FieldRecord[],
   parcels?: ParcelFeature[],
 ) {
+  const sharedLocation = useSalesLocation();
   const read = useServerFn(getFieldSummary);
+  const [cameraMode, setCameraMode] = useState<"follow" | "route" | "free">("follow");
+  const [cameraRequest, setCameraRequest] = useState(0);
+  const [panelOpen, setPanelOpen] = useState(true);
   const [active, setActive] = useState(false);
+  const [destination, setDestination] = useState<string | null>(null);
   const [claimed, setClaimed] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [gps, updateGps] = useState<"off" | "locate" | "follow">("off");
   const [locationNotice, setLocationNotice] = useState("");
-  const [realPosition, setPosition] = useState<Position | null>(null);
-  const [simulatedPosition, setSimulatedPosition] = useState<Position | null>(null);
-  const position = simulatedPosition ?? realPosition;
+  const [localPosition, setPosition] = useState<Position | null>(null);
+  const position = sharedLocation ? sharedLocation.point : localPosition;
   function setGps(mode: "off" | "locate" | "follow") {
-    if (mode !== "off") setSimulatedPosition(null);
+    if (mode !== "off") {
+      setCameraMode("follow");
+      setCameraRequest((n) => n + 1);
+      setLocationNotice(sharedLocation ? "" : "Finding your location…");
+      if (!sharedLocation?.point) sharedLocation?.request();
+    }
     updateGps(mode);
-  }
-  function simulate(point: Position) {
-    if (!isValidMassachusettsPosition(point)) return false;
-    updateGps("off");
-    setLocationNotice("");
-    setPosition(null);
-    setSimulatedPosition(point);
-    return true;
-  }
-  function stopSimulation() {
-    setSimulatedPosition(null);
-    route.clear();
   }
   const summary = useQuery({
     queryKey: ["field-summary", orgId, userId],
@@ -83,17 +85,54 @@ export function useField(
         : [],
     [records, points, blocked, data, position, queued],
   );
-  const route = useFieldRoute(active, mapboxToken, position, stops);
+  const destinations = useMemo(
+    () => (data ? householdDestinations(records ?? [], points, blocked, position) : []),
+    [data, records, points, blocked, position],
+  );
+  const route = useFieldRoute(active, mapboxToken, position, stops, destinations);
+  const publishRoute = sharedLocation?.setRoute;
   useEffect(() => {
-    if (!active || gps === "off") return;
+    publishRoute?.(active ? route.data : null);
+    return () => publishRoute?.(null);
+  }, [publishRoute, active, route.data]);
+  const { walkToStop, clear, pending, data: currentRoute, error: routeError } = route;
+  const target = destinations.find((stop) => stop.record.id === destination);
+  useEffect(() => {
+    if (!destination || !active) return;
+    if (!target) {
+      clear();
+      setDestination(null);
+      setLocationNotice("This stop is no longer available. Choose another assignment.");
+    } else if (position && !pending && !currentRoute && !routeError) {
+      void walkToStop(target);
+    }
+  }, [active, destination, target, position, walkToStop, clear, pending, currentRoute, routeError]);
+  function goTo(id: string) {
+    setPanelOpen(true);
+    route.clear();
+    setCameraMode("follow");
+    setCameraRequest((n) => n + 1);
     setLocationNotice("");
-    const fail = (reason: "outside" | "unavailable") => {
-      setGps("off");
+    setDestination(id);
+    setActive(true);
+    if (gps !== "follow") {
+      setPosition(null);
+      setGps("follow");
+    }
+  }
+  useEffect(() => {
+    if (sharedLocation || !active || gps === "off") return;
+    const fail = (reason: LocationFailure) => {
+      updateGps("off");
       setPosition(null);
       setLocationNotice(
         reason === "outside"
-          ? "Your location is outside the Massachusetts map area. GPS stopped. You can still select a household manually."
-          : "Location unavailable. Check device permissions or choose a household manually.",
+          ? "Your device is outside Massachusetts. GPS directions are available inside the service area."
+          : reason === "denied"
+            ? "Location access is blocked. Allow location for this site in your browser, then tap Use GPS."
+            : reason === "timeout"
+              ? "Your device could not get a GPS fix in time. Retry Use GPS."
+              : "Your browser could not provide a location. Check device location services, then retry Use GPS.",
       );
     };
     if (!navigator.geolocation) {
@@ -104,19 +143,21 @@ export function useField(
       navigator.geolocation,
       gps,
       (point) => {
+        setLocationNotice("");
         setPosition(point);
-        if (gps === "locate") setGps("off");
+        if (gps === "locate") updateGps("off");
       },
       fail,
     );
-  }, [active, gps]);
+  }, [active, gps, sharedLocation]);
   useEffect(() => {
     setClaimed(null);
     setActive(false);
+    setCameraMode("follow");
+    setDestination(null);
     setLocationNotice("");
-    setGps("off");
+    updateGps("off");
     setPosition(null);
-    setSimulatedPosition(null);
     setExpanded(false);
   }, [orgId, userId, enabled]);
   return {
@@ -126,31 +167,49 @@ export function useField(
     claimed,
     setClaimed,
     active,
+    panelOpen,
+    setPanelOpen,
     expanded,
     setExpanded,
     gps,
-    locationNotice,
+    locationNotice: locationNotice || sharedLocation?.notice,
     setGps,
     position,
-    simulatedPosition,
-    simulate,
-    stopSimulation,
     points,
     data,
     blocked,
     attempted,
     stops,
+    destinations,
     route,
     summary,
     total: records?.length ?? 0,
-    toggle() {
+    goTo,
+    cameraMode,
+    setCameraMode,
+    cameraRequest,
+    recenter() {
+      setCameraMode("follow");
+      setCameraRequest((n) => n + 1);
+      if (gps !== "follow" || !position) setGps("follow");
+    },
+    destination,
+    finishStop(id: string) {
+      if (id !== destination) return;
+      route.clear();
+      setDestination(null);
+      setCameraMode("free");
+      setPanelOpen(true);
+    },
+    endDirections() {
+      route.clear();
+      setDestination(null);
       setLocationNotice("");
       setClaimed(null);
-      setGps("off");
+      updateGps("off");
       setPosition(null);
-      setSimulatedPosition(null);
       setExpanded(false);
-      setActive(!active);
+      setActive(false);
     },
   };
 }

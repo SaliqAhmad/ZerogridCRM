@@ -27,6 +27,10 @@ export type RouteStep = {
   durationSeconds: number;
 };
 
+export type MapRoute = Pick<FieldRoute, "mode" | "coordinates"> & {
+  stops: (Pick<RouteStop, "point" | "followupDue"> & { label?: string | undefined })[];
+};
+
 export type FieldRoute = {
   mode: "directions" | "optimized" | "fallback";
   origin: Position;
@@ -338,5 +342,56 @@ export function buildLocalFallbackRoute(
     stops: ordered,
     steps: [],
     note: note ?? "Estimated straight-line order (walking street directions unavailable).",
+  };
+}
+
+// Keep the original route for camera fitting and instructions.
+export function remainingRouteCoordinates(coordinates: Position[], position: Position | null) {
+  if (!position || coordinates.length < 2) return coordinates;
+  const longitudeScale = Math.cos((position[1] * Math.PI) / 180);
+  let nearestDistance = Infinity;
+  let nearestSegment = 0;
+  let nearestPoint: Position = coordinates[0]!;
+  for (let index = 0; index < coordinates.length - 1; index++) {
+    const start = coordinates[index]!;
+    const end = coordinates[index + 1]!;
+    const x = (end[0] - start[0]) * longitudeScale;
+    const y = end[1] - start[1];
+    const lengthSquared = x * x + y * y;
+    const fraction =
+      lengthSquared === 0
+        ? 0
+        : Math.max(
+            0,
+            Math.min(
+              1,
+              ((position[0] - start[0]) * longitudeScale * x + (position[1] - start[1]) * y) /
+                lengthSquared,
+            ),
+          );
+    const point: Position = [start[0] + fraction * (end[0] - start[0]), start[1] + fraction * y];
+    const distance = distanceMeters(position, point);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestSegment = index;
+      nearestPoint = point;
+    }
+  }
+  // GPS drift or leaving the street should not erase unrelated route sections.
+  if (nearestDistance > 40) return coordinates;
+  return [nearestPoint, ...coordinates.slice(nearestSegment + 1)];
+}
+
+// Scale the provider's distance and walking time by the remaining path length.
+// Keep the full geometry for overview and avoid more Directions API requests.
+export function remainingWalk(route: FieldRoute, position: Position | null) {
+  const remaining = remainingRouteCoordinates(route.coordinates, position);
+  const length = (points: Position[]) =>
+    points.reduce((sum, point, i) => (i ? sum + distanceMeters(points[i - 1]!, point) : sum), 0);
+  const total = length(route.coordinates);
+  const fraction = total ? Math.min(1, length(remaining) / total) : 1;
+  return {
+    distanceMeters: route.distanceMeters * fraction,
+    durationSeconds: route.durationSeconds * fraction,
   };
 }

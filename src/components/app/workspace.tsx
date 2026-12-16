@@ -1,3 +1,4 @@
+import { SalesLocation } from "./sales-location";
 import { VisitSync } from "./visit-sync";
 import { MobileFormDragContext } from "@/components/ui/mobile-form-drag";
 import { SupportChat } from "./support-chat";
@@ -510,7 +511,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   orgId={activeOrg.org_id}
                   actorId={session.userId}
                 >
-                  {children}
+                  {!isAdmin && activeOrg.role === "sales" && checkPermission("inbox.view") ? (
+                    <SalesLocation key={activeOrg.org_id + session.userId} orgId={activeOrg.org_id}>{children}</SalesLocation>
+                  ) : children}
                 </VisitSync>
               </MobileFormDragContext.Provider>
             </main>

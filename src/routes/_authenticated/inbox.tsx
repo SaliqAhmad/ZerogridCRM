@@ -1,3 +1,4 @@
+import { SalesMapGate } from "@/components/app/sales-location";
 import { preLeadEstimateGenerationEnabled } from "@/lib/prelead-estimates";
 import { userErrorMessage } from "@/lib/user-error";
 import { refreshLeadQueries } from "@/lib/lead-query-refresh";
@@ -331,7 +332,7 @@ function PreLeadsPage() {
             </div>
           }
         >
-          <PropertyExplorer key={`${orgId}:${session.userId}`} navigation={mapNavigation} />
+          <SalesMapGate navigation={mapNavigation}><PropertyExplorer key={`${orgId}:${session.userId}:${record ?? ""}`} navigation={mapNavigation} destinationId={record} /></SalesMapGate>
         </Suspense>
       ) : view === "evaluations" ? (
         hasPermission("proposals.view") && (

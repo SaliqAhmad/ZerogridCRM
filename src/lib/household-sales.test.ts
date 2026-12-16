@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import {
   canMoveHouseholdToLeads,
+  outreachRollback,
   householdOutcome,
   householdMarker,
   leadLifecycle,
@@ -9,6 +10,12 @@ import {
   seesAllHouseholds,
   successfulContact,
 } from "./household-sales";
+it("allows repeated outcomes and flags earlier outreach stages including reopening a decline", () => {
+  expect(outreachRollback("visited", "contacted")).toBe(true);
+  expect(outreachRollback("not_interested", "interested")).toBe(true);
+  expect(outreachRollback("follow_up", "follow_up")).toBe(false);
+  expect(outreachRollback("visited", "interested")).toBe(false);
+});
 it("keeps outreach separate from proposal, delivery and won stages", () => {
   expect(leadLifecycle("qualified", "assessment")).toBe("lead");
   expect(leadLifecycle("quoted", "proposal")).toBe("lead");

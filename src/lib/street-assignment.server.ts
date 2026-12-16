@@ -8,7 +8,7 @@ export type StreetRequest = { residentialOnly?: boolean | undefined } & (
   | { town: string; street: string; magicKey?: string | undefined }
   | { objectId: number; expectedFootprint: string }
 );
-export async function loadStreetAssignment(orgId: string, request: StreetRequest) {
+export async function loadStreetAssignment(orgId: string, request: StreetRequest, confirm = false) {
   const signal = AbortSignal.timeout(25_000);
   const result =
     "objectId" in request
@@ -58,9 +58,10 @@ export async function loadStreetAssignment(orgId: string, request: StreetRequest
   for (const parcel of parcels) {
     const property = parcel.properties;
     const rows = matches.filter((row) => row.key === property.key);
-    const units = householdAssignmentEligibility(property) === "unit"
-      ? [...new Set(rows.filter((r) => r.unit.startsWith("unit:")).map((r) => r.unit))]
-      : ["single"];
+    const units =
+      householdAssignmentEligibility(property) === "unit"
+        ? [...new Set(rows.filter((r) => r.unit.startsWith("unit:")).map((r) => r.unit))]
+        : ["single"];
     if (!units.length) {
       unitReview++;
       continue;
@@ -94,6 +95,21 @@ export async function loadStreetAssignment(orgId: string, request: StreetRequest
   }
   if (targets.length > 500)
     throw new Error("This street has more than 500 households. Assign smaller selections instead.");
+  if (confirm && "snapshots" in result) {
+    const pending = targets.flatMap((t) => (t.property ? [t.property] : []));
+    const byKey = new Map(parcels.map((p) => [p.properties.key, p.properties.objectId]));
+    const snapshots = await result.snapshots(new Set(pending.map((p) => byKey.get(p.key)!)));
+    for (const property of pending) {
+      const parcel = snapshots.get(byKey.get(property.key)!);
+      if (
+        !parcel ||
+        parcel.properties.key !== property.key ||
+        householdAssignmentEligibility(parcel.properties) !== "household"
+      )
+        throw new Error("Street records changed. Refresh the preview before assigning.");
+      property.snapshot = parcel;
+    }
+  }
   const fingerprint = createHash("sha256")
     .update(
       JSON.stringify(targets.map((t) => [t.leadId ?? t.property?.key, t.unit, t.owner]).sort()),

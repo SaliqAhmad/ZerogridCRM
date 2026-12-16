@@ -3,6 +3,7 @@ import {
   distanceMeters,
   distanceLabel,
   fieldQueue,
+  householdDestinations,
   type FieldRecord,
   type Position,
 } from "./canvassing";
@@ -69,4 +70,30 @@ it("omits conversions, closed outcomes, missing geometry and future follow-ups",
   ].map((outcome) => door(outcome, "near", { outcome }));
   records.push(door("a", "missing"), door("b", "near", { directKey: null }));
   expect(fieldQueue(records, points, new Set(), new Set(), null)).toEqual([]);
+});
+
+it("offers directions to contacted and previously visited households while excluding blocked or closed assignments", () => {
+  const records = [
+    door("contacted", "near", { outcome: "contacted" }),
+    door("visited", "far", { outcome: "visited" }),
+    door("follow", "near", { outcome: "follow_up" }),
+    door("converted", "near", { outcome: "converted" }),
+    door("declined", "near", { outcome: "not_interested" }),
+  ];
+  expect(householdDestinations(records, points, new Set(), start).map((x) => x.record.id)).toEqual([
+    "contacted",
+    "visited",
+    "follow",
+  ]);
+  expect(
+    householdDestinations(records, points, new Set(["near"]), start).map((x) => x.record.id),
+  ).toEqual(["visited"]);
+  expect(
+    householdDestinations(
+      [door("linked", "absent", { directKey: null, parcelKeys: ["near"] })],
+      points,
+      new Set(),
+      null,
+    )[0]?.point,
+  ).toEqual(points.get("near"));
 });

@@ -129,6 +129,12 @@ it.each(["sales", "admin", "super_admin"] as const)(
       role: canViewTeam ? "admin" : "sales",
       customRoleId: roleId,
     } as Awaited<ReturnType<typeof requireOrgMembership>>);
+    const timing = vi
+      .fn()
+      .mockResolvedValue({ data: { sales: { conversion: 3600 } }, error: null });
+    vi.mocked(getSupabaseAdmin).mockReturnValueOnce({ rpc: timing } as unknown as ReturnType<
+      typeof getSupabaseAdmin
+    >);
     const run = getSalesPerformance as unknown as (
       args: unknown,
     ) => ReturnType<typeof getSalesPerformance>;
@@ -137,6 +143,13 @@ it.each(["sales", "admin", "super_admin"] as const)(
       context: { supabase: { rpc }, userId: "sales" },
     });
     const visibleIds = canViewTeam ? ["sales", "other"] : ["sales"];
+    if (canViewTeam) {
+      expect(timing).toHaveBeenCalledWith("crm_sales_timing", { p_org: orgId, p_users: visibleIds });
+      expect(result.rows[0]?.timing?.["conversion"]).toBe(3600);
+    } else {
+      expect(timing).not.toHaveBeenCalled();
+      expect(result.rows[0]?.timing).toBeNull();
+    }
     expect(result.canViewTeam).toBe(canViewTeam);
     expect(result.total).toBe(canViewTeam ? 3 : 1);
     expect(result.rows.map((row) => row.user_id)).toEqual(visibleIds);

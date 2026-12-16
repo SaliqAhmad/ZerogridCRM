@@ -76,3 +76,26 @@ export function fieldQueue(
         (a.distance ?? 0) - (b.distance ?? 0),
     );
 }
+
+// Directions remain available for follow-up visits after first contact.
+export function householdDestinations(
+  records: FieldRecord[],
+  points: Map<string, Position>,
+  blocked: Set<string>,
+  position: Position | null,
+) {
+  return records.flatMap((record) => {
+    if (
+      record.outcome === "converted" ||
+      record.outcome === "not_interested" ||
+      record.parcelKeys.some((key) => blocked.has(key))
+    )
+      return [];
+    const key = record.directKey ?? record.parcelKeys.find((key) => points.has(key));
+    if (!key || blocked.has(key)) return [];
+    const point = points.get(key);
+    return point
+      ? [{ record, point, distance: position ? distanceMeters(position, point) : null }]
+      : [];
+  });
+}

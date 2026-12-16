@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  remainingRouteCoordinates,
+  remainingWalk,
   buildDirectionsUrl,
   buildLocalFallbackRoute,
   buildOptimizationUrl,
@@ -204,4 +206,31 @@ describe("field-route", () => {
     const k2 = buildRouteCacheKey("optimized", [-71.30954, 42.63352], ["a", "b"]);
     expect(k1).toBe(k2);
   });
+});
+
+it("removes travelled geometry at the current position while preserving upcoming turns", () => {
+  const path: [number, number][] = [
+    [-71.32, 42.63],
+    [-71.319, 42.63],
+    [-71.319, 42.631],
+  ];
+  const remaining = remainingRouteCoordinates(path, [-71.3195, 42.63]);
+  expect(remaining[0]![0]).toBeCloseTo(-71.3195);
+  expect(remaining.slice(1)).toEqual(path.slice(1));
+  expect(path).toHaveLength(3);
+  expect(remainingRouteCoordinates(path, [-71.319, 42.6305])[1]).toEqual(path[2]);
+  expect(remainingRouteCoordinates(path, [-71, 42])).toBe(path);
+  expect(remainingRouteCoordinates(path, null)).toBe(path);
+  expect(remainingRouteCoordinates([], [-71, 42])).toEqual([]);
+  expect(remainingRouteCoordinates([path[0]!, path[0]!, path[1]!], path[0]!)).toHaveLength(3);
+});
+
+it("reduces estimated distance and time with progress without changing the route", () => {
+  const route = buildLocalFallbackRoute([stopA], lowellGps);
+  const halfway = remainingWalk(route, [-71.30875, 42.63375]);
+  expect(halfway.distanceMeters).toBeCloseTo(route.distanceMeters / 2, 1);
+  expect(halfway.durationSeconds).toBeCloseTo(route.durationSeconds / 2, 1);
+  expect(remainingWalk(route, stopA.point).distanceMeters).toBeCloseTo(0);
+  expect(remainingWalk(route, null).distanceMeters).toBe(route.distanceMeters);
+  expect(remainingWalk(route, [-71, 42]).durationSeconds).toBe(route.durationSeconds);
 });

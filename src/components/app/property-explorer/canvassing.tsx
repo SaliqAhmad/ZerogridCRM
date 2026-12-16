@@ -1,19 +1,19 @@
-import { ShareLocation } from "./live-locations";
-import { LocationSimulation } from "./location-simulation-panel";
 import { refreshVisits } from "../use-visit-sync";
 import { fieldDate, reviewReasons } from "@/lib/visit-outbox";
-import { useState, useRef } from "react";
+import { useState, useRef, useMemo } from "react";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
-  ArrowRight,
-  Footprints,
-  ListOrdered,
-  LocateFixed,
-  Maximize,
-  Minimize,
-  Navigation,
-  Route as RouteIcon,
+  ChevronDown,
+  ChevronUp,
+  ChevronLeft,
+  ChevronRight,
+  CheckCircle2,
+  UserRound,
+  Mail,
+  ThumbsUp,
+  ThumbsDown,
+  Clock,
   ShieldBan,
   X,
 } from "lucide-react";
@@ -29,11 +29,12 @@ import {
   type DoorAction,
   type FieldRecord,
 } from "@/lib/canvassing";
-import { formatWalkDuration } from "@/lib/field-route";
+import { formatWalkDuration, remainingWalk, stopAddressLabel } from "@/lib/field-route";
 import { householdAssignmentEligibility } from "@/lib/properties/household";
 import type { ParcelProperties } from "@/lib/parcels";
 
-import { householdLabels } from "@/lib/household-sales";
+import { HouseholdRecordActions, HouseholdStatus } from "../household-sales";
+import { householdLabels, outreachRollback } from "@/lib/household-sales";
 
 import type { useField } from "./use-field";
 type Field = ReturnType<typeof useField>;
@@ -56,13 +57,13 @@ function VisitStatus({ field: f, assignmentError }: { field: Field; assignmentEr
         {!online && <strong>Offline</strong>}
         {rows.length > 0 && (
           <strong>
-            {rows.length} on this device {conflicts > 0 && " � " + conflicts + " need review"}
+            {rows.length} on this device {conflicts > 0 && " · " + conflicts + " need review"}
           </strong>
         )}
         {warning && <span>{warning}</span>}
         {online && rows.length > conflicts && (
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void sync()}>
-            {busy ? "Syncing�" : "Sync now"}
+            {busy ? "Syncing…" : "Sync now"}
           </Button>
         )}
       </div>
@@ -71,18 +72,18 @@ function VisitStatus({ field: f, assignmentError }: { field: Field; assignmentEr
           <summary className="cursor-pointer font-medium">Review unsynced visits</summary>
           <div className="max-h-[30dvh] space-y-2 overflow-auto py-2">
             <p>
-              Keep this browser�s site data until sync finishes. Counts include confirmed visits
+              Keep this browser’s site data until sync finishes. Counts include confirmed visits
               only.
             </p>
             {rows.map((v) => (
               <div key={v.request} className="space-y-1 rounded-lg border p-2">
                 <strong>
-                  {doorLabels[v.action]} �{" "}
+                  {doorLabels[v.action]} ·{" "}
                   {f.records?.find((r) => r.id === v.leadId)?.address || v.key}
                 </strong>
                 <p>
                   {new Date(v.captured).toLocaleString("en-US", { timeZone: "America/New_York" })}{" "}
-                  ET {v.due && " � Return " + v.due}
+                  ET {v.due && " · Return " + v.due}
                 </p>
                 {v.note && <p className="break-words">{v.note}</p>}
                 {v.action === "block" && (
@@ -129,8 +130,6 @@ export function FieldBar({
   field: f,
   open,
   close,
-  current,
-  mapbox,
   queueError,
 }: {
   field: Field;
@@ -140,267 +139,182 @@ export function FieldBar({
   mapbox: boolean;
   queueError: boolean;
 }) {
-  const [stats, setStats] = useState(false);
-  const [stepsOpen, setStepsOpen] = useState(false);
   const route = f.route;
-  const next = f.stops.find((s) => s.record.id !== current);
-  const data = f.data;
-  const assignmentsUnavailable = queueError && !f.records?.length;
-  if (!f.active && f.summary.data === null && !f.sync.rows.length) return null;
-  if (!f.active)
-    return (
-      <div className="flex items-start justify-end gap-2 border-b bg-card px-3 py-1">
-        <VisitStatus field={f} assignmentError={queueError} />
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            setStats(false);
-            close();
-            f.toggle();
-          }}
-        >
-          <Footprints />
-          Start canvassing
-        </Button>
-      </div>
-    );
+  const remaining = useMemo(
+    () => route.data && remainingWalk(route.data, f.position),
+    [route.data, f.position],
+  );
+  const id = f.destination ?? route.data?.stops[0]?.recordId;
+  const destination = f.destinations.find((stop) => stop.record.id === id);
+  const index = f.destinations.findIndex((stop) => stop.record.id === id);
+  const select = (id: string) => {
+    close();
+    f.goTo(id);
+  };
+  if (!f.active) return null;
   return (
-    <section aria-label="Canvassing" className="relative z-40 border-b bg-card px-3 py-2 shadow-sm">
-      <VisitStatus field={f} assignmentError={queueError} />
-      <div className="flex flex-wrap items-center gap-1">
-        <Button
-          size="sm"
-          variant="secondary"
-          aria-expanded={stats}
-          onClick={() => setStats(!stats)}
-        >
-          <Footprints />
-          {data ? (data.knocks === 1 ? "1 knock" : data.knocks + " knocks") : "Today"}
-        </Button>
-        <div className="flex-1" />
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label="My location"
-          title="My location"
-          disabled={f.gps === "locate"}
-          onClick={() => f.setGps("locate")}
-        >
-          <LocateFixed />
-        </Button>
-        <Button
-          size="sm"
-          variant={f.gps === "follow" ? "default" : "outline"}
-          aria-pressed={f.gps === "follow"}
-          onClick={() => f.setGps(f.gps === "follow" ? "off" : "follow")}
-        >
-          <Navigation />
-          {f.gps === "follow" ? "Stop" : "Follow"}
-        </Button>
-        {data &&
-          !assignmentsUnavailable &&
-          (f.stops.length >= 2 || (f.stops.length >= 1 && f.position)) && (
-            <Button
-              size="sm"
-              variant={route.data ? "secondary" : "outline"}
-              disabled={route.pending}
-              onClick={() => {
-                setStepsOpen(false);
-                void route.optimizeRoute();
-              }}
-            >
-              <RouteIcon />
-              {route.pending ? "Routing…" : route.data ? "Re-route" : "Route"}
-            </Button>
-          )}
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label={f.expanded ? "Exit full screen" : "Full screen"}
-          onClick={() => f.setExpanded(!f.expanded)}
-        >
-          {f.expanded ? <Minimize /> : <Maximize />}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            close();
-            f.toggle();
-          }}
-        >
-          End
-        </Button>
-      </div>
-      {f.position && (f.simulatedPosition || f.gps === "follow") ? (
-        <ShareLocation
-          key={f.orgId + (f.simulatedPosition ? "test" : "gps")}
-          orgId={f.orgId}
-          point={f.position}
-          simulated={!!f.simulatedPosition}
-        />
-      ) : (
-        <p className="mt-1 text-xs text-muted-foreground">
-          Use Follow or start a test location to share with admins.
-        </p>
-      )}
-      <LocationSimulation field={f} />
-      {stats && data && (
-        <div className="my-2 grid grid-cols-3 gap-2 rounded-lg bg-muted p-2 text-xs sm:grid-cols-6">
-          {Object.entries({
-            Assigned: f.total,
-            "Unique doors": data.visited.length,
-            "No one home": data.missed,
-            Conversations: data.conversations,
-            Interested: data.interested,
-            "Follow-ups": data.followups,
-          }).map(([label, count]) => (
-            <div key={label}>
-              <strong className="block text-base tabular-nums">{count}</strong>
-              {label}
-            </div>
-          ))}
-        </div>
-      )}
-      {!data ? (
-        <div role="status" className="text-xs">
-          {f.summary.isPending ? (
-            "Checking restrictions…"
-          ) : f.summary.isError ? (
-            <Button size="sm" onClick={() => void f.summary.refetch()}>
-              Retry restriction check
-            </Button>
-          ) : (
-            "Canvassing requires database update 0061."
-          )}
-        </div>
-      ) : assignmentsUnavailable ? (
-        <p className="text-xs">Assignments unavailable. Refresh to retry.</p>
-      ) : next ? (
-        <button
-          className="mt-1 flex min-h-10 w-full items-center gap-2 rounded-lg bg-brand-soft px-3 text-left text-xs text-primary"
-          onClick={() => open(next.record.id)}
-        >
-          <span className="shrink-0 font-semibold">
-            {next.record.followupDue ? "Due" : "Next"} · {f.stops.length} left
-          </span>
-          <span className="flex-1 truncate">
-            {next.record.address || next.record.name}{" "}
-            {next.record.unit?.replace(/^unit:/, "#").replace(/^(single|building)$/, "")}
-          </span>
-          {next.distance !== null && (
-            <span className="shrink-0">≈ {distanceLabel(next.distance)}</span>
-          )}
-          <ArrowRight className="size-4" />
-        </button>
-      ) : (
-        <p className="py-1 text-xs">No other stops queued. Tap a home to check availability.</p>
-      )}
-      {route.data && (
-        <div className="mt-1.5 space-y-1.5 rounded-lg border bg-muted/40 px-2.5 py-1.5 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold text-primary">
-              {route.data.mode === "fallback"
-                ? "Estimated order"
-                : route.data.mode === "directions"
-                  ? "Walking route"
-                  : "Optimized route"}
-            </span>
-            <span className="tabular-nums text-muted-foreground">
-              {distanceLabel(route.data.distanceMeters)} ·{" "}
-              {formatWalkDuration(route.data.durationSeconds)} · {route.data.stops.length}{" "}
-              {route.data.stops.length === 1 ? "stop" : "stops"}
-            </span>
-            <div className="ml-auto flex items-center gap-1">
-              {route.data.steps.length > 0 && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 px-2 text-xs"
-                  aria-expanded={stepsOpen}
-                  onClick={() => setStepsOpen(!stepsOpen)}
-                >
-                  <ListOrdered />
-                  Steps
-                </Button>
-              )}
+    <section
+      aria-label="Household navigation"
+      className="absolute inset-x-0 bottom-0 z-40 flex max-h-[45%] flex-col overflow-hidden rounded-t-2xl border bg-card shadow-xl lg:left-auto lg:w-[var(--property-panel-width)]"
+    >
+      <button
+        type="button"
+        aria-expanded={f.panelOpen}
+        aria-label={f.panelOpen ? "Collapse household navigation" : "Open household navigation"}
+        className="flex min-h-16 shrink-0 items-center gap-3 px-4 py-3 text-left text-base font-semibold focus-visible:outline-2 focus-visible:outline-ring"
+        onClick={() => f.setPanelOpen(!f.panelOpen)}
+      >
+        {f.panelOpen ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
+        <span className="min-w-0 flex-1 truncate">
+          {!f.panelOpen && destination
+            ? stopAddressLabel(destination.record)
+            : "Assigned households"}
+        </span>
+        <span className="shrink-0 text-xs font-normal text-muted-foreground">
+          {route.pending
+            ? "Routing…"
+            : remaining
+              ? formatWalkDuration(remaining.durationSeconds)
+              : "Directions"}
+        </span>
+      </button>
+      {f.panelOpen && (
+        <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <VisitStatus field={f} assignmentError={queueError} />
+          {f.destinations.length > 0 ? (
+            <div className="flex min-w-0 items-center gap-1 rounded-xl border bg-muted/30 p-1">
               <Button
                 size="icon"
                 variant="ghost"
-                className="size-7"
-                aria-label="Clear route"
-                onClick={() => {
-                  setStepsOpen(false);
-                  route.clear();
-                }}
+                className="size-11 shrink-0"
+                aria-label="Previous household"
+                disabled={index <= 0}
+                onClick={() => select(f.destinations[index - 1]!.record.id)}
               >
-                <X />
+                <ChevronLeft className="size-4" />
+              </Button>
+              <select
+                aria-label="Go to assigned household"
+                className="h-11 min-w-0 flex-1 truncate rounded-lg bg-transparent px-1 text-sm font-semibold"
+                value={id ?? ""}
+                onChange={(event) => select(event.target.value)}
+              >
+                <option value="" disabled>
+                  Choose a household
+                </option>
+                {f.destinations.map(({ record }) => (
+                  <option key={record.id} value={record.id}>
+                    {stopAddressLabel(record)}
+                  </option>
+                ))}
+              </select>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-11 shrink-0"
+                aria-label="Next household"
+                disabled={index >= f.destinations.length - 1}
+                onClick={() => select(f.destinations[index + 1]!.record.id)}
+              >
+                <ChevronRight className="size-4" />
               </Button>
             </div>
-          </div>
-          {route.data.stops.length > 1 && (
-            <div className="flex gap-1 overflow-x-auto pb-0.5 [scrollbar-width:thin]">
-              {route.data.stops.map((stop, index) => (
-                <button
-                  key={stop.recordId}
-                  type="button"
-                  onClick={() => open(stop.recordId)}
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
-                    stop.recordId === current
-                      ? "border-primary bg-brand-soft text-primary"
-                      : "bg-card text-foreground hover:bg-muted"
-                  }`}
-                >
-                  <span className="grid size-4 place-items-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">
-                    {index + 1}
-                  </span>
-                  <span className="max-w-36 truncate">{stop.label}</span>
-                </button>
-              ))}
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No eligible assigned households available.
+            </p>
+          )}
+          {destination && (
+            <>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <HouseholdStatus
+                  record={{ is_prelead: true, outreach_status: destination.record.outcome }}
+                />
+                <span className="text-muted-foreground">
+                  {index + 1} / {f.destinations.length}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 items-stretch gap-2 min-[360px]:grid-cols-2 [&>button]:w-full [&>button]:min-h-11 [&>p]:order-last [&>p]:col-span-full [&>p]:pt-1">
+                <HouseholdRecordActions
+                  key={destination.record.id}
+                  record={{
+                    ...destination.record,
+                    is_prelead: true,
+                    outreach_status: destination.record.outcome,
+                  }}
+                />
+                <Button size="sm" variant="ghost" onClick={() => open(destination.record.id)}>
+                  Visit &amp; details
+                </Button>
+              </div>
+            </>
+          )}
+          {route.data && remaining && (
+            <p className="text-xs text-muted-foreground">
+              {distanceLabel(remaining.distanceMeters)} remaining
+              {route.data.mode === "fallback" && " · Estimated straight-line route"}
+            </p>
+          )}
+          {route.error && (
+            <p role="status" className="text-xs text-destructive">
+              {route.error}
+            </p>
+          )}
+          {f.locationNotice && (
+            <p
+              role="status"
+              className="rounded-lg bg-muted/50 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
+            >
+              {f.locationNotice}
+            </p>
+          )}
+          <details className="border-t pt-1 text-xs">
+            <summary className="cursor-pointer py-3 font-medium">Direction options</summary>
+            <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2 [&>button]:min-h-11">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!destination || route.pending || !f.position}
+                onClick={() => {
+                  if (destination) f.goTo(destination.record.id);
+                }}
+              >
+                Update directions
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  close();
+                  f.endDirections();
+                }}
+              >
+                End directions
+              </Button>
             </div>
-          )}
-          {stepsOpen && route.data.steps.length > 0 && (
-            <ol className="max-h-36 space-y-1 overflow-y-auto border-t pt-1.5 text-[11px] text-muted-foreground">
-              {route.data.steps.map((step, index) => (
-                <li key={index} className="flex justify-between gap-2">
-                  <span>
-                    {index + 1}. {step.instruction}
-                  </span>
-                  <span className="shrink-0 tabular-nums">
-                    {distanceLabel(step.distanceMeters)}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          )}
-          {route.data.note && (
-            <p className="text-[11px] text-muted-foreground">{route.data.note}</p>
-          )}
+            {route.data?.steps.length ? (
+              <ol className="mt-2 space-y-2">
+                {route.data.steps.map((step, index) => (
+                  <li key={index}>{step.instruction}</li>
+                ))}
+              </ol>
+            ) : null}
+          </details>
         </div>
-      )}
-      {!route.data && route.error && (
-        <p role="status" className="mt-1 text-xs text-destructive">
-          {route.error}
-        </p>
-      )}
-      {f.locationNotice ? (
-        <p role="status" className="mt-1 text-xs text-foreground">
-          {f.locationNotice}
-        </p>
-      ) : (
-        (!f.position || stats) && (
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {f.gps !== "off" && !f.position
-              ? "Locating…"
-              : "Location is optional and private. Distances are straight-line."}{" "}
-            {!mapbox && "GPS map display needs Mapbox."}
-          </p>
-        )
       )}
     </section>
   );
 }
+
+const visitIcons = {
+  visited: CheckCircle2,
+  missed: UserRound,
+  flyer: Mail,
+  interested: ThumbsUp,
+  not_interested: ThumbsDown,
+  follow_up: Clock,
+  block: ShieldBan,
+};
 
 export function DoorPanel({
   field: f,
@@ -411,6 +325,7 @@ export function DoorPanel({
   canEdit,
   open,
   selected,
+  onVisitSaved,
 }: {
   field: Field;
   property: ParcelProperties;
@@ -420,6 +335,7 @@ export function DoorPanel({
   canEdit: boolean;
   open: (id: string) => void;
   selected?: string | null;
+  onVisitSaved?: () => void;
 }) {
   const key = property.key ?? "";
   const orgId = f.orgId;
@@ -483,6 +399,10 @@ export function DoorPanel({
       setNote("");
       setDue("");
       setConfirmLift(false);
+      if (op === "visit") {
+        if (record) f.finishStop(record.id);
+        onVisitSaved?.();
+      }
     },
     onError: (error) => toast.error(error.message),
     onSettled: async (result) => {
@@ -527,36 +447,19 @@ export function DoorPanel({
   return (
     <fieldset
       disabled={change.isPending || f.sync.storage === "loading" || (!durable && !f.sync.online)}
-      className="space-y-2 rounded-xl border bg-card p-3 text-sm"
+      className="space-y-3 rounded-xl border bg-card p-4 text-sm"
     >
       {record && canEdit ? (
         <>
           <div className="flex flex-wrap items-center justify-between gap-1 font-semibold">
             <span>
-              {record.unit?.startsWith("unit:") ? "Unit " + record.unit.slice(5) : "Door visit"}
+              {record.unit?.startsWith("unit:") ? "Unit " + record.unit.slice(5) : "Log a visit"}
             </span>
             <div className="flex items-center gap-1.5">
               {point && f.position && (
-                <>
-                  <span>≈ {distanceLabel(distanceMeters(f.position, point))}</span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 px-2 text-xs"
-                    disabled={!f.sync.online || f.route.pending}
-                    onClick={() =>
-                      void f.route.walkToStop({
-                        record,
-                        point,
-                        distance: distanceMeters(f.position!, point),
-                      })
-                    }
-                  >
-                    <RouteIcon className="size-3.5" />
-                    Walk here
-                  </Button>
-                </>
+                <span className="text-xs font-normal text-muted-foreground">
+                  ≈ {distanceLabel(distanceMeters(f.position, point))}
+                </span>
               )}
             </div>
           </div>
@@ -566,17 +469,25 @@ export function DoorPanel({
             </p>
           )}
           {!action ? (
-            <div className="grid grid-cols-2 gap-1.5">
-              {doorActions.map((a) => (
-                <Button
-                  className="h-11 px-1 text-xs"
-                  key={a}
-                  variant="outline"
-                  onClick={() => setAction(a)}
-                >
-                  {doorLabels[a]}
-                </Button>
-              ))}
+            <div className="grid grid-cols-2 gap-2">
+              {doorActions.map((a) => {
+                const Icon = visitIcons[a];
+                return (
+                  <Button
+                    className={`min-h-12 justify-start gap-2 px-2 py-2 text-left text-xs whitespace-normal sm:px-3 shadow-none sm:text-sm ${a === "block" ? "col-span-2 mt-1 border-red-200 bg-red-50 text-red-800 hover:bg-red-100" : "bg-card hover:bg-muted/60"}`}
+                    key={a}
+                    disabled={
+                      (a === "interested" || a === "follow_up") &&
+                      outreachRollback(record.outcome, a)
+                    }
+                    variant="outline"
+                    onClick={() => setAction(a)}
+                  >
+                    <Icon className="size-4 shrink-0" aria-hidden="true" />
+                    {doorLabels[a]}
+                  </Button>
+                );
+              })}
             </div>
           ) : (
             <>
@@ -604,7 +515,7 @@ export function DoorPanel({
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button variant="ghost" onClick={() => setAction(null)}>
                   Undo
                 </Button>

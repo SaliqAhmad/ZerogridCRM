@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { booleanPointInPolygon } from "@turf/boolean-point-in-polygon";
 import {
+  catalogStreetName,
   makeParcelScope,
   matchedAddressFootprints,
   normalizeStreet,
@@ -90,3 +91,13 @@ it.each([
     expect(camera.every(Number.isFinite)).toBe(true);
   },
 );
+
+it("recognizes range and unit fragments only for corroborated catalog streets", () => {
+  const names = new Set(["ELLIS COURT", "NEPONSET AVENUE", "ROUTE", "MAIN STREET"]);
+  expect(catalogStreetName("1-3-5  ELLIS CT", names)).toBe("ELLIS COURT");
+  expect(catalogStreetName("34 NEPONSET AV 32", names)).toBe("NEPONSET AVENUE");
+  expect(catalogStreetName("ROUTE 2", names)).toBe("ROUTE 2");
+  expect(catalogStreetName("1ST ST", names)).toBe("1ST STREET");
+  expect(catalogStreetName("N MAIN ST", names)).toBe("NORTH MAIN STREET");
+  expect(catalogStreetName("45 OTHER ST", names)).toBe("45 OTHER STREET");
+});

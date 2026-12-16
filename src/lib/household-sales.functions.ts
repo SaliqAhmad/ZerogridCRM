@@ -10,6 +10,7 @@ import {
   requireLeadRecord,
 } from "./record-access.server";
 import {
+  outreachRollback,
   householdOutcome,
   householdMarker,
   type HouseholdMarker,
@@ -372,8 +373,25 @@ export const updateHouseholdOutreach = createServerFn({ method: "POST" })
       .parse(raw),
   )
   .handler(async ({ data, context }) => {
-    await requireOrgMembership(context.supabase, context.userId, data.orgId, "leads.edit");
+    const access = await requireOrgMembership(
+      context.supabase,
+      context.userId,
+      data.orgId,
+      "leads.edit",
+    );
     await requireLeadRecord(context.supabase, context.userId, data.orgId, data.leadId);
+    if (!seesAllHouseholds(access)) {
+      const { data: lead, error } = await context.supabase
+        .from("leads")
+        .select("outreach_status")
+        .eq("org_id", data.orgId)
+        .eq("id", data.leadId)
+        .eq("assigned_to", context.userId)
+        .single();
+      if (error || !lead) throw new Error("Refresh your assignments before saving.");
+      if (outreachRollback(lead.outreach_status, data.status))
+        throw new Error("Only admins can move a household back to an earlier status.");
+    }
     const { error } = await getSupabaseAdmin().rpc("crm_update_outreach", {
       p_org: data.orgId,
       p_lead: data.leadId,
@@ -427,9 +445,11 @@ export const getSalesPerformance = createServerFn({ method: "GET" })
     }[];
     const records = canViewTeam ? rows : rows.filter((row) => row.user_id === userId);
     const userIds = records.map((r) => r.user_id);
-    const [profiles, training] = await Promise.all([
-      loadActivityProfiles(getSupabaseAdmin(), userIds),
+    const admin = getSupabaseAdmin();
+    const [profiles, training, timing] = await Promise.all([
+      loadActivityProfiles(admin, userIds),
       loadOrgTrainingSummaries(data.orgId, userIds),
+      canViewTeam ? admin.rpc("crm_sales_timing", { p_org: data.orgId, p_users: userIds }) : null,
     ]);
     return {
       unavailable: false,
@@ -439,6 +459,10 @@ export const getSalesPerformance = createServerFn({ method: "GET" })
       rows: records.map((r) => ({
         ...r,
         profile: activityActorProfile(profiles, r.user_id),
+        timing:
+          !timing || timing.error
+            ? null
+            : ((timing.data?.[r.user_id] ?? {}) as Record<string, number>),
         training: training.unavailable ? null : training.memberSummary(r.user_id),
       })),
     };
@@ -1079,7 +1103,7 @@ export const assignStreetHouseholds = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const actor = await requireOrgMembership(context.supabase, context.userId, data.orgId, "admin");
     await requireAssignmentOwners(context.supabase, data.orgId, actor.customRoleId, data.owners);
-    const preview = await loadStreetAssignment(data.orgId, data);
+    const preview = await loadStreetAssignment(data.orgId, data, true);
     if (preview.fingerprint !== data.fingerprint)
       throw new Error(
         "Street households or assignments changed. Refresh the preview before assigning.",
