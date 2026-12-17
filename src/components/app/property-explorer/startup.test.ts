@@ -1,5 +1,5 @@
 import { packViewport } from "@/lib/parcel-viewport";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { booleanPointInPolygon } from "@turf/boolean-point-in-polygon";
 import type { getNearbyParcels, queryParcels } from "@/lib/parcels.functions";
@@ -12,6 +12,7 @@ import {
   explorerStart,
   rememberExplorerArea,
   nearbyParcelOptions,
+  startupParcelOptions,
   parcelSearchOptions,
   townNeighborhoodBounds,
 } from "./startup";
@@ -91,7 +92,13 @@ it("shares the in-flight startup parcel request with the explorer", async () => 
   const options = () =>
     nearbyParcelOptions(read, "workspace-1", DEFAULT_TOWN_ID, INITIAL_PARCEL_BOUNDS, "alice");
 
-  const prefetch = client.prefetchQuery(options());
+  const prefetch = client.prefetchQuery(
+    startupParcelOptions(read, "workspace-1", DEFAULT_TOWN_ID, INITIAL_PARCEL_BOUNDS, "alice"),
+  );
+  // A transient subscriber can unmount while the lazy map is loading.
+  const observer = new QueryObserver(client, options());
+  const unsubscribe = observer.subscribe(() => {});
+  unsubscribe();
   await expect(client.fetchQuery(options())).resolves.toEqual(result);
   await prefetch;
 

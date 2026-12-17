@@ -1,3 +1,10 @@
+import { gridMarkers } from "@/lib/statewide-overview";
+import {
+  useViewportTowns,
+  useBorderParcels,
+  useBorderMarkers,
+} from "./property-explorer/use-viewport-towns";
+import { clipArea } from "@/lib/visible-towns";
 import { useAssignedQueue } from "./property-explorer/use-assigned-queue";
 import { useParcelOwners } from "./use-parcel-owners";
 import { useTeamLocations } from "./property-explorer/live-locations";
@@ -5,7 +12,7 @@ import type { MapBounds } from "@/lib/parcel-map-view";
 import { isTownSearchInput } from "@/lib/parcel-search-input";
 import { userErrorMessage } from "@/lib/user-error";
 import { booleanPointInPolygon } from "@turf/boolean-point-in-polygon";
-import { LOWELL_PARCEL_TOWN_ID } from "@/lib/parcel-town-snapshot";
+import { LOWELL_PARCEL_TOWN_ID, PARCEL_PILOT_TOWNS } from "@/lib/parcel-town-snapshot";
 import { ExplorerPropertyFilters } from "./explorer-fuel-filters";
 import { useExplorerFuel } from "./use-explorer-fuel";
 import { useExplorerCrmFilter } from "./use-explorer-crm-filter";
@@ -104,6 +111,7 @@ import {
   getPropertyAssignments,
   getTownHouseholdStatuses,
   getTownMapMatches,
+  getStatewideOverview,
 } from "@/lib/household-sales.functions";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { cn } from "@/lib/utils";
@@ -119,6 +127,7 @@ import {
 } from "./property-explorer/residential";
 import {
   collectTownMapMatches,
+  groupTownMapPoints,
   isMapPointInBounds,
   pickTownMapMatch,
   townMapParcel,
@@ -168,6 +177,7 @@ const MapCanvas = lazy(loadMapCanvas);
 const MapboxPropertyMap = lazy(loadMapboxMap);
 const RESULT_PAGE_SIZE = 50;
 const category = "residential";
+const emptyMarkers: TownMapMarkers = { type: "FeatureCollection", features: [] };
 const empty: ParcelCollection = { type: "FeatureCollection", features: [] };
 const noMunicipalities: NonNullable<Awaited<ReturnType<typeof getParcelMunicipalities>>> = [];
 const currencyFormat = new Intl.NumberFormat("en-US", {
@@ -490,38 +500,72 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
     },
     [snapshotHint, town, useMapbox],
   );
-  const parcelViewport = useMemo(() => {
-    if (!viewport || !townBounds)
-      return startingNeighborhood ? start.focus : null;
-    if (viewport.zoom < PARCEL_MIN_ZOOM) return null;
-    const [w, s, e, n] = viewport.bounds;
-    const clipped = boundsSchema.safeParse([
-      Math.max(w, townBounds[0]),
-      Math.max(s, townBounds[1]),
-      Math.min(e, townBounds[2]),
-      Math.min(n, townBounds[3]),
-    ]);
-    return clipped.success ? clipped.data : null;
-  }, [viewport, townBounds, startingNeighborhood, start.focus]);
-  const zoomedIn = Boolean(parcelViewport);
-  const wideAreaBounds = searchScope === "area" && !zoomedIn ? viewport?.bounds : undefined;
-  const [settledWideArea, setSettledWideArea] = useState(wideAreaBounds);
+  // Keep the camera target stable while the data follows manual pans.
+  const roaming = useMapbox && searchScope === "area" && !streetSearchActive && !team.enabled;
+  const [settled, setSettled] = useState(viewport);
   useEffect(() => {
-    const timer = window.setTimeout(() => setSettledWideArea(wideAreaBounds), 180);
-    return () => window.clearTimeout(timer);
-  }, [wideAreaBounds]);
-  const { query: nearby, bounds: nearbyBounds, outlines } = useNearbyParcels(
+    if (!viewport) {
+      setSettled(null);
+      return;
+    }
+    const timer = setTimeout(() => setSettled(viewport), 180);
+    return () => clearTimeout(timer);
+  }, [viewport]);
+  const areaView = roaming ? settled : viewport;
+  const coverage = useViewportTowns(
     orgId,
     session.userId,
-    townId,
+    roaming ? (areaView?.bounds ?? null) : null,
+    town,
+  );
+  const areaTownId = coverage.primary?.id ?? townId;
+  const areaTownBounds = coverage.primary?.bounds ?? townBounds;
+  useEffect(() => {
+    if (
+      !field.active &&
+      coverage.primary &&
+      areaView &&
+      areaView.zoom >= PARCEL_MIN_ZOOM &&
+      !areaView.filterFit &&
+      areaView !== privateViewport.current &&
+      areaTownId !== townId
+    )
+      rememberExplorerArea(orgId, session.userId, coverage.primary.town, areaView.bounds);
+  }, [areaView, areaTownId, coverage.primary, orgId, session.userId, townId, field.active]);
+  const parcelViewport = useMemo(() => {
+    if (!areaView || !areaTownBounds) return startingNeighborhood ? start.focus : null;
+    if (areaView.zoom < PARCEL_MIN_ZOOM) return null;
+    const clipped = boundsSchema.safeParse(clipArea(areaView.bounds, areaTownBounds));
+    return clipped.success ? clipped.data : null;
+  }, [areaView, areaTownBounds, startingNeighborhood, start.focus]);
+  const zoomedIn = Boolean(parcelViewport);
+  const visibleBounds = coverage.primary && zoomedIn && areaView ? areaView.bounds : parcelViewport;
+  const settledWideArea = searchScope === "area" && !zoomedIn ? areaView?.bounds : undefined;
+  const {
+    query: nearby,
+    bounds: nearbyBounds,
+    outlines,
+  } = useNearbyParcels(
+    orgId,
+    session.userId,
+    areaTownId,
     streetSearchActive ? null : parcelViewport,
-    townBounds,
-    startingNeighborhood ? initialBounds : null,
+    areaTownBounds,
+    startingNeighborhood && areaTownId === start.townId ? initialBounds : null,
   );
-  const nearbyFeatures = useMemo(
-    () => nearby.data?.collection.features.filter(isResidentialParcel) ?? empty.features,
-    [nearby.data],
+  const border = useBorderParcels(
+    orgId,
+    session.userId,
+    coverage.others,
+    zoomedIn,
+    coverage.schedule,
   );
+  const nearbyFeatures = useMemo(() => {
+    const primary = nearby.data?.collection.features ?? empty.features;
+    return (border.features.length ? primary.concat(border.features) : primary).filter(
+      isResidentialParcel,
+    );
+  }, [nearby.data, border.features]);
   const townFeatures = useMemo(
     () =>
       entryParcel &&
@@ -534,13 +578,13 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
   );
   const neighborhoodBounds = useMemo(() => townFeatures.map(parcelBounds), [townFeatures]);
   const neighborhood = useMemo(() => {
-    if (!parcelViewport) return empty.features;
-    const [west, south, east, north] = parcelViewport;
+    if (!visibleBounds) return empty.features;
+    const [west, south, east, north] = visibleBounds;
     return townFeatures.filter((_, index) => {
       const [w, s, e, n] = neighborhoodBounds[index]!;
       return e >= west && w <= east && n >= south && s <= north;
     });
-  }, [parcelViewport, townFeatures, neighborhoodBounds]);
+  }, [visibleBounds, townFeatures, neighborhoodBounds]);
   const activeQuery = view === "search" ? searchQuery : view === "point" ? point : null;
   const pointHint = activeQuery?.mode === "point" ? pointTownHint : undefined;
   const queryTown =
@@ -779,7 +823,7 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
   }, [hoverTarget, pointHoverProperty]);
   const fuel = useExplorerFuel(
     orgId,
-    townId,
+    areaTownId,
     fuelFeatures,
     neighborhood,
     fuelMode,
@@ -1017,21 +1061,51 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
       : -1;
   const currentFuelMatch = fuelMatches[fuelMatchIndex];
   const localAreaSearch = searchScope === "area" && zoomedIn;
+  // Only fetch backup dots if the detail request is slow or fails.
+  const [slowArea, setSlowArea] = useState<MapBounds | null>(null);
+  const waitingForDetail =
+    roaming && localAreaSearch && nearby.isFetching && (!nearby.data || nearby.isPlaceholderData);
+  useEffect(() => {
+    if (!waitingForDetail || !parcelViewport) {
+      setSlowArea(null);
+      return;
+    }
+    // Live-only towns have no cached geometry. Give short pans time to settle first.
+    const delay = areaTownId && Object.hasOwn(PARCEL_PILOT_TOWNS, areaTownId) ? 2500 : 350;
+    const timer = setTimeout(() => setSlowArea(parcelViewport), delay);
+    return () => clearTimeout(timer);
+  }, [waitingForDetail, parcelViewport, areaTownId]);
+  const backupDots =
+    roaming &&
+    localAreaSearch &&
+    !coverage.pending &&
+    (nearby.isError || (waitingForDetail && slowArea === parcelViewport));
   const areaWaiting =
-    searchScope === "area" &&
-    !localAreaSearch &&
-    (!wideAreaBounds || wideAreaBounds !== settledWideArea);
+    searchScope === "area" && !localAreaSearch && (!settledWideArea || coverage.pending);
+  const readRegional = useServerFn(getStatewideOverview);
+  const regionalMode =
+    coverage.limited && !zoomedIn && management && !crmActive && !fuelMode && !field.active;
+  const regional = useQuery({
+    queryKey: ["statewide-overview", orgId, session.userId],
+    enabled: regionalMode,
+    queryFn: ({ signal }) => readRegional({ data: { orgId }, signal }),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const regionalGrid = regionalMode ? regional.data : null;
+  const useLocalReads = !regionalMode || (!regional.isPending && !regionalGrid);
   const fetchTownMatches = useServerFn(getTownMapMatches);
   const townFilters = {
     orgId,
-    townId: townId!,
+    townId: areaTownId!,
     owner,
     stage,
     category,
     fuels: activeFuels,
     colorByFuel,
-    bounds: searchScope === "area" ? settledWideArea : undefined,
-  };
+    bounds: backupDots ? parcelViewport! : searchScope === "area" ? settledWideArea : undefined,
+    ...(backupDots ? { compactOnly: true } : {}),
+  } as const;
   const shareTownRead =
     searchScope === "town" &&
     crmActive &&
@@ -1042,14 +1116,19 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
     queryKey: ["property-assignments", orgId, "town-map", townFilters, session.userId],
     queryFn: ({ signal }) => fetchTownMatches({ data: townFilters, signal }),
     enabled:
-      Boolean(town) && !shareTownRead && !localAreaSearch && !areaWaiting && !streetSearchActive,
+      useLocalReads &&
+      Boolean(town) &&
+      !shareTownRead &&
+      (!localAreaSearch || backupDots) &&
+      !areaWaiting &&
+      !streetSearchActive,
     staleTime: 30_000,
     retry: false,
   });
   const fetchTownStatuses = useServerFn(getTownHouseholdStatuses);
   const statusFilters = {
     orgId,
-    townId: townId!,
+    townId: areaTownId!,
     owner,
     stage,
     category,
@@ -1059,26 +1138,83 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
   const townStatuses = useQuery({
     queryKey: ["property-assignments", orgId, "outreach-map", statusFilters, session.userId],
     queryFn: ({ signal }) => fetchTownStatuses({ data: statusFilters, signal }),
-    enabled: townId !== null && !fuelMode && hasPermission("inbox.view"),
+    enabled: useLocalReads && areaTownId !== null && !fuelMode && hasPermission("inbox.view"),
     retry: false,
     staleTime: 30_000,
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
   });
   const townMatches = shareTownRead ? townStatuses : separateMatches;
-  const mapOverview = shareTownRead
+  const primaryOverview = shareTownRead
     ? townStatuses.data?.matches
-    : !localAreaSearch && !areaWaiting
+    : (!localAreaSearch || backupDots) && !areaWaiting
       ? separateMatches.data
       : null;
+  const neighbors = useBorderMarkers(
+    useLocalReads ? coverage.others : [],
+    townFilters,
+    session.userId,
+    !zoomedIn,
+    fuelMode,
+    coverage.schedule,
+  );
+  const mapOverview = useMemo(() => {
+    if (regionalGrid && areaView) {
+      const points = gridMarkers(regionalGrid).filter((p) =>
+        isMapPointInBounds(p.location, areaView.bounds),
+      );
+      return {
+        points: groupTownMapPoints(points, false, (360 * 46) / (512 * 2 ** areaView.zoom)),
+        count: points.reduce((sum, p) => sum + p.count, 0),
+        complete: false,
+        fuelIncomplete: false,
+      };
+    }
+    if (!useLocalReads) return null;
+    if (!neighbors.matches.length) return primaryOverview;
+    const parts = primaryOverview ? [primaryOverview, ...neighbors.matches] : neighbors.matches;
+    return {
+      points: groupTownMapPoints(
+        parts.flatMap((part) => part.points),
+        fuelMode,
+        (360 * 36) / (512 * 2 ** (areaView?.zoom ?? PARCEL_MIN_ZOOM)),
+      ),
+      count: parts.reduce((total, part) => total + part.count, 0),
+      fuelIncomplete: parts.some((part) => part.fuelIncomplete),
+      complete: !!primaryOverview?.complete && !neighbors.incomplete,
+    };
+  }, [
+    regionalGrid,
+    areaView,
+    useLocalReads,
+    primaryOverview,
+    neighbors.matches,
+    neighbors.incomplete,
+    fuelMode,
+  ]);
+  const outreachData = useMemo(() => {
+    if (!useLocalReads) return undefined;
+    if (!neighbors.outreach.length) return townStatuses.data;
+    const parts = townStatuses.data
+      ? [townStatuses.data, ...neighbors.outreach]
+      : neighbors.outreach;
+    return {
+      statuses: Object.assign(
+        {},
+        ...parts.map((part) => part.statuses),
+      ) as (typeof parts)[number]["statuses"],
+      points: parts.flatMap((part) => part.points),
+      restricted: parts.flatMap((part) => part.restricted ?? []),
+    };
+  }, [useLocalReads, townStatuses.data, neighbors.outreach]);
   const [highlight, setHighlight] = useState<HouseholdMarker | null>(null);
   const allMarkers = useMemo<TownMapMarkers>(() => {
     const grouped = new Map<
       string,
       { location: [number, number]; status: keyof typeof HOUSEHOLD_MAP_STATUS }
     >();
-    if (!fuelMode && townStatuses.data) {
-      const { points, statuses } = townStatuses.data;
+    if (!fuelMode && outreachData) {
+      const { points, statuses } = outreachData;
       const localPoints = mapMatches.flatMap((feature) => {
         const point = townMapParcel(feature);
         return point ? [point] : [];
@@ -1104,12 +1240,14 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
         });
       }
       const restricted = new Map(
-        townStatuses.data.restricted?.map(
-          ({ footprint, location }) => [footprint, location] as const,
-        ),
+        outreachData.restricted?.map(({ footprint, location }) => [footprint, location] as const),
       );
       for (const feature of townFeatures) {
-        if (feature.properties.key && (management || statuses[feature.properties.key]) && field.blocked.has(feature.properties.key)) {
+        if (
+          feature.properties.key &&
+          (management || statuses[feature.properties.key]) &&
+          field.blocked.has(feature.properties.key)
+        ) {
           const point = townMapParcel(feature);
           if (point) grouped.set(point.footprint, { location: point.location, status: "blocked" });
         }
@@ -1139,7 +1277,15 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
         },
       })),
     };
-  }, [management, fuelMode, mapMatches, townFeatures, townStatuses.data, field.attempted, field.blocked]);
+  }, [
+    management,
+    fuelMode,
+    mapMatches,
+    townFeatures,
+    outreachData,
+    field.attempted,
+    field.blocked,
+  ]);
   const markerByFootprint = useMemo(
     () =>
       new Map(
@@ -1527,7 +1673,9 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
     setFallbackArea(null);
     setPanelOpen(false);
   };
-  const townName = town ? mapLabel(town.properties.name) : "";
+  // Keep unqualified address searches aligned with the town under the map center.
+  const searchTown = coverage.primary?.containsCenter ? coverage.primary.town : town;
+  const townName = searchTown ? mapLabel(searchTown.properties.name) : "";
   const searchRequest = useRef(0);
   const [findingExactParcel, setFindingExactParcel] = useState(false);
   const clearSearch = () => {
@@ -1635,7 +1783,7 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
             ? (await client.ensureQueryData(townDirectoryOptions)).find(
                 ({ name }) => name.toLowerCase() === location.town.toLowerCase(),
               )?.id
-            : townId;
+            : (searchTown?.properties.id ?? townId);
         if (request !== searchRequest.current) return;
         const parcel = id
           ? await getExactParcel({ data: { orgId, townId: id, text: address } })
@@ -1839,7 +1987,7 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
     !crm.error &&
     (!fuelFilterActive || fuelDataAvailable);
   const localMatches = useMemo(() => {
-    if (!localAreaCanCount || !parcelViewport) return null;
+    if (!localAreaCanCount || !visibleBounds) return null;
     return collectTownMapMatches(
       nearbyFeatures.flatMap((feature) => townMapParcel(feature) ?? []),
       category,
@@ -1847,11 +1995,11 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
       new Map(Array.from(fuelRows ?? [], ([key, row]) => [key, row.fuel])),
       (key) => !crmActive || Boolean(key && crm.matches.has(key)),
       false,
-      parcelViewport,
+      visibleBounds,
     );
   }, [
     localAreaCanCount,
-    parcelViewport,
+    visibleBounds,
     nearbyFeatures,
     activeFuels,
     fuelRows,
@@ -1860,36 +2008,51 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
   ]);
   const matchesPending =
     !streetSearchActive &&
-    (localAreaSearch
-      ? !nearby.isError &&
-        !crm.error &&
-        (!coversArea ||
-          nearby.isPending ||
-          nearby.isPlaceholderData ||
-          crm.pending ||
-          (fuelFilterActive && !fuelDataAvailable && mapFuelQuery.isFetching))
-      : areaWaiting || (!mapOverview && townMatches.isFetching));
+    (coverage.pending ||
+      (regionalMode && regional.isPending) ||
+      border.pending ||
+      (!zoomedIn && neighbors.pending && !mapOverview) ||
+      (localAreaSearch
+        ? !nearby.isError &&
+          !crm.error &&
+          (!coversArea ||
+            nearby.isPending ||
+            nearby.isPlaceholderData ||
+            crm.pending ||
+            (fuelFilterActive && !fuelDataAvailable && mapFuelQuery.isFetching))
+        : areaWaiting || (!mapOverview && townMatches.isFetching)));
   const matchCount = localAreaSearch ? localMatches?.count : mapOverview?.count;
-  const completeCoverage = localAreaSearch
-    ? Boolean(
-        localMatches &&
-        !localMatches.fuelIncomplete &&
-        !nearby.data?.truncated &&
-        !nearby.isError &&
-        !crm.error &&
-        (!fuelFilterActive || !mapFuelQuery.isError),
-      )
-    : Boolean(mapOverview?.complete && !townMatches.isError);
+  const completeCoverage =
+    !coverage.pending &&
+    !coverage.limited &&
+    !coverage.failed &&
+    !neighbors.pending &&
+    !neighbors.incomplete &&
+    !border.incomplete &&
+    (localAreaSearch
+      ? Boolean(
+          localMatches &&
+          !localMatches.fuelIncomplete &&
+          !nearby.data?.truncated &&
+          !nearby.isError &&
+          !crm.error &&
+          (!fuelFilterActive || !mapFuelQuery.isError),
+        )
+      : Boolean(mapOverview?.complete && !townMatches.isError));
   const matchScope = searchScope === "area" ? "in this area" : `in ${townName || "this town"}`;
-  const matchCountLabel = matchesPending
-    ? "Counting matches…"
-    : completeCoverage && !matchCount
-      ? "No matches"
-      : matchCount
-        ? `${matchCount.toLocaleString()} ${completeCoverage ? "" : "known "}${countLabel(matchCount, "match", "matches")}`
-        : "Match count unavailable";
-  const coverageNotice =
-    matchesPending || completeCoverage
+  const matchCountLabel =
+    regionalGrid && matchCount
+      ? `About ${matchCount.toLocaleString()} households`
+      : matchesPending
+        ? "Counting matches…"
+        : completeCoverage && !matchCount
+          ? "No matches"
+          : matchCount
+            ? `${matchCount.toLocaleString()} ${completeCoverage ? "" : "known "}${countLabel(matchCount, "match", "matches")}`
+            : "Match count unavailable";
+  const coverageNotice = regionalGrid
+    ? "Approximate household counts. Zoom in for details."
+    : matchesPending || completeCoverage
       ? ""
       : (localAreaSearch ? localMatches?.fuelIncomplete : mapOverview?.fuelIncomplete)
         ? "Heating fuel is missing for some properties."
@@ -1907,6 +2070,10 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
     if (scope === searchScope) return;
     filterFocusRequested.current = scope === "town" && townFiltersActive;
     if (scope === "area") setFilterFocus(null);
+    if (scope === "town" && coverage.primary && coverage.primary.id !== townId) {
+      setTownId(coverage.primary.id);
+      setMapTownFocus(null);
+    }
     setSearchScope(scope);
   };
   const resultsCount =
@@ -2127,6 +2294,10 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
   const fitLabel = activeScope && showWholeTown ? "Zoom to match" : "Fit town on map";
   const fitMap = showMapFocus
     ? () => {
+        if (!activeScope && coverage.primary && areaTownId !== townId) {
+          setTownId(areaTownId);
+          setMapTownFocus(null);
+        }
         setShowWholeTown(!activeScope || !showWholeTown);
         setFocusRequest((n) => n + 1);
       }
@@ -2593,12 +2764,14 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
               )}
             </div>
           )}
-          {!localAreaSearch && nearby.isError && zoomedIn && (
+          {(!localAreaSearch || backupDots) && nearby.isError && zoomedIn && (
             <div
               role="alert"
               className="pointer-events-auto w-fit rounded-xl border bg-card px-3 py-2 text-xs shadow-sm"
             >
-              Nearby parcels could not load.{" "}
+              {backupDots && primaryOverview
+                ? "Showing saved markers. Parcel boundaries unavailable."
+                : "Nearby parcels could not load."}{" "}
               <button type="button" className="underline" onClick={() => void nearby.refetch()}>
                 Retry
               </button>
@@ -2686,13 +2859,13 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
                     collection={team.enabled ? trackingCollection : mapboxCollection}
                     matchingParcels={team.enabled ? trackingCollection : markerParcels}
                     overviewMarkers={
-                      team.enabled || streetSearchActive
-                        ? { type: "FeatureCollection", features: [] }
+                      team.enabled ||
+                      streetSearchActive ||
+                      ((viewport?.zoom ?? 0) >= PARCEL_MIN_ZOOM && !backupDots)
+                        ? emptyMarkers
                         : overviewMarkers
                     }
-                    outreachMarkers={
-                      team.enabled ? { type: "FeatureCollection", features: [] } : outreachMarkers
-                    }
+                    outreachMarkers={team.enabled ? emptyMarkers : outreachMarkers}
                     outreachColors={outreachColors}
                     stageColor={stageColor}
                     estimateStatus={mapEstimateStatus}
@@ -2744,9 +2917,7 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
                     {...(fitMap ? { fitLabel, onFit: fitMap } : {})}
                     colorPropertyMarkers
                     markerStageColor={stageColor}
-                    outreachMarkers={
-                      team.enabled ? { type: "FeatureCollection", features: [] } : outreachMarkers
-                    }
+                    outreachMarkers={team.enabled ? emptyMarkers : outreachMarkers}
                     outreachColors={outreachColors}
                     {...(town ? { townBoundary: town } : {})}
                     initialFocus={searchFocus}
@@ -2816,6 +2987,32 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
                   ) : null}
                 </div>
               )}
+              {backupDots && primaryOverview && !nearby.isError && !panelVisible && (
+                <div
+                  role="status"
+                  className="pointer-events-none absolute bottom-20 left-1/2 z-10 -translate-x-1/2 rounded-lg border bg-card px-3 py-2 text-xs shadow-sm"
+                >
+                  Showing saved markers while boundaries load
+                </div>
+              )}
+              {(coverage.limited ||
+                coverage.failed ||
+                border.incomplete ||
+                (neighbors.incomplete && !neighbors.pending)) &&
+                !panelVisible && (
+                  <div
+                    role="status"
+                    className="pointer-events-none absolute bottom-20 left-1/2 z-10 max-w-[80%] -translate-x-1/2 rounded-lg border bg-card px-3 py-2 text-xs shadow-sm"
+                  >
+                    {regionalGrid
+                      ? "Approximate household counts. Zoom in for CRM status."
+                      : regionalMode && regional.isPending
+                        ? "Loading statewide counts…"
+                        : coverage.limited
+                          ? "Showing nearby towns. Zoom in for more coverage."
+                          : "Some properties could not load. Zoom in or try again."}
+                  </div>
+                )}
               {mapReady && (matchesPending || (zoomedIn && nearby.isFetching && !nearby.data)) && (
                 <div
                   role="status"

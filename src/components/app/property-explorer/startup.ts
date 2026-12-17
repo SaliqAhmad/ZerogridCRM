@@ -158,6 +158,25 @@ export function nearbyParcelOptions(
   };
 }
 
+// The lazy map can briefly lose its last observer during mount. Keep only
+// the intentional startup prefetch alive through that transition.
+export function startupParcelOptions(...args: Parameters<typeof nearbyParcelOptions>) {
+  return keepStartupRead(nearbyParcelOptions(...args));
+}
+
+export function startupMunicipalityOptions(...args: Parameters<typeof municipalityOptions>) {
+  return keepStartupRead(municipalityOptions(...args));
+}
+
+function keepStartupRead<T extends { queryFn: (ctx: { signal: AbortSignal }) => unknown }>(
+  options: T,
+): T {
+  return {
+    ...options,
+    queryFn: () => options.queryFn({ signal: AbortSignal.timeout(30_000) }),
+  };
+}
+
 export function parcelSearchOptions(
   read: (...args: Parameters<typeof queryParcels>) => ReturnType<typeof queryParcels>,
   orgId: string,

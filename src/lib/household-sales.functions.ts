@@ -46,7 +46,7 @@ import {
 } from "./parcel-crm-filter";
 import { assignmentNavigationSchema, prioritizeDueFollowups } from "./assignment-navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { readTownMapOverview } from "./parcel-town-snapshot.server";
+import { readStatewideOverview, readTownMapOverview } from "./parcel-town-snapshot.server";
 import { readParcelFuels, readTownParcelFuels } from "./parcel-fuel.server";
 import { FUEL_STYLES, type ParcelFuel } from "./parcel-fuel";
 import { collectTownMapMatches } from "./town-map-overview";
@@ -713,6 +713,25 @@ async function reservedFootprints(
   return footprints;
 }
 
+export const getStatewideOverview = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((raw: unknown) => org.parse(raw))
+  .handler(async ({ data, context }) => {
+    const { access } = await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    if (!seesAllHouseholds(access)) throw new Error("Team map access required.");
+    return readStatewideOverview();
+  });
+
+const overviewBounds = z
+  .tuple([
+    z.number().min(-180).max(180),
+    z.number().min(-90).max(90),
+    z.number().min(-180).max(180),
+    z.number().min(-90).max(90),
+  ])
+  .refine(([w, s, e, n]) => w <= e && s <= n)
+  .optional();
+
 export const getTownHouseholdStatuses = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((raw: unknown) =>
@@ -723,6 +742,8 @@ export const getTownHouseholdStatuses = createServerFn({ method: "GET" })
         stage: z.enum(PARCEL_CRM_STAGES),
         category: z.enum(PARCEL_CATEGORIES),
         includeMatches: z.boolean().optional(),
+        bounds: overviewBounds,
+        compactOnly: z.boolean().optional(),
         showRestricted: z.boolean().optional(),
       })
       .parse(raw),
@@ -759,7 +780,7 @@ export const getTownHouseholdStatuses = createServerFn({ method: "GET" })
     const restricted = !management && data.showRestricted && data.stage === "all";
     const [overview, reserved] = await Promise.all([
       restricted || data.includeMatches || Object.keys(statuses).length
-        ? readTownMapOverview(data.townId)
+        ? readTownMapOverview(data.townId, data.compactOnly)
         : null,
       restricted ? reservedFootprints(data.orgId, context.userId, data.townId, unresolved) : null,
     ]);
@@ -782,6 +803,8 @@ export const getTownHouseholdStatuses = createServerFn({ method: "GET" })
             (key) =>
               (data.owner === "all" && data.stage === "all") ||
               Boolean(key && matchesParcelCrmFilter(byKey.get(key) ?? [], owner, data.stage)),
+            false,
+            data.bounds,
           )
         : null;
     return {
@@ -823,15 +846,8 @@ export const getTownMapMatches = createServerFn({ method: "GET" })
           )
           .max(7),
         colorByFuel: z.boolean(),
-        bounds: z
-          .tuple([
-            z.number().min(-180).max(180),
-            z.number().min(-90).max(90),
-            z.number().min(-180).max(180),
-            z.number().min(-90).max(90),
-          ])
-          .refine(([w, s, e, n]) => w <= e && s <= n)
-          .optional(),
+        bounds: overviewBounds,
+        compactOnly: z.boolean().optional(),
       })
       .parse(raw),
   )
@@ -844,7 +860,7 @@ export const getTownMapMatches = createServerFn({ method: "GET" })
       authorized,
     );
     const [overview, fuel] = await Promise.all([
-      readTownMapOverview(data.townId),
+      readTownMapOverview(data.townId, data.compactOnly),
       data.fuels.length || data.colorByFuel ? readTownParcelFuels(data.townId) : null,
     ]);
     if (!overview || (data.fuels.length && fuel?.unavailable)) return null;

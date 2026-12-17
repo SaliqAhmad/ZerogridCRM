@@ -13,8 +13,8 @@ import {
 import {
   explorerStart,
   initialParcelBounds,
-  municipalityOptions,
-  nearbyParcelOptions,
+  startupMunicipalityOptions,
+  startupParcelOptions,
 } from "@/components/app/property-explorer/startup";
 import {
   getParcelMunicipalities,
@@ -194,10 +194,10 @@ function PreLeadsPage() {
     warmMapModules();
     const start = explorerStart(orgId, session.userId);
     void queryClient.prefetchQuery(
-      municipalityOptions(readMunicipality, orgId, start.townId),
+      startupMunicipalityOptions(readMunicipality, orgId, start.townId),
     );
     void queryClient.prefetchQuery(
-      nearbyParcelOptions(
+      startupParcelOptions(
         readNearbyParcels,
         orgId,
         start.townId,

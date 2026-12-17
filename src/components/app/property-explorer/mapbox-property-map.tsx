@@ -282,9 +282,8 @@ function installBuildingMarkers(map: mapboxgl.Map) {
     id: overviewLayer,
     type: "circle",
     source: overviewSource,
-    maxzoom: PARCEL_MIN_ZOOM,
     paint: {
-      "circle-radius": ["case", [">", ["get", "count"], 1], 13, 6],
+      "circle-radius": ["step", ["get", "count"], 6, 2, 13, 1000, 18, 10000, 23],
       "circle-color": ["get", "fill"],
       "circle-stroke-color": ["get", "outline"],
       "circle-stroke-width": 2,
@@ -294,14 +293,13 @@ function installBuildingMarkers(map: mapboxgl.Map) {
     id: overviewCountLayer,
     type: "symbol",
     source: overviewSource,
-    maxzoom: PARCEL_MIN_ZOOM,
     filter: [">", ["get", "count"], 1],
     layout: {
       "text-field": ["to-string", ["get", "count"]],
       "text-font": ["DIN Offc Pro Medium", "Arial Unicode MS Regular"],
       "text-size": 11,
-      "text-allow-overlap": true,
-      "text-ignore-placement": true,
+      "text-allow-overlap": false,
+      "text-ignore-placement": false,
     },
     paint: { "text-color": "#10281d", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
   });
@@ -638,12 +636,9 @@ export default function MapboxPropertyMap(props: Props) {
     });
 
     const markerAt = ({ x, y }: mapboxgl.Point) => {
-      const wideView = instance.getZoom() < PARCEL_MIN_ZOOM;
-      const layer =
-        wideView && current.current.props.overviewMarkers.features.length
-          ? overviewLayer
-          : filteredMarkerLayer;
-      const layers = [outreachLayer, layer].filter((id) => instance.getLayer(id));
+      const layers = [outreachLayer, filteredMarkerLayer, overviewLayer].filter((id) =>
+        instance.getLayer(id),
+      );
       if (!layers.length) return undefined;
       const direct = instance.queryRenderedFeatures([x, y], { layers })[0];
       return (
@@ -691,7 +686,11 @@ export default function MapboxPropertyMap(props: Props) {
       const marker = markerAt(point);
       const hit = marker ?? parcelAt(point);
       canvas.style.cursor = hit ? "pointer" : "";
-      if (!hit || Number(hit.properties?.["count"]) > 1) {
+      if (
+        !hit ||
+        Number(hit.properties?.["count"]) > 1 ||
+        String(hit.properties?.["footprint"]).startsWith("grid:")
+      ) {
         clearHover();
         return;
       }
@@ -780,7 +779,9 @@ export default function MapboxPropertyMap(props: Props) {
             : null;
       if (!location) return;
       const footprint = marker.properties?.["footprint"];
-      const cluster = geometry.type === "Point" && Number(marker.properties?.["count"]) > 1;
+      const regional = typeof footprint === "string" && footprint.startsWith("grid:");
+      const cluster =
+        geometry.type === "Point" && (regional || Number(marker.properties?.["count"]) > 1);
       if (!cluster)
         current.current.props.onPoint(
           location[0],
@@ -790,9 +791,11 @@ export default function MapboxPropertyMap(props: Props) {
       const zoom = instance.getZoom();
       instance.easeTo({
         center: [location[0], location[1]],
-        zoom: cluster
-          ? Math.max(zoom + 1.5, 15.5)
-          : Math.max(16.25, zoom, Math.min(zoom + 0.45, 17.5)),
+        zoom: regional
+          ? Math.min(14, Math.max(12, zoom + 2))
+          : cluster
+            ? Math.max(zoom + 1.5, 15.5)
+            : Math.max(16.25, zoom, Math.min(zoom + 0.45, 17.5)),
         duration: 250,
         offset: [0, cluster ? 0 : -propertySheetInset(instance) / 2],
       });

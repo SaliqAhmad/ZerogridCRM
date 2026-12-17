@@ -314,6 +314,47 @@ it("requests a single municipal boundary and scopes parcel lookups to its town",
   expect(where).toEqual(["TOWN_ID=347", "TOWN_ID=347 AND (1=1)", "TOWN_ID=347 AND (1=1)"]);
 });
 
+it("scopes both spatial pages to the requested town before returning residential results", async () => {
+  const feature = (OBJECTID: number, TOWN_ID: number) => ({
+    type: "Feature",
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [-71.24, 42.61],
+          [-71.23, 42.61],
+          [-71.23, 42.62],
+          [-71.24, 42.61],
+        ],
+      ],
+    },
+    properties: { OBJECTID, TOWN_ID, USE_CODE: "1010" },
+  });
+  const page = (id: number, more: boolean) =>
+    Response.json({
+      type: "FeatureCollection",
+      features: [feature(id, 295), feature(id + 1, 160)],
+      exceededTransferLimit: more,
+    });
+  const fetch = vi.fn().mockResolvedValueOnce(page(1, true)).mockResolvedValueOnce(page(3, false));
+  vi.stubGlobal("fetch", fetch);
+  const result = await fetchParcels(
+    {
+      mode: "viewport",
+      bounds: [-71.24, 42.61, -71.23, 42.62],
+      category: "residential",
+    },
+    295,
+  );
+  expect(result.collection.features.map((f) => f.properties.objectId)).toEqual([1, 3]);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  for (const [url] of fetch.mock.calls) {
+    const params = new URL(url).searchParams;
+    expect(params.get("where")).not.toContain("TOWN_ID");
+    expect(params.get("geometry")).toBe("-71.24,42.61,-71.23,42.62");
+  }
+});
+
 it("reads a second ArcGIS page for a dense viewport and preserves the transfer limit", async () => {
   const features = (id: number) => [
     {

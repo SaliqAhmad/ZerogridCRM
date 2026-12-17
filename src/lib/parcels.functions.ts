@@ -69,6 +69,8 @@ import {
   type TownParcelSnapshot,
 } from "./parcel-town-snapshot";
 
+import { compressDirectory, cachedLiveViewport } from "./parcel-transfer.server";
+
 const orgInput = z.object({ orgId: crmUuid() });
 const townIdInput = z.number().int().min(1).max(351);
 const snapshotVersionInput = z.string().regex(/^[a-f0-9]{64}$/);
@@ -155,6 +157,14 @@ export const getSavedAssessmentParcel = createServerFn({ method: "GET" })
           p.objectId === data.objectId && p.key === data.key && p.townId === data.townId,
       ) ?? null
     );
+  });
+
+export const getCompactMunicipalities = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) => orgInput.parse(input))
+  .handler(async ({ data, context }) => {
+    await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    return compressDirectory(JSON.stringify(await fetchMunicipalityOverview()));
   });
 
 export const getParcelMunicipalities = createServerFn({ method: "GET" })
@@ -361,7 +371,12 @@ export const getNearbyParcels = createServerFn({ method: "GET" })
         cached: data.cached,
       }).catch(() => null);
       if (!stored && data.preload) throw new Error("No snapshot available for preloading.");
-      return packViewport(stored ?? (await fetchParcels(query, data.townId)));
+      if (stored) return packViewport(stored);
+      const key = JSON.stringify([data.orgId, context.userId, data.townId, data.bounds]);
+      return cachedLiveViewport(key, async () => {
+        const result = await fetchParcels(query, data.townId);
+        return { payload: packViewport(result), complete: !result.truncated };
+      });
     };
     if (
       data.townId === LOWELL_PARCEL_TOWN_ID &&
