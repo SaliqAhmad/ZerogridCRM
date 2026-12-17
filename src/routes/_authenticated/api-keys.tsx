@@ -111,11 +111,14 @@ function ApiKeyManager({ orgId }: { orgId: string }) {
         title="API keys"
         description="Authenticate requests to the ZeroGrid lead capture API."
         action={
-          <Dialog open={open} onOpenChange={(nextOpen) => {
-            if (createMutation.isPending) return;
-            if (nextOpen) createMutation.reset();
-            setOpen(nextOpen);
-          }}>
+          <Dialog
+            open={open}
+            onOpenChange={(nextOpen) => {
+              if (createMutation.isPending) return;
+              if (nextOpen) createMutation.reset();
+              setOpen(nextOpen);
+            }}
+          >
             <DialogTrigger asChild>
               <Button className="min-h-11 sm:min-h-9">Create key</Button>
             </DialogTrigger>
@@ -149,12 +152,23 @@ function ApiKeyManager({ orgId }: { orgId: string }) {
                 </div>
                 {createMutation.isError && (
                   <p role="alert" className="text-sm text-destructive">
-                    {userErrorMessage(createMutation.error, "Could not create the API key. Try again.")}
+                    {userErrorMessage(
+                      createMutation.error,
+                      "Could not create the API key. Try again.",
+                    )}
                   </p>
                 )}
                 <DialogFooter>
-                  <Button type="submit" className="min-h-11" disabled={!name.trim() || createMutation.isPending}>
-                    {createMutation.isPending ? "Creating…" : createMutation.isError ? "Try again" : "Create key"}
+                  <Button
+                    type="submit"
+                    className="min-h-11"
+                    disabled={!name.trim() || createMutation.isPending}
+                  >
+                    {createMutation.isPending
+                      ? "Creating…"
+                      : createMutation.isError
+                        ? "Try again"
+                        : "Create key"}
                   </Button>
                 </DialogFooter>
               </form>
@@ -189,10 +203,19 @@ function ApiKeyManager({ orgId }: { orgId: string }) {
               >
                 Copy
               </Button>
-              <Button size="sm" variant="ghost" className="min-h-11" onClick={() => setIssuedKey(null)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="min-h-11"
+                onClick={() => setIssuedKey(null)}
+              >
                 Dismiss
               </Button>
-              {copyStatus === "copied" && <p role="status" className="w-full text-sm text-success">Key copied</p>}
+              {copyStatus === "copied" && (
+                <p role="status" className="w-full text-sm text-success">
+                  Key copied
+                </p>
+              )}
               {copyStatus === "error" && (
                 <p role="alert" className="w-full text-sm text-destructive">
                   Could not copy the key. Select and copy it manually.
@@ -205,7 +228,10 @@ function ApiKeyManager({ orgId }: { orgId: string }) {
         <details className="group rounded-xl border bg-card">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
             Lead capture setup
-            <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+            <ChevronDown
+              className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"
+              aria-hidden="true"
+            />
           </summary>
           <div className="space-y-4 border-t p-3 text-sm sm:p-4">
             <p className="text-muted-foreground">
@@ -248,8 +274,8 @@ Content-Type: application/json
               </li>
               <li>
                 Name plus email or phone is required. New submissions appear under Pre-Leads →
-                Households as Website Inquiry. An optional source such as “Google Ads” is
-                recorded in the activity timeline.
+                Households as Website Inquiry. An optional source such as “Google Ads” is recorded
+                in the activity timeline.
               </li>
             </ul>
           </div>
@@ -327,20 +353,28 @@ Content-Type: application/json
                               checked={selected.includes(key.id)}
                               onChange={(event) => {
                                 const checked = event.target.checked;
-                                setSelected((ids) => checked
-                                  ? [...ids, key.id].slice(0, 100)
-                                  : ids.filter((id) => id !== key.id));
+                                setSelected((ids) =>
+                                  checked
+                                    ? [...ids, key.id].slice(0, 100)
+                                    : ids.filter((id) => id !== key.id),
+                                );
                               }}
                             />
                           </label>
                         )}
                         <div className="flex min-w-0 flex-wrap items-center gap-2">
                           <span className="min-w-0 break-words font-semibold">{key.name}</span>
-                          {key.revoked_at && <Badge variant="outline" className="text-destructive">Revoked</Badge>}
+                          {key.revoked_at && (
+                            <Badge variant="outline" className="text-destructive">
+                              Revoked
+                            </Badge>
+                          )}
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell className="mobile-record-subtitle font-mono text-xs text-muted-foreground">{key.key_prefix}…</TableCell>
+                    <TableCell className="mobile-record-subtitle font-mono text-xs text-muted-foreground">
+                      {key.key_prefix}…
+                    </TableCell>
                     <TableCell className="mobile-record-fact text-muted-foreground">
                       {key.last_used_at ? formatDate(key.last_used_at) : "Never"}
                     </TableCell>

@@ -182,7 +182,10 @@ function ProposalsPage() {
         {/* Filter and Search Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="relative w-full min-w-0 flex-1 sm:max-w-sm">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
             <Input
               type="search"
               aria-label="Search proposals"
@@ -357,7 +360,10 @@ function ProposalsPage() {
           </AlertDialogHeader>
           {deleteMutation.isError && (
             <p role="alert" className="text-sm text-destructive">
-              {userErrorMessage(deleteMutation.error, "We couldn’t remove the proposal. Try again.")}
+              {userErrorMessage(
+                deleteMutation.error,
+                "We couldn’t remove the proposal. Try again.",
+              )}
             </p>
           )}
           <AlertDialogFooter>

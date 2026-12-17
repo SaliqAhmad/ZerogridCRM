@@ -68,7 +68,8 @@ export function RolesManager({ orgId }: { orgId: string }) {
       queryClient.invalidateQueries({ queryKey: ["roles", orgId] });
       queryClient.invalidateQueries({ queryKey: ["members", orgId] });
     },
-    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t delete the role. Try again.")),
+    onError: (e: Error) =>
+      toast.error(userErrorMessage(e, "We couldn’t delete the role. Try again.")),
   });
 
   return (
@@ -250,7 +251,8 @@ function CreateRoleDialog({
       setDescription("");
       queryClient.invalidateQueries({ queryKey: ["roles", orgId] });
     },
-    onError: (e: Error) => toast.error(userErrorMessage(e, "We couldn’t create the role. Try again.")),
+    onError: (e: Error) =>
+      toast.error(userErrorMessage(e, "We couldn’t create the role. Try again.")),
   });
 
   function togglePermission(key: PermissionKey) {

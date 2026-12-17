@@ -49,9 +49,11 @@ function App() {
   const [filterBounds,setFilterBounds] = useState(null);
   const [mounted,setMounted] = useState(true);
   const [hover,setHover] = useState(null);
-  const reset = () => { setLocked(false); setSelected(null); setFilterBounds(null); };
+  const [townId,setTownId] = useState(null);
+  const reset = (id) => { setTownId(id); setLocked(false); setSelected(null); setFilterBounds(null); };
   return <div className="workspace-light">
     <div className="flex flex-wrap gap-2 p-3">
+      <button aria-pressed={townId === 56} onClick={() => reset(56)}>Focus Chelmsford</button>
       <button onClick={() => setFilterBounds([-71.351,42.599,-71.349,42.601])}>Fit parcel</button>
       <button onClick={() => setLocked(true)}>Lock address</button>
       <button onClick={() => setMounted(x=>!x)}>Toggle map</button>
@@ -61,6 +63,7 @@ function App() {
       {mounted && <ParcelMapCanvas
         collection={parcel}
         municipalities={[town]}
+        townId={townId}
         roads={roads}
         estimateStatus={{[parcel.features[0].properties.footprint]:"updated"}}
         parcelColors={{[parcel.features[0].properties.footprint]:"#b64a17"}}
@@ -128,12 +131,12 @@ try {
     await page.waitForFunction(() => window.mapView?.zoom < 12);
     await page.waitForFunction(() => window.mapLabels.has("Massachusetts"));
     const map = page.locator("canvas");
-    const town = page.getByRole("combobox", { name: "Browse by town" });
+    const town = page.getByRole("button", { name: "Focus Chelmsford" });
     const center = async () => {
       const box = await map.boundingBox();
       return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
     };
-    await town.selectOption("56");
+    await town.click();
     await page.waitForFunction(() => window.mapView?.zoom >= 10);
     const townPixel = await page
       .locator("canvas")
@@ -151,7 +154,7 @@ try {
     await page.evaluate(() => {
       window.parcelClicks = 0;
     });
-    await town.selectOption("56");
+    await town.click();
     const oldZoom = await page.evaluate(() => window.mapView.zoom);
     await page.getByRole("button", { name: "Zoom in", exact: true }).click();
     await page.waitForFunction((zoom) => window.mapView.zoom > zoom, oldZoom);
@@ -188,11 +191,17 @@ try {
     await page.waitForFunction(() => window.mapLabels.has("Main Street"));
     const c = await center();
     await page.mouse.move(c.x, c.y);
-    await map.locator("..").getByText("Heating fuel: Oil", { exact: true }).waitFor();
-    await map.locator("..").getByText("1972", { exact: true }).waitFor();
+    await map.locator("..").getByText("Oil · Hot water", { exact: true }).waitFor();
+    await map
+      .locator("..")
+      .getByText(/Built 1972/)
+      .waitFor();
     await map.locator("..").getByText("Recorded Owner", { exact: true }).waitFor();
-    await map.locator("..").getByText("Follow-Up Required", { exact: true }).waitFor();
-    await map.locator("..").getByText("Assigned to Team Member", { exact: true }).waitFor();
+    await map
+      .locator("..")
+      .getByText(/^Follow-Up Required/)
+      .waitFor();
+    await map.locator("..").getByText("Team Member", { exact: true }).waitFor();
     assert.equal(await page.locator('img[src="missing.png"]').count(), 0);
     assert.equal(await page.evaluate(() => Boolean(window.parcelInjected)), false);
     if (mobile) await page.touchscreen.tap(c.x, c.y);
@@ -212,7 +221,7 @@ try {
     );
     await page.getByRole("button", { name: "Show all of Massachusetts" }).click();
     await page.waitForFunction(() => window.mapView.zoom < 12);
-    assert.equal(await town.inputValue(), "");
+    assert.equal(await town.getAttribute("aria-pressed"), "false");
     await page.getByText("No selection", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Toggle map" }).click();
     await map.waitFor({ state: "detached" });

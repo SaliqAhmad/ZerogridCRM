@@ -2,7 +2,7 @@ import { Check, Leaf, Landmark, CreditCard } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field } from "./Fields";
 import { Feedback } from "./Feedback";
-import { updateTier } from "./EquipmentBuilder";
+import { updateTier } from "@/components/proposals/update-tier";
 import { financing, tierTotals, usd } from "@/lib/proposals/pricing";
 import { setQuote, useStore } from "@/lib/proposals/store";
 import type { Tier, MassSaveTier } from "@/lib/proposals/types";

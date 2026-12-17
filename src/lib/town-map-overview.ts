@@ -93,17 +93,17 @@ export function collectTownMapMatches(
   return { points: groupTownMapPoints(points, groupByFuel), count: points.length, fuelIncomplete };
 }
 
-function groupTownMapPoints(points: TownMapPoint[], groupByFuel: boolean) {
-  if (points.length <= 1200) return points;
+export function groupTownMapPoints(points: TownMapPoint[], groupByFuel: boolean, grid = 0) {
+  if (!grid && points.length <= 1200) return points;
   // Keep dense town views compact while retaining a real matching location for each group.
-  let size = 0.003;
+  let size = grid || 0.003;
   while (true) {
     const cells = new Map<string, TownMapPoint>();
     for (const point of points) {
       const [x, y] = point.location;
       const key = `${Math.floor(x / size)}:${Math.floor(y / size)}:${groupByFuel ? point.fuel : point.category}`;
       const existing = cells.get(key);
-      if (existing) existing.count++;
+      if (existing) existing.count += point.count;
       else cells.set(key, { ...point });
     }
     if (cells.size <= 1200) return [...cells.values()];

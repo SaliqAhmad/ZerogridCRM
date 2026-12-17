@@ -518,7 +518,10 @@ it.each([35, 347])("keeps the Lowell preview disabled for town %i", async (townI
   try {
     vi.mocked(queryParcelPilot).mockResolvedValueOnce(emptySnapshot);
     const result = await call(getNearbyParcels, {
-      orgId, townId, bounds: [-71.315, 42.63, -71.304, 42.637], outlines: true,
+      orgId,
+      townId,
+      bounds: [-71.315, 42.63, -71.304, 42.637],
+      outlines: true,
     });
     expect(typeof result).toBe("string");
     expect(readParcelOutlines).not.toHaveBeenCalled();

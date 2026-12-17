@@ -430,7 +430,14 @@ export async function fetchParcels(input: ParcelQuery, townId?: number): Promise
         : result;
     }
     const params = buildParcelParams(input, municipality);
-    if (townId && (input.mode === "viewport" || input.mode === "point")) {
+    // ArcGIS can time out combining its town index and a tiny spatial envelope.
+    // Keep both pages spatial, then enforce the municipality before returning.
+    const spatialFirst =
+      input.mode === "viewport" &&
+      input.category === "residential" &&
+      input.bounds[2] - input.bounds[0] <= 0.025 &&
+      input.bounds[3] - input.bounds[1] <= 0.025;
+    if (townId && !spatialFirst && (input.mode === "viewport" || input.mode === "point")) {
       params.set("where", `TOWN_ID=${townId} AND (${params.get("where")})`);
     }
     const result = await readParcelQuery(params, signal);
@@ -445,6 +452,11 @@ export async function fetchParcels(input: ParcelQuery, townId?: number): Promise
       );
       result.collection.features = [...byId.values()];
       result.truncated = next.truncated;
+    }
+    if (spatialFirst && townId) {
+      result.collection.features = result.collection.features.filter(
+        (feature) => feature.properties.townId === townId,
+      );
     }
     if (input.mode === "property") {
       const feature = result.collection.features[0];

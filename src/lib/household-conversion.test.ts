@@ -27,11 +27,13 @@ const userId = "32345678-1234-4234-8234-123456789abc";
 function setup(
   outreach: string,
   {
+    source = "property-explorer",
     email = null,
     assignedTo = userId,
     isPrelead = true,
     role = "sales",
   }: {
+    source?: string;
     email?: string | null;
     assignedTo?: string;
     isPrelead?: boolean;
@@ -68,6 +70,7 @@ function setup(
               return Response.json([{ id: leadId }]);
             return Response.json([
               {
+                source,
                 assigned_to: assignedTo,
                 is_prelead: isPrelead,
                 status: "new",
@@ -84,7 +87,7 @@ function setup(
             return Response.json(2400);
           case "find_duplicate_lead":
             return Response.json(null);
-          case "convert_prelead_workflow":
+          case "crm_qualify_prelead":
             return Response.json(true);
           case "lead_activities":
             return new Response(null, { status: 201 });
@@ -119,25 +122,30 @@ const convert = qualifyWebsiteLead as unknown as (input: {
   context: ReturnType<typeof setup>["input"]["context"];
 }) => ReturnType<typeof qualifyWebsiteLead>;
 
-it.each([true, false])("checks Sales membership once before an edit (assigned: %s)", async (own) => {
-  const { input, queries } = setup("interested", { assignedTo: own ? userId : "other-user" });
-  const run = updateLead as unknown as (
-    args: unknown,
-  ) => ReturnType<typeof updateLead>;
-  const result = run({
-    context: input.context,
-    data: { orgId, leadId, lead: { name: "Updated name", email: "updated@example.com", service_type: "hvac" } },
-  });
-  if (own) await expect(result).resolves.toEqual({ ok: true });
-  else await expect(result).rejects.toThrow("not assigned");
-  expect(requireOrgMembership).toHaveBeenCalledExactlyOnceWith(
-    input.context.supabase,
-    userId,
-    orgId,
-    "leads.edit",
-  );
-  expect(queries.some(({ method }) => method === "PATCH")).toBe(own);
-});
+it.each([true, false])(
+  "checks Sales membership once before an edit (assigned: %s)",
+  async (own) => {
+    const { input, queries } = setup("interested", { assignedTo: own ? userId : "other-user" });
+    const run = updateLead as unknown as (args: unknown) => ReturnType<typeof updateLead>;
+    const result = run({
+      context: input.context,
+      data: {
+        orgId,
+        leadId,
+        lead: { name: "Updated name", email: "updated@example.com", service_type: "hvac" },
+      },
+    });
+    if (own) await expect(result).resolves.toEqual({ ok: true });
+    else await expect(result).rejects.toThrow("not assigned");
+    expect(requireOrgMembership).toHaveBeenCalledExactlyOnceWith(
+      input.context.supabase,
+      userId,
+      orgId,
+      "leads.edit",
+    );
+    expect(queries.some(({ method }) => method === "PATCH")).toBe(own);
+  },
+);
 
 it("saves contact and qualifies the same household without a generated estimate", async () => {
   const { input, queries } = setup("interested");
@@ -152,14 +160,15 @@ it("saves contact and qualifies the same household without a generated estimate"
     1,
   );
   const contact = queries.findIndex(({ method }) => method === "PATCH");
-  const conversion = queries.findIndex(({ path }) => path === "convert_prelead_workflow");
-  expect(contact).toBeGreaterThanOrEqual(0);
-  expect(conversion).toBeGreaterThan(contact);
-  expect(queries[contact]?.body).toEqual({ email: "contact@example.com" });
+  const conversion = queries.findIndex(({ path }) => path === "crm_qualify_prelead");
+  expect(contact).toBe(-1);
   expect(queries[conversion]?.body).toMatchObject({
     p_lead_id: leadId,
+    p_actor: userId,
     p_owner: userId,
-    p_status: "qualified",
+    p_expected_owner: userId,
+    p_household: true,
+    p_email: "contact@example.com",
     p_value: null,
   });
   expect(queries.some(({ path }) => path === "lead_saved_estimate_value")).toBe(false);
@@ -188,6 +197,7 @@ it("lets an admin qualify a website inquiry with stored contact and estimate det
     assignedTo: "another-owner",
     email: "saved@example.com",
     role: "admin",
+    source: "website",
   });
   await expect(
     convert({ ...input, data: { orgId, leadId, household: false } }),
@@ -195,7 +205,7 @@ it("lets an admin qualify a website inquiry with stored contact and estimate det
     lead: { id: leadId, status: "qualified" },
   });
   expect(queries.filter(({ path }) => path === "leads")).toHaveLength(1);
-  expect(queries.find(({ path }) => path === "convert_prelead_workflow")?.body).toMatchObject({
+  expect(queries.find(({ path }) => path === "crm_qualify_prelead")?.body).toMatchObject({
     p_lead_id: leadId,
     p_value: 2400,
   });
@@ -214,4 +224,12 @@ it("requires interest before changing contact or qualifying a household", async 
   const { input, queries } = setup("follow_up");
   await expect(convert(input)).rejects.toThrow("Mark the household as Interested");
   expect(queries.some(({ method }) => method === "POST" || method === "PATCH")).toBe(false);
+});
+
+it("does not let a direct inquiry flag bypass the stored household status", async () => {
+  const { input, queries } = setup("visited", { email: "saved@example.com" });
+  await expect(convert({ ...input, data: { orgId, leadId, household: false } })).rejects.toThrow(
+    "Interested",
+  );
+  expect(queries).toHaveLength(1);
 });

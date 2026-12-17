@@ -63,17 +63,13 @@ try {
       samples.push(
         await page.evaluate((canvasMs) => {
           const explorer = document.querySelector("[data-parcel-state]");
-          const canvas = document.querySelector(
-            "canvas.mapboxgl-canvas, canvas.maplibregl-canvas",
-          );
+          const canvas = document.querySelector("canvas.mapboxgl-canvas, canvas.maplibregl-canvas");
           return {
             canvasMs,
             observedMs: Math.round(performance.now()),
             parcelState: explorer.dataset.parcelState,
             visibleFootprints: Number(explorer.dataset.parcelCount),
-            provider: canvas?.classList.contains("mapboxgl-canvas")
-              ? "Mapbox"
-              : "OpenFreeMap",
+            provider: canvas?.classList.contains("mapboxgl-canvas") ? "Mapbox" : "OpenFreeMap",
             assets: performance
               .getEntriesByType("resource")
               .filter((entry) =>

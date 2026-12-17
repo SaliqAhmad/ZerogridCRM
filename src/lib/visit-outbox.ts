@@ -1,3 +1,4 @@
+import { businessDay } from "@/lib/crm-time";
 import type { DoorAction } from "./canvassing";
 
 export const reviewReasons = {
@@ -25,13 +26,21 @@ export type Scope = Pick<Visit, "orgId" | "actorId">;
 export function scopeKey(s: Scope) {
   return s.orgId + "/" + s.actorId;
 }
+// A visit cannot predate the assignment already displayed at capture.
+// Keep PostgreSQL microseconds. Rounding up could hide a subsequent change.
+// Never recompute this when replaying an offline visit.
+export function visitCaptureTime(observedUpdate?: string, now = Date.now()) {
+  const deviceTime = new Date(now).toISOString();
+  if (!observedUpdate) return deviceTime;
+  const utc = observedUpdate.replace(/\+00:00$/, "Z");
+  const updated = Date.parse(utc);
+  if (!utc.endsWith("Z") || !Number.isFinite(updated) || updated < now) return deviceTime;
+  if (updated - now > 120_000) throw new Error("Check your device clock before saving this visit.");
+  return utc;
+}
+
 export function fieldDate(iso: string) {
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "America/New_York",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(iso));
+  return businessDay(new Date(iso));
 }
 export function appendVisit(rows: Visit[], visit: Visit) {
   if (rows.some((r) => r.leadId === visit.leadId))

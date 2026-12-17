@@ -1,11 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import {
-  MCP_CORS_HEADERS,
-  isAllowedRedirectUri,
-  jsonResponse,
-} from "@/lib/mcp/oauth.server";
+import { MCP_CORS_HEADERS, isAllowedRedirectUri, jsonResponse } from "@/lib/mcp/oauth.server";
 
 const registerSchema = z.object({
   client_name: z.string().trim().min(1).max(120).optional(),
@@ -24,7 +20,10 @@ export const Route = createFileRoute("/api/oauth/register")({
         try {
           body = await request.json();
         } catch {
-          return jsonResponse({ error: "invalid_client_metadata", error_description: "Invalid JSON" }, 400);
+          return jsonResponse(
+            { error: "invalid_client_metadata", error_description: "Invalid JSON" },
+            400,
+          );
         }
 
         const parsed = registerSchema.safeParse(body);

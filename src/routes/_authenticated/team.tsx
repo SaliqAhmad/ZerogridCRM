@@ -46,7 +46,7 @@ import { countLabel } from "@/lib/count-label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { badgeVariants } from "@/components/ui/badge";
+import { badgeVariants } from "@/components/ui/badge-variants";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -324,11 +324,12 @@ function TeamPage() {
   }
 
   const term = memberSearch.trim().toLocaleLowerCase();
-  const visibleMembers = members?.filter((member) =>
-    (memberStatus === "all" || member.status === memberStatus) &&
-    [member.full_name, member.email, member.role_name].some((value) =>
-      value?.toLocaleLowerCase().includes(term),
-    ),
+  const visibleMembers = members?.filter(
+    (member) =>
+      (memberStatus === "all" || member.status === memberStatus) &&
+      [member.full_name, member.email, member.role_name].some((value) =>
+        value?.toLocaleLowerCase().includes(term),
+      ),
   );
   const restoreMemberActionFocus = (event: Event) => {
     const trigger = memberActionTrigger.current;
@@ -371,7 +372,11 @@ function TeamPage() {
       />
       <div className="space-y-4 px-3 py-4 sm:px-4 md:space-y-6 md:p-8">
         {isAdmin && (
-          <div className="inline-flex max-w-full gap-1 rounded-lg border bg-muted p-1" role="group" aria-label="Account type">
+          <div
+            className="inline-flex max-w-full gap-1 rounded-lg border bg-muted p-1"
+            role="group"
+            aria-label="Account type"
+          >
             <Button
               variant={accountTab === "team" ? "default" : "ghost"}
               aria-pressed={accountTab === "team"}
@@ -397,7 +402,10 @@ function TeamPage() {
             {!!members?.length && (
               <div className="flex flex-wrap items-center gap-2.5">
                 <div className="relative w-full sm:max-w-sm">
-                  <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                  <Search
+                    className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden="true"
+                  />
                   <Input
                     ref={memberSearchInput}
                     type="search"
@@ -412,7 +420,10 @@ function TeamPage() {
                   value={memberStatus}
                   onValueChange={(value: typeof memberStatus) => setMemberStatus(value)}
                 >
-                  <SelectTrigger aria-label="Filter team members by status" className="h-11 w-auto min-w-36 bg-card">
+                  <SelectTrigger
+                    aria-label="Filter team members by status"
+                    className="h-11 w-auto min-w-36 bg-card"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -422,7 +433,8 @@ function TeamPage() {
                   </SelectContent>
                 </Select>
                 <p role="status" className="text-sm text-muted-foreground sm:ml-auto">
-                  {visibleMembers?.length ?? 0} {countLabel(visibleMembers?.length ?? 0, "team member")}
+                  {visibleMembers?.length ?? 0}{" "}
+                  {countLabel(visibleMembers?.length ?? 0, "team member")}
                   {(term || memberStatus !== "all") && ` of ${members.length}`}
                 </p>
               </div>
@@ -470,15 +482,23 @@ function TeamPage() {
             ) : visibleMembers?.length === 0 ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
                 <p className="text-sm text-muted-foreground">No team members match your filters.</p>
-                <Button variant="outline" onClick={() => {
-                  setMemberSearch("");
-                  setMemberStatus("all");
-                  memberSearchInput.current?.focus();
-                }}>Clear filters</Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setMemberSearch("");
+                    setMemberStatus("all");
+                    memberSearchInput.current?.focus();
+                  }}
+                >
+                  Clear filters
+                </Button>
               </div>
             ) : (
               <div className="overflow-hidden rounded-xl border bg-card">
-                <div aria-hidden="true" className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_8rem_5.5rem] gap-4 border-b bg-muted/40 px-4 py-2.5 text-xs font-medium text-muted-foreground sm:grid">
+                <div
+                  aria-hidden="true"
+                  className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_8rem_5.5rem] gap-4 border-b bg-muted/40 px-4 py-2.5 text-xs font-medium text-muted-foreground sm:grid"
+                >
                   <span>Member</span>
                   <span>Role</span>
                   <span>Status</span>
@@ -492,9 +512,7 @@ function TeamPage() {
                     return (
                       <li key={member.id}>
                         <details name="workspace-team-members" className="group open:bg-muted/25">
-                          <summary
-                            className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 px-3 py-3 hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_8rem_5.5rem] sm:gap-x-4 sm:px-4 [&::-webkit-details-marker]:hidden"
-                          >
+                          <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 px-3 py-3 hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_8rem_5.5rem] sm:gap-x-4 sm:px-4 [&::-webkit-details-marker]:hidden">
                             <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-3">
                               <ProfileAvatar
                                 name={member.full_name ?? member.email}
@@ -502,7 +520,9 @@ function TeamPage() {
                                 className="size-9 shrink-0"
                               />
                               <span className="min-w-0">
-                                <span className="block text-sm font-semibold [overflow-wrap:anywhere]">{name}</span>
+                                <span className="block text-sm font-semibold [overflow-wrap:anywhere]">
+                                  {name}
+                                </span>
                                 <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">
                                   {member.email}
                                 </span>
@@ -520,7 +540,10 @@ function TeamPage() {
                             </span>
                             <span className="col-start-2 row-start-1 flex min-h-10 items-center gap-1 justify-self-end text-xs font-medium text-muted-foreground sm:col-start-4">
                               Details
-                              <ChevronDown className="size-4 group-open:rotate-180" aria-hidden="true" />
+                              <ChevronDown
+                                className="size-4 group-open:rotate-180"
+                                aria-hidden="true"
+                              />
                             </span>
                           </summary>
                           <div className="border-t px-3 pb-3 sm:px-4">
@@ -538,17 +561,31 @@ function TeamPage() {
                                         value={member.role}
                                         disabled={roleMutation.isPending}
                                         onValueChange={(role) =>
-                                          roleMutation.mutate({ memberUserId: member.user_id, role })
+                                          roleMutation.mutate({
+                                            memberUserId: member.user_id,
+                                            role,
+                                          })
                                         }
                                       >
-                                        <SelectTrigger aria-label={`Role for ${name}`} className="min-h-11 w-full min-w-36 bg-card sm:w-auto">
-                                          {roleMutation.isPending && roleMutation.variables?.memberUserId === member.user_id && <LoadingSpinner />}
+                                        <SelectTrigger
+                                          aria-label={`Role for ${name}`}
+                                          className="min-h-11 w-full min-w-36 bg-card sm:w-auto"
+                                        >
+                                          {roleMutation.isPending &&
+                                            roleMutation.variables?.memberUserId ===
+                                              member.user_id && <LoadingSpinner />}
                                           <SelectValue />
                                         </SelectTrigger>
                                         <SelectContent>
-                                          {roles.filter((role) => isSuperAdmin || role.baseRole !== "admin").map((role) => (
-                                            <SelectItem key={role.id} value={role.id}>{role.name}</SelectItem>
-                                          ))}
+                                          {roles
+                                            .filter(
+                                              (role) => isSuperAdmin || role.baseRole !== "admin",
+                                            )
+                                            .map((role) => (
+                                              <SelectItem key={role.id} value={role.id}>
+                                                {role.name}
+                                              </SelectItem>
+                                            ))}
                                         </SelectContent>
                                       </Select>
                                     </MemberSetting>
@@ -556,25 +593,44 @@ function TeamPage() {
                                   {isSuperAdmin && (
                                     <MemberSetting
                                       title="Support access"
-                                      description={support.data?.unavailable
-                                        ? "Unavailable"
-                                        : supportGranted === undefined
-                                          ? support.isError ? "Couldn’t load support access." : "Loading support access…"
-                                          : supportGranted ? "Granted" : "Not granted"}
+                                      description={
+                                        support.data?.unavailable
+                                          ? "Unavailable"
+                                          : supportGranted === undefined
+                                            ? support.isError
+                                              ? "Couldn’t load support access."
+                                              : "Loading support access…"
+                                            : supportGranted
+                                              ? "Granted"
+                                              : "Not granted"
+                                      }
                                       help={supportAccessHelp}
                                     >
                                       {support.data?.unavailable ? null : support.isError ? (
-                                        <Button variant="outline" className="min-h-11" disabled={support.isFetching} onClick={() => void support.refetch()}>
-                                          {support.isFetching && <LoadingSpinner />} Retry support access
+                                        <Button
+                                          variant="outline"
+                                          className="min-h-11"
+                                          disabled={support.isFetching}
+                                          onClick={() => void support.refetch()}
+                                        >
+                                          {support.isFetching && <LoadingSpinner />} Retry support
+                                          access
                                         </Button>
                                       ) : supportGranted !== undefined ? (
                                         <Button
                                           variant="outline"
                                           className="min-h-11"
                                           disabled={supportAgentMutation.isPending}
-                                          onClick={() => supportAgentMutation.mutate({ userId: member.user_id, enabled: !supportGranted })}
+                                          onClick={() =>
+                                            supportAgentMutation.mutate({
+                                              userId: member.user_id,
+                                              enabled: !supportGranted,
+                                            })
+                                          }
                                         >
-                                          {supportAgentMutation.isPending && supportAgentMutation.variables?.userId === member.user_id && <LoadingSpinner />}
+                                          {supportAgentMutation.isPending &&
+                                            supportAgentMutation.variables?.userId ===
+                                              member.user_id && <LoadingSpinner />}
                                           {supportGranted ? "Revoke support" : "Grant support"}
                                         </Button>
                                       ) : null}
@@ -591,9 +647,16 @@ function TeamPage() {
                                         className="min-h-11"
                                         disabled={proposalAccessMutation.isPending}
                                         aria-label={`${proposalEnabled ? "Disable" : "Enable"} Proposal Tool for ${name}`}
-                                        onClick={() => proposalAccessMutation.mutate({ targetUserId: member.user_id, allowed: !proposalEnabled })}
+                                        onClick={() =>
+                                          proposalAccessMutation.mutate({
+                                            targetUserId: member.user_id,
+                                            allowed: !proposalEnabled,
+                                          })
+                                        }
                                       >
-                                        {proposalAccessMutation.isPending && proposalAccessMutation.variables?.targetUserId === member.user_id && <LoadingSpinner />}
+                                        {proposalAccessMutation.isPending &&
+                                          proposalAccessMutation.variables?.targetUserId ===
+                                            member.user_id && <LoadingSpinner />}
                                         {proposalEnabled ? "Disable" : "Enable"}
                                       </Button>
                                     )}
@@ -631,9 +694,12 @@ function TeamPage() {
                                         resendMutation.mutate(member);
                                       }}
                                     >
-                                      {resendMutation.isPending && resendMutation.variables?.id === member.id
-                                        ? <LoadingSpinner />
-                                        : <Send aria-hidden="true" />}
+                                      {resendMutation.isPending &&
+                                      resendMutation.variables?.id === member.id ? (
+                                        <LoadingSpinner />
+                                      ) : (
+                                        <Send aria-hidden="true" />
+                                      )}
                                       New invitation link
                                     </Button>
                                     <Button
@@ -875,7 +941,12 @@ function TeamPage() {
   );
 }
 
-function MemberSetting({ title, description, help, children }: {
+function MemberSetting({
+  title,
+  description,
+  help,
+  children,
+}: {
   title: string;
   description?: string;
   help?: string;
@@ -895,12 +966,22 @@ function MemberSetting({ title, description, help, children }: {
 
 function MemberStatus({ status }: { status: Member["status"] }) {
   return status === "active" ? (
-    <span className={badgeVariants({ variant: "outline", className: "gap-1 border-positive/20 bg-positive-soft text-positive" })}>
+    <span
+      className={badgeVariants({
+        variant: "outline",
+        className: "gap-1 border-positive/20 bg-positive-soft text-positive",
+      })}
+    >
       <CheckCircle2 className="size-3" aria-hidden="true" />
       Active
     </span>
   ) : (
-    <span className={badgeVariants({ variant: "outline", className: "gap-1 border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-400" })}>
+    <span
+      className={badgeVariants({
+        variant: "outline",
+        className: "gap-1 border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+      })}
+    >
       <Clock className="size-3" aria-hidden="true" />
       Pending invite
     </span>

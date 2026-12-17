@@ -37,7 +37,7 @@ import { AssigneeAvatars } from "@/components/app/assignee-avatars";
 import { getDashboardCalendar, type CalendarWorkItem } from "@/lib/dashboard-calendar.functions";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { todayLocal } from "./tasks-ui";
+import { pickerDay } from "@/lib/crm-time";
 import { useWorkspace } from "./workspace";
 
 const CalendarDaysContext = createContext<{
@@ -52,7 +52,7 @@ const workTone = {
 
 function WorkDayButton(props: ComponentProps<typeof CalendarDayButton>) {
   const { items: byDate, openDate, agendaId } = useContext(CalendarDaysContext);
-  const date = todayLocal(props.day.date);
+  const date = pickerDay(props.day.date);
   const items = byDate.get(date) ?? [];
   const count = items.length;
   const isOutside = Boolean(props.modifiers["outside"]);
@@ -88,7 +88,9 @@ function WorkDayButton(props: ComponentProps<typeof CalendarDayButton>) {
           ? "md:border-sky-500/65 md:bg-card md:bg-none md:text-foreground dark:md:border-sky-400/65"
           : "md:border-border md:bg-card md:text-foreground",
         !count && "md:data-[selected-single=true]:border-primary/55",
-        isToday && !isSelected && "ring-1.5 ring-inset ring-primary/70 font-semibold md:ring-1 md:ring-primary/50",
+        isToday &&
+          !isSelected &&
+          "ring-1.5 ring-inset ring-primary/70 font-semibold md:ring-1 md:ring-primary/50",
         "data-[selected-single=true]:bg-brand-soft data-[selected-single=true]:bg-none data-[selected-single=true]:text-foreground data-[selected-single=true]:ring-1 data-[selected-single=true]:ring-inset data-[selected-single=true]:ring-primary/35 data-[selected-single=true]:font-semibold data-[selected-single=true]:shadow-xs data-[selected-single=true]:hover:bg-brand-soft md:data-[selected-single=true]:ring-0",
       )}
     >
@@ -557,10 +559,10 @@ export function DashboardCalendar({
                   month={new Date(`${month}-01T00:00:00`)}
                   today={new Date(`${today}T00:00:00`)}
                   selected={selectedDate}
-                  onSelect={(date) => setSelected(todayLocal(date))}
+                  onSelect={(date) => setSelected(pickerDay(date))}
                   onDayClick={(_date, _modifiers, event) => openAgenda(event.currentTarget.id)}
                   onMonthChange={(date) => {
-                    const next = todayLocal(date).slice(0, 7);
+                    const next = pickerDay(date).slice(0, 7);
                     setSelected(next === today.slice(0, 7) ? undefined : `${next}-01`);
                   }}
                   showOutsideDays={isMobile}

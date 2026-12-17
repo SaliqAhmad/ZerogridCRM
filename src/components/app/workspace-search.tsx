@@ -28,7 +28,13 @@ const groups = [
   ["evaluation", "Property estimates"],
 ] as const;
 
-export function WorkspaceSearch({ orgId, accessSignature }: { orgId: string; accessSignature: string }) {
+export function WorkspaceSearch({
+  orgId,
+  accessSignature,
+}: {
+  orgId: string;
+  accessSignature: string;
+}) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
   const [term, setTerm] = useState("");

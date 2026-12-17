@@ -395,7 +395,10 @@ export function EvaluationActions({
             )}
             {handoff.error && (
               <p role="alert" className="text-sm text-destructive">
-                {userErrorMessage(handoff.error, "We couldn’t move the evaluation to Leads. Review its details and try again.")}
+                {userErrorMessage(
+                  handoff.error,
+                  "We couldn’t move the evaluation to Leads. Review its details and try again.",
+                )}
               </p>
             )}
             <DialogFooter>

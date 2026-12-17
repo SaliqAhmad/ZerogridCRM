@@ -94,11 +94,16 @@ function ForgotPasswordPage() {
                 {...form.register("email")}
               />
               {form.formState.errors.email ? (
-                <p id="reset-email-error" role="alert" className="text-sm text-destructive">{form.formState.errors.email.message}</p>
+                <p id="reset-email-error" role="alert" className="text-sm text-destructive">
+                  {form.formState.errors.email.message}
+                </p>
               ) : null}
             </div>
             {serverError ? (
-              <p role="alert" className="rounded-[6px] bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+              <p
+                role="alert"
+                className="rounded-[6px] bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
+              >
                 {serverError}
               </p>
             ) : null}

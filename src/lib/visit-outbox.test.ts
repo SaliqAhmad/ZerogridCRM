@@ -1,5 +1,12 @@
 import { it, expect } from "vitest";
-import { appendVisit, fieldDate, scopeKey, settleVisit, type Visit } from "./visit-outbox";
+import {
+  appendVisit,
+  fieldDate,
+  scopeKey,
+  settleVisit,
+  visitCaptureTime,
+  type Visit,
+} from "./visit-outbox";
 const visit: Visit = {
   actorId: "a",
   orgId: "org",
@@ -29,4 +36,14 @@ it("calculates the return date at capture in Massachusetts including daylight sa
   const follow = { ...visit, action: "follow_up" as const };
   expect(() => appendVisit([], { ...follow, due: "2026-12-13" })).toThrow("today");
   expect(appendVisit([], { ...follow, due: "2026-12-14" })).toHaveLength(1);
+});
+
+it("preserves assignment microseconds when a device trails Supabase", () => {
+  const now = Date.parse("2026-12-17T09:52:40.350Z");
+  const db = "2026-12-17T09:52:40.511488+00:00";
+  expect(visitCaptureTime(db, now)).toBe("2026-12-17T09:52:40.511488Z");
+  expect(visitCaptureTime(db, now + 161)).toBe("2026-12-17T09:52:40.511488Z");
+  expect(visitCaptureTime(db, now + 162)).toBe("2026-12-17T09:52:40.512Z");
+  expect(visitCaptureTime(undefined, now)).toBe(new Date(now).toISOString());
+  expect(() => visitCaptureTime(db, now - 120000)).toThrow("clock");
 });

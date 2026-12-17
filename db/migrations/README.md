@@ -87,6 +87,10 @@ The December 16 app shares automatically while the Sales workspace is visible an
 | `0064_live_sales_locations.sql` | Sales location sessions and 45-second expiry. Adds service-only crm_live_locations | Applied | Pending |
 | `0065_sales_timing_and_routes.sql` | Apply after 0064. Adds outreach rollback checks, `household_status_intervals`, `crm_sales_timing`, `sales_live_locations.route` and `crm_live_routes` | Applied | Pending |
 | `0066_explorer_assignment_filter.sql` | Optional Phase 4 map filter. One invoker-rights lookup for up to 800 assessment keys, with the existing per-table reads retained for older installations. | Applied and verified December 16 (authenticated Admin) | Pending |
+| `0067_prelead_permissions.sql` | Apply before the new CRM. Allows Admin self-assignment, blocks door claims and direct pre-lead owner/source changes, and adds atomic qualification. | Applied and verified December 17 on shared Supabase | Pending |
+| `0068_restrict_legacy_conversion.sql` | **Wait until every deployment sharing the database uses 0067**, including dev and production. Revokes the service role's direct access to the old conversion function. Older builds cannot convert after this step. | Pending | Pending |
+| `0069_household_outreach.sql` | Apply after 0067 and before deploying Phase 2. Independent of 0068. Saves contact and status together, checks current assignment and status, and reconciles generated follow-up tasks. | Applied and verified December 17 on shared Supabase | Pending |
+| `0070_admin_field_visits.sql` | After 0069. Enables Admin and Super Admin offline visit replay on personally assigned pre-leads. The app falls back to online visits before application. Independent of 0068. | Applied and verified December 17 on shared Supabase | Pending |
 
 ## Updating This Ledger
 

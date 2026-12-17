@@ -262,9 +262,13 @@ try {
         })),
     );
     const scripts = await page.evaluate(() =>
-      performance.getEntriesByType("resource")
+      performance
+        .getEntriesByType("resource")
         .filter((entry) => entry.name.endsWith(".js"))
-        .map((entry) => ({ name: new URL(entry.name).pathname.split("/").at(-1), bytes: entry.decodedBodySize })),
+        .map((entry) => ({
+          name: new URL(entry.name).pathname.split("/").at(-1),
+          bytes: entry.decodedBodySize,
+        })),
     );
     console.log(
       JSON.stringify({
@@ -276,7 +280,9 @@ try {
         client: completions.map((entry) => entry.duration),
         lastServerFunctionMs: completions.at(-1)?.finished ?? null,
         jsBytes: scripts.reduce((sum, script) => sum + script.bytes, 0),
-        dashboardLoadedSalesModule: scripts.some((script) => script.name.startsWith("household-sales-") && script.bytes > 10_000),
+        dashboardLoadedSalesModule: scripts.some(
+          (script) => script.name.startsWith("household-sales-") && script.bytes > 10_000,
+        ),
         timings,
         serverFunctions: requests.length,
         duplicateCalls: requests.length - new Set(requests).size,
@@ -297,7 +303,11 @@ try {
       assert.deepEqual(errors, []);
       if (scenario === "normal") assert.equal(requests.length - new Set(requests).size, 0);
       if (scenario === "overview")
-        assert(scripts.some((script) => script.name.startsWith("household-sales-") && script.bytes > 10_000));
+        assert(
+          scripts.some(
+            (script) => script.name.startsWith("household-sales-") && script.bytes > 10_000,
+          ),
+        );
       if (scenario === "recovery") assert.equal(typeof recovered, "number");
     }
     await ctx.close();

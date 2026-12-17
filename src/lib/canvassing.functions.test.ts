@@ -1,10 +1,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { claimDoor, getFieldSummary, syncDoorVisit, recordDoor } from "./canvassing.functions";
+import { getFieldSummary, syncDoorVisit, recordDoor } from "./canvassing.functions";
 
-const { rpc, membership, resolve } = vi.hoisted(() => ({
+const { rpc, membership } = vi.hoisted(() => ({
   rpc: vi.fn(),
   membership: vi.fn(),
-  resolve: vi.fn(),
 }));
 vi.mock("@tanstack/react-start", () => ({
   createServerFn: () => ({
@@ -23,10 +22,6 @@ vi.mock("@tanstack/react-start", () => ({
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
 vi.mock("@/integrations/supabase/client.server", () => ({ getSupabaseAdmin: () => ({ rpc }) }));
 vi.mock("./org.server", () => ({ requireOrgMembership: membership }));
-vi.mock("./parcels.server", () => ({
-  requireParcelAccess: vi.fn(),
-  resolveHouseholdAssignmentParcels: resolve,
-}));
 const orgId = crypto.randomUUID(),
   userId = crypto.randomUUID(),
   leadId = crypto.randomUUID(),
@@ -49,21 +44,6 @@ it("degrades without migration 0061 but reports unexpected database failures", a
     .mockResolvedValueOnce({ error: { code: "42501" } });
   expect(await invoke(getFieldSummary, { orgId })).toBeNull();
   await expect(invoke(getFieldSummary, { orgId })).rejects.toThrow("restrictions");
-});
-it("claims only a canonical unit from the server snapshot for the authenticated actor", async () => {
-  const parcel = {
-    properties: { key, units: 3, useDescription: "Apartment", category: "residential" },
-  };
-  resolve.mockResolvedValue(new Map([[key, parcel]]));
-  await expect(invoke(claimDoor, { orgId, key, unit: "" })).rejects.toThrow("unit");
-  await invoke(claimDoor, { orgId, key, unit: " Apt #4b ", actor: "other", snapshot: {} });
-  expect(rpc).toHaveBeenCalledExactlyOnceWith("crm_claim_door", {
-    p_org: orgId,
-    p_actor: userId,
-    p_key: key,
-    p_unit: "unit:4B",
-    p_snapshot: parcel,
-  });
 });
 it("requires admin authorization before lifting a block", async () => {
   membership.mockRejectedValueOnce(new Error("Denied"));
@@ -148,3 +128,36 @@ it("uses the online-only summary when 0063 is missing", async () => {
   });
   expect(await invoke(getFieldSummary, { orgId })).toMatchObject({ offline: false });
 });
+
+it.each(["admin", "super_admin"])(
+  "uses online visits until %s replay is supported",
+  async (customRoleId) => {
+    membership.mockResolvedValue({
+      role: "admin",
+      customRoleId,
+      permissions: ["inbox.view", "leads.edit"],
+    });
+    const summary = {
+      attempted: [],
+      blocked: [],
+      visited: [],
+      knocks: 0,
+      conversations: 0,
+      missed: 0,
+      interested: 0,
+      followups: 0,
+      offline: true,
+    };
+    rpc
+      .mockResolvedValueOnce({ data: summary })
+      .mockResolvedValueOnce({ data: { ...summary, adminOffline: true } })
+      .mockResolvedValueOnce({ data: "saved" });
+    expect(await invoke(getFieldSummary, { orgId })).toMatchObject({ offline: false });
+    expect(await invoke(getFieldSummary, { orgId })).toMatchObject({ offline: true });
+    expect(await invoke(syncDoorVisit, queued)).toBe("saved");
+    expect(rpc).toHaveBeenLastCalledWith(
+      "crm_sync_door",
+      expect.objectContaining({ p_actor: userId, p_lead: leadId }),
+    );
+  },
+);

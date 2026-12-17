@@ -50,6 +50,7 @@ describe("pre-lead assignment eligibility", () => {
     ["admin", "super_admin", false],
     ["super_admin", "sales", true],
     ["admin", "sales", true],
+    ["sales", "sales", false],
   ])("%s assigning to %s is allowed = %s", (actorRole, roleId, allowed) => {
     expect(
       canAssignPreLeadTo(actorRole, {
@@ -58,6 +59,11 @@ describe("pre-lead assignment eligibility", () => {
         permissions: ["leads.edit"],
       }),
     ).toBe(allowed);
+  });
+  it("allows an Admin to select only their own administrator identity", () => {
+    expect(canAssignPreLeadTo("admin", { roleId: "admin" }, true)).toBe(true);
+    expect(canAssignPreLeadTo("admin", { roleId: "super_admin" }, true)).toBe(false);
+    expect(canAssignPreLeadTo("sales", { roleId: "admin" }, true)).toBe(false);
   });
   it("requires Sales owners to have lead editing access", () => {
     expect(

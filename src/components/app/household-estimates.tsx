@@ -1,3 +1,4 @@
+import { formatBusinessTimestamp } from "@/lib/crm-time";
 import { userErrorMessage } from "@/lib/user-error";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
@@ -139,7 +140,8 @@ export default function HouseholdEstimates({
       onSaved?.(result.householdId);
       toast.success(`Estimate v${result.version} saved`);
     },
-    onError: (e) => toast.error(userErrorMessage(e, "We couldn’t save the estimate change. Try again.")),
+    onError: (e) =>
+      toast.error(userErrorMessage(e, "We couldn’t save the estimate change. Try again.")),
   });
   const start = (inputs?: EstimateInputs, candidate = "") => {
     const savedInputs = inputs ?? (linkedInquiry ? history.data?.latest.payload.inputs : undefined);
@@ -422,7 +424,7 @@ export default function HouseholdEstimates({
                   .filter((v) => v.id !== latest.id)
                   .map((v) => (
                     <option key={v.id} value={v.id}>
-                      v{v.version} · {new Date(v.created_at).toLocaleString()}
+                      v{v.version} · {formatBusinessTimestamp(v.created_at)}
                     </option>
                   ))}
               </select>
@@ -783,14 +785,25 @@ export default function HouseholdEstimates({
                     </p>
                   )}
                 </details>
-                {target.isError && <p role="alert">{userErrorMessage(target.error, "We couldn’t find the household. Try again.")}</p>}
+                {target.isError && (
+                  <p role="alert">
+                    {userErrorMessage(target.error, "We couldn’t find the household. Try again.")}
+                  </p>
+                )}
                 {target.data?.household && (
                   <p>
                     This household already has v{target.data.household.latest_version}. Saving will
                     append a version.
                   </p>
                 )}
-                {generate.isError && <p role="alert">{userErrorMessage(generate.error, "We couldn’t generate the estimate. Try again.")}</p>}
+                {generate.isError && (
+                  <p role="alert">
+                    {userErrorMessage(
+                      generate.error,
+                      "We couldn’t generate the estimate. Try again.",
+                    )}
+                  </p>
+                )}
                 <label className="flex items-start gap-2">
                   <input type="checkbox" required className="mt-0.5" />I reviewed this
                   household/unit, work scope, costs, labor and incentive evidence. Values are
@@ -867,7 +880,7 @@ export function VersionOverview({
     <article className="space-y-2 rounded-xl border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-medium">
-          Saved v{version.version} · {new Date(version.created_at).toLocaleString()}
+          Saved v{version.version} · {formatBusinessTimestamp(version.created_at)}
         </p>
         <Button
           size="sm"
@@ -978,9 +991,7 @@ export function VersionOverview({
           <p>
             Saved margin: {pricing.marginPct}% · Labor rate: {usd(pricing.laborRate)}/hour
           </p>
-          <p>
-            Property retrieved: {new Date(version.payload.propertyRetrievedAt).toLocaleString()}
-          </p>
+          <p>Property retrieved: {formatBusinessTimestamp(version.payload.propertyRetrievedAt)}</p>
           <p>
             Method: {version.payload.method} · Income reference: {version.payload.incomeVersion}
           </p>

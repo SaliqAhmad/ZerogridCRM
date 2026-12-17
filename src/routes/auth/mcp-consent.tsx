@@ -6,6 +6,7 @@ import { ServnLogo } from "@/components/app/logo";
 import { LoadingState } from "@/components/ui/loading-spinner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 
 export const Route = createFileRoute("/auth/mcp-consent")({
@@ -195,9 +196,8 @@ function McpConsentPage() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="mcp-password">Password</Label>
-              <Input
+              <PasswordInput
                 id="mcp-password"
-                type="password"
                 required
                 autoComplete="current-password"
                 value={password}

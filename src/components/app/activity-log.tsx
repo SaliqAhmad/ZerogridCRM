@@ -1,3 +1,4 @@
+import { businessDay, businessTime, easternInstants, pickerDay } from "@/lib/crm-time";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -43,6 +44,9 @@ export function ActivityLogForm({ orgId, leadId }: { orgId: string; leadId: stri
   const [whenMode, setWhenMode] = useState("now");
   const [date, setDate] = useState<Date>();
   const [time, setTime] = useState("");
+  const [fold, setFold] = useState(0);
+  const instants = date ? easternInstants(pickerDay(date), time) : [];
+  const today = new Date(businessDay() + "T12:00:00");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const save = useServerFn(logLeadActivity);
@@ -98,9 +102,11 @@ export function ActivityLogForm({ orgId, leadId }: { orgId: string; leadId: stri
                   setError("Choose a date and time");
                   return;
                 }
-                const happened = new Date(date);
-                const [hours, minutes] = time.split(":").map(Number);
-                happened.setHours(hours ?? 0, minutes ?? 0, 0, 0);
+                const happened = instants[fold] ?? instants[0];
+                if (!happened) {
+                  setError("That time does not exist in Massachusetts. Choose another time.");
+                  return;
+                }
                 occurredAt = happened.toISOString();
               }
               const parsed = activityInputSchema.safeParse({
@@ -173,8 +179,15 @@ export function ActivityLogForm({ orgId, leadId }: { orgId: string; leadId: stri
                   setWhenMode(value);
                   if (value === "past" && !date) {
                     const now = new Date();
-                    setDate(now);
-                    setTime(format(now, "HH:mm"));
+                    setDate(new Date(businessDay(now) + "T12:00:00"));
+                    setTime(businessTime(now));
+                    setFold(
+                      now.getTime() >=
+                        (easternInstants(businessDay(now), businessTime(now))[1]?.getTime() ??
+                          Infinity)
+                        ? 1
+                        : 0,
+                    );
                   }
                 }}
               >
@@ -205,8 +218,13 @@ export function ActivityLogForm({ orgId, leadId }: { orgId: string; leadId: stri
                       <Calendar
                         mode="single"
                         selected={date}
-                        onSelect={setDate}
-                        disabled={{ after: new Date() }}
+                        onSelect={(value) => {
+                          setDate(value);
+                          setFold(0);
+                        }}
+                        today={today}
+                        defaultMonth={date ?? today}
+                        disabled={{ after: today }}
                         className="pointer-events-auto"
                       />
                     </PopoverContent>
@@ -216,8 +234,25 @@ export function ActivityLogForm({ orgId, leadId }: { orgId: string; leadId: stri
                     aria-label="Activity time"
                     value={time}
                     disabled={mutation.isPending}
-                    onChange={(event) => setTime(event.target.value)}
+                    onChange={(event) => {
+                      setTime(event.target.value);
+                      setFold(0);
+                    }}
                   />
+                  {instants.length === 2 && (
+                    <label className="col-span-2 text-sm">
+                      This hour occurs twice in Massachusetts.
+                      <select
+                        className="field mt-1"
+                        value={fold}
+                        disabled={mutation.isPending}
+                        onChange={(event) => setFold(Number(event.target.value))}
+                      >
+                        <option value={0}>First occurrence (before clocks turn back)</option>
+                        <option value={1}>Second occurrence (after clocks turn back)</option>
+                      </select>
+                    </label>
+                  )}
                 </div>
               ) : null}
             </div>

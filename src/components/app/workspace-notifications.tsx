@@ -1,3 +1,4 @@
+import { CRM_ZONE } from "@/lib/crm-time";
 import { userErrorMessage } from "@/lib/user-error";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useState } from "react";
@@ -33,7 +34,8 @@ const notificationTypes = {
   support: { label: "Support", Icon: Headset },
 } satisfies Record<WorkspaceNotification["kind"], { label: string; Icon: typeof Bell }>;
 
-const timestamp = new Intl.DateTimeFormat(undefined, {
+const timestamp = new Intl.DateTimeFormat("en-US", {
+  timeZone: CRM_ZONE,
   month: "short",
   day: "numeric",
   hour: "numeric",

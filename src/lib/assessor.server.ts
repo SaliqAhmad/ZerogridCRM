@@ -51,7 +51,9 @@ function sameAssessment(mblu: string, parcel: ParcelIdentity) {
   if (parcelIdKey(mblu) === expected) return true;
   // Chelsea exports map-lot in MassGIS and leaves the intervening Vision block blank.
   const chelsea = parcel.townId === 57 && mblu.match(/^([^/]+)\/\s*\/([^/]+)\/\s*\/\s*$/);
-  return Boolean(chelsea && `${chelsea[1]!.trim()}-${chelsea[2]!.trim()}`.toUpperCase() === expected);
+  return Boolean(
+    chelsea && `${chelsea[1]!.trim()}-${chelsea[2]!.trim()}`.toUpperCase() === expected,
+  );
 }
 const sameAddress = (address: string, parcel: ParcelIdentity) =>
   Boolean(parcel.address && addressKey(address) === addressKey(parcel.address));

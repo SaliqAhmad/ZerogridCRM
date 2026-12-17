@@ -31,10 +31,10 @@ export const Route = createFileRoute("/_authenticated")({
           const start = map.explorerStart(orgId, userId);
           const client = context.queryClient;
           void client.prefetchQuery(
-            map.municipalityOptions(api.getParcelMunicipalities, orgId, start.townId),
+            map.startupMunicipalityOptions(api.getParcelMunicipalities, orgId, start.townId),
           );
           void client.prefetchQuery(
-            map.nearbyParcelOptions(
+            map.startupParcelOptions(
               api.getNearbyParcels,
               orgId,
               start.townId,

@@ -1,3 +1,5 @@
+import { downloadCsv } from "@/components/app/download-csv";
+import { businessDay } from "@/lib/crm-time";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -47,15 +49,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-export function downloadCsv(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 export type LeadFilters = {
   mode?: "pipeline" | "inbox" | "all";
   inboxTab?: "pending" | "archived" | "all";
@@ -79,7 +72,7 @@ export function ExportLeadsButton({
   const mutation = useMutation({
     mutationFn: () => run({ data: { orgId, ...filters } }),
     onSuccess: ({ csv, count }) => {
-      downloadCsv(`zerogrid-leads-${new Date().toISOString().slice(0, 10)}.csv`, csv);
+      downloadCsv(`zerogrid-leads-${businessDay()}.csv`, csv);
       toast.success(`Exported ${count} ${countLabel(count, "lead")}`);
     },
     onError: () => toast.error("Could not export leads"),

@@ -1,14 +1,22 @@
+import { useOrgMembers } from "./use-org-members";
+import {
+  useRefreshTaskViews,
+  useToggleTask,
+  useTaskMembers,
+  taskAssigneeIdentities,
+  useTaskPermissions,
+} from "@/components/app/task-hooks";
+import { businessDay, daysBetween, formatBusinessDate } from "@/lib/crm-time";
 import { userErrorMessage } from "@/lib/user-error";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { useWorkspace } from "@/components/app/workspace";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
-import { seesAllHouseholds } from "@/lib/household-sales";
 import {
   CalendarDays,
   Check,
@@ -28,7 +36,6 @@ import {
   listTaskTargets,
   listTaskCoowners,
   setTaskCoowner,
-  setTaskDone,
   updateTask,
   type Task,
 } from "@/lib/tasks.functions";
@@ -54,9 +61,9 @@ import {
   AlertDialogFooter,
   AlertDialogCancel,
 } from "@/components/ui/alert-dialog";
-import { useOrgMembers } from "@/components/app/leads-ui";
+
 import { AssigneeAvatars, type AssigneeIdentity } from "@/components/app/assignee-avatars";
-import type { AssignableMember } from "@/lib/team.functions";
+
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -70,12 +77,7 @@ import {
   type DeadlineRulesConfig,
 } from "@/lib/workflow";
 
-/** Local calendar date (YYYY-MM-DD) for the viewer's time zone. */
-export function todayLocal(d = new Date()): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-export function formatDue(date: string | null, month: "long" | "short" = "long"): string {
+function formatDue(date: string | null, month: "long" | "short" = "long"): string {
   if (!date) return "No deadline";
   return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
     month,
@@ -86,37 +88,6 @@ export function formatDue(date: string | null, month: "long" | "short" = "long")
 
 export const TASKS_UNAVAILABLE =
   "Tasks will work once the tasks update has been applied to your database.";
-
-const taskViewKeys = new Set<unknown>([
-  "tasks",
-  "lead-tasks",
-  "property-assignments",
-  "task-count",
-  "dashboard",
-  "lead",
-]);
-
-export function useRefreshTaskViews(orgId: string) {
-  const client = useQueryClient();
-  return () => {
-    void client.invalidateQueries({
-      predicate: ({ queryKey }) => queryKey[1] === orgId && taskViewKeys.has(queryKey[0]),
-    });
-  };
-}
-
-export function useToggleTask(orgId: string) {
-  const refreshTaskViews = useRefreshTaskViews(orgId);
-  const toggle = useServerFn(setTaskDone);
-  return useMutation({
-    mutationFn: (input: { taskId: string; done: boolean }) => toggle({ data: { orgId, ...input } }),
-    onSuccess: refreshTaskViews,
-    onError: () => {
-      refreshTaskViews();
-      toast.error("Could not update the task");
-    },
-  });
-}
 
 /** Confirmation dialog before marking a task as done to prevent accidental clicks. */
 export function ConfirmTaskDoneDialog({
@@ -161,15 +132,6 @@ export function ConfirmTaskDoneDialog({
       </AlertDialogContent>
     </AlertDialog>
   );
-}
-
-export function useTaskMembers(orgId: string, enabled = true) {
-  const query = useOrgMembers(orgId, enabled);
-  const directory = useMemo(
-    () => query.data && new Map(query.data.map((member) => [member.user_id, member])),
-    [query.data],
-  );
-  return { query, directory };
 }
 
 function TaskAssigneePicker({
@@ -376,21 +338,6 @@ function TaskAssigneePicker({
   );
 }
 
-export function taskAssigneeIdentities(
-  ids: string[],
-  members: ReadonlyMap<string, AssignableMember> | undefined,
-  session: { userId: string; fullName: string; avatarPath?: string | null | undefined },
-): AssigneeIdentity[] {
-  return ids.map((id) => {
-    const member = members?.get(id);
-    if (member)
-      return { id, name: member.full_name ?? member.email, avatarPath: member.avatar_path };
-    if (id === session.userId)
-      return { id, name: session.fullName, avatarPath: session.avatarPath };
-    return { id, name: members ? "Former member" : "Team member" };
-  });
-}
-
 export function TaskRows({
   tasks,
   orgId,
@@ -428,14 +375,6 @@ export function TaskRows({
   ));
 }
 
-export function useTaskPermissions(task: Task) {
-  const { activeOrg, hasPermission, session } = useWorkspace();
-  const writable = hasPermission("leads.edit");
-  const canEdit = writable && (seesAllHouseholds(activeOrg) || task.created_by === session.userId);
-  const canChangeStatus = canEdit || (writable && task.assignee_ids.includes(session.userId));
-  return { canEdit, canChangeStatus };
-}
-
 function TaskRow({
   task,
   orgId,
@@ -463,13 +402,7 @@ function TaskRow({
   const [confirmDone, setConfirmDone] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
   const done = task.status === "done";
-  const completedDate = task.completed_at
-    ? new Date(task.completed_at).toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      })
-    : null;
+  const completedDate = task.completed_at ? formatBusinessDate(task.completed_at) : null;
   const rowId = `task-${task.id}`;
   const target = useLocation({ select: (location) => location.hash === rowId });
   const row = useRef<HTMLLIElement>(null);
@@ -479,9 +412,7 @@ function TaskRow({
   const dueSeverity = (() => {
     if (!overdue) return "warning" as const;
     if (!task.due_date) return "overdue" as const;
-    const todayDate = new Date(`${todayLocal()}T00:00:00`);
-    const dueDate = new Date(`${task.due_date}T00:00:00`);
-    const daysLate = Math.round((todayDate.getTime() - dueDate.getTime()) / 86_400_000);
+    const daysLate = daysBetween(task.due_date, businessDay());
     return daysLate >= (deadlineRules?.severeThresholdDays ?? 5)
       ? ("critical" as const)
       : ("overdue" as const);
@@ -1127,7 +1058,7 @@ export function LeadTasksCard({ orgId, leadId }: { orgId: string; leadId: string
     queryFn: () => fetchTasks({ data: { orgId, leadId } }),
   });
 
-  const today = todayLocal();
+  const today = businessDay();
 
   return (
     <Card className="min-w-0 shadow-none">

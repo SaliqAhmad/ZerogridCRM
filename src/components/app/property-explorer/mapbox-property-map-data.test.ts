@@ -1,7 +1,11 @@
 import { expect, it } from "vitest";
 import { normalizeParcelResponse, PARCEL_COLORS, PARCEL_ESTIMATE_STYLES } from "@/lib/parcels";
 import type { Feature, Polygon } from "geojson";
-import { createBuildingMarkerMatcher, mapboxParcelOverlay, mapboxHoverParcel } from "./mapbox-property-map-data";
+import {
+  createBuildingMarkerMatcher,
+  mapboxParcelOverlay,
+  mapboxHoverParcel,
+} from "./mapbox-property-map-data";
 
 const lowellProperty = normalizeParcelResponse({
   type: "FeatureCollection",
@@ -43,7 +47,12 @@ it("preserves the stable footprint and geometry without attaching assessment or 
       type: "Feature",
       id: footprint,
       geometry: property.geometry,
-      properties: { footprint, fill: PARCEL_COLORS.residential, estimateColor: "", outreachColor: "" },
+      properties: {
+        footprint,
+        fill: PARCEL_COLORS.residential,
+        estimateColor: "",
+        outreachColor: "",
+      },
     },
   ]);
 });

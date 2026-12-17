@@ -1,4 +1,11 @@
-export const loadMapCanvas = () => import("../parcel-map");
+export function loadMapCanvas() {
+  // Explorer always enables streets on the fallback canvas. Start both requests
+  // together, without making canvas rendering wait for the street engine.
+  const canvas = import("../parcel-map");
+  void import("../property-street-map").catch(() => {});
+  return canvas;
+}
+
 export const loadMapboxMap = () => import("./mapbox-property-map");
 export const mapboxToken = (() => {
   const token = (import.meta.env["VITE_MAPBOX_PUBLIC_TOKEN"] as string | undefined)?.trim();

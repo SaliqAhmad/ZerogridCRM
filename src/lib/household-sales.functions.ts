@@ -1,3 +1,5 @@
+import { activityDescription, activityInputSchema, activityDetails } from "./lead-activity";
+import { dashboardDay } from "./dashboard-date";
 import { crmUuid } from "@/lib/validation";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -46,7 +48,7 @@ import {
 } from "./parcel-crm-filter";
 import { assignmentNavigationSchema, prioritizeDueFollowups } from "./assignment-navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { readTownMapOverview } from "./parcel-town-snapshot.server";
+import { readStatewideOverview, readTownMapOverview } from "./parcel-town-snapshot.server";
 import { readParcelFuels, readTownParcelFuels } from "./parcel-fuel.server";
 import { FUEL_STYLES, type ParcelFuel } from "./parcel-fuel";
 import { collectTownMapMatches } from "./town-map-overview";
@@ -85,27 +87,22 @@ const org = z.object({ orgId: crmUuid() });
 async function requireAssignmentOwners(
   supabase: SupabaseClient,
   orgId: string,
+  actorId: string,
   actorRole: string,
   owners: string[],
 ) {
   if (!owners.length) throw new Error("Choose an owner.");
-  const members = await getActiveMembersAccess(supabase, orgId, [...new Set(owners)]);
-  if (members.some((member) => !canAssignPreLeadTo(actorRole, member)))
+  const ids = [...new Set(owners)];
+  const members = await getActiveMembersAccess(supabase, orgId, ids);
+  if (members.some((member, i) => !canAssignPreLeadTo(actorRole, member, ids[i] === actorId)))
     throw new Error("Choose an eligible active team member.");
 }
-
-const householdFollowupDay = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "America/New_York",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
 
 async function dueHouseholdFollowups(supabase: SupabaseClient, orgId: string, owner: string) {
   const due = new Set<string>();
   const pageSize = 250;
   // Due dates are calendar dates for the Massachusetts outreach team.
-  const today = householdFollowupDay.format(new Date());
+  const today = dashboardDay();
   for (let offset = 0; ; offset += pageSize) {
     const { data, error } = await supabase
       .from("lead_tasks")
@@ -294,7 +291,13 @@ export const assignSalesHouseholds = createServerFn({ method: "POST" })
     const owners = [...new Set(data.owners ?? (data.owner ? [data.owner] : []))];
     const actor = await requireOrgMembership(context.supabase, context.userId, data.orgId, "admin");
     const [, sources] = await Promise.all([
-      requireAssignmentOwners(context.supabase, data.orgId, actor.customRoleId, owners),
+      requireAssignmentOwners(
+        context.supabase,
+        data.orgId,
+        context.userId,
+        actor.customRoleId,
+        owners,
+      ),
       resolveHouseholdAssignmentParcels(data.properties.map(({ key }) => key)),
     ]);
     const properties = [];
@@ -337,9 +340,9 @@ export const assignSalesHouseholds = createServerFn({ method: "POST" })
     if (error) {
       if (
         error.message.includes("Choose a joined salesperson") ||
-        error.message.includes("Only a super-admin can assign pre-leads to themselves or an admin")
+        error.message.includes("Only a super-admin can assign pre-leads to ")
       )
-        throw new Error("Apply migration 0052 to enable assignment to admins and super-admins.");
+        throw new Error("Apply migration 0067 to enable administrator self-assignment.");
       if (error.message.includes("Only pre-leads can be assigned to an administrator"))
         throw new Error(error.message);
       if (error.code === "23514" && error.message.includes("leads_contact_or_property"))
@@ -356,12 +359,52 @@ export const assignSalesHouseholds = createServerFn({ method: "POST" })
     }
     return { ok: true };
   });
+export const recentHouseholdOutreach = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((raw: unknown) => org.extend({ leadId: crmUuid() }).parse(raw))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await requireOrgMembership(supabase, userId, data.orgId, "leads.edit");
+    await requireLeadRecord(supabase, userId, data.orgId, data.leadId);
+    const { data: events, error } = await supabase
+      .from("lead_activities")
+      .select("id,actor_id,event_type,description,metadata,created_at")
+      .eq("org_id", data.orgId)
+      .eq("lead_id", data.leadId)
+      .in("event_type", ["outreach_updated", "call_logged", "visit_logged", "text_logged"])
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(6);
+    if (error) throw new Error("Could not load recent outreach.");
+    const profiles = await loadActivityProfiles(
+      getSupabaseAdmin(),
+      events.map((e) => e.actor_id),
+    );
+    return events.map((e) => {
+      const details = activityDetails(e.metadata, e.created_at);
+      const status = OUTREACH_STATUSES.find((s) => s === e.metadata?.status);
+      const previous = OUTREACH_STATUSES.find((s) => s === e.metadata?.previous_status);
+      return {
+        id: String(e.id),
+        actor: activityActorProfile(profiles, e.actor_id).name,
+        time: details.occurredAt,
+        note: details.note,
+        status,
+        previous,
+        due: typeof e.metadata?.followup === "string" ? String(e.metadata.followup) : null,
+        description: String(e.description ?? "Contact logged"),
+      };
+    });
+  });
+
 export const updateHouseholdOutreach = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((raw: unknown) =>
     org
       .extend({
         leadId: crmUuid(),
+        expected: z.enum(OUTREACH_STATUSES),
+        contact: activityInputSchema.refine((c) => Boolean(c.outcome) && !c.occurredAt).optional(),
         status: z.enum(OUTREACH_STATUSES),
         note: z.string().trim().max(500).default(""),
         followup: z.string().datetime().optional(),
@@ -389,20 +432,35 @@ export const updateHouseholdOutreach = createServerFn({ method: "POST" })
       if (outreachRollback(lead.outreach_status, data.status))
         throw new Error("Only admins can move a household back to an earlier status.");
     }
-    const { error } = await getSupabaseAdmin().rpc("crm_update_outreach", {
+    if (data.status === "follow_up" && data.followup && data.followup.slice(0, 10) < dashboardDay())
+      throw new Error("Choose today or later in Massachusetts.");
+    const { error } = await getSupabaseAdmin().rpc("crm_save_outreach", {
+      p_expected: data.expected,
+      p_contact: data.contact
+        ? {
+            type: data.contact.type,
+            outcome: data.contact.outcome,
+            description: activityDescription(data.contact),
+          }
+        : null,
       p_org: data.orgId,
       p_lead: data.leadId,
       p_actor: context.userId,
       p_status: data.status,
       p_note: data.note,
-      p_followup: data.followup ?? null,
+      p_followup: data.status === "follow_up" ? data.followup : null,
     });
-    if (error)
-      throw new Error(
-        error.code === "PGRST202"
-          ? "Apply migration 0026 to track outreach."
-          : "Could not save outreach. Refresh before retrying.",
-      );
+    if (error) {
+      if (error.code === "PGRST202")
+        throw new Error("Outreach needs migration 0069. Nothing was saved.");
+      if (error.message === "Assign an owner first")
+        throw new Error("Assign an owner before scheduling a follow-up.");
+      if (error.message === "Do Not Knock")
+        throw new Error("Do Not Knock is active for this property.");
+      if (error.message === "Household changed")
+        throw new Error("This household changed. Close the dialog and refresh before retrying.");
+      throw new Error("Could not save outreach. Refresh before retrying.");
+    }
     return { ok: true };
   });
 export const getSalesPerformance = createServerFn({ method: "GET" })
@@ -488,17 +546,25 @@ export const filterMapPropertyAssignments = createServerFn({ method: "POST" })
     // Old databases retain the chunked reads until migration 0066 is installed.
     if (keys.length > 40) {
       const result = await context.supabase.rpc("explorer_assignment_filter", {
-        p_org_id: data.orgId, p_keys: keys, p_mine: !management,
+        p_org_id: data.orgId,
+        p_keys: keys,
+        p_mine: !management,
       });
       if (!result.error) {
-        const records = z.array(z.tuple([z.string(), z.string().nullable(), z.boolean()])).parse(result.data);
+        const records = z
+          .array(z.tuple([z.string(), z.string().nullable(), z.boolean()]))
+          .parse(result.data);
         const byKey = new Map<string, { assigned_to: string | null; is_prelead: boolean }[]>();
         for (const [key, assigned_to, is_prelead] of records) {
           const group = byKey.get(key) ?? [];
           group.push({ assigned_to, is_prelead });
           byKey.set(key, group);
         }
-        return { keys: keys.filter(key => matchesParcelCrmFilter(byKey.get(key) ?? [], owner, data.stage)) };
+        return {
+          keys: keys.filter((key) =>
+            matchesParcelCrmFilter(byKey.get(key) ?? [], owner, data.stage),
+          ),
+        };
       }
       if (!["PGRST202", "42883"].includes(result.error.code))
         throw new Error("Could not check CRM filters for these properties.");
@@ -713,6 +779,25 @@ async function reservedFootprints(
   return footprints;
 }
 
+export const getStatewideOverview = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((raw: unknown) => org.parse(raw))
+  .handler(async ({ data, context }) => {
+    const { access } = await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    if (!seesAllHouseholds(access)) throw new Error("Team map access required.");
+    return readStatewideOverview();
+  });
+
+const overviewBounds = z
+  .tuple([
+    z.number().min(-180).max(180),
+    z.number().min(-90).max(90),
+    z.number().min(-180).max(180),
+    z.number().min(-90).max(90),
+  ])
+  .refine(([w, s, e, n]) => w <= e && s <= n)
+  .optional();
+
 export const getTownHouseholdStatuses = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((raw: unknown) =>
@@ -723,14 +808,17 @@ export const getTownHouseholdStatuses = createServerFn({ method: "GET" })
         stage: z.enum(PARCEL_CRM_STAGES),
         category: z.enum(PARCEL_CATEGORIES),
         includeMatches: z.boolean().optional(),
+        bounds: overviewBounds,
+        compactOnly: z.boolean().optional(),
         showRestricted: z.boolean().optional(),
       })
       .parse(raw),
   )
   .handler(async ({ data, context }) => {
     const authorized = await requireParcelAccess(context.supabase, context.userId, data.orgId);
-    const { owner, byKey, canViewLeads, management, lifecycle, unresolved } =
-      await readMapAssignments(
+    // A wide viewport needs the overview regardless of its CRM assignments.
+    const [assignments, viewportOverview] = await Promise.all([
+      readMapAssignments(
         context.supabase,
         context.userId,
         {
@@ -738,7 +826,10 @@ export const getTownHouseholdStatuses = createServerFn({ method: "GET" })
           outcomes: true,
         },
         authorized,
-      );
+      ),
+      data.includeMatches ? readTownMapOverview(data.townId, data.compactOnly) : null,
+    ]);
+    const { owner, byKey, canViewLeads, management, lifecycle, unresolved } = assignments;
     const statuses = Object.fromEntries(
       [...byKey].flatMap(([key, records]) => {
         const outcomes = new Set(
@@ -758,9 +849,11 @@ export const getTownHouseholdStatuses = createServerFn({ method: "GET" })
     );
     const restricted = !management && data.showRestricted && data.stage === "all";
     const [overview, reserved] = await Promise.all([
-      restricted || data.includeMatches || Object.keys(statuses).length
-        ? readTownMapOverview(data.townId)
-        : null,
+      data.includeMatches
+        ? viewportOverview
+        : restricted || Object.keys(statuses).length
+          ? readTownMapOverview(data.townId, data.compactOnly)
+          : null,
       restricted ? reservedFootprints(data.orgId, context.userId, data.townId, unresolved) : null,
     ]);
     const locations = new Map<string, [number, number]>();
@@ -782,6 +875,8 @@ export const getTownHouseholdStatuses = createServerFn({ method: "GET" })
             (key) =>
               (data.owner === "all" && data.stage === "all") ||
               Boolean(key && matchesParcelCrmFilter(byKey.get(key) ?? [], owner, data.stage)),
+            false,
+            data.bounds,
           )
         : null;
     return {
@@ -823,28 +918,16 @@ export const getTownMapMatches = createServerFn({ method: "GET" })
           )
           .max(7),
         colorByFuel: z.boolean(),
-        bounds: z
-          .tuple([
-            z.number().min(-180).max(180),
-            z.number().min(-90).max(90),
-            z.number().min(-180).max(180),
-            z.number().min(-90).max(90),
-          ])
-          .refine(([w, s, e, n]) => w <= e && s <= n)
-          .optional(),
+        bounds: overviewBounds,
+        compactOnly: z.boolean().optional(),
       })
       .parse(raw),
   )
   .handler(async ({ data, context }) => {
     const authorized = await requireParcelAccess(context.supabase, context.userId, data.orgId);
-    const { owner, byKey } = await readMapAssignments(
-      context.supabase,
-      context.userId,
-      data,
-      authorized,
-    );
-    const [overview, fuel] = await Promise.all([
-      readTownMapOverview(data.townId),
+    const [{ owner, byKey }, overview, fuel] = await Promise.all([
+      readMapAssignments(context.supabase, context.userId, data, authorized),
+      readTownMapOverview(data.townId, data.compactOnly),
       data.fuels.length || data.colorByFuel ? readTownParcelFuels(data.townId) : null,
     ]);
     if (!overview || (data.fuels.length && fuel?.unavailable)) return null;
@@ -946,6 +1029,7 @@ export const listAssignedMapProperties = createServerFn({ method: "GET" })
       property_key: string | null;
       property_unit?: string | null;
       outreach_status?: string;
+      updated_at?: string;
     };
     const records: RecordRow[] = [];
     const pageSize = 250;
@@ -954,7 +1038,7 @@ export const listAssignedMapProperties = createServerFn({ method: "GET" })
         .from("leads")
         .select<string, RecordRow>(
           data.queue
-            ? "id,name,address,is_prelead,property_key,property_unit,outreach_status"
+            ? "id,name,address,is_prelead,property_key,property_unit,outreach_status,updated_at"
             : "id,name,address,is_prelead,property_key",
         )
         .eq("org_id", data.orgId)
@@ -1058,6 +1142,7 @@ export const listAssignedMapProperties = createServerFn({ method: "GET" })
           property_key,
           property_unit,
           outreach_status,
+          updated_at,
         }) => ({
           id,
           name,
@@ -1067,6 +1152,7 @@ export const listAssignedMapProperties = createServerFn({ method: "GET" })
           ...(data.queue
             ? {
                 directKey: property_key,
+                observedUpdate: updated_at,
                 unit: property_unit ?? null,
                 outcome: householdOutcome({ is_prelead, outreach_status }),
               }
@@ -1215,7 +1301,13 @@ export const assignStreetHouseholds = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const actor = await requireOrgMembership(context.supabase, context.userId, data.orgId, "admin");
-    await requireAssignmentOwners(context.supabase, data.orgId, actor.customRoleId, data.owners);
+    await requireAssignmentOwners(
+      context.supabase,
+      data.orgId,
+      context.userId,
+      actor.customRoleId,
+      data.owners,
+    );
     const preview = await loadStreetAssignment(data.orgId, data, true);
     if (preview.fingerprint !== data.fingerprint)
       throw new Error(
@@ -1237,9 +1329,9 @@ export const assignStreetHouseholds = createServerFn({ method: "POST" })
     });
     if (
       error?.message.includes("Choose a joined salesperson") ||
-      error?.message.includes("Only a super-admin can assign pre-leads to themselves or an admin")
+      error?.message.includes("Only a super-admin can assign pre-leads to ")
     )
-      throw new Error("Apply migration 0052 to enable assignment to admins and super-admins.");
+      throw new Error("Apply migration 0067 to enable administrator self-assignment.");
     if (error?.message.includes("Only pre-leads can be assigned to an administrator"))
       throw new Error(error.message);
     if (error)

@@ -12,6 +12,7 @@ import { ServnLogo } from "@/components/app/logo";
 import { useStartup } from "@/components/app/startup-context";
 import { readWithDeadline } from "@/lib/read-deadline";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 
 export const Route = createFileRoute("/auth/")({
@@ -165,9 +166,8 @@ function AuthPage() {
                     Forgot password?
                   </Link>
                 </div>
-                <Input
+                <PasswordInput
                   id="password"
-                  type="password"
                   placeholder="••••••••"
                   autoComplete="current-password"
                   className="h-11 rounded-[6px] border-[#e2e1d7] bg-white px-3.5 text-sm text-[#0c2417] placeholder:text-[#5a6e60]/70 focus-visible:border-[#0c2417] focus-visible:ring-1 focus-visible:ring-[#0c2417]"

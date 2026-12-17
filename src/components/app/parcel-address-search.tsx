@@ -152,7 +152,10 @@ export function ParcelAddressSearch({
           aria-label={
             onClear ? "Clear search and return to property search" : "Clear address search"
           }
-          className={cn("absolute inset-y-0 right-0 my-auto flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", compactMobile && "max-sm:hidden")}
+          className={cn(
+            "absolute inset-y-0 right-0 my-auto flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+            compactMobile && "max-sm:hidden",
+          )}
           onClick={() => {
             if (onClear) onClear();
             else onChange("");
@@ -173,7 +176,11 @@ export function ParcelAddressSearch({
           className={
             inline
               ? "mt-2 overflow-hidden rounded-lg border border-border bg-card animate-in fade-in-0 slide-in-from-top-1 duration-150"
-              : cn("absolute -left-1.5 top-full z-30 mt-2 w-[min(20.5rem,calc(100vw-1.5rem))] overflow-hidden rounded-xl border border-border/90 bg-popover p-1 shadow-lg animate-in fade-in-0 zoom-in-95 slide-in-from-top-1 duration-150", compactMobile && "max-sm:-left-11 max-sm:w-[calc(100%+3rem)] max-sm:mt-2 max-sm:rounded-lg max-sm:p-0.5 max-sm:shadow-sm max-sm:[&_button]:min-h-0 max-sm:[&_button]:gap-1.5 max-sm:[&_button]:px-2 max-sm:[&_button]:py-1 max-sm:[&_button]:text-[11px] max-sm:[&_button>span:first-child]:size-5 max-sm:[&_p]:gap-1.5 max-sm:[&_p]:px-2 max-sm:[&_p]:py-1.5 max-sm:[&_p]:text-[11px]")
+              : cn(
+                  "absolute -left-1.5 top-full z-30 mt-2 w-[min(20.5rem,calc(100vw-1.5rem))] overflow-hidden rounded-xl border border-border/90 bg-popover p-1 shadow-lg animate-in fade-in-0 zoom-in-95 slide-in-from-top-1 duration-150",
+                  compactMobile &&
+                    "max-sm:-left-11 max-sm:w-[calc(100%+3rem)] max-sm:mt-2 max-sm:rounded-lg max-sm:p-0.5 max-sm:shadow-sm max-sm:[&_button]:min-h-0 max-sm:[&_button]:gap-1.5 max-sm:[&_button]:px-2 max-sm:[&_button]:py-1 max-sm:[&_button]:text-[11px] max-sm:[&_button>span:first-child]:size-5 max-sm:[&_p]:gap-1.5 max-sm:[&_p]:px-2 max-sm:[&_p]:py-1.5 max-sm:[&_p]:text-[11px]",
+                )
           }
         >
           {expanded && (
@@ -262,14 +269,20 @@ export function ParcelAddressSearch({
             </p>
           )}
           {eligible && suggestions.isError && (
-            <p role="status" className="rounded-lg bg-muted/40 px-2.5 py-2 text-xs text-muted-foreground">
+            <p
+              role="status"
+              className="rounded-lg bg-muted/40 px-2.5 py-2 text-xs text-muted-foreground"
+            >
               {inline
                 ? "Address suggestions are unavailable. You can enter the address manually."
                 : "Suggestions unavailable. Enter the full address and choose Search."}
             </p>
           )}
           {eligible && suggestions.isSuccess && !suggestions.isFetching && items.length === 0 && (
-            <p role="status" className="rounded-lg bg-muted/40 px-2.5 py-2 text-xs text-muted-foreground">
+            <p
+              role="status"
+              className="rounded-lg bg-muted/40 px-2.5 py-2 text-xs text-muted-foreground"
+            >
               {includeTowns
                 ? "No matching streets or addresses. Press Enter to search the map."
                 : town

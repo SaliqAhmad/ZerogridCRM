@@ -35,7 +35,8 @@ export function householdAssignmentEligibility(
   if (
     /\b(?:apartments?|apt|multi[-\s]?family|residential units?)\b/i.test(property.useDescription) ||
     (/\bmixed[-\s]?use\b/i.test(property.useDescription) && (property.residentialArea ?? 0) > 0)
-  ) return "unit";
+  )
+    return "unit";
   return null;
 }
 export function estimateHouseholdDefaults(
@@ -50,7 +51,11 @@ export function estimateHouseholdDefaults(
 }
 
 // Whole-building prospects must not collide with individual apartments.
-export function assignmentUnitIdentity(eligibility: "household" | "unit", unit = "", wholeBuilding = false) {
+export function assignmentUnitIdentity(
+  eligibility: "household" | "unit",
+  unit = "",
+  wholeBuilding = false,
+) {
   if (eligibility === "unit" && wholeBuilding) return "building";
   if (eligibility === "unit" && !canonicalUnit(unit)) throw new Error("Enter a unit identifier.");
   return unitKey(unit ? "unit" : "single", unit);

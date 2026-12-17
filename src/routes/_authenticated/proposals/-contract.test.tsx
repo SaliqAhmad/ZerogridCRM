@@ -27,7 +27,10 @@ vi.mock("@tanstack/react-query", () => ({
 vi.mock("@/components/app/workspace", () => ({
   useWorkspace: () => ({ activeOrg: { org_id: fixture.orgId } }),
 }));
-vi.mock("@/lib/proposals.functions", () => ({ getProposal: vi.fn(), getProposalSettings: vi.fn() }));
+vi.mock("@/lib/proposals.functions", () => ({
+  getProposal: vi.fn(),
+  getProposalSettings: vi.fn(),
+}));
 
 function renderContract() {
   const Page = Route.options.component!;

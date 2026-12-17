@@ -37,34 +37,34 @@ const DialogContent = React.forwardRef<
 >(({ className, children, ...props }, ref) => {
   const drag = useMobileFormDrag(ref);
   return (
-  <DialogPortal>
-    <DialogOverlay />
-    <DialogPrimitive.Content
-      ref={drag.ref}
-      data-mobile-draggable={drag.enabled ? "" : undefined}
-      data-mobile-expanded={drag.enabled && drag.expanded ? "" : undefined}
-      className={cn(
-        "fixed z-50 grid w-[calc(100%-1.5rem)] max-w-lg max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain gap-4 border bg-background p-4 sm:p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 rounded-lg",
-        drag.enabled
-          ? "sm:left-[50%] sm:top-[50%] sm:translate-x-[-50%] sm:translate-y-[-50%] max-sm:left-0 max-sm:right-0 max-sm:bottom-0 max-sm:top-auto max-sm:translate-x-0 max-sm:translate-y-0"
-          : "left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%]",
-        className,
-      )}
-      {...props}
-    >
-      {drag.handle}
-      {children}
-      <DialogPrimitive.Close
+    <DialogPortal>
+      <DialogOverlay />
+      <DialogPrimitive.Content
+        ref={drag.ref}
+        data-mobile-draggable={drag.enabled ? "" : undefined}
+        data-mobile-expanded={drag.enabled && drag.expanded ? "" : undefined}
         className={cn(
-          "absolute right-2 z-20 grid size-11 place-items-center rounded-sm opacity-70 ring-offset-background cursor-pointer transition-opacity hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground",
-          drag.enabled ? "top-3.5" : "top-2",
+          "fixed z-50 grid w-[calc(100%-1.5rem)] max-w-lg max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain gap-4 border bg-background p-4 sm:p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 rounded-lg",
+          drag.enabled
+            ? "sm:left-[50%] sm:top-[50%] sm:translate-x-[-50%] sm:translate-y-[-50%] max-sm:left-0 max-sm:right-0 max-sm:bottom-0 max-sm:top-auto max-sm:translate-x-0 max-sm:translate-y-0"
+            : "left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%]",
+          className,
         )}
+        {...props}
       >
-        <X className="h-4 w-4" />
-        <span className="sr-only">Close</span>
-      </DialogPrimitive.Close>
-    </DialogPrimitive.Content>
-  </DialogPortal>
+        {drag.handle}
+        {children}
+        <DialogPrimitive.Close
+          className={cn(
+            "absolute right-2 z-20 grid size-11 place-items-center rounded-sm opacity-70 ring-offset-background cursor-pointer transition-opacity hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground",
+            drag.enabled ? "top-3.5" : "top-2",
+          )}
+        >
+          <X className="h-4 w-4" />
+          <span className="sr-only">Close</span>
+        </DialogPrimitive.Close>
+      </DialogPrimitive.Content>
+    </DialogPortal>
   );
 });
 DialogContent.displayName = DialogPrimitive.Content.displayName;

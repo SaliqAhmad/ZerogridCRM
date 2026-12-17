@@ -16,7 +16,11 @@ import {
   type MapBounds,
 } from "@/lib/parcel-map-view";
 import type { MunicipalityFeature, ParcelQuery } from "@/lib/parcels";
-import { LOWELL_PARCEL_TOWN_ID, LOWELL_START_BOUNDS, PARCEL_PILOT_CENTERS } from "@/lib/parcel-town-snapshot";
+import {
+  LOWELL_PARCEL_TOWN_ID,
+  LOWELL_START_BOUNDS,
+  PARCEL_PILOT_CENTERS,
+} from "@/lib/parcel-town-snapshot";
 
 export const DEFAULT_TOWN_ID = LOWELL_PARCEL_TOWN_ID;
 export const DEFAULT_NEIGHBORHOOD: MapBounds = [-71.311, 42.632, -71.308, 42.635];
@@ -155,6 +159,25 @@ export function nearbyParcelOptions(
       return version && version !== parcelCache.version(scope) ? 0 : 5 * 60_000;
     },
     retry: false as const,
+  };
+}
+
+// The lazy map can briefly lose its last observer during mount. Keep only
+// the intentional startup prefetch alive through that transition.
+export function startupParcelOptions(...args: Parameters<typeof nearbyParcelOptions>) {
+  return keepStartupRead(nearbyParcelOptions(...args));
+}
+
+export function startupMunicipalityOptions(...args: Parameters<typeof municipalityOptions>) {
+  return keepStartupRead(municipalityOptions(...args));
+}
+
+function keepStartupRead<T extends { queryFn: (ctx: { signal: AbortSignal }) => unknown }>(
+  options: T,
+): T {
+  return {
+    ...options,
+    queryFn: () => options.queryFn({ signal: AbortSignal.timeout(30_000) }),
   };
 }
 

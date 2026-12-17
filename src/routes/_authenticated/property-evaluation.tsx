@@ -77,7 +77,7 @@ function PropertyEvaluationPage() {
     void client.invalidateQueries({ queryKey: ["property-evaluations", orgId] });
   };
   const record = query.data;
-  const returnView = search.from === "inquiries" ? "assigned" : search.from ?? "evaluations";
+  const returnView = search.from === "inquiries" ? "assigned" : (search.from ?? "evaluations");
   const returnLabel = {
     properties: "Property explorer",
     inquiries: "Households",
@@ -183,10 +183,14 @@ function PropertyEvaluationPage() {
           </p>
           <div className="flex flex-wrap gap-2">
             <Button asChild className="min-h-11">
-              <Link to="/inbox" search={{ view: "properties" }}>Find a property</Link>
+              <Link to="/inbox" search={{ view: "properties" }}>
+                Find a property
+              </Link>
             </Button>
             <Button asChild variant="outline" className="min-h-11">
-              <Link to="/inbox" search={{ view: "evaluations" }}>Saved estimates</Link>
+              <Link to="/inbox" search={{ view: "evaluations" }}>
+                Saved estimates
+              </Link>
             </Button>
           </div>
         </section>
@@ -197,7 +201,9 @@ function PropertyEvaluationPage() {
         />
       ) : query.isError ? (
         <div role="alert" className="space-y-3 rounded-xl border bg-card p-5">
-          <p>{userErrorMessage(query.error, "We couldn’t load the property evaluation. Try again.")}</p>
+          <p>
+            {userErrorMessage(query.error, "We couldn’t load the property evaluation. Try again.")}
+          </p>
           <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
             Try again
           </Button>
@@ -408,7 +414,10 @@ function ParcelMatch({
       )}
       {attach.isError && (
         <p role="alert" className="text-sm text-destructive">
-          {userErrorMessage(attach.error, "We couldn’t link this lead. Check your selection and try again.")}
+          {userErrorMessage(
+            attach.error,
+            "We couldn’t link this lead. Check your selection and try again.",
+          )}
         </p>
       )}
     </div>

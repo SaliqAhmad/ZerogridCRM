@@ -9,7 +9,16 @@ const teamLead: RoleDefinition = {
   description: "Custom sales lead role",
   isSystem: false,
   baseRole: "sales",
-  permissions: ["leads.view", "leads.create", "leads.edit", "inbox.view", "inbox.qualify", "team.view", "team.invite", "proposals.view"],
+  permissions: [
+    "leads.view",
+    "leads.create",
+    "leads.edit",
+    "inbox.view",
+    "inbox.qualify",
+    "team.view",
+    "team.invite",
+    "proposals.view",
+  ],
 };
 const readOnlyRole: RoleDefinition = {
   id: "read_only",
@@ -38,9 +47,7 @@ describe("invitation role authorization", () => {
     expect(canInviteRole({ role: "sales", permissions: admin.permissions }, admin)).toBe(false);
   });
   it("requires invitation authority even when the target is read-only", () => {
-    expect(canInviteRole({ role: "sales", permissions: ["leads.view"] }, readOnlyRole)).toBe(
-      false,
-    );
+    expect(canInviteRole({ role: "sales", permissions: ["leads.view"] }, readOnlyRole)).toBe(false);
   });
   it("preserves privileged invitations for authorized admins", () => {
     expect(canInviteRole({ role: "admin", permissions: admin.permissions }, admin)).toBe(true);

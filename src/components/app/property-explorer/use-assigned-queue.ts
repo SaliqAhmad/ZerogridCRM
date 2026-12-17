@@ -68,7 +68,7 @@ export function useAssignedQueue(orgId: string, userId: string, enabled: boolean
   const locating = keys.length > 0 && shapes.isPending;
   const incomplete = keys.length > 0 && (shapes.isError || !!shapes.data?.unavailable);
   return {
-    data,
+    data: enabled ? data : undefined,
     locating,
     incomplete,
     isFetching: queue.isFetching || shapes.isFetching,

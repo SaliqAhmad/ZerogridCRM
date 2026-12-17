@@ -1,3 +1,4 @@
+import { formatBusinessDate } from "@/lib/crm-time";
 import { userErrorMessage } from "@/lib/user-error";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -132,7 +133,7 @@ export function OwnershipApprovals({
                 {name(item.requested_by)} requested that {name(item.target_user_id)} become an
                 Admin.
                 <span className="block text-xs text-muted-foreground">
-                  Approval expires {new Date(item.expires_at).toLocaleDateString()}.
+                  Approval expires {formatBusinessDate(item.expires_at)}.
                 </span>
               </p>
               <div className="flex flex-wrap gap-2">
@@ -189,7 +190,10 @@ export function OwnershipApprovals({
           </AlertDialogHeader>
           {mutation.error && (
             <p role="alert" className="text-sm text-destructive">
-              {userErrorMessage(mutation.error, "We couldn’t resolve the ownership request. Try again.")}
+              {userErrorMessage(
+                mutation.error,
+                "We couldn’t resolve the ownership request. Try again.",
+              )}
             </p>
           )}
           <AlertDialogFooter>

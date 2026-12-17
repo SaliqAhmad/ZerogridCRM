@@ -1,3 +1,4 @@
+import { statewidePath, type GridCell } from "./statewide-overview";
 import { catalogStreetName, normalizeStreet, makeParcelScope } from "./parcel-scope";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { promisify } from "node:util";
@@ -69,15 +70,44 @@ async function storedJson(path: string) {
   return JSON.parse(raw.toString("utf8")) as unknown;
 }
 
-export async function readTownMapOverview(townId: number) {
+let regional: { expires: number; value: Promise<GridCell[] | null> } | undefined;
+
+export function readStatewideOverview() {
+  if (regional && regional.expires > Date.now()) return regional.value;
+  const value = (async () => {
+    const { data, error } = await getSupabaseAdmin()
+      .from("town_parcel_snapshots")
+      .select("town_id,version,record_count");
+    if (error || !data || data.length !== 351) return null;
+    const cells = await storedJson(await statewidePath(data));
+    if (
+      !Array.isArray(cells) ||
+      !cells.length ||
+      !cells.every(
+        (c) => Array.isArray(c) && c.length === 3 && c.every(Number.isSafeInteger) && c[2] > 0,
+      )
+    )
+      return null;
+    return cells as GridCell[];
+  })();
+  regional = { expires: Date.now() + 60_000, value };
+  return value;
+}
+
+class MissingCompactOverview extends Error {}
+
+export async function readTownMapOverview(townId: number, compactOnly = false) {
   const town = await storedTownVersion(townId);
   if (!town) return null;
   const path = townMapOverviewPath(townId, town.version);
-  let overview = mapOverviews.get(path);
+  const cacheKey = compactOnly ? "compact:" + path : path;
+  let overview = mapOverviews.get(cacheKey) ?? mapOverviews.get(path);
   if (!overview) {
     overview = (async () => {
       const compact = await storedJson(path);
       if (Array.isArray(compact)) return compact as TownMapParcel[];
+      // Background pans must never fan out into a full town download.
+      if (compactOnly) throw new MissingCompactOverview();
       const points: TownMapParcel[] = [];
       for (let start = 0; start < town.chunk_count; start += 8) {
         const pages = await Promise.all(
@@ -95,12 +125,16 @@ export async function readTownMapOverview(townId: number) {
       return points;
     })();
     if (mapOverviews.size >= 4) mapOverviews.delete(mapOverviews.keys().next().value!);
-    mapOverviews.set(path, overview);
+    mapOverviews.set(cacheKey, overview);
     void overview.catch(() => {
-      if (mapOverviews.get(path) === overview) mapOverviews.delete(path);
+      if (mapOverviews.get(cacheKey) === overview) mapOverviews.delete(cacheKey);
     });
   }
-  const points = await overview;
+  const points = await overview.catch((error) => {
+    if (error instanceof MissingCompactOverview) return null;
+    throw error;
+  });
+  if (!points) return null;
   return { points, complete: points.length === town.record_count };
 }
 

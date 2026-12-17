@@ -1,7 +1,7 @@
 import { preloadBounds } from "@/lib/parcel-cells";
 import { parcelCache } from "./property-explorer/parcel-cache";
 import { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getNearbyParcels } from "@/lib/parcels.functions";
 import type { MapBounds } from "@/lib/parcel-map-view";
@@ -53,7 +53,8 @@ export function useNearbyParcels(
   const client = useQueryClient();
   const outlines = useQuery<import("@/lib/parcel-vector").OutlineTile[]>({
     queryKey: outlineKey(orgId, userId, townId, bounds),
-    enabled: false,
+    // Outline data arrives with the viewport request and is written into this cache.
+    queryFn: skipToken,
     gcTime: 30000,
   });
   const query = useQuery({

@@ -30,9 +30,9 @@ it("applies town filters together and counts multiple assessments on a lot once"
   expect(
     collectTownMapMatches(records, "residential", ["gas"], fuels, (key) => key !== "second").points,
   ).toMatchObject([{ footprint: "first", fuel: "gas", count: 1 }]);
-  expect(collectTownMapMatches(records, "all", ["oil"], fuels, (key) => key !== "second").points).toEqual(
-    [],
-  );
+  expect(
+    collectTownMapMatches(records, "all", ["oil"], fuels, (key) => key !== "second").points,
+  ).toEqual([]);
 });
 
 it("preserves totals in a dense overview and finds a real location", () => {
@@ -56,7 +56,13 @@ it("preserves totals in a dense overview and finds a real location", () => {
 it("counts the properties inside the view before grouping map markers", () => {
   const records = Array.from({ length: 1500 }, (_, i) => row(String(i), -71.32 + i * 0.000005));
   const result = collectTownMapMatches(
-    records, "all", [], new Map(), () => true, false, [-71.32, 42.63, -71.319999, 42.65],
+    records,
+    "all",
+    [],
+    new Map(),
+    () => true,
+    false,
+    [-71.32, 42.63, -71.319999, 42.65],
   );
   expect(result.count).toBe(1);
   expect(result.points[0]?.footprint).toBe("0");
@@ -65,10 +71,23 @@ it("counts the properties inside the view before grouping map markers", () => {
 it("distinguishes zero fuel matches from missing fuel records within the scope", () => {
   const records = [row("known", -71.32), row("unrecorded", -71.31)];
   const fuels = new Map([["known", "gas"]] as const);
-  expect(collectTownMapMatches(records, "all", ["oil"], fuels, () => true))
-    .toMatchObject({ count: 0, fuelIncomplete: true });
-  expect(collectTownMapMatches(records, "all", ["oil"], fuels, () => true, true, [-71.33, 42.63, -71.315, 42.65]))
-    .toMatchObject({ count: 0, fuelIncomplete: false });
-  expect(collectTownMapMatches(records, "all", ["unknown"], fuels, () => true))
-    .toMatchObject({ count: 1, fuelIncomplete: false });
+  expect(collectTownMapMatches(records, "all", ["oil"], fuels, () => true)).toMatchObject({
+    count: 0,
+    fuelIncomplete: true,
+  });
+  expect(
+    collectTownMapMatches(
+      records,
+      "all",
+      ["oil"],
+      fuels,
+      () => true,
+      true,
+      [-71.33, 42.63, -71.315, 42.65],
+    ),
+  ).toMatchObject({ count: 0, fuelIncomplete: false });
+  expect(collectTownMapMatches(records, "all", ["unknown"], fuels, () => true)).toMatchObject({
+    count: 1,
+    fuelIncomplete: false,
+  });
 });

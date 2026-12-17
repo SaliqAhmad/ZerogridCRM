@@ -1,3 +1,4 @@
+import { formatBusinessDate } from "@/lib/crm-time";
 import type { EstimateVersion, SavedEvaluationVersion } from "./household-estimates";
 import type { AutomaticPayload, Range } from "./automatic-evaluation";
 import type { Settings } from "./proposals/types";
@@ -147,12 +148,9 @@ export async function createEvaluationPdf(
     doc.text(`ESTIMATE ${version.household_id.slice(0, 8).toUpperCase()}`, right, 33, {
       align: "right",
     });
-    doc.text(
-      `Version ${version.version} | ${new Date(version.created_at).toLocaleDateString("en-US")}`,
-      right,
-      49,
-      { align: "right" },
-    );
+    doc.text(`Version ${version.version} | ${formatBusinessDate(version.created_at)}`, right, 49, {
+      align: "right",
+    });
     doc.text("Budget estimate / not a final quote", right, 66, { align: "right" });
   };
   const space = (height: number) => {

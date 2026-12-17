@@ -1,3 +1,4 @@
+import { businessDay } from "@/lib/crm-time";
 import { customerQuote, customerSettings } from "../financial-access";
 import { useSyncExternalStore } from "react";
 import { DEFAULT_ADDONS, addonLine, enableRandomIds, equipmentLine, findEq, uid } from "./catalog";
@@ -83,11 +84,11 @@ export function seedTiers(): Tier[] {
 }
 
 export const newNumber = () =>
-  `ZG-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+  `ZG-${businessDay().slice(0, 4)}-${Math.floor(1000 + Math.random() * 9000)}`;
 
 export const defaultQuote = (number = "ZG-DRAFT"): Quote => ({
   number,
-  date: new Date().toISOString().slice(0, 10),
+  date: businessDay(),
   customer: { name: "", address: "", city: "", phone: "", email: "" },
   mode: "gbb",
   tiers: seedTiers(),

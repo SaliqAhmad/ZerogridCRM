@@ -145,10 +145,18 @@ it("stores the household archive reason with its archive timestamp", async () =>
   from.mockReturnValueOnce(updateInquiries).mockReturnValueOnce(audit);
   updatedInquiries.mockResolvedValueOnce({ data: [{ id }], error: null });
   await (bulkCrmAction as unknown as (a: unknown) => Promise<unknown>)({
-    data: { orgId, action: "archive", archiveReason: "Outside Service Territory", targets: [{ kind: "inquiry", id }] },
+    data: {
+      orgId,
+      action: "archive",
+      archiveReason: "Outside Service Territory",
+      targets: [{ kind: "inquiry", id }],
+    },
     context: { supabase: {}, userId: "actor" },
   });
-  expect(updateInquiries.update).toHaveBeenCalledWith({ deleted_at: expect.any(String), lost_reason: "Outside Service Territory" });
+  expect(updateInquiries.update).toHaveBeenCalledWith({
+    deleted_at: expect.any(String),
+    lost_reason: "Outside Service Territory",
+  });
 });
 
 const deleteArchived = (preleads?: boolean) =>
@@ -157,20 +165,23 @@ const deleteArchived = (preleads?: boolean) =>
     context: { supabase: {}, userId: "actor" },
   });
 
-it.each([false, true, undefined])("deletes only archived records in the requested workspace and lead category (%s)", async (preleads) => {
-  const deletion = {
-    delete: vi.fn().mockReturnThis(),
-    eq: vi.fn().mockReturnThis(),
-    not: vi.fn().mockReturnThis(),
-    in: vi.fn().mockResolvedValue({ count: 1, error: null }),
-  };
-  from.mockReturnValueOnce(deletion as unknown as typeof q);
-  await expect(deleteArchived(preleads)).resolves.toEqual({ count: 1 });
-  expect(deletion.eq).toHaveBeenCalledWith("org_id", orgId);
-  expect(deletion.eq).toHaveBeenCalledWith("is_prelead", preleads ?? true);
-  expect(deletion.not).toHaveBeenCalledWith("deleted_at", "is", null);
-  expect(deletion.in).toHaveBeenCalledWith("id", [id]);
-});
+it.each([false, true, undefined])(
+  "deletes only archived records in the requested workspace and lead category (%s)",
+  async (preleads) => {
+    const deletion = {
+      delete: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      not: vi.fn().mockReturnThis(),
+      in: vi.fn().mockResolvedValue({ count: 1, error: null }),
+    };
+    from.mockReturnValueOnce(deletion as unknown as typeof q);
+    await expect(deleteArchived(preleads)).resolves.toEqual({ count: 1 });
+    expect(deletion.eq).toHaveBeenCalledWith("org_id", orgId);
+    expect(deletion.eq).toHaveBeenCalledWith("is_prelead", preleads ?? true);
+    expect(deletion.not).toHaveBeenCalledWith("deleted_at", "is", null);
+    expect(deletion.in).toHaveBeenCalledWith("id", [id]);
+  },
+);
 
 it("rejects permanent archived lead deletion by non-admins before writing", async () => {
   vi.mocked(requireOrgMembership).mockResolvedValueOnce({

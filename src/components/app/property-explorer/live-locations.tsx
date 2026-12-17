@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -93,6 +93,11 @@ export function useTeamLocations(
     refetchInterval: 30000,
     retry: false,
   });
+  const records = assigned.data?.records;
+  const recordsById = useMemo(
+    () => new Map(records?.map((record) => [record.id, record])),
+    [records],
+  );
   const [page, setPage] = useState(1);
   const activeId = active?.userId ?? "";
   useEffect(() => {
@@ -371,44 +376,39 @@ export function useTeamLocations(
               <p className="text-sm text-muted-foreground">No active assigned homes.</p>
             ) : (
               <ul className="space-y-1">
-                {homes.data.homes.map((h) => (
-                  <li key={h.id} className="relative">
-                    <button
-                      aria-pressed={
-                        !!homeFocus &&
-                        assigned.data?.records
-                          .find((r) => r.id === h.id)
-                          ?.parcelKeys.includes(homeFocus.properties.key ?? "")
-                      }
-                      className={`flex w-full gap-2 rounded-lg border p-2 text-left hover:bg-muted max-sm:items-center ${homeFocus && assigned.data?.records.find((r) => r.id === h.id)?.parcelKeys.includes(homeFocus.properties.key ?? "") ? "border-primary/30 bg-accent pr-11" : "border-transparent bg-muted/50"}`}
-                      onClick={() => {
-                        const record = assigned.data?.records.find((r) => r.id === h.id);
-                        const parcel = assigned.data?.parcels.find((p) =>
-                          record?.parcelKeys.includes(p.properties.key ?? ""),
-                        );
-                        if (parcel) {
-                          setFollowPaused(false);
-                          setHomeFocus(parcel);
-                        }
-                      }}
-                    >
-                      <MapPin className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium" title={h.address ?? ""}>
-                          {h.address || h.name}
-                        </p>
-                        {h.name.trim().toLowerCase() !== h.address?.trim().toLowerCase() && (
-                          <p className="truncate text-xs text-muted-foreground">{h.name}</p>
-                        )}
-                      </div>
-                      <span className="self-center text-[10px] text-muted-foreground max-sm:text-xs max-sm:first-letter:uppercase">
-                        {h.outreach_status?.replaceAll("_", " ")}
-                      </span>
-                    </button>
-                    {homeFocus &&
-                      assigned.data?.records
-                        .find((r) => r.id === h.id)
-                        ?.parcelKeys.includes(homeFocus.properties.key ?? "") && (
+                {homes.data.homes.map((h) => {
+                  const record = recordsById.get(h.id);
+                  const focused =
+                    !!homeFocus && record?.parcelKeys.includes(homeFocus.properties.key ?? "");
+                  return (
+                    <li key={h.id} className="relative">
+                      <button
+                        aria-pressed={focused}
+                        className={`flex w-full gap-2 rounded-lg border p-2 text-left hover:bg-muted max-sm:items-center ${focused ? "border-primary/30 bg-accent pr-11" : "border-transparent bg-muted/50"}`}
+                        onClick={() => {
+                          const parcel = assigned.data?.parcels.find((p) =>
+                            record?.parcelKeys.includes(p.properties.key ?? ""),
+                          );
+                          if (parcel) {
+                            setFollowPaused(false);
+                            setHomeFocus(parcel);
+                          }
+                        }}
+                      >
+                        <MapPin className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium" title={h.address ?? ""}>
+                            {h.address || h.name}
+                          </p>
+                          {h.name.trim().toLowerCase() !== h.address?.trim().toLowerCase() && (
+                            <p className="truncate text-xs text-muted-foreground">{h.name}</p>
+                          )}
+                        </div>
+                        <span className="self-center text-[10px] text-muted-foreground max-sm:text-xs max-sm:first-letter:uppercase">
+                          {h.outreach_status?.replaceAll("_", " ")}
+                        </span>
+                      </button>
+                      {focused && (
                         <Button
                           size="icon"
                           variant="ghost"
@@ -423,8 +423,9 @@ export function useTeamLocations(
                           <Navigation className="size-4" />
                         </Button>
                       )}
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

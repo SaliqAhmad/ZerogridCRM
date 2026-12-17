@@ -131,7 +131,10 @@ export function AgreementDocument({
         </Feedback>
       )}
 
-      <article ref={agreement} className="brand-document space-y-6 rounded-lg border bg-card p-8 text-[13px] leading-relaxed text-card-foreground print:rounded-none print:border-0 print:p-0">
+      <article
+        ref={agreement}
+        className="brand-document space-y-6 rounded-lg border bg-card p-8 text-[13px] leading-relaxed text-card-foreground print:rounded-none print:border-0 print:p-0"
+      >
         <BrandedDocumentHeader
           title="Home Improvement Contract"
           label="ZeroGrid proposals"

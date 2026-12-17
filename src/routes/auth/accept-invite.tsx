@@ -11,10 +11,10 @@ import { supabase } from "@/integrations/supabase/client";
 import { setPasswordSchema } from "@/lib/schemas";
 import { completeInviteAcceptance } from "@/lib/team.functions";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CheckCircle2, ShieldCheck, AlertTriangle, Eye, EyeOff } from "lucide-react";
+import { CheckCircle2, ShieldCheck, AlertTriangle } from "lucide-react";
 
 export const Route = createFileRoute("/auth/accept-invite")({
   ssr: false,
@@ -53,8 +53,6 @@ function AcceptInvitePage() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
   const processedRef = useRef(false);
 
   const completeAcceptance = useServerFn(completeInviteAcceptance);
@@ -293,24 +291,12 @@ function AcceptInvitePage() {
               <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
                 <div className="space-y-2">
                   <Label htmlFor="password">New password</Label>
-                  <div className="relative">
-                    <Input
-                      id="password"
-                      type={showPassword ? "text" : "password"}
-                      autoComplete="new-password"
-                      placeholder="••••••••"
-                      className="pr-10"
-                      {...form.register("password")}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-1"
-                      tabIndex={-1}
-                    >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
+                  <PasswordInput
+                    id="password"
+                    autoComplete="new-password"
+                    placeholder="••••••••"
+                    {...form.register("password")}
+                  />
                   {form.formState.errors.password ? (
                     <p className="text-sm text-destructive">
                       {form.formState.errors.password.message}
@@ -319,24 +305,13 @@ function AcceptInvitePage() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="confirm">Confirm password</Label>
-                  <div className="relative">
-                    <Input
-                      id="confirm"
-                      type={showConfirm ? "text" : "password"}
-                      autoComplete="new-password"
-                      placeholder="••••••••"
-                      className="pr-10"
-                      {...form.register("confirm")}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirm((prev) => !prev)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-1"
-                      tabIndex={-1}
-                    >
-                      {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
+                  <PasswordInput
+                    id="confirm"
+                    confirmation
+                    autoComplete="new-password"
+                    placeholder="••••••••"
+                    {...form.register("confirm")}
+                  />
                   {form.formState.errors.confirm ? (
                     <p className="text-sm text-destructive">
                       {form.formState.errors.confirm.message}

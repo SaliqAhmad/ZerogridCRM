@@ -1,3 +1,4 @@
+import { formatBusinessTimestamp } from "@/lib/crm-time";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -66,7 +67,7 @@ export function AuditLog({ orgId }: { orgId: string }) {
                   </span>
                 </span>
                 <span className="shrink-0 text-xs text-muted-foreground">
-                  {new Date(e.created_at).toLocaleString()}
+                  {formatBusinessTimestamp(e.created_at)}
                 </span>
               </li>
             ))}

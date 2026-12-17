@@ -1,3 +1,4 @@
+import { formatBusinessTimestamp } from "@/lib/crm-time";
 import { preLeadEstimateGenerationEnabled } from "@/lib/prelead-estimates";
 import { userErrorMessage } from "@/lib/user-error";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -33,7 +34,7 @@ import {
 import { VersionOverview } from "./household-estimates";
 import { IncomeQualification } from "./income-qualification";
 
-export function rangeLabel(range: Range | null, unit: "money" | "years" | "percent" = "money") {
+function rangeLabel(range: Range | null, unit: "money" | "years" | "percent" = "money") {
   if (!range) return "Unavailable";
   if (unit === "money") return `${usd(range.low)}–${usd(range.high)}`;
   return `${Math.round(range.low * 10) / 10}–${Math.round(range.high * 10) / 10}${unit === "years" ? " years" : "%"}`;
@@ -265,7 +266,9 @@ export function AutomaticEvaluation({
         </div>
         {generate.isError && (
           <div role="alert" className="space-y-2 rounded-lg border border-destructive p-3">
-            <p>{userErrorMessage(generate.error, "We couldn’t generate the evaluation. Try again.")}</p>
+            <p>
+              {userErrorMessage(generate.error, "We couldn’t generate the evaluation. Try again.")}
+            </p>
             <Button
               size="sm"
               variant="outline"
@@ -292,7 +295,12 @@ export function AutomaticEvaluation({
                 Estimate v{savedVersion} was saved successfully. Its details could not be opened.
               </p>
             )}
-            <p>{userErrorMessage(history.error, "We couldn’t load the evaluation history. Try again.")}</p>
+            <p>
+              {userErrorMessage(
+                history.error,
+                "We couldn’t load the evaluation history. Try again.",
+              )}
+            </p>
             <Button size="sm" variant="outline" onClick={() => void history.refetch()}>
               Retry opening saved estimate
             </Button>
@@ -311,7 +319,7 @@ export function AutomaticEvaluation({
         {latest && ready && (
           <>
             <p className="text-xs text-muted-foreground">
-              Latest · v{latest.version} · {new Date(latest.created_at).toLocaleString()} ·{" "}
+              Latest · v{latest.version} · {formatBusinessTimestamp(latest.created_at)} ·{" "}
               {latest.author}
             </p>
             {canGenerate && (
@@ -444,7 +452,10 @@ export function AutomaticEvaluation({
             />
             {saveChoice.isError && (
               <p role="alert" className="text-sm text-destructive">
-                {userErrorMessage(saveChoice.error, "We couldn’t save the evaluation choice. Try again.")}
+                {userErrorMessage(
+                  saveChoice.error,
+                  "We couldn’t save the evaluation choice. Try again.",
+                )}
               </p>
             )}
             <details className="rounded-lg border p-3">
@@ -465,7 +476,7 @@ export function AutomaticEvaluation({
                   .filter((v) => v.id !== latest.id)
                   .map((v) => (
                     <option key={v.id} value={v.id}>
-                      v{v.version} · {new Date(v.created_at).toLocaleString()} ·{" "}
+                      v{v.version} · {formatBusinessTimestamp(v.created_at)} ·{" "}
                       {isManualEstimate(v) ? "Manual" : "Automatic"}
                     </option>
                   ))}

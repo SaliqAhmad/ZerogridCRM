@@ -1,5 +1,5 @@
 import { leadListInputSchema as listInput } from "./lead-list-input";
-import { canMoveHouseholdToLeads, seesAllHouseholds } from "./household-sales";
+import { canMoveHouseholdToLeads, isInquiryLead, seesAllHouseholds } from "./household-sales";
 import { TASK_ACTIVITY_FILTER } from "./tasks.functions";
 import { preLeadEstimateGenerationEnabled } from "./prelead-estimates";
 import { findDuplicateLead } from "./lead-dedupe";
@@ -374,7 +374,7 @@ export const qualifyWebsiteLead = createServerFn({ method: "POST" })
 
     let query = supabase
       .from("leads")
-      .select("assigned_to,is_prelead,status,outreach_status,email,phone")
+      .select("assigned_to,is_prelead,status,outreach_status,email,phone,source")
       .eq("org_id", data.orgId)
       .eq("id", data.leadId)
       .is("deleted_at", null);
@@ -383,20 +383,21 @@ export const qualifyWebsiteLead = createServerFn({ method: "POST" })
     if (currentError || !current)
       throw new Error("This CRM record is unavailable or is not assigned to you.");
     if (!current.is_prelead) throw new Error("This pre-lead has already moved or is unavailable.");
+    // Only recognized inbound sources may use direct qualification.
+    const household = data.household === true || !isInquiryLead(current.source);
     if (
-      data.household &&
+      household &&
       (current.status === "lost" || !canMoveHouseholdToLeads(current.outreach_status))
     )
       throw new Error("Mark the household as Interested before moving it to Leads.");
-    const contact = data.household ? data.contact : undefined;
+    const contact = household ? data.contact : undefined;
     const effectiveEmail = contact?.email || current.email;
     const effectivePhone = contact?.phone || current.phone;
     if (!effectiveEmail && !effectivePhone)
       throw new Error("Add an email or phone in household details before moving it to Leads.");
     const owner = await conversionOwner(supabase, data.orgId, userId, current.assigned_to);
-    const { getSupabaseAdmin } = await import("@/integrations/supabase/client.server");
     const savedValue =
-      data.household && !preLeadEstimateGenerationEnabled
+      household && !preLeadEstimateGenerationEnabled
         ? { value: null, unavailable: false }
         : await savedLeadEstimateValue(getSupabaseAdmin(), data.orgId, data.leadId);
     if (savedValue.unavailable)
@@ -404,64 +405,28 @@ export const qualifyWebsiteLead = createServerFn({ method: "POST" })
     const config = await getOrgWorkflowConfig(getSupabaseAdmin(), data.orgId);
     if (!configuredWorkflow(config, data.workflowType))
       throw new Error("Choose a configured workflow.");
-    if (contact?.email || contact?.phone) {
-      const { data: saved, error: contactError } = await supabase
-        .from("leads")
-        .update({
-          ...(contact.email ? { email: contact.email } : {}),
-          ...(contact.phone ? { phone: contact.phone } : {}),
-        })
-        .eq("org_id", data.orgId)
-        .eq("id", data.leadId)
-        .eq("is_prelead", true)
-        .eq("outreach_status", "interested")
-        .is("deleted_at", null)
-        .select("id")
-        .maybeSingle();
-      if (contactError || !saved)
-        throw new Error("Could not save the household contact. Check the details and retry.");
-    }
-    const { data: updated, error } = await getSupabaseAdmin().rpc("convert_prelead_workflow", {
+    const workflow = workflowOptions(config).find((o) => o.id === data.workflowType);
+    const { data: updated, error } = await getSupabaseAdmin().rpc("crm_qualify_prelead", {
       p_org_id: data.orgId,
       p_lead_id: data.leadId,
+      p_actor: userId,
+      p_expected_owner: current.assigned_to,
       p_type: data.workflowType,
       p_default_stage: stagesForWorkflow(config, data.workflowType)[0],
-      p_status: data.status,
       p_owner: owner,
       p_value: savedValue.value ?? data.estimatedValue ?? null,
+      p_household: household,
+      p_email: contact?.email || null,
+      p_phone: contact?.phone || null,
+      p_notes: data.notes?.trim() || null,
+      p_workflow_name: workflow?.name ?? data.workflowType,
     });
-    if (error || !updated) {
-      if (error?.code === "PGRST202")
-        throw new Error("Workflow conversion requires migration 0014.");
+    if (error?.code === "PGRST202")
+      throw new Error("Conversion needs migration 0067. No changes were saved.");
+    if (error || !updated)
       throw new Error(
-        error
-          ? "Could not qualify the lead."
-          : "This pre-lead has already moved or is unavailable.",
+        "Could not convert this pre-lead. Refresh its assignment and status before retrying.",
       );
-    }
-
-    await supabase.from("lead_activities").insert({
-      org_id: data.orgId,
-      lead_id: data.leadId,
-      actor_id: userId,
-      event_type: "lead_qualified",
-      description: `Inquiry moved to ${workflowOptions(config).find((o) => o.id === data.workflowType)?.name} (status: ${data.status})`,
-      metadata: {
-        status: data.status,
-        workflow_type: data.workflowType,
-        assigned_to: owner,
-        estimated_value: savedValue.value ?? data.estimatedValue,
-      },
-    });
-
-    if (data.notes && data.notes.trim()) {
-      await supabase.from("lead_notes").insert({
-        org_id: data.orgId,
-        lead_id: data.leadId,
-        user_id: userId,
-        content: `Qualification note:\n${data.notes.trim()}`,
-      });
-    }
 
     return { ok: true, lead: { id: data.leadId, status: data.status } };
   });

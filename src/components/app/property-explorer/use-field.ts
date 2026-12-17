@@ -29,7 +29,6 @@ export function useField(
   const [panelOpen, setPanelOpen] = useState(true);
   const [active, setActive] = useState(false);
   const [destination, setDestination] = useState<string | null>(null);
-  const [claimed, setClaimed] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [gps, updateGps] = useState<"off" | "locate" | "follow">("off");
   const [locationNotice, setLocationNotice] = useState("");
@@ -151,7 +150,6 @@ export function useField(
     );
   }, [active, gps, sharedLocation]);
   useEffect(() => {
-    setClaimed(null);
     setActive(false);
     setCameraMode("follow");
     setDestination(null);
@@ -164,8 +162,6 @@ export function useField(
     orgId,
     sync,
     records,
-    claimed,
-    setClaimed,
     active,
     panelOpen,
     setPanelOpen,
@@ -205,7 +201,6 @@ export function useField(
       route.clear();
       setDestination(null);
       setLocationNotice("");
-      setClaimed(null);
       updateGps("off");
       setPosition(null);
       setExpanded(false);

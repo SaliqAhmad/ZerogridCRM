@@ -3,12 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCrmMcpServer } from "./crm-mcp.server";
-import {
-  isAllowedRedirectUri,
-  openAuthCode,
-  sealAuthCode,
-  verifyPkceS256,
-} from "./oauth.server";
+import { isAllowedRedirectUri, openAuthCode, sealAuthCode, verifyPkceS256 } from "./oauth.server";
 import { resolveMcpOrigin } from "./origin.server";
 import { handleWellKnownOAuth } from "./well-known.server";
 
@@ -104,9 +99,7 @@ describe("MCP OAuth & origin helpers", () => {
       registration_endpoint: "https://zerogrid-crm.vercel.app/api/oauth/register",
     });
 
-    expect(
-      handleWellKnownOAuth(new Request("https://zerogrid-crm.vercel.app/api/mcp")),
-    ).toBeNull();
+    expect(handleWellKnownOAuth(new Request("https://zerogrid-crm.vercel.app/api/mcp"))).toBeNull();
   });
 
   it("exposes the CRM tools without any delete tools", async () => {

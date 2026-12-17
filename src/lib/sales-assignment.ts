@@ -11,9 +11,13 @@ export function canAssignPreLeadTo(
     baseRole?: "admin" | "sales" | undefined;
     permissions?: readonly string[] | undefined;
   },
+  self = false,
 ) {
+  if (actorRole === "sales") return false;
   if (owner.roleId === "admin" || owner.roleId === "super_admin")
-    return actorRole === "super_admin";
+    return (
+      actorRole === "super_admin" || (actorRole === "admin" && self && owner.roleId === "admin")
+    );
   return owner.baseRole === "sales" && Boolean(owner.permissions?.includes("leads.edit"));
 }
 

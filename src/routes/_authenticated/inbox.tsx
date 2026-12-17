@@ -13,13 +13,10 @@ import {
 import {
   explorerStart,
   initialParcelBounds,
-  municipalityOptions,
-  nearbyParcelOptions,
+  startupMunicipalityOptions,
+  startupParcelOptions,
 } from "@/components/app/property-explorer/startup";
-import {
-  getParcelMunicipalities,
-  getNearbyParcels,
-} from "@/lib/parcels.functions";
+import { getParcelMunicipalities, getNearbyParcels } from "@/lib/parcels.functions";
 import {
   SalesPerformance,
   AssignHouseholds,
@@ -72,7 +69,8 @@ import {
   ListSkeleton,
   StickyPageHeader,
 } from "@/components/app/workspace";
-import { LeadOwnerAvatar, memberName, useOrgMembers, StatusBadge } from "@/components/app/leads-ui";
+import { memberName, useOrgMembers } from "@/components/app/use-org-members";
+import { LeadOwnerAvatar, StatusBadge } from "@/components/app/leads-ui";
 import { ImportLeadsDialog, ExportLeadsButton } from "@/components/app/lead-csv";
 import { formatDate } from "@/lib/active-org";
 import { cn } from "@/lib/utils";
@@ -194,10 +192,10 @@ function PreLeadsPage() {
     warmMapModules();
     const start = explorerStart(orgId, session.userId);
     void queryClient.prefetchQuery(
-      municipalityOptions(readMunicipality, orgId, start.townId),
+      startupMunicipalityOptions(readMunicipality, orgId, start.townId),
     );
     void queryClient.prefetchQuery(
-      nearbyParcelOptions(
+      startupParcelOptions(
         readNearbyParcels,
         orgId,
         start.townId,
@@ -206,14 +204,7 @@ function PreLeadsPage() {
         queryClient,
       ),
     );
-  }, [
-    canView,
-    orgId,
-    queryClient,
-    readMunicipality,
-    readNearbyParcels,
-    session.userId,
-  ]);
+  }, [canView, orgId, queryClient, readMunicipality, readNearbyParcels, session.userId]);
   useEffect(() => {
     if (view === "properties") warmMap();
   }, [view, warmMap]);
@@ -351,7 +342,13 @@ function PreLeadsPage() {
             </div>
           }
         >
-          <SalesMapGate navigation={mapNavigation}><PropertyExplorer key={`${orgId}:${session.userId}:${record ?? ""}`} navigation={mapNavigation} destinationId={record} /></SalesMapGate>
+          <SalesMapGate navigation={mapNavigation}>
+            <PropertyExplorer
+              key={`${orgId}:${session.userId}:${record ?? ""}`}
+              navigation={mapNavigation}
+              destinationId={record}
+            />
+          </SalesMapGate>
         </Suspense>
       ) : view === "evaluations" ? (
         hasPermission("proposals.view") && (

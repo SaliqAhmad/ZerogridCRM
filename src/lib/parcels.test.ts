@@ -19,23 +19,33 @@ import { makeParcelScope } from "./parcel-scope";
 it("retains map assessment facts when a saved catalog has blank details", () => {
   const selected = normalizeParcelResponse(response()).collection.features[0]!.properties;
   Object.assign(selected, {
-    owner: "Recorded owner", yearBuilt: 1900, residentialArea: 1500,
-    mailingAddress: "12 Main St", savedAssessment: { heatingType: "Forced air" },
+    owner: "Recorded owner",
+    yearBuilt: 1900,
+    residentialArea: 1500,
+    mailingAddress: "12 Main St",
+    savedAssessment: { heatingType: "Forced air" },
   });
   const saved = {
-    ...selected, owner: "  ", yearBuilt: null, residentialArea: null,
-    mailingAddress: "", assessedValue: 0,
+    ...selected,
+    owner: "  ",
+    yearBuilt: null,
+    residentialArea: null,
+    mailingAddress: "",
+    assessedValue: 0,
     savedAssessment: { fuel: "gas" as const },
   };
   expect(mergeParcelAssessment(selected, saved)).toMatchObject({
-    owner: "Recorded owner", yearBuilt: 1900, residentialArea: 1500,
-    mailingAddress: "12 Main St", assessedValue: 0,
+    owner: "Recorded owner",
+    yearBuilt: 1900,
+    residentialArea: 1500,
+    mailingAddress: "12 Main St",
+    assessedValue: 0,
     savedAssessment: { heatingType: "Forced air", fuel: "gas" },
   });
-  expect(mergeParcelAssessment(selected, { ...saved, owner: "Updated owner" })?.owner)
-    .toBe("Updated owner");
-  expect(mergeParcelAssessment(selected, { ...saved, key: "another-household" }))
-    .toBe(selected);
+  expect(mergeParcelAssessment(selected, { ...saved, owner: "Updated owner" })?.owner).toBe(
+    "Updated owner",
+  );
+  expect(mergeParcelAssessment(selected, { ...saved, key: "another-household" })).toBe(selected);
   expect(mergeParcelAssessment(selected, undefined)).toBe(selected);
 });
 
@@ -268,10 +278,12 @@ it("searches Boston for Jamaica Plain address labels without changing the addres
   const text = "2 BROWNSON TER, JAMAICA PLAIN, MA, 02130";
   expect(searchLocation(text)).toEqual({ town: "Boston", query: "2 BROWNSON TER" });
   expect(searchLocation("10 Main St, Dorchester, MA")).toEqual({
-    town: "Boston", query: "10 Main St",
+    town: "Boston",
+    query: "10 Main St",
   });
   expect(searchLocation("10 Main St, Chestnut Hill, MA")?.town).toBe("Chestnut Hill");
   expect(searchLocation("10 Main St, Jamaica Plain, NY")).toBeNull();
-  expect(normalizeAddressSuggestions({ suggestions: [{ text, magicKey: "jp" }] }, "Boston"))
-    .toEqual([{ text, magicKey: "jp" }]);
+  expect(
+    normalizeAddressSuggestions({ suggestions: [{ text, magicKey: "jp" }] }, "Boston"),
+  ).toEqual([{ text, magicKey: "jp" }]);
 });

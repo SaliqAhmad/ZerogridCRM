@@ -87,7 +87,8 @@ export function BulkActions({
             : families.includes(String(q.queryKey[0])) || String(q.queryKey[0]).startsWith("task"),
       });
     },
-    onError: (e) => toast.error(userErrorMessage(e, "We couldn’t complete the bulk action. Try again.")),
+    onError: (e) =>
+      toast.error(userErrorMessage(e, "We couldn’t complete the bulk action. Try again.")),
   });
   if (!targets.length) return null;
   return (
@@ -104,7 +105,9 @@ export function BulkActions({
       {actions.map((action) => (
         <Button
           key={action}
-          variant={deletingInquiries || (action === "archive" && archiveLabel) ? "destructive" : "outline"}
+          variant={
+            deletingInquiries || (action === "archive" && archiveLabel) ? "destructive" : "outline"
+          }
           size="sm"
           disabled={mutation.isPending}
           onClick={() => setConfirm(action)}

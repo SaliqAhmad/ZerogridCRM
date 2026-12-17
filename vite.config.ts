@@ -11,6 +11,32 @@ export default defineConfig({
     server: { entry: "server" },
   },
   vite: {
+    // Cache each rendering engine independently of the CRM components that use it.
+    // Match only the browser SDKs. Leave CSS and the separate MapLibre worker alone.
+    environments: {
+      client: {
+        build: {
+          rolldownOptions: {
+            output: {
+              codeSplitting: {
+                groups: [
+                  {
+                    name: "mapbox-engine",
+                    test: /[\\/]node_modules[\\/]mapbox-gl[\\/]dist[\\/]mapbox-gl\.js$/,
+                    includeDependenciesRecursively: false,
+                  },
+                  {
+                    name: "maplibre-engine",
+                    test: /[\\/]node_modules[\\/]maplibre-gl[\\/]dist[\\/]maplibre-gl(?:-shared)?\.mjs$/,
+                    includeDependenciesRecursively: false,
+                  },
+                ],
+              },
+            },
+          },
+        },
+      },
+    },
     ssr: {
       external: ["google-auth-library"],
     },
