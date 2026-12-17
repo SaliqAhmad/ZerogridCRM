@@ -2,6 +2,7 @@ import { requirePreLeadEstimateGeneration } from "@/lib/prelead-estimates";
 import { crmUuid } from "@/lib/validation";
 import {
   crmReadClient,
+  crmReadClientForMember,
   requireEstimateRecord,
   requireLeadRecord,
   requireParcelAssignment,
@@ -124,8 +125,8 @@ export const getEstimateMapStatus = createServerFn({ method: "POST" })
     org.extend({ footprints: z.array(z.string().min(1).max(250)).max(5000) }).parse(input),
   )
   .handler(async ({ data, context }) => {
-    await requireParcelAccess(context.supabase, context.userId, data.orgId);
-    const crm = await crmReadClient(context.supabase, context.userId, data.orgId);
+    const { access } = await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    const crm = await crmReadClientForMember(context.supabase, access);
     if (!data.footprints.length) return { statuses: [] as EstimateMapStatus[], unavailable: false };
     const { data: rows, error } = await crm.rpc("crm_estimate_map_status", {
       p_org: data.orgId,

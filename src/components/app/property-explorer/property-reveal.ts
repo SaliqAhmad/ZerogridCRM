@@ -4,27 +4,36 @@ import type { FeatureCollection } from "geojson";
 // Keep the old footprints at full opacity. Geometry is sent to the worker once,
 // and only new arrivals get a short, non-blocking feature-state transition.
 export function createPropertyReveal() {
-  const previous = new Map<string, Set<string>>();
+  // Style switches replace the underlying source, even when its name stays the same.
+  const previous = new Map<
+    string,
+    { target: GeoJSONSource; data: FeatureCollection; ids: Set<string> }
+  >();
   const running = new Map<string, () => void>();
 
   function update(map: PropertyMap, source: string, data: FeatureCollection) {
     const target = map.getSource<GeoJSONSource>(source);
     if (!target) return;
-    const prior = previous.get(source);
+    const last = previous.get(source);
+    const prior = last?.target === target ? last : undefined;
+    // React can publish the same immutable collection more than once.
+    if (prior?.data === data || (prior?.data.features.length === 0 && !data.features.length))
+      return;
     const ids = new Set<string>();
     const added: string[] = [];
     for (const feature of data.features) {
       const id = feature.properties?.["footprint"];
       if (typeof id !== "string" || ids.has(id)) continue;
       ids.add(id);
-      if (!prior?.has(id)) added.push(id);
+      if (!prior?.ids.has(id)) added.push(id);
     }
-    previous.set(source, ids);
+    previous.set(source, { target, data, ids });
     running.get(source)?.();
     target.setData(data);
 
-    // Avoid per-frame work during camera gestures and large regional updates.
+    // Draw the first batch immediately. Animate additions only after a populated view.
     if (
+      !prior?.ids.size ||
       !added.length ||
       added.length > 256 ||
       map.isMoving() ||

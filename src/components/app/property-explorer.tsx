@@ -177,6 +177,7 @@ const MapCanvas = lazy(loadMapCanvas);
 const MapboxPropertyMap = lazy(loadMapboxMap);
 const RESULT_PAGE_SIZE = 50;
 const category = "residential";
+const noEstimates: Record<string, "estimated" | "updated"> = {};
 const emptyMarkers: TownMapMarkers = { type: "FeatureCollection", features: [] };
 const empty: ParcelCollection = { type: "FeatureCollection", features: [] };
 const noMunicipalities: NonNullable<Awaited<ReturnType<typeof getParcelMunicipalities>>> = [];
@@ -1466,12 +1467,13 @@ export default function PropertyExplorer({
       focusAfterSelection.current = true;
     setSelected(automaticMatch);
   }, [autoSelect, automaticMatch, selectionResult, view, crm.pending]);
+  // The startup bounds are provisional. Query badges only for the settled map.
   const estimateFootprints = useMemo(
     () =>
-      zoomedIn
+      zoomedIn && areaView && !nearby.isPlaceholderData
         ? [...new Set(neighborhood.map((f) => f.properties.footprint))].sort().slice(0, 5000)
         : [],
-    [neighborhood, zoomedIn],
+    [neighborhood, zoomedIn, areaView, nearby.isPlaceholderData],
   );
   const estimateStatus = useQuery({
     queryKey: ["household-estimates", orgId, "map", estimateFootprints],
@@ -1482,11 +1484,13 @@ export default function PropertyExplorer({
   });
   const mapEstimateStatus = useMemo(
     () =>
-      Object.fromEntries(
-        (estimateStatus.data?.statuses ?? []).map(
-          (s) => [s.footprint, s.recalculated ? "updated" : "estimated"] as const,
-        ),
-      ),
+      !estimateStatus.data?.statuses.length
+        ? noEstimates
+        : Object.fromEntries(
+            estimateStatus.data.statuses.map(
+              (s) => [s.footprint, s.recalculated ? "updated" : "estimated"] as const,
+            ),
+          ),
     [estimateStatus.data],
   );
   const currentSaved = selectedProspect.data

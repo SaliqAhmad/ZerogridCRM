@@ -63,57 +63,60 @@ export const getSessionSummary = createServerFn({ method: "GET" })
   .handler(async ({ context }): Promise<SessionSummary> => {
     const { supabase, userId, email } = context;
 
-    const [memberResult, { data: adminRow }, { data: profile }] = await Promise.all([
-      supabase
+    // Resolve permissions as soon as membership arrives, independently of profile reads.
+    const loadMemberships = async () => {
+      const memberResult = await supabase
         .from("organization_members")
         .select("org_id, role, joined_at, organizations(name, slug, logo_url, status)")
         .eq("user_id", userId)
         .order("created_at", { ascending: true })
-        .retry(false),
+        .retry(false);
+      if (memberResult.error)
+        throw new Error("Could not load your workspace memberships. Try again.");
+
+      return (
+        await Promise.all(
+          (memberResult.data ?? []).map(async (row): Promise<Membership | null> => {
+            const raw = row["organizations"] as unknown;
+            const org = (Array.isArray(raw) ? raw[0] : raw) as
+              | {
+                  name: string;
+                  slug: string;
+                  logo_url: string | null;
+                  status: "active" | "suspended";
+                  theme?: OrgTheme | null;
+                }
+              | null
+              | undefined;
+            if (!org) return null;
+
+            const { access, theme } = await loadSessionMembership(row.org_id, userId, row);
+            const roleDef = access.roleDef;
+            const effectivePermissions = access.permissions;
+            return {
+              org_id: row["org_id"] as string,
+              role: access.baseRole,
+              ...(access.roleTesting ? { roleTesting: access.roleTesting } : {}),
+              custom_role: roleDef.id,
+              role_name: effectivePermissions.includes("api_keys.manage")
+                ? WORKSPACE_DEVELOPER_ROLE_NAME
+                : roleDef.name,
+              permissions: effectivePermissions,
+              name: org.name,
+              slug: org.slug,
+              logo_url: org.logo_url,
+              status: org.status,
+              theme: resolveOrgTheme(theme, org.slug),
+            };
+          }),
+        )
+      ).filter((m): m is Membership => m !== null);
+    };
+    const [memberships, { data: adminRow }, { data: profile }] = await Promise.all([
+      loadMemberships(),
       supabase.from("platform_admins").select("id").eq("user_id", userId).maybeSingle(),
       supabase.from("profiles").select("full_name, avatar_url").eq("id", userId).maybeSingle(),
     ]);
-
-    if (memberResult.error)
-      throw new Error("Could not load your workspace memberships. Try again.");
-
-    const memberships = (
-      await Promise.all(
-        (memberResult.data ?? []).map(async (row): Promise<Membership | null> => {
-          const raw = row["organizations"] as unknown;
-          const org = (Array.isArray(raw) ? raw[0] : raw) as
-            | {
-                name: string;
-                slug: string;
-                logo_url: string | null;
-                status: "active" | "suspended";
-                theme?: OrgTheme | null;
-              }
-            | null
-            | undefined;
-          if (!org) return null;
-
-          const { access, theme } = await loadSessionMembership(row.org_id, userId, row);
-          const roleDef = access.roleDef;
-          const effectivePermissions = access.permissions;
-          return {
-            org_id: row["org_id"] as string,
-            role: access.baseRole,
-            ...(access.roleTesting ? { roleTesting: access.roleTesting } : {}),
-            custom_role: roleDef.id,
-            role_name: effectivePermissions.includes("api_keys.manage")
-              ? WORKSPACE_DEVELOPER_ROLE_NAME
-              : roleDef.name,
-            permissions: effectivePermissions,
-            name: org.name,
-            slug: org.slug,
-            logo_url: org.logo_url,
-            status: org.status,
-            theme: resolveOrgTheme(theme, org.slug),
-          };
-        }),
-      )
-    ).filter((m): m is Membership => m !== null);
 
     return {
       userId,

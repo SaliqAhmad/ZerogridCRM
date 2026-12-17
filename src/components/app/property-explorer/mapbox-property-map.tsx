@@ -847,7 +847,6 @@ export default function MapboxPropertyMap(props: Props) {
 
   useEffect(() => {
     if (map.current) reveal.update(map.current, overviewSource, props.overviewMarkers);
-    syncMarkers.current?.();
   }, [props.overviewMarkers, reveal]);
   useEffect(() => {
     map.current?.getSource<GeoJSONSource>(outreachLayer)?.setData(props.outreachMarkers);

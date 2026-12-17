@@ -6,6 +6,7 @@ import {
   listEvaluatedHouseholds,
 } from "./household-estimates.functions";
 import { requireEstimateAccess, prepareEstimate } from "./household-estimates.server";
+import { crmReadClientForMember } from "./record-access.server";
 import { requireParcelAccess } from "./parcels.server";
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 
@@ -29,6 +30,9 @@ vi.mock("@tanstack/react-start", () => ({
 }));
 // Record-level authorization is exercised independently in record-access.server.test.ts and SQL integration checks.
 vi.mock("./record-access.server", () => ({
+  crmReadClientForMember: vi.fn(async () =>
+    (await import("@/integrations/supabase/client.server")).getSupabaseAdmin(),
+  ),
   crmReadClient: async () =>
     (await import("@/integrations/supabase/client.server")).getSupabaseAdmin(),
   requireEstimateRecord: vi.fn(),
@@ -141,12 +145,25 @@ it("reports stale versions and missing migration without claiming a save", async
   rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
   await expect(call(generateHouseholdEstimate, input)).rejects.toThrow("migration 0010");
 });
+it("rejects denied map reads before resolving a CRM client", async () => {
+  vi.mocked(requireParcelAccess).mockRejectedValueOnce(new Error("denied"));
+  await expect(call(getEstimateMapStatus, { orgId, footprints: ["footprint"] })).rejects.toThrow(
+    "denied",
+  );
+  expect(crmReadClientForMember).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+});
 it("preserves unavailable map tracking until the migration is applied", async () => {
+  const access = { orgId, userId: "actor", role: "sales" };
+  vi.mocked(requireParcelAccess).mockResolvedValueOnce({ access } as Awaited<
+    ReturnType<typeof requireParcelAccess>
+  >);
   rpc.mockResolvedValue({ data: null, error: { code: "42P01" } });
   expect(await call(getEstimateMapStatus, { orgId, footprints: ["footprint"] })).toEqual({
     statuses: [],
     unavailable: true,
   });
+  expect(crmReadClientForMember).toHaveBeenCalledExactlyOnceWith({}, access);
   expect(rpc).toHaveBeenCalledWith("crm_estimate_map_status", {
     p_org: orgId,
     p_footprints: ["footprint"],
