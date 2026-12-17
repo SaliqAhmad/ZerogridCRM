@@ -19,12 +19,7 @@ import type { FeatureCollection, GeoJSON } from "geojson";
 import { LocateFixed, Map as MapIcon, Minus, Plus, Satellite } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MASSACHUSETTS_BOUNDS, mapBoundsCenter, type MapBounds } from "@/lib/parcel-map-view";
-import {
-  OUTREACH_MAP_STYLE,
-  PARCEL_MARKER_BORDER,
-  PARCEL_MARKER_FILL,
-  parcelMarkerPosition,
-} from "@/lib/parcel-map-marker";
+import { OUTREACH_MAP_STYLE, parcelMarkerPosition } from "@/lib/parcel-map-marker";
 import {
   PARCEL_MIN_ZOOM,
   type ParcelCollection,
@@ -51,7 +46,6 @@ type Basemap = keyof typeof styles;
 
 const parcelsSource = "property-parcels";
 const mapboxStreets = "mapbox.mapbox-streets-v8";
-const buildingDot = "property-building-dot";
 const markerLayer = "property-marker-circles";
 const filteredMarkersSource = "property-filtered-markers";
 const filteredMarkerLayer = "property-filtered-marker-circles";
@@ -240,33 +234,15 @@ function installBuildingMarkers(map: mapboxgl.Map) {
   const source = streetsSource ?? "property-mapbox-buildings";
   if (!streetsSource) map.addSource(source, { type: "vector", url: `mapbox://${mapboxStreets}` });
 
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 36;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Could not draw the building marker");
-  context.beginPath();
-  context.arc(18, 18, 12, 0, 2 * Math.PI);
-  context.fillStyle = PARCEL_MARKER_FILL;
-  context.fill();
-  context.lineWidth = 4;
-  context.strokeStyle = PARCEL_MARKER_BORDER;
-  context.stroke();
-  map.addImage(buildingDot, context.getImageData(0, 0, 36, 36), { pixelRatio: 2 });
+  // Keep building tiles available for matching without laying out invisible icons.
   map.addLayer({
     id: markerLayer,
-    type: "symbol",
+    type: "fill",
     source,
     "source-layer": "building",
     minzoom: BUILDING_MIN_ZOOM,
     filter: buildingFilter,
-    layout: {
-      "symbol-placement": "point",
-      "icon-image": buildingDot,
-      "icon-allow-overlap": true,
-      "icon-ignore-placement": true,
-    },
-    // Keep the source active for matching buildings to residential parcels.
-    paint: { "icon-opacity": 0 },
+    paint: { "fill-opacity": 0 },
   });
   map.addSource(filteredMarkersSource, { type: "geojson", data: empty, promoteId: "footprint" });
   map.addLayer({
@@ -366,22 +342,6 @@ function installBuildingMarkers(map: mapboxgl.Map) {
 
 function syncStreetPresentation(map: mapboxgl.Map, props: Props) {
   if (!map.getLayer(parcelFill)) return;
-  map.setPaintProperty(parcelFill, "fill-color", [
-    "case",
-    hasOutreach,
-    ["get", "outreachColor"],
-    ["get", "fill"],
-  ]);
-  if (map.getLayer("property-street-highlight")) {
-    map.setPaintProperty("property-street-highlight", "line-dasharray", undefined);
-    map.setPaintProperty("property-street-highlight", "line-color", "#c6f279");
-    map.setPaintProperty("property-street-highlight", "line-width", 4);
-    map.setPaintProperty("property-street-highlight", "line-opacity", 0.95);
-  }
-  if (map.getLayer("property-parcel-boundaries")) {
-    map.setPaintProperty("property-parcel-boundaries", "line-color", "#37594b");
-    map.setPaintProperty("property-parcel-boundaries", "line-width", 1);
-  }
   const footprints =
     props.selection?.features
       .filter((feature) => props.selection?.selected.includes(feature.properties.key ?? ""))
@@ -512,11 +472,15 @@ export default function MapboxPropertyMap(props: Props) {
   const current = useRef({ props, overlay, parcelByFootprint });
   const refreshTimeout = useRef<number | undefined>(undefined);
   const styleReady = useRef(false);
+  const appliedBasemap = useRef<Basemap | null>(null);
   const selected = props.selectedFootprint ?? props.activeMatch ?? "";
   const syncMarkers = useRef<(() => void) | null>(null);
   const matchingOverlay = useMemo(
-    () => mapboxParcelOverlay(props.matchingParcels, props.estimateStatus, props.parcelColors),
-    [props.matchingParcels, props.estimateStatus, props.parcelColors],
+    () =>
+      props.matchingParcels === props.collection
+        ? overlay
+        : mapboxParcelOverlay(props.matchingParcels, props.estimateStatus, props.parcelColors),
+    [props.matchingParcels, props.collection, overlay, props.estimateStatus, props.parcelColors],
   );
   const matchBuildings = useMemo(
     () =>
@@ -540,7 +504,9 @@ export default function MapboxPropertyMap(props: Props) {
     if (!container.current) return;
     let instance: mapboxgl.Map;
     try {
+      appliedBasemap.current = current.current.props.basemap;
       instance = new mapboxgl.Map({
+        style: styles[appliedBasemap.current],
         attributionControl: false,
         accessToken: props.token,
         container: container.current,
@@ -583,7 +549,12 @@ export default function MapboxPropertyMap(props: Props) {
     instance.on("resize", publishViewport);
     let buildingSource: string | undefined;
     let markerSignature = "";
+    let tilesChanged = false;
+    let markerTimer: number | undefined;
     const updateMarkers = () => {
+      window.clearTimeout(markerTimer);
+      markerTimer = undefined;
+      tilesChanged = false;
       if (!buildingSource || !instance.getLayer(filteredMarkerLayer)) return;
       const findMatchingBuildings = buildingMatcher.current;
       const data =
@@ -601,7 +572,29 @@ export default function MapboxPropertyMap(props: Props) {
       reveal.update(instance, filteredMarkersSource, data);
     };
     syncMarkers.current = updateMarkers;
-    instance.on("idle", updateMarkers);
+    // Satellite imagery and unrelated sources can remain busy long after
+    // building tiles are ready. Batch matching outside the tile event.
+    instance.on("sourcedata", (event) => {
+      if (!buildingSource || event.sourceId !== buildingSource || !event.tile) return;
+      tilesChanged = true;
+      if (
+        instance.isMoving() ||
+        markerTimer !== undefined ||
+        !buildingMatcher.current ||
+        instance.getZoom() < PARCEL_MIN_ZOOM
+      )
+        return;
+      markerTimer = window.setTimeout(
+        () => {
+          markerTimer = undefined;
+          if (!instance.isMoving()) updateMarkers();
+        },
+        event.isSourceLoaded ? 0 : 100,
+      );
+    });
+    instance.on("idle", () => {
+      if (tilesChanged) updateMarkers();
+    });
     instance.on("moveend", updateMarkers);
     instance.on("style.load", () => {
       try {
@@ -806,6 +799,7 @@ export default function MapboxPropertyMap(props: Props) {
       canvas.removeEventListener("mouseleave", clearHover);
       window.removeEventListener("keydown", dismissHover);
       window.clearTimeout(refreshTimeout.current);
+      window.clearTimeout(markerTimer);
       resize.disconnect();
       syncMarkers.current = null;
       map.current = null;
@@ -820,11 +814,14 @@ export default function MapboxPropertyMap(props: Props) {
     styleReady.current = false;
     refreshTimeout.current = window.setTimeout(() => current.current.props.onFallback(), 12_000);
     try {
-      instance.setStyle(styles[basemap], {
-        diff: false,
-        localFontFamily: undefined,
-        localIdeographFontFamily: undefined,
-      });
+      if (appliedBasemap.current !== basemap) {
+        appliedBasemap.current = basemap;
+        instance.setStyle(styles[basemap], {
+          diff: false,
+          localFontFamily: undefined,
+          localIdeographFontFamily: undefined,
+        });
+      }
     } catch {
       window.clearTimeout(refreshTimeout.current);
       current.current.props.onFallback();
@@ -842,13 +839,7 @@ export default function MapboxPropertyMap(props: Props) {
 
   useEffect(() => {
     if (map.current) syncStreetPresentation(map.current, current.current.props);
-  }, [
-    props.streetOutline,
-    props.selection,
-    props.outreachMarkers,
-    props.selectedFootprint,
-    props.activeMatch,
-  ]);
+  }, [props.selection, props.outreachMarkers, props.selectedFootprint, props.activeMatch]);
 
   useEffect(() => {
     map.current?.getSource<GeoJSONSource>(streetSource)?.setData(props.streetOutline ?? empty);
