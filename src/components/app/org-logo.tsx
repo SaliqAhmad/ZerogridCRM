@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Building2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-/** Organization logo from storage, falling back to the default Servn logo or building icon. */
+/** Organization logo from storage, falling back to the default ZeroGrid logo or building icon. */
 export function OrgLogo({
   url,
   name,

@@ -15,7 +15,7 @@ import { updateMyProfile } from "@/lib/profile.functions";
 
 export const Route = createFileRoute("/_authenticated/account")({
   head: () => ({
-    meta: [{ title: "Account settings — Servn CRM" }, { name: "robots", content: "noindex" }],
+    meta: [{ title: "Account settings — ZeroGrid CRM" }, { name: "robots", content: "noindex" }],
   }),
   component: AccountSettings,
 });

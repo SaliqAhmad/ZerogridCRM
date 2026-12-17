@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { CheckCircle2, ShieldCheck, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { ServnLogo } from "@/components/app/logo";
+import { ZeroGridLogo } from "@/components/app/logo";
 import { LoadingState } from "@/components/ui/loading-spinner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -157,7 +157,7 @@ function McpConsentPage() {
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
       <div className="w-full max-w-md space-y-6 rounded-2xl border border-border bg-card p-6 shadow-sm">
         <div className="flex items-center justify-between">
-          <ServnLogo />
+          <ZeroGridLogo />
           <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
             <ShieldCheck className="h-3.5 w-3.5" />
             OAuth 2.1 PKCE

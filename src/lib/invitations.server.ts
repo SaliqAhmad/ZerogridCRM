@@ -197,7 +197,7 @@ export async function registerManualInvitee(
     throw new Error("Too many attempts. Wait a minute before trying again.");
   }
   if (error || !data.user) {
-    console.error("[servn] invitation account creation failed", {
+    console.error("[zerogrid] invitation account creation failed", {
       code: error?.code,
       status: error?.status,
     });

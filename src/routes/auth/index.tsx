@@ -8,7 +8,7 @@ import type { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { APP_VERSION } from "@/lib/app-version";
 import { signInSchema } from "@/lib/schemas";
-import { ServnLogo } from "@/components/app/logo";
+import { ZeroGridLogo } from "@/components/app/logo";
 import { useStartup } from "@/components/app/startup-context";
 import { readWithDeadline } from "@/lib/read-deadline";
 import { Input } from "@/components/ui/input";
@@ -19,13 +19,13 @@ export const Route = createFileRoute("/auth/")({
   ssr: false,
   head: () => ({
     meta: [
-      { title: "Sign in — Servn CRM" },
+      { title: "Sign in — ZeroGrid CRM" },
       {
         name: "description",
-        content: "Sign in to Servn, the CRM for solar, HVAC and roofing companies.",
+        content: "Sign in to your ZeroGrid CRM workspace.",
       },
-      { property: "og:title", content: "Sign in — Servn CRM" },
-      { property: "og:description", content: "Sign in to your Servn workspace." },
+      { property: "og:title", content: "Sign in — ZeroGrid CRM" },
+      { property: "og:description", content: "Sign in to your ZeroGrid CRM workspace." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "robots", content: "noindex" },
@@ -118,7 +118,7 @@ function AuthPage() {
         <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center">
           <div className="my-auto space-y-8 py-8">
             <div className="space-y-4">
-              <ServnLogo tone="light" size="lg" className="mb-6 self-start" />
+              <ZeroGridLogo tone="light" size="lg" className="mb-6 self-start" />
               <div className="space-y-2">
                 <p className="font-mono text-xs font-semibold uppercase tracking-[0.25em] text-[#5a6e60]">
                   Welcome back

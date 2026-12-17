@@ -145,7 +145,7 @@ export const Route = createFileRoute("/api/public/v1/leads")({
             return fail(503, "internal_error", "Website intake is temporarily unavailable.");
           }
           if (error || !result?.body || (result.status !== 200 && result.status !== 201)) {
-            console.error("[servn] website intake failed", error?.code);
+            console.error("[zerogrid] website intake failed", error?.code);
             return fail(500, "internal_error", "Could not save the lead");
           }
           return json(
@@ -154,7 +154,7 @@ export const Route = createFileRoute("/api/public/v1/leads")({
             result.replayed ? { "Idempotent-Replayed": "true" } : {},
           );
         } catch (error) {
-          console.error("[servn] public lead endpoint error", error);
+          console.error("[zerogrid] public lead endpoint error", error);
           return fail(500, "internal_error", "Something went wrong");
         }
       },

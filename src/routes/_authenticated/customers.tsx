@@ -35,9 +35,9 @@ import {
 export const Route = createFileRoute("/_authenticated/customers")({
   head: () => ({
     meta: [
-      { title: "Customers — Servn CRM" },
+      { title: "Customers — ZeroGrid CRM" },
       { name: "description", content: "Every won lead, now a customer of your organization." },
-      { property: "og:title", content: "Customers — Servn CRM" },
+      { property: "og:title", content: "Customers — ZeroGrid CRM" },
       { property: "og:description", content: "Every won lead in one place." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

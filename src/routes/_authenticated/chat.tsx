@@ -9,7 +9,9 @@ export const Route = createFileRoute("/_authenticated/chat")({
     room: crmUuid().optional().catch(undefined),
     mentions: z.boolean().optional().catch(undefined),
   }),
-  head: () => ({ meta: [{ title: "Chat — Servn CRM" }, { name: "robots", content: "noindex" }] }),
+  head: () => ({
+    meta: [{ title: "Chat — ZeroGrid CRM" }, { name: "robots", content: "noindex" }],
+  }),
   component: ChatPage,
 });
 

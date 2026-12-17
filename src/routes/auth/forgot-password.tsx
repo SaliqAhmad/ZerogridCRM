@@ -9,7 +9,7 @@ import { getPasswordResetRedirect } from "@/lib/auth.functions";
 
 import { supabase } from "@/integrations/supabase/client";
 import { forgotPasswordSchema } from "@/lib/schemas";
-import { ServnLogo } from "@/components/app/logo";
+import { ZeroGridLogo } from "@/components/app/logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { requestPasswordRecovery } from "@/lib/password-recovery";
@@ -19,10 +19,10 @@ export const Route = createFileRoute("/auth/forgot-password")({
   ssr: false,
   head: () => ({
     meta: [
-      { title: "Reset your password — Servn CRM" },
-      { name: "description", content: "Get a link to reset your Servn password." },
-      { property: "og:title", content: "Reset your password — Servn CRM" },
-      { property: "og:description", content: "Get a link to reset your Servn password." },
+      { title: "Reset your password — ZeroGrid CRM" },
+      { name: "description", content: "Get a link to reset your ZeroGrid CRM password." },
+      { property: "og:title", content: "Reset your password — ZeroGrid CRM" },
+      { property: "og:description", content: "Get a link to reset your ZeroGrid CRM password." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "robots", content: "noindex" },
@@ -60,7 +60,7 @@ function ForgotPasswordPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-6">
       <div className="w-full max-w-sm space-y-8">
-        <ServnLogo tone="light" />
+        <ZeroGridLogo tone="light" />
         <div className="space-y-2">
           <p className="font-mono text-xs font-semibold uppercase tracking-[0.25em] text-[#5a6e60]">
             Password recovery

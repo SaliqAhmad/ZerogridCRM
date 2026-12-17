@@ -9,7 +9,7 @@ import type { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { setPasswordSchema } from "@/lib/schemas";
 import { saveAndVerifyPassword } from "@/lib/password-recovery";
-import { ServnLogo } from "@/components/app/logo";
+import { ZeroGridLogo } from "@/components/app/logo";
 import { Button } from "@/components/ui/button";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
@@ -18,10 +18,10 @@ export const Route = createFileRoute("/auth/reset-password")({
   ssr: false,
   head: () => ({
     meta: [
-      { title: "Choose a new password — Servn CRM" },
-      { name: "description", content: "Set a new password for your Servn account." },
-      { property: "og:title", content: "Choose a new password — Servn CRM" },
-      { property: "og:description", content: "Set a new password for your Servn account." },
+      { title: "Choose a new password — ZeroGrid CRM" },
+      { name: "description", content: "Set a new password for your ZeroGrid CRM account." },
+      { property: "og:title", content: "Choose a new password — ZeroGrid CRM" },
+      { property: "og:description", content: "Set a new password for your ZeroGrid CRM account." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "robots", content: "noindex" },
@@ -69,7 +69,7 @@ function ResetPasswordPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-6">
       <div className="w-full max-w-sm space-y-8">
-        <ServnLogo tone="light" />
+        <ZeroGridLogo tone="light" />
         <div className="space-y-2">
           <p className="font-mono text-xs font-semibold uppercase tracking-[0.25em] text-[#5a6e60]">
             Security
