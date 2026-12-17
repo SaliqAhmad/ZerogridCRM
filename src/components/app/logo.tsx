@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 
 /** ZeroGrid brand logo. Automatically adapts to light and dark surfaces and supports size scaling. */
-export function ServnLogo({
+export function ZeroGridLogo({
   className,
   tone = "light",
   size = "md",

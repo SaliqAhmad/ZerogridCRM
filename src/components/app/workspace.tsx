@@ -22,7 +22,7 @@ import { useInboxCount } from "./use-inbox-count";
 import { getMyTaskCount } from "@/lib/tasks.functions";
 import { readStoredOrgId, storeOrgId } from "@/lib/active-org";
 import { getThemeInlineStyles, resolveOrgTheme } from "@/lib/theme";
-import { ServnLogo } from "@/components/app/logo";
+import { ZeroGridLogo } from "@/components/app/logo";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -371,7 +371,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-4">
         <div className="max-w-md text-center">
-          <ServnLogo className="mb-6 justify-center" />
+          <ZeroGridLogo className="mb-6 justify-center" />
           <h1 className="text-xl font-semibold">No workspace assigned</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             Your account isn&apos;t a member of any organization. Contact your administrator to be

@@ -43,9 +43,9 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/_authenticated/tasks")({
   head: () => ({
     meta: [
-      { title: "Tasks — Servn CRM" },
+      { title: "Tasks — ZeroGrid CRM" },
       { name: "description", content: "Follow-ups due today, overdue and coming up." },
-      { property: "og:title", content: "Tasks — Servn CRM" },
+      { property: "og:title", content: "Tasks — ZeroGrid CRM" },
       { property: "og:description", content: "Follow-ups due today, overdue and coming up." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

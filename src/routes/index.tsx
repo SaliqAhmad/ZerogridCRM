@@ -6,16 +6,17 @@ export const Route = createFileRoute("/")({
   ssr: false,
   head: () => ({
     meta: [
-      { title: "Servn — CRM for home service companies" },
+      { title: "ZeroGrid CRM — Home Electrification Platform" },
       {
         name: "description",
         content:
-          "Servn is a multi-tenant CRM for solar, HVAC and roofing companies: capture leads, track pipeline, close deals.",
+          "Manage household outreach, leads and home electrification projects in ZeroGrid CRM.",
       },
-      { property: "og:title", content: "Servn — CRM for home service companies" },
+      { property: "og:title", content: "ZeroGrid CRM — Home Electrification Platform" },
       {
         property: "og:description",
-        content: "Capture leads, track pipeline and close deals for solar, HVAC and roofing teams.",
+        content:
+          "Manage household outreach, leads and home electrification projects in ZeroGrid CRM.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
