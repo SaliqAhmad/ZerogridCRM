@@ -13,7 +13,7 @@ import {
 import { boundarySchema, overlaps, type TerritoryOverlay } from "@/lib/territories";
 import type { Position } from "@/lib/canvassing";
 import type { AssignableMember } from "@/lib/team.functions";
-import { memberName } from "../leads-ui";
+import { memberName } from "@/components/app/use-org-members";
 
 type Heat = TerritoryOverlay["heat"];
 type Review = NonNullable<Awaited<ReturnType<typeof manageTerritory>>>;

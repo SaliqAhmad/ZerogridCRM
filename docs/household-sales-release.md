@@ -10,9 +10,9 @@ The new Household list and Sales access fail closed or show setup feedback when 
 
 ## Roles and permissions
 
-- Super Admin and Admin: all operational household records and performance; only administrative roles can assign/reassign households.
-- Manager: all households and salesperson performance; assignment remains administrative.
-- Sales and other non-administrative custom roles: assigned household/lead records only, subject to their existing module permissions.
+- Super Admin and Admin: all operational household records and performance; with 0067 and the updated CRM, Admins can assign households and streets to themselves or eligible Sales members. Super Admins can also assign other administrators. Use household assignment to change a pre-lead owner.
+- Migration 0058 retired Manager and Viewer. The original 0026 fixture still tests legacy roles.
+- Sales and other non-administrative custom roles: assigned household/lead records only, subject to their existing module permissions. Sales cannot claim unassigned doors.
 - Existing estimate, conversion and proposal permissions remain required. This release grants no new Sales proposal or conversion permissions and does not change existing role assignments. Grant or revoke those through Team/Settings as appropriate.
 - Organization finances, wholesale costs and margins remain exclusive to Super Admin.
 - Public parcel browsing remains available with the existing Explorer permission. Public GIS data does not grant access to other salespersons' CRM notes, contacts, estimates or overlays.
@@ -58,7 +58,7 @@ Building Area is removed from normal property displays; the estimator retains it
 
 Local tests cover role scope, guessed IDs, exact parcel/unit checks, proposal filtering and permission/setup failures. The temporary PostgreSQL integration fixture executes the actual migration twice and tests RLS, Admin/Manager visibility, deduplication, reassignment, follow-ups, performance, preserved conversion credit and contact requirements. No application runtime dependency was added.
 
-Before production sign-off, verify with separate Admin, Manager and Sales sessions:
+Before production sign-off, verify with separate Super Admin, Admin and Sales sessions:
 
 1. Assign several inquiries and map properties, including a multifamily unit. Repeat assignment and confirm there is one CRM record per identity.
 2. Verify Sales cannot open another person's record, estimate, PDF source or proposal through a copied URL or search/export. Verify reassignment revokes household access.

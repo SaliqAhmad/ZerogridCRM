@@ -62,22 +62,28 @@ const SheetContent = React.forwardRef<
 >(({ side = "right", className, children, ...props }, ref) => {
   const drag = useMobileFormDrag(ref, side === "bottom");
   return (
-  <SheetPortal>
-    <SheetOverlay />
-    <SheetPrimitive.Content ref={drag.ref} data-mobile-draggable={drag.enabled ? "" : undefined} data-mobile-expanded={drag.enabled && drag.expanded ? "" : undefined} className={cn(sheetVariants({ side }), className)} {...props}>
-      {drag.handle}
-      {children}
-      <SheetPrimitive.Close
-        className={cn(
-          "absolute right-2 z-20 grid size-11 place-items-center rounded-sm opacity-70 ring-offset-background cursor-pointer transition-opacity hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-secondary",
-          drag.enabled ? "top-4" : "top-2",
-        )}
+    <SheetPortal>
+      <SheetOverlay />
+      <SheetPrimitive.Content
+        ref={drag.ref}
+        data-mobile-draggable={drag.enabled ? "" : undefined}
+        data-mobile-expanded={drag.enabled && drag.expanded ? "" : undefined}
+        className={cn(sheetVariants({ side }), className)}
+        {...props}
       >
-        <X className="h-4 w-4" />
-        <span className="sr-only">Close</span>
-      </SheetPrimitive.Close>
-    </SheetPrimitive.Content>
-  </SheetPortal>
+        {drag.handle}
+        {children}
+        <SheetPrimitive.Close
+          className={cn(
+            "absolute right-2 z-20 grid size-11 place-items-center rounded-sm opacity-70 ring-offset-background cursor-pointer transition-opacity hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-secondary",
+            drag.enabled ? "top-4" : "top-2",
+          )}
+        >
+          <X className="h-4 w-4" />
+          <span className="sr-only">Close</span>
+        </SheetPrimitive.Close>
+      </SheetPrimitive.Content>
+    </SheetPortal>
   );
 });
 SheetContent.displayName = SheetPrimitive.Content.displayName;

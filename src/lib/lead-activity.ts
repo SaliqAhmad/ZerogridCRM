@@ -1,3 +1,4 @@
+import { formatBusinessTimestamp } from "@/lib/crm-time";
 import { z } from "zod";
 
 export const ACTIVITY_TYPES = ["call", "text", "visit"] as const;
@@ -61,7 +62,5 @@ export function activityDetails(
 }
 
 export function formatActivityTime(date: string): string {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(
-    new Date(date),
-  );
+  return formatBusinessTimestamp(date);
 }

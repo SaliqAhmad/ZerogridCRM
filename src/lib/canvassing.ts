@@ -42,6 +42,7 @@ export type FieldRecord = {
   unit?: string | null;
   parcelKeys: string[];
   directKey?: string | null;
+  observedUpdate?: string | undefined;
 };
 
 export function fieldQueue(

@@ -24,6 +24,7 @@ export function useRefreshSales() {
         ].includes(String(q.queryKey[0])),
     });
     if (leadId) {
+      void client.invalidateQueries({ queryKey: ["household-outreach", orgId, leadId] });
       void client.invalidateQueries({ queryKey: ["lead", orgId, leadId] });
       void client.invalidateQueries({ queryKey: ["tasks", orgId] });
       void client.invalidateQueries({ queryKey: ["task-count", orgId] });

@@ -1,3 +1,4 @@
+import { addDays, businessDay, daysBetween, formatBusinessDate } from "@/lib/crm-time";
 import type { LeadStatus } from "./schemas";
 
 export type InstallationStageId =
@@ -425,7 +426,10 @@ export function installationStageKind(stage: { id: string; name: string }) {
   const seeds = Object.values(stageSeeds).flat();
   const knownId = seeds.find(([id]) => id === stage.id);
   if (knownId) return knownId[0];
-  return seeds.find(([, name]) => name.toLowerCase() === stage.name.trim().toLowerCase())?.[0] ?? stage.id;
+  return (
+    seeds.find(([, name]) => name.toLowerCase() === stage.name.trim().toLowerCase())?.[0] ??
+    stage.id
+  );
 }
 
 export function stagesForWorkflow(config: OrgWorkflowConfig, type?: WorkflowType) {
@@ -469,8 +473,12 @@ export function stagesForWorkflow(config: OrgWorkflowConfig, type?: WorkflowType
   const hasProposalRole = stages.some((stage) => typeof stage.proposalStage === "boolean");
   return stages.map((stage, order) => ({
     ...stage,
-    proposalStage: hasProposalRole ? stage.proposalStage === true : installationStageKind(stage) === "proposal",
-    ...(["material_order", "scheduling"].includes(installationStageKind(stage)) ? { adminOnly: true } : {}),
+    proposalStage: hasProposalRole
+      ? stage.proposalStage === true
+      : installationStageKind(stage) === "proposal",
+    ...(["material_order", "scheduling"].includes(installationStageKind(stage))
+      ? { adminOnly: true }
+      : {}),
     order,
     isTerminal: order === stages.length - 1,
   }));
@@ -742,33 +750,14 @@ export function calculateStageDeadline(params: {
     };
   }
 
-  const now = new Date();
-  const startTime = stageStartedAt ? new Date(stageStartedAt) : now;
-  const daysInStage = Math.max(
-    0,
-    Math.floor((now.getTime() - startTime.getTime()) / (1000 * 60 * 60 * 24)),
-  );
-
-  let targetDue: Date;
-  if (customDueDate) {
-    targetDue = new Date(customDueDate);
-  } else {
-    targetDue = new Date(startTime.getTime() + stage.defaultDurationDays * 24 * 60 * 60 * 1000);
-  }
-
-  // Calculate days remaining (positive = upcoming, negative = overdue)
-  const dueDate = targetDue.toISOString().slice(0, 10);
-  const diffMs = calendarDay
-    ? Date.parse(dueDate) - Date.parse(calendarDay)
-    : targetDue.getTime() - now.getTime();
-  const daysRemaining = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-
-  const dueDateFormatted = targetDue.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    ...(calendarDay ? { timeZone: "UTC" } : {}),
-  });
+  const today = calendarDay ?? businessDay();
+  const asDay = (value: string) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : businessDay(new Date(value));
+  const start = stageStartedAt ? asDay(stageStartedAt) : today;
+  const daysInStage = Math.max(0, daysBetween(start, today));
+  const dueDate = customDueDate ? asDay(customDueDate) : addDays(start, stage.defaultDurationDays);
+  const daysRemaining = daysBetween(today, dueDate);
+  const dueDateFormatted = formatBusinessDate(dueDate);
 
   const warningDays = rules.warningThresholdDays;
   const severeDays = rules.severeThresholdDays;

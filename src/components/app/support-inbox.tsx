@@ -1,3 +1,4 @@
+import { formatBusinessTimestamp } from "@/lib/crm-time";
 import { userErrorMessage } from "@/lib/user-error";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -471,12 +472,7 @@ export default function SupportInbox({
                     ? "You"
                     : (data.people[message.sender_id ?? ""]?.name ?? "Support")}
                   <time dateTime={message.created_at} className="font-normal opacity-80">
-                    {new Date(message.created_at).toLocaleString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })}
+                    {formatBusinessTimestamp(message.created_at)}
                   </time>
                 </p>
                 <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm">
@@ -495,7 +491,7 @@ export default function SupportInbox({
                 </div>
                 {thread.delete_after && (
                   <p className="text-xs text-muted-foreground">
-                    Available until {new Date(thread.delete_after).toLocaleString()}
+                    Available until {formatBusinessTimestamp(thread.delete_after)}
                   </p>
                 )}
                 {thread.requester_id === userId && (

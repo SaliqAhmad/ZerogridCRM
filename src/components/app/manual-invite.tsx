@@ -1,3 +1,4 @@
+import { formatBusinessDate } from "@/lib/crm-time";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -9,7 +10,7 @@ import {
   acceptSignedInInvitation,
 } from "@/lib/manual-invitations.functions";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getPasswordResetRedirect } from "@/lib/auth.functions";
@@ -168,7 +169,7 @@ export function ManualInvitePage({ token }: { token: string }) {
             <>
               <p className="text-sm text-muted-foreground">
                 Invitation for <strong>{details.email}</strong>. Expires{" "}
-                {new Date(details.expiresAt).toLocaleDateString()}.
+                {formatBusinessDate(details.expiresAt)}.
               </p>
               {wrongAccount ? (
                 <div className="space-y-3">
@@ -251,10 +252,10 @@ export function ManualInvitePage({ token }: { token: string }) {
                         <Label htmlFor="manual-password">
                           {mode === "create" ? "Choose a password" : "Your existing password"}
                         </Label>
-                        <Input
+                        <PasswordInput
+                          key={mode}
                           id="manual-password"
                           ref={passwordInput}
-                          type="password"
                           autoComplete={mode === "create" ? "new-password" : "current-password"}
                           required
                           maxLength={128}
@@ -266,9 +267,9 @@ export function ManualInvitePage({ token }: { token: string }) {
                       {mode === "create" && (
                         <div className="space-y-2">
                           <Label htmlFor="manual-confirm">Confirm password</Label>
-                          <Input
+                          <PasswordInput
                             id="manual-confirm"
-                            type="password"
+                            confirmation
                             autoComplete="new-password"
                             required
                             maxLength={128}

@@ -1,3 +1,4 @@
+import { formatBusinessTimestamp } from "@/lib/crm-time";
 import { useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -18,7 +19,8 @@ import { userErrorMessage } from "@/lib/user-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge, badgeVariants } from "@/components/ui/badge";
+import { badgeVariants } from "@/components/ui/badge-variants";
+import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -82,7 +84,7 @@ function PortalAccountActions({ account, scope }: { account: PortalAccount; scop
             {credential.password}
           </code>
           <p className="text-xs text-muted-foreground">
-            Expires {new Date(credential.expiresAt).toLocaleString()}. Share it privately.
+            Expires {formatBusinessTimestamp(credential.expiresAt)}. Share it privately.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -221,7 +223,10 @@ function AccountList({ accounts, scope }: { accounts: PortalAccount[]; scope: Po
   if (scope.kind === "installer") {
     return (
       <div className="overflow-hidden rounded-xl border bg-card">
-        <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1fr)_9rem_5.5rem] gap-4 border-b bg-muted/40 px-4 py-2.5 text-xs font-medium text-muted-foreground sm:grid">
+        <div
+          aria-hidden="true"
+          className="hidden grid-cols-[minmax(0,1fr)_9rem_5.5rem] gap-4 border-b bg-muted/40 px-4 py-2.5 text-xs font-medium text-muted-foreground sm:grid"
+        >
           <span>Installer</span>
           <span>Status</span>
         </div>
@@ -231,8 +236,12 @@ function AccountList({ accounts, scope }: { accounts: PortalAccount[]; scope: Po
               <details name="workspace-installers" className="group open:bg-muted/25">
                 <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 px-3 py-3 hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:grid-cols-[minmax(0,1fr)_9rem_5.5rem] sm:gap-x-4 sm:px-4 [&::-webkit-details-marker]:hidden">
                   <span className="col-start-1 row-start-1 min-w-0">
-                    <span className="block text-sm font-semibold [overflow-wrap:anywhere]">{account.full_name}</span>
-                    <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{account.email}</span>
+                    <span className="block text-sm font-semibold [overflow-wrap:anywhere]">
+                      {account.full_name}
+                    </span>
+                    <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                      {account.email}
+                    </span>
                   </span>
                   <span
                     className={cn(
@@ -263,9 +272,15 @@ function AccountList({ accounts, scope }: { accounts: PortalAccount[]; scope: Po
   }
 
   return (
-    <ul aria-label="Portal accounts" className="space-y-2 sm:space-y-0 sm:divide-y sm:divide-border sm:rounded-lg sm:border">
+    <ul
+      aria-label="Portal accounts"
+      className="space-y-2 sm:space-y-0 sm:divide-y sm:divide-border sm:rounded-lg sm:border"
+    >
       {accounts.map((account) => (
-        <li key={account.id} className="rounded-xl border bg-card p-3 sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:rounded-none sm:border-0">
+        <li
+          key={account.id}
+          className="rounded-xl border bg-card p-3 sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:rounded-none sm:border-0"
+        >
           <div className="mb-2 flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1 sm:mb-0 sm:justify-start">
             <div className="min-w-0 flex-1">
               <p className="break-words text-sm font-semibold">{account.full_name}</p>

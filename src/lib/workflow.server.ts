@@ -205,10 +205,7 @@ export async function saveOrgWorkflowConfig(
 /**
  * Loads workflow configuration and lead workflow state from the same organization theme.
  */
-export async function getOrgWorkflowSnapshot(
-  supabase: SupabaseClient,
-  orgId: string,
-) {
+export async function getOrgWorkflowSnapshot(supabase: SupabaseClient, orgId: string) {
   const { data: org, error } = await supabase
     .from("organizations")
     .select("theme")
@@ -221,7 +218,8 @@ export async function getOrgWorkflowSnapshot(
       error || !org
         ? DEFAULT_WORKFLOW_CONFIG
         : resolveWorkflowConfig(theme["workflow_config"] as OrgWorkflowConfig | undefined),
-    leadWorkflows: (theme["lead_workflows"] as Record<string, LeadWorkflowRecord> | undefined) ?? {},
+    leadWorkflows:
+      (theme["lead_workflows"] as Record<string, LeadWorkflowRecord> | undefined) ?? {},
   };
 }
 

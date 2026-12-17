@@ -1,3 +1,4 @@
+import { addDays, businessDay } from "@/lib/crm-time";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
@@ -37,15 +38,13 @@ import {
 import { AssigneeAvatars, type AssigneeIdentity } from "./assignee-avatars";
 import { useWorkspace } from "./workspace";
 import {
-  ConfirmTaskDoneDialog,
-  EditTaskDialog,
   taskAssigneeIdentities,
-  todayLocal,
   useRefreshTaskViews,
   useTaskMembers,
   useTaskPermissions,
   useToggleTask,
-} from "./tasks-ui";
+} from "@/components/app/task-hooks";
+import { ConfirmTaskDoneDialog, EditTaskDialog } from "./tasks-ui";
 
 type Column = "overdue" | "today" | "upcoming" | "unscheduled" | "completed";
 type DeadlineChoice = "today" | "upcoming" | "unscheduled";
@@ -71,15 +70,13 @@ function BoardDate({ date, done }: { date: string; done: boolean }) {
   const label = fullDate.format(value);
   return (
     <time dateTime={date} title={label} aria-label={`${done ? "Completed" : "Due"} ${label}`}>
-      {value.getFullYear() === new Date().getFullYear() ? shortDate.format(value) : label}
+      {date.slice(0, 4) === businessDay().slice(0, 4) ? shortDate.format(value) : label}
     </time>
   );
 }
 
 function tomorrow() {
-  const date = new Date();
-  date.setDate(date.getDate() + 1);
-  return todayLocal(date);
+  return addDays(businessDay(), 1);
 }
 
 export function TaskBoard({
@@ -135,7 +132,7 @@ export function TaskBoard({
     if (target === "upcoming") {
       setPicker(task);
     } else {
-      schedule.mutate({ task, dueDate: target === "today" ? todayLocal() : null });
+      schedule.mutate({ task, dueDate: target === "today" ? businessDay() : null });
     }
   }
   return (
@@ -170,7 +167,7 @@ export function TaskBoard({
                   className="ml-auto md:size-8 text-muted-foreground"
                   aria-label={`Add task: ${title}`}
                   onClick={() =>
-                    onCreate(key === "today" ? todayLocal() : key === "upcoming" ? tomorrow() : "")
+                    onCreate(key === "today" ? businessDay() : key === "upcoming" ? tomorrow() : "")
                   }
                 >
                   <Plus />
@@ -237,7 +234,7 @@ export function TaskBoard({
             onSubmit={(event) => {
               event.preventDefault();
               const dueDate = String(new FormData(event.currentTarget).get("deadline"));
-              if (picker && dueDate > todayLocal() && !busy)
+              if (picker && dueDate > businessDay() && !busy)
                 schedule.mutate({ task: picker, dueDate });
             }}
           >
@@ -312,7 +309,7 @@ function BoardCard({
     if (linked) card.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [linked]);
   const done = task.status === "done";
-  const date = done ? task.completed_at && todayLocal(new Date(task.completed_at)) : task.due_date;
+  const date = done ? task.completed_at && businessDay(new Date(task.completed_at)) : task.due_date;
   return (
     <li
       ref={card}

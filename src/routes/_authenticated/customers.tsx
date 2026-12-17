@@ -10,7 +10,8 @@ import { listCustomerPortalStatuses } from "@/lib/portal-accounts.functions";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { SectionSelect } from "@/components/ui/section-select";
-import { LeadOwnerAvatar, memberName, useOrgMembers } from "@/components/app/leads-ui";
+import { memberName, useOrgMembers } from "@/components/app/use-org-members";
+import { LeadOwnerAvatar } from "@/components/app/leads-ui";
 import { countLabel } from "@/lib/count-label";
 import { LEADS_PAGE_SIZE } from "@/lib/schemas";
 import {
@@ -267,7 +268,9 @@ function CustomersPage() {
                         <div className="hidden space-y-0.5 text-sm sm:block">
                           {lead.email && <p className="truncate sm:max-w-52">{lead.email}</p>}
                           {lead.phone && (
-                            <p className="text-xs tabular-nums text-muted-foreground">{lead.phone}</p>
+                            <p className="text-xs tabular-nums text-muted-foreground">
+                              {lead.phone}
+                            </p>
                           )}
                           {!lead.email && !lead.phone && <span>—</span>}
                         </div>
@@ -283,7 +286,7 @@ function CustomersPage() {
                       <TableCell className="mobile-record-owner">
                         <span className="sm:hidden">
                           {lead.assigned_to
-                            ? (members && memberName(members, lead.assigned_to)) ?? "Team member"
+                            ? ((members && memberName(members, lead.assigned_to)) ?? "Team member")
                             : "Unassigned"}
                         </span>
                         <div className="hidden sm:block">

@@ -1,3 +1,4 @@
+import { businessDay } from "@/lib/crm-time";
 export function groupChatMessage(
   current: { authorId: string | null; createdAt: string; deletedAt?: string | null },
   previous?: { authorId: string | null; createdAt: string; deletedAt?: string | null },
@@ -14,5 +15,5 @@ export function groupChatMessage(
   const now = new Date(current.createdAt),
     before = new Date(previous.createdAt);
   const gap = now.getTime() - before.getTime();
-  return gap >= 0 && gap <= 5 * 60_000 && now.toDateString() === before.toDateString();
+  return gap >= 0 && gap <= 5 * 60_000 && businessDay(now) === businessDay(before);
 }

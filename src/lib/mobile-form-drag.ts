@@ -1,4 +1,9 @@
-export function mobileFormHeight(start: number, movement: number, viewport: number, collapsed: number) {
+export function mobileFormHeight(
+  start: number,
+  movement: number,
+  viewport: number,
+  collapsed: number,
+) {
   return Math.max(collapsed, Math.min(viewport, start - movement));
 }
 

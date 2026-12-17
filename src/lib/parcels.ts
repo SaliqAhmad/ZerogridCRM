@@ -208,8 +208,9 @@ export function mergeParcelAssessment(
   if (!selected) return saved;
   if (!saved || !selected.key || selected.key !== saved.key) return selected;
   const facts = Object.fromEntries(
-    Object.entries(saved).filter(([, value]) =>
-      value !== null && value !== undefined && (typeof value !== "string" || value.trim() !== ""),
+    Object.entries(saved).filter(
+      ([, value]) =>
+        value !== null && value !== undefined && (typeof value !== "string" || value.trim() !== ""),
     ),
   );
   return {

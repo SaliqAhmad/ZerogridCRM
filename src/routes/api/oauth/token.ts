@@ -43,7 +43,10 @@ export const Route = createFileRoute("/api/oauth/token")({
           const payload = openAuthCode(code);
           if (!payload) {
             return jsonResponse(
-              { error: "invalid_grant", error_description: "Authorization code is invalid or expired" },
+              {
+                error: "invalid_grant",
+                error_description: "Authorization code is invalid or expired",
+              },
               400,
             );
           }
@@ -64,7 +67,10 @@ export const Route = createFileRoute("/api/oauth/token")({
 
           if (!verifyPkceS256(codeVerifier, payload.code_challenge)) {
             return jsonResponse(
-              { error: "invalid_grant", error_description: "PKCE code_verifier verification failed" },
+              {
+                error: "invalid_grant",
+                error_description: "PKCE code_verifier verification failed",
+              },
               400,
             );
           }
@@ -108,7 +114,10 @@ export const Route = createFileRoute("/api/oauth/token")({
         }
 
         return jsonResponse(
-          { error: "unsupported_grant_type", error_description: "Supported: authorization_code, refresh_token" },
+          {
+            error: "unsupported_grant_type",
+            error_description: "Supported: authorization_code, refresh_token",
+          },
           400,
         );
       },

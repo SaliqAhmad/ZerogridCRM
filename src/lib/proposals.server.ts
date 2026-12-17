@@ -1,3 +1,4 @@
+import { businessDay } from "@/lib/crm-time";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { withLeadPlacement, leadPlacementFilter } from "./lead-placement";
 import { proposalStageError, resolveWorkflowConfig, type OrgWorkflowConfig } from "./workflow";
@@ -356,7 +357,7 @@ export async function saveOrgProposal(
   const now = new Date().toISOString();
   const proposalId = quote.id || `prop_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const proposalNumber =
-    quote.number || `ZG-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    quote.number || `ZG-${businessDay().slice(0, 4)}-${Math.floor(1000 + Math.random() * 9000)}`;
 
   const savedQuote: Quote = {
     ...quote,

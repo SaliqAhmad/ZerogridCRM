@@ -3,7 +3,7 @@ import { PreLeadLoading } from "./prelead-feedback";
 import { useId } from "react";
 import { countLabel } from "@/lib/count-label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { useOrgMembers } from "./leads-ui";
+import { useOrgMembers } from "@/components/app/use-org-members";
 import { ProfileAvatar } from "./profile-avatar";
 import { useWorkspace } from "./workspace";
 import { canAssignPreLeadTo } from "@/lib/sales-assignment";
@@ -31,11 +31,15 @@ export function SalesTeamPicker({
       (m) =>
         m.status === "active" &&
         m.joined_at &&
-        canAssignPreLeadTo(activeOrg.custom_role, {
-          roleId: m.role,
-          baseRole: m.base_role,
-          permissions: m.permissions,
-        }),
+        canAssignPreLeadTo(
+          activeOrg.custom_role,
+          {
+            roleId: m.role,
+            baseRole: m.base_role,
+            permissions: m.permissions,
+          },
+          m.user_id === session.userId,
+        ),
     ) ?? [];
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-2">

@@ -70,9 +70,7 @@ function StatCard({
     >
       <CardContent className="p-3 sm:p-4">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-semibold text-muted-foreground">
-            {label}
-          </p>
+          <p className="text-xs font-semibold text-muted-foreground">{label}</p>
           <span
             className={`hidden h-8 w-8 shrink-0 sm:grid place-items-center rounded-md ${
               featured

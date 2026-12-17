@@ -379,11 +379,15 @@ function ProposalBuilderPage() {
     );
   }
 
-  const manualJ = canCreate && !proposalId && leadId && leadContext && !leadContext.proposalError && (
-    <Button type="button" variant="outline" onClick={() => setEngineeringLead(leadId)}>
-      Generate from Manual J
-    </Button>
-  );
+  const manualJ = canCreate &&
+    !proposalId &&
+    leadId &&
+    leadContext &&
+    !leadContext.proposalError && (
+      <Button type="button" variant="outline" onClick={() => setEngineeringLead(leadId)}>
+        Generate from Manual J
+      </Button>
+    );
   const chooseLead = (
     <Button
       variant="ghost"
@@ -417,9 +421,7 @@ function ProposalBuilderPage() {
       <PageHeader
         title={quote.number ? `Proposal ${quote.number}` : "Proposal Builder"}
         description={
-          quote.leadId
-            ? "Connected to CRM Lead"
-            : "Massachusetts heat pump & hybrid quote"
+          quote.leadId ? "Connected to CRM Lead" : "Massachusetts heat pump & hybrid quote"
         }
         action={
           <div className="no-print flex w-full flex-wrap items-center gap-2 sm:w-auto">
@@ -459,7 +461,10 @@ function ProposalBuilderPage() {
               </Popover>
             </div>
             {saveSuccessMessage && (
-              <span role="status" className="flex items-center gap-1.5 text-xs font-semibold text-success">
+              <span
+                role="status"
+                className="flex items-center gap-1.5 text-xs font-semibold text-success"
+              >
                 <Check className="size-4" aria-hidden="true" />
                 {saveSuccessMessage}
               </span>
@@ -488,7 +493,9 @@ function ProposalBuilderPage() {
           className="no-print sm:hidden"
         >
           {steps.map(({ label }, index) => (
-            <option key={label} value={index}>Step {index + 1} of {steps.length} · {label}</option>
+            <option key={label} value={index}>
+              Step {index + 1} of {steps.length} · {label}
+            </option>
           ))}
         </SectionSelect>
         <Card className="no-print hidden bg-card shadow-xs sm:block">

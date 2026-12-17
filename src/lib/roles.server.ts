@@ -9,7 +9,12 @@ import {
 import { getSupabaseAdmin } from "@/integrations/supabase/client.server";
 import { isWorkspaceDev, workspaceSuperAdmins } from "./super-admin.server";
 import { getRequestHeader } from "@tanstack/react-start/server";
-import { applyTestRole, roleTestingEnabled, ROLE_TEST_COOKIE, type RoleTesting } from "./role-testing";
+import {
+  applyTestRole,
+  roleTestingEnabled,
+  ROLE_TEST_COOKIE,
+  type RoleTesting,
+} from "./role-testing";
 
 export type OrgAccessConfig = {
   custom_roles: RoleDefinition[];
@@ -86,7 +91,8 @@ async function readOrgAccess(orgId: string, requireActive: boolean, requireTheme
       custom_roles: resolveOrgRoles(customRolesRaw),
       member_roles: memberRoles,
       proposal_access: proposalAccess,
-      admin_proposal_access: (theme["admin_proposal_access"] as Record<string, boolean> | null) ?? {},
+      admin_proposal_access:
+        (theme["admin_proposal_access"] as Record<string, boolean> | null) ?? {},
     },
   };
 }
@@ -248,8 +254,11 @@ function resolveRequestMemberAccess(
   const access = resolveMemberAccess(config, orgId, userId, member);
   const enabled = roleTestingEnabled(process.env["NODE_ENV"], process.env["SUPABASE_URL"]);
   const cookie = enabled
-    ? getRequestHeader("cookie")?.split(";").map((part) => part.trim())
-        .find((part) => part.startsWith(`${ROLE_TEST_COOKIE}=`))?.slice(ROLE_TEST_COOKIE.length + 1)
+    ? getRequestHeader("cookie")
+        ?.split(";")
+        .map((part) => part.trim())
+        .find((part) => part.startsWith(`${ROLE_TEST_COOKIE}=`))
+        ?.slice(ROLE_TEST_COOKIE.length + 1)
     : undefined;
   return applyTestRole(access, config.custom_roles, orgId, userId, cookie, enabled);
 }

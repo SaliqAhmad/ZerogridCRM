@@ -1,3 +1,4 @@
+import { businessDay, formatBusinessDate } from "@/lib/crm-time";
 import type { Ref } from "react";
 import { BrandedDocumentHeader } from "@/components/proposals/DocumentHeader";
 import type { EstimateVersion } from "@/lib/household-estimates";
@@ -18,7 +19,7 @@ export function EvaluationDocument({
   const { inputs, results, pricing, property, propertyRetrievedAt } = version.payload;
   const parcel = property.properties;
   const versionLabel = `Version ${version.version}`;
-  const date = new Date(version.created_at);
+  const date = new Date(businessDay(new Date(version.created_at)) + "T12:00:00");
   const costRows = [
     ["Equipment and add-ons", money(results.equipment)],
     ["Installation labor", money(results.labor)],
@@ -107,9 +108,7 @@ export function EvaluationDocument({
         {inputs.incentiveMode === "verified" && (
           <p>Incentive evidence · {inputs.incentiveEvidence}</p>
         )}
-        <p>
-          Property record retrieved {new Date(propertyRetrievedAt).toLocaleDateString("en-US")}.
-        </p>
+        <p>Property record retrieved {formatBusinessDate(propertyRetrievedAt)}.</p>
         <p className="mt-2 text-muted-foreground">
           Preliminary estimate. Confirm equipment, site conditions, and pricing before issuing a
           proposal. Simple payback excludes financing, maintenance, inflation, and future rate

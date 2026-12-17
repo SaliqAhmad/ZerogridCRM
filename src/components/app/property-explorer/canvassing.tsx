@@ -1,3 +1,4 @@
+import { formatBusinessTimestamp } from "@/lib/crm-time";
 import { refreshVisits } from "../use-visit-sync";
 import { fieldDate, reviewReasons } from "@/lib/visit-outbox";
 import { useState, useRef, useMemo } from "react";
@@ -20,7 +21,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { claimDoor, recordDoor } from "@/lib/canvassing.functions";
+import { recordDoor } from "@/lib/canvassing.functions";
 import {
   distanceLabel,
   distanceMeters,
@@ -30,7 +31,6 @@ import {
   type FieldRecord,
 } from "@/lib/canvassing";
 import { formatWalkDuration, remainingWalk, stopAddressLabel } from "@/lib/field-route";
-import { householdAssignmentEligibility } from "@/lib/properties/household";
 import type { ParcelProperties } from "@/lib/parcels";
 
 import { HouseholdRecordActions, HouseholdStatus } from "../household-sales";
@@ -82,8 +82,8 @@ function VisitStatus({ field: f, assignmentError }: { field: Field; assignmentEr
                   {f.records?.find((r) => r.id === v.leadId)?.address || v.key}
                 </strong>
                 <p>
-                  {new Date(v.captured).toLocaleString("en-US", { timeZone: "America/New_York" })}{" "}
-                  ET {v.due && " · Return " + v.due}
+                  {formatBusinessTimestamp(v.captured)}
+                  {v.due && " · Return " + v.due}
                 </p>
                 {v.note && <p className="break-words">{v.note}</p>}
                 {v.action === "block" && (
@@ -321,7 +321,6 @@ export function DoorPanel({
   property,
   records,
   admin,
-  canClaim,
   canEdit,
   open,
   selected,
@@ -331,7 +330,6 @@ export function DoorPanel({
   property: ParcelProperties;
   records: FieldRecord[];
   admin: boolean;
-  canClaim: boolean;
   canEdit: boolean;
   open: (id: string) => void;
   selected?: string | null;
@@ -342,24 +340,20 @@ export function DoorPanel({
   const matches = records.filter((r) => r.directKey === key);
   const record =
     matches.find((r) => r.id === selected) ?? (matches.length === 1 ? matches[0] : undefined);
-  const kind = householdAssignmentEligibility(property);
   const blocked = f.blocked.has(key) || record?.parcelKeys.some((k) => f.blocked.has(k));
   const [action, setAction] = useState<DoorAction | null>(null);
-  const [unit, setUnit] = useState("");
   const [due, setDue] = useState("");
   const [note, setNote] = useState("");
   const [confirmLift, setConfirmLift] = useState(false);
-  const save = useServerFn(recordDoor),
-    claim = useServerFn(claimDoor);
+  const save = useServerFn(recordDoor);
   const client = useQueryClient();
   const pendingRequest = useRef<{ signature: string; id: string } | null>(null);
   const durable = f.data?.offline && f.sync.storage === "ready";
   const change = useMutation({
     networkMode: "always",
-    mutationFn: async (op: "claim" | "lift" | "visit") => {
+    mutationFn: async (op: "lift" | "visit") => {
       if (!navigator.onLine && (op !== "visit" || !durable))
         throw new Error("Reconnect to complete this action.");
-      if (op === "claim") return claim({ data: { key, orgId, unit } });
       if (op === "lift") await save({ data: { orgId, key, action: "lift" } });
       else if (record && action) {
         const signature = JSON.stringify([orgId, key, record.id, action, note, due]);
@@ -374,7 +368,10 @@ export function DoorPanel({
           request: pendingRequest.current.id,
         };
         if (durable) {
-          await f.sync.enqueue({ ...visit, expected: record.outcome ?? "not_contacted" });
+          await f.sync.enqueue(
+            { ...visit, expected: record.outcome ?? "not_contacted" },
+            record.observedUpdate,
+          );
           pendingRequest.current = null;
           return { queued: true };
         }
@@ -384,16 +381,13 @@ export function DoorPanel({
       return null;
     },
     retry: false,
-    onSuccess: (claimedId, op) => {
-      if (typeof claimedId === "string") f.setClaimed(claimedId);
+    onSuccess: (result, op) => {
       toast.success(
-        op === "claim"
-          ? "Household claimed"
-          : op === "lift"
-            ? "Restriction removed"
-            : claimedId
-              ? "Saved on this device for sync"
-              : "Visit recorded",
+        op === "lift"
+          ? "Restriction removed"
+          : result
+            ? "Saved on this device for sync"
+            : "Visit recorded",
       );
       setAction(null);
       setNote("");
@@ -436,7 +430,7 @@ export function DoorPanel({
         )}
       </div>
     );
-  if (!f.active || !f.data || admin || !canEdit) return null;
+  if (!f.active || !f.data || !canEdit) return null;
   if (record && f.sync.rows.some((v) => v.leadId === record.id))
     return (
       <p role="status" className="rounded-lg border p-3 text-sm">
@@ -536,25 +530,6 @@ export function DoorPanel({
             {r.unit} · {householdLabels[r.outcome as keyof typeof householdLabels]}
           </Button>
         ))
-      ) : kind && canClaim ? (
-        <>
-          <p className="text-xs">Claim this household if it is still available.</p>
-          {kind === "unit" && (
-            <Input
-              aria-label="Unit number"
-              placeholder="Unit number"
-              value={unit}
-              maxLength={80}
-              onChange={(e) => setUnit(e.target.value)}
-            />
-          )}
-          <Button
-            disabled={!f.sync.online || (kind === "unit" && !unit.trim())}
-            onClick={() => change.mutate("claim")}
-          >
-            Claim household
-          </Button>
-        </>
       ) : (
         <p>No eligible assignment at this address.</p>
       )}

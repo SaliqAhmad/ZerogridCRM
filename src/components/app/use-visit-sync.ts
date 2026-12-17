@@ -11,13 +11,21 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { syncDoorVisit, type FieldSummary } from "@/lib/canvassing.functions";
-import { appendVisit, outbox, scopeKey, settleVisit, type Visit } from "@/lib/visit-outbox";
+import {
+  appendVisit,
+  outbox,
+  scopeKey,
+  settleVisit,
+  visitCaptureTime,
+  type Visit,
+} from "@/lib/visit-outbox";
 
 export async function refreshVisits(client: QueryClient, orgId: string) {
   await Promise.all(
     [
       "territories",
       "field-summary",
+      "household-outreach",
       "property-assignments",
       "parcel-list-summary",
       "property-prospects",
@@ -177,8 +185,11 @@ export function useWorkspaceVisitSync(orgId: string, actorId: string) {
     storage,
     notice,
     sync,
-    async enqueue(input: Omit<Visit, "actorId" | "orgId" | "captured" | "reason">) {
-      const visit = { ...input, ...scope, captured: new Date().toISOString() };
+    async enqueue(
+      input: Omit<Visit, "actorId" | "orgId" | "captured" | "reason">,
+      observedUpdate?: string,
+    ) {
+      const visit = { ...input, ...scope, captured: visitCaptureTime(observedUpdate) };
       await update((rows) => appendVisit(rows, visit));
       void sync();
     },

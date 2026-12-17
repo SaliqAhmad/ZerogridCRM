@@ -10,7 +10,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 export const MCP_CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "authorization, content-type, mcp-session-id, mcp-protocol-version",
+  "Access-Control-Allow-Headers":
+    "authorization, content-type, mcp-session-id, mcp-protocol-version",
   "Access-Control-Expose-Headers": "mcp-session-id",
   "Access-Control-Max-Age": "86400",
 };
@@ -21,8 +22,7 @@ const PKCE_VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/;
 let ephemeralDevSecret: Buffer | null = null;
 
 function getOAuthSecretKey(): Buffer {
-  const configured =
-    process.env["MCP_OAUTH_SECRET"]?.trim() || process.env["CRON_SECRET"]?.trim();
+  const configured = process.env["MCP_OAUTH_SECRET"]?.trim() || process.env["CRON_SECRET"]?.trim();
   if (configured) {
     return createHash("sha256").update(configured).digest();
   }
@@ -37,16 +37,13 @@ function getOAuthSecretKey(): Buffer {
 
 export function createUserSupabaseClient(accessToken?: string): SupabaseClient {
   const url = process.env["SUPABASE_URL"];
-  const key =
-    process.env["SUPABASE_PUBLISHABLE_KEY"] ?? process.env["SUPABASE_ANON_KEY"] ?? "";
+  const key = process.env["SUPABASE_PUBLISHABLE_KEY"] ?? process.env["SUPABASE_ANON_KEY"] ?? "";
   if (!url || !key) {
     throw new Error("Missing SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY");
   }
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
-    ...(accessToken
-      ? { global: { headers: { Authorization: `Bearer ${accessToken}` } } }
-      : {}),
+    ...(accessToken ? { global: { headers: { Authorization: `Bearer ${accessToken}` } } } : {}),
   });
 }
 

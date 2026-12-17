@@ -1,7 +1,14 @@
 import { userErrorMessage } from "@/lib/user-error";
 import { ContextualHelp } from "@/components/app/contextual-help";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetTrigger } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -79,13 +86,8 @@ import { TURNKEY_PARTNERS } from "@/lib/lead-installation";
 import { cn } from "@/lib/utils";
 import { leadUpdateSchema, type LeadUpdate } from "@/lib/schemas";
 import { useWorkspace } from "@/components/app/workspace";
-import {
-  LeadOwnerAvatar,
-  memberName,
-  StatusBadge,
-  OwnerSelect,
-  useOrgMembers,
-} from "@/components/app/leads-ui";
+import { memberName, useOrgMembers } from "@/components/app/use-org-members";
+import { LeadOwnerAvatar, StatusBadge, OwnerSelect } from "@/components/app/leads-ui";
 import { LeadTasksCard } from "@/components/app/tasks-ui";
 import { ActivityLogForm } from "@/components/app/activity-log";
 import { AssignmentNavigator } from "@/components/app/assignment-navigator";
@@ -207,7 +209,14 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
   const [lostReason, setLostReason] = useState("");
 
   const { data, isPending, isFetching, isError, fetchStatus, refetch } = useQuery({
-    queryKey: ["lead", activeOrg.org_id, leadId, session.userId, activeOrg.role, activeOrg.custom_role],
+    queryKey: [
+      "lead",
+      activeOrg.org_id,
+      leadId,
+      session.userId,
+      activeOrg.role,
+      activeOrg.custom_role,
+    ],
     queryFn: () => fetchLead({ data: { orgId: activeOrg.org_id, leadId } }),
   });
   const checkManualJ = useServerFn(syncManualJTestDrive);
@@ -427,7 +436,9 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
   );
   const retryLead = (
     <Button variant="outline" disabled={isFetching} onClick={() => void refetch()}>
-      <PendingLabel pending={isFetching} label="Retrying…">Retry</PendingLabel>
+      <PendingLabel pending={isFetching} label="Retrying…">
+        Retry
+      </PendingLabel>
     </Button>
   );
 
@@ -645,18 +656,29 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
     <Button
       variant={canCreateProposal || canAdvance ? "outline" : "default"}
       className="min-h-11 shadow-none"
-      onClick={() => onOpenStageDialog(undefined, currentStage.isTerminal && !workflow.completed_at)}
+      onClick={() =>
+        onOpenStageDialog(undefined, currentStage.isTerminal && !workflow.completed_at)
+      }
     >
       {currentStructured
-        ? savedProposal ? "Continue workflow" : "Open current step"
-        : isCurrentManualJ ? "Open Manual J"
-        : currentStage.id === ASSESSMENT_STAGE_ID
-          ? currentEvidence?.assessmentDate ? "Edit assessment date" : "Record assessment date"
-          : currentStage.isTerminal ? "Confirm completion" : "Update stage"}
+        ? savedProposal
+          ? "Continue workflow"
+          : "Open current step"
+        : isCurrentManualJ
+          ? "Open Manual J"
+          : currentStage.id === ASSESSMENT_STAGE_ID
+            ? currentEvidence?.assessmentDate
+              ? "Edit assessment date"
+              : "Record assessment date"
+            : currentStage.isTerminal
+              ? "Confirm completion"
+              : "Update stage"}
     </Button>
   );
-  const nextAction = lead.status !== "lost" && !workflow.completed_at && (
-    canSetUpWorkflow ? (
+  const nextAction =
+    lead.status !== "lost" &&
+    !workflow.completed_at &&
+    (canSetUpWorkflow ? (
       <Button
         className="min-h-11"
         onClick={() => document.getElementById("lead-workflow-setup")?.focus()}
@@ -665,17 +687,21 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
       </Button>
     ) : workflow.workflow_type ? (
       proposalAction || advanceAction || manualJAction || currentStepAction
-    ) : null
-  );
-  const nextActionDetail = lead.status === "lost" ? "This lead is closed."
-    : workflow.completed_at ? "Installation complete."
-    : waitingForManualJ ? manualJStatus()
-    : needsAssessmentDate ? "Assessment date needed."
-    : !workflow.workflow_type
-      ? data.isPrelead
-        ? "Choose an installation workflow when moving this household to Leads."
-        : "No installation workflow assigned."
-      : (advanceRestriction ?? (nextStage ? `Up next · ${nextStage.name}` : undefined));
+    ) : null);
+  const nextActionDetail =
+    lead.status === "lost"
+      ? "This lead is closed."
+      : workflow.completed_at
+        ? "Installation complete."
+        : waitingForManualJ
+          ? manualJStatus()
+          : needsAssessmentDate
+            ? "Assessment date needed."
+            : !workflow.workflow_type
+              ? data.isPrelead
+                ? "Choose an installation workflow when moving this household to Leads."
+                : "No installation workflow assigned."
+              : (advanceRestriction ?? (nextStage ? `Up next · ${nextStage.name}` : undefined));
   const stageWorkspace = (
     <section
       aria-labelledby="lead-stage-heading"
@@ -695,7 +721,10 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
           </span>
         </div>
         <div className="space-y-2">
-          <h2 id="lead-stage-heading" className="break-words text-lg font-semibold tracking-tight sm:text-2xl">
+          <h2
+            id="lead-stage-heading"
+            className="break-words text-lg font-semibold tracking-tight sm:text-2xl"
+          >
             {currentStage.name}
           </h2>
           {deadline.dueDateFormatted &&
@@ -733,7 +762,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
             </dt>
             <dd className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
               {currentEvidence.assessmentDate
-                ? formatDate(`${currentEvidence.assessmentDate}T12:00:00`)
+                ? formatDate(currentEvidence.assessmentDate)
                 : currentEvidence.reference}
             </dd>
           </dl>
@@ -778,18 +807,50 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
   const currentActivityPage = Math.min(activityPage, activityPageCount);
   const activityOffset = (currentActivityPage - 1) * 15;
   const activityPaging = activities.length > 15 && (
-    <nav aria-label="Activity pages" className="flex shrink-0 items-center justify-between gap-2 border-t px-4 py-3 sm:px-5">
-      <Button variant="outline" size="sm" className="min-h-11" disabled={currentActivityPage === 1} onClick={() => setActivityPage(currentActivityPage - 1)}><ArrowLeft className="size-4" aria-hidden="true" />Previous</Button>
-      <span className="text-xs tabular-nums text-muted-foreground" aria-live="polite">{currentActivityPage} / {activityPageCount}</span>
-      <Button variant="outline" size="sm" className="min-h-11" disabled={currentActivityPage === activityPageCount} onClick={() => setActivityPage(currentActivityPage + 1)}>Next<ArrowRight className="size-4" aria-hidden="true" /></Button>
+    <nav
+      aria-label="Activity pages"
+      className="flex shrink-0 items-center justify-between gap-2 border-t px-4 py-3 sm:px-5"
+    >
+      <Button
+        variant="outline"
+        size="sm"
+        className="min-h-11"
+        disabled={currentActivityPage === 1}
+        onClick={() => setActivityPage(currentActivityPage - 1)}
+      >
+        <ArrowLeft className="size-4" aria-hidden="true" />
+        Previous
+      </Button>
+      <span className="text-xs tabular-nums text-muted-foreground" aria-live="polite">
+        {currentActivityPage} / {activityPageCount}
+      </span>
+      <Button
+        variant="outline"
+        size="sm"
+        className="min-h-11"
+        disabled={currentActivityPage === activityPageCount}
+        onClick={() => setActivityPage(currentActivityPage + 1)}
+      >
+        Next
+        <ArrowRight className="size-4" aria-hidden="true" />
+      </Button>
     </nav>
   );
-  const activityTimeline = (limit = activities.length, offset = 0, recent = false, scrollAfterTen = false) =>
+  const activityTimeline = (
+    limit = activities.length,
+    offset = 0,
+    recent = false,
+    scrollAfterTen = false,
+  ) =>
     activities.length === 0 ? (
       <p className="py-2 text-sm text-muted-foreground">No activity recorded.</p>
     ) : (
       <ul
-        className={cn("relative space-y-0", recent && "max-sm:[&>li:nth-child(n+6)]:hidden max-sm:[&>li:nth-child(5)]:pb-0 max-sm:[&>li:nth-child(5)]:before:hidden")}
+        className={cn(
+          "relative space-y-0",
+          recent &&
+            "max-sm:[&>li:nth-child(n+6)]:hidden max-sm:[&>li:nth-child(5)]:pb-0 max-sm:[&>li:nth-child(5)]:before:hidden",
+        )}
         tabIndex={scrollAfterTen ? 0 : undefined}
         aria-label={scrollAfterTen ? "Scrollable activity timeline" : undefined}
         ref={(list) => {
@@ -797,14 +858,17 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
           const measure = () => {
             const eleventh = list.children[10] as HTMLElement | undefined;
             const first = list.children[0] as HTMLElement | undefined;
-            list.style.maxHeight = eleventh && first ? `${eleventh.offsetTop - first.offsetTop}px` : "";
+            list.style.maxHeight =
+              eleventh && first ? `${eleventh.offsetTop - first.offsetTop}px` : "";
             list.style.overflowY = eleventh ? "auto" : "";
             list.style.overscrollBehavior = "contain";
           };
           measure();
           const observer = new ResizeObserver(measure);
           observer.observe(list);
-          Array.from(list.children).slice(0, 10).forEach((child) => observer.observe(child));
+          Array.from(list.children)
+            .slice(0, 10)
+            .forEach((child) => observer.observe(child));
           return () => observer.disconnect();
         }}
       >
@@ -817,29 +881,51 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                 ? MessageSquare
                 : a.event_type === "visit_logged"
                   ? MapPin
-                  : a.event_type === "note_added" ? NotebookPen : Layers;
+                  : a.event_type === "note_added"
+                    ? NotebookPen
+                    : Layers;
           return (
             <li
               key={a.id}
               className="relative flex gap-3 pb-5 text-sm last:pb-0 before:absolute before:bottom-0 before:left-4 before:top-8 before:w-px before:bg-border last:before:hidden"
             >
-              <span className={cn(
-                "relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full",
-                contact ? "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300"
-                  : a.event_type === "note_added" ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                  : "bg-brand-soft text-primary",
-              )}>
+              <span
+                className={cn(
+                  "relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full",
+                  contact
+                    ? "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300"
+                    : a.event_type === "note_added"
+                      ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                      : "bg-brand-soft text-primary",
+                )}
+              >
                 <Icon className="size-4" aria-hidden="true" />
               </span>
               <div className="min-w-0 flex-1 pt-0.5">
-                <p className="whitespace-pre-wrap font-medium leading-relaxed [overflow-wrap:anywhere]">{a.description ?? a.event_type.replaceAll("_", " ")}</p>
-                {a.note && a.description !== `Call: ${a.note}` && a.description !== `Text: ${a.note}` && a.description !== `Visit: ${a.note}` && (
-                  <p className="mt-1 rounded-md bg-muted/40 px-2.5 py-2 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{a.note}</p>
-                )}
+                <p className="whitespace-pre-wrap font-medium leading-relaxed [overflow-wrap:anywhere]">
+                  {a.description ?? a.event_type.replaceAll("_", " ")}
+                </p>
+                {a.note &&
+                  a.description !== `Call: ${a.note}` &&
+                  a.description !== `Text: ${a.note}` &&
+                  a.description !== `Visit: ${a.note}` && (
+                    <p className="mt-1 rounded-md bg-muted/40 px-2.5 py-2 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+                      {a.note}
+                    </p>
+                  )}
                 <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-                  <span className="inline-flex items-center gap-1.5"><ProfileAvatar name={a.actor} path={a.avatarPath} className="size-4 text-[9px]" />{a.actor}</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <ProfileAvatar
+                      name={a.actor}
+                      path={a.avatarPath}
+                      className="size-4 text-[9px]"
+                    />
+                    {a.actor}
+                  </span>
                   <span aria-hidden="true">·</span>
-                  <span>{contact ? formatActivityTime(a.occurredAt) : formatDate(a.created_at)}</span>
+                  <span>
+                    {contact ? formatActivityTime(a.occurredAt) : formatDate(a.created_at)}
+                  </span>
                 </div>
               </div>
             </li>
@@ -850,7 +936,10 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
 
   return (
     <>
-      <div data-leads-page className="mx-auto max-w-screen-xl space-y-3 px-4 pt-2 pb-24 sm:px-6 lg:px-8">
+      <div
+        data-leads-page
+        className="mx-auto max-w-screen-xl space-y-3 px-4 pt-2 pb-24 sm:px-6 lg:px-8"
+      >
         <div className="-mb-1">{backLink}</div>
         <header className="space-y-3">
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-2 sm:gap-x-3 sm:gap-y-4">
@@ -880,7 +969,10 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
               <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                 <div className="min-w-0 space-y-1">
                   <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                    <span className="inline-flex items-center gap-1.5 rounded-md bg-brand-soft px-2 py-1 font-semibold text-primary"><Layers className="size-3.5" aria-hidden="true" />Current stage</span>
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-brand-soft px-2 py-1 font-semibold text-primary">
+                      <Layers className="size-3.5" aria-hidden="true" />
+                      Current stage
+                    </span>
                     {workflow.workflow_type && (
                       <>
                         <span aria-hidden="true">·</span>
@@ -1063,7 +1155,8 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
             </TabsTrigger>
             <TabsTrigger value="activity">
               <ListChecks className="size-3.5 sm:size-4" aria-hidden="true" />
-              <span className="sm:hidden">Tasks</span><span className="hidden sm:inline">Activity &amp; tasks</span>
+              <span className="sm:hidden">Tasks</span>
+              <span className="hidden sm:inline">Activity &amp; tasks</span>
             </TabsTrigger>
             {workflow.workflow_type && (
               <TabsTrigger ref={installationTab} value="installation">
@@ -1277,20 +1370,41 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                     variant="ghost"
                     size="sm"
                     className="hidden min-h-11 sm:inline-flex"
-                    onClick={() => { setActivityPage(1); setTabSelection({ hash, value: "activity" }); }}
+                    onClick={() => {
+                      setActivityPage(1);
+                      setTabSelection({ hash, value: "activity" });
+                    }}
                   >
                     View all <ArrowRight className="size-4" aria-hidden="true" />
                   </Button>
-                  <Sheet onOpenChange={(open) => { if (open) setActivityPage(1); }}>
+                  <Sheet
+                    onOpenChange={(open) => {
+                      if (open) setActivityPage(1);
+                    }}
+                  >
                     <SheetTrigger asChild>
                       <Button variant="ghost" size="sm" className="min-h-11 sm:hidden">
                         View all <ArrowRight className="size-4" aria-hidden="true" />
                       </Button>
                     </SheetTrigger>
-                    <SheetContent side="bottom" className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden rounded-t-2xl bg-card p-0">
-                      <div className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-border" aria-hidden="true" />
+                    <SheetContent
+                      side="bottom"
+                      className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden rounded-t-2xl bg-card p-0"
+                    >
+                      <div
+                        className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-border"
+                        aria-hidden="true"
+                      />
                       <SheetHeader className="shrink-0 border-b px-4 py-4 pr-14 text-left">
-                        <SheetTitle className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-brand-soft text-primary"><Clock className="size-4" aria-hidden="true" /></span>Activity<span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">{activities.length}</span></SheetTitle>
+                        <SheetTitle className="flex items-center gap-2">
+                          <span className="flex size-8 items-center justify-center rounded-lg bg-brand-soft text-primary">
+                            <Clock className="size-4" aria-hidden="true" />
+                          </span>
+                          Activity
+                          <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
+                            {activities.length}
+                          </span>
+                        </SheetTitle>
                         <SheetDescription>{lead.name} · Full activity history</SheetDescription>
                       </SheetHeader>
                       <div className="min-h-0 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -1301,7 +1415,6 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                           <ActivityLogForm orgId={activeOrg.org_id} leadId={leadId} />
                         </div>
                       )}
-
                     </SheetContent>
                   </Sheet>
                 </CardHeader>
@@ -1323,7 +1436,9 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                     </div>
                   ) : null}
                 </CardHeader>
-                <CardContent className="p-4 sm:p-5">{activityTimeline(15, activityOffset, false, true)}</CardContent>
+                <CardContent className="p-4 sm:p-5">
+                  {activityTimeline(15, activityOffset, false, true)}
+                </CardContent>
                 {activityPaging}
               </Card>
               <LeadTasksCard orgId={activeOrg.org_id} leadId={leadId} />
@@ -1662,7 +1777,7 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                   <dt className="text-sm font-medium">Assessment details</dt>
                   <dd className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-sm text-muted-foreground">
                     {assessmentDate
-                      ? formatDate(`${assessmentDate}T12:00:00`)
+                      ? formatDate(assessmentDate)
                       : (workflow.stage_evidence?.[ASSESSMENT_STAGE_ID]?.reference ??
                         "No date recorded.")}
                   </dd>
@@ -1751,9 +1866,14 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
           </fieldset>
           <LeadSaveFeedback
             error
-            message={stageMutation.isError
-              ? userErrorMessage(stageMutation.error, "Couldn’t save the workflow update. Try again.")
-              : undefined}
+            message={
+              stageMutation.isError
+                ? userErrorMessage(
+                    stageMutation.error,
+                    "Couldn’t save the workflow update. Try again.",
+                  )
+                : undefined
+            }
           />
           <DialogFooter>
             {canResetDemoStage && targetStage && targetStage.id !== "not_started" && (
@@ -1817,8 +1937,16 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                     disabled={stageMutation.isPending}
                     onClick={() => saveStructured(true)}
                   >
-                    <PendingLabel pending={stageMutation.isPending && stageMutation.variables?.stageCompletion?.skip === true} label="Saving…">
-                      {stageMutation.isError && stageMutation.variables?.stageCompletion?.skip ? "Retry skip" : "Skip stage"}
+                    <PendingLabel
+                      pending={
+                        stageMutation.isPending &&
+                        stageMutation.variables?.stageCompletion?.skip === true
+                      }
+                      label="Saving…"
+                    >
+                      {stageMutation.isError && stageMutation.variables?.stageCompletion?.skip
+                        ? "Retry skip"
+                        : "Skip stage"}
                     </PendingLabel>
                   </Button>
                 )}
@@ -1830,16 +1958,21 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                     }
                     onClick={() => saveStructured()}
                   >
-                    <PendingLabel pending={stageMutation.isPending && !stageMutation.variables?.stageCompletion?.skip} label="Saving…">
+                    <PendingLabel
+                      pending={
+                        stageMutation.isPending && !stageMutation.variables?.stageCompletion?.skip
+                      }
+                      label="Saving…"
+                    >
                       {stageMutation.isError && !stageMutation.variables?.stageCompletion?.skip
                         ? "Try again"
                         : targetStageId === "material_order"
-                        ? "Mark order sent"
-                        : targetStage?.proposalStage
-                          ? "Continue workflow"
-                          : targetStage && isInstallerReportStage(targetStage)
-                            ? "Save report and continue"
-                            : "Complete stage"}
+                          ? "Mark order sent"
+                          : targetStage?.proposalStage
+                            ? "Continue workflow"
+                            : targetStage && isInstallerReportStage(targetStage)
+                              ? "Save report and continue"
+                              : "Complete stage"}
                     </PendingLabel>
                   </Button>
                 )}
@@ -1881,19 +2014,19 @@ function LeadDetailPage({ leadId }: { leadId: string }) {
                   }
                 >
                   <PendingLabel pending={stageMutation.isPending} label="Saving…">
-                  {stageMutation.isError
-                    ? "Try again"
-                    : completeStage
-                      ? "Complete installation"
-                      : isAssessmentDialog
-                        ? workflow.stage_evidence?.[ASSESSMENT_STAGE_ID]?.assessmentDate
-                          ? "Save date"
-                          : "Mark assessment complete"
-                        : enteringManualJDemo
-                          ? "Enter Manual J"
-                          : isNextStepForm
-                            ? "Enter stage"
-                            : "Save stage"}
+                    {stageMutation.isError
+                      ? "Try again"
+                      : completeStage
+                        ? "Complete installation"
+                        : isAssessmentDialog
+                          ? workflow.stage_evidence?.[ASSESSMENT_STAGE_ID]?.assessmentDate
+                            ? "Save date"
+                            : "Mark assessment complete"
+                          : enteringManualJDemo
+                            ? "Enter Manual J"
+                            : isNextStepForm
+                              ? "Enter stage"
+                              : "Save stage"}
                   </PendingLabel>
                 </Button>
               )}
@@ -2019,7 +2152,7 @@ function EditLeadDialog({
                 orgId={orgId}
                 id="edit-lead-owner"
                 required={!isPrelead}
-                disabled={!isAdmin}
+                disabled={!isAdmin || isPrelead}
                 value={form.watch("assigned_to") ?? ""}
                 onChange={(v) => form.setValue("assigned_to", v)}
               />
@@ -2027,11 +2160,21 @@ function EditLeadDialog({
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="edit-source">Source</Label>
-                <Input id="edit-source" maxLength={60} {...form.register("source")} />
+                <Input
+                  id="edit-source"
+                  readOnly={isPrelead}
+                  maxLength={60}
+                  {...form.register("source")}
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="edit-value">Est. value</Label>
-                <Input id="edit-value" type="number" min={0} {...form.register("estimated_value")} />
+                <Input
+                  id="edit-value"
+                  type="number"
+                  min={0}
+                  {...form.register("estimated_value")}
+                />
                 <p className="text-xs text-muted-foreground">
                   Carried over from the pre-lead when converted. Update only if the project budget
                   changes.
@@ -2051,12 +2194,19 @@ function EditLeadDialog({
         </form>
         <LeadSaveFeedback
           error
-          message={mutation.isError
-            ? userErrorMessage(mutation.error, "Couldn’t save lead changes. Try again.")
-            : undefined}
+          message={
+            mutation.isError
+              ? userErrorMessage(mutation.error, "Couldn’t save lead changes. Try again.")
+              : undefined
+          }
         />
         <DialogFooter>
-          <Button type="submit" form="edit-lead-form" className="min-h-11" disabled={mutation.isPending}>
+          <Button
+            type="submit"
+            form="edit-lead-form"
+            className="min-h-11"
+            disabled={mutation.isPending}
+          >
             <PendingLabel pending={mutation.isPending} label="Saving…">
               {mutation.isError ? "Try again" : "Save changes"}
             </PendingLabel>
@@ -2103,45 +2253,75 @@ function LeadInstallationStepperCard({
 }) {
   return (
     <div className="space-y-4">
-        <LeadPipelineProgress
-          stages={stages}
-          currentId={workflow.installation_stage}
-          history={workflow.stage_history}
-          installationComplete={Boolean(workflow.completed_at)}
-          canEdit={canUpdateStage}
-          isAdmin={canManageRestricted}
-          canReviewForReset={canReviewForReset}
-          advanceBlockedReason={advanceBlockedReason}
-          onSelect={onOpenStageDialog}
-        />
-        {workflow.stage_history.length > 0 && (
-          <details className="group overflow-hidden rounded-xl border bg-card">
-            <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-4 py-3 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-primary"><History className="size-4" aria-hidden="true" /></span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold">Stage history</span>
-                <span className="block text-xs text-muted-foreground">Recorded progress and notes</span>
+      <LeadPipelineProgress
+        stages={stages}
+        currentId={workflow.installation_stage}
+        history={workflow.stage_history}
+        installationComplete={Boolean(workflow.completed_at)}
+        canEdit={canUpdateStage}
+        isAdmin={canManageRestricted}
+        canReviewForReset={canReviewForReset}
+        advanceBlockedReason={advanceBlockedReason}
+        onSelect={onOpenStageDialog}
+      />
+      {workflow.stage_history.length > 0 && (
+        <details className="group overflow-hidden rounded-xl border bg-card">
+          <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-4 py-3 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-primary">
+              <History className="size-4" aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold">Stage history</span>
+              <span className="block text-xs text-muted-foreground">
+                Recorded progress and notes
               </span>
-              <span className="rounded-md bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">{workflow.stage_history.length}</span>
-              <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
-            </summary>
-            <ol className="border-t px-4 py-4 sm:px-5">
-              {workflow.stage_history.map((item, index) => (
-                <li key={index} className="relative flex gap-3 pb-5 last:pb-0 before:absolute before:bottom-0 before:left-3.5 before:top-7 before:w-px before:bg-border last:before:hidden">
-                  <span className="relative z-10 flex size-7 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-brand-soft text-primary"><Clock className="size-3.5" aria-hidden="true" /></span>
-                  <div className="min-w-0 flex-1 pt-0.5">
-                    <p className="break-words text-sm font-semibold">{item.stageName}</p>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                      <span>Started <time dateTime={item.enteredAt} className="font-medium text-foreground">{formatDate(item.enteredAt)}</time></span>
-                      {item.completedAt && <span>Finished <time dateTime={item.completedAt} className="font-medium text-foreground">{formatDate(item.completedAt)}</time></span>}
-                    </div>
-                    {item.notes && <p className="mt-2 rounded-lg bg-muted/40 px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{item.notes}</p>}
+            </span>
+            <span className="rounded-md bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">
+              {workflow.stage_history.length}
+            </span>
+            <ChevronDown
+              className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"
+              aria-hidden="true"
+            />
+          </summary>
+          <ol className="border-t px-4 py-4 sm:px-5">
+            {workflow.stage_history.map((item, index) => (
+              <li
+                key={index}
+                className="relative flex gap-3 pb-5 last:pb-0 before:absolute before:bottom-0 before:left-3.5 before:top-7 before:w-px before:bg-border last:before:hidden"
+              >
+                <span className="relative z-10 flex size-7 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-brand-soft text-primary">
+                  <Clock className="size-3.5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0 flex-1 pt-0.5">
+                  <p className="break-words text-sm font-semibold">{item.stageName}</p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <span>
+                      Started{" "}
+                      <time dateTime={item.enteredAt} className="font-medium text-foreground">
+                        {formatDate(item.enteredAt)}
+                      </time>
+                    </span>
+                    {item.completedAt && (
+                      <span>
+                        Finished{" "}
+                        <time dateTime={item.completedAt} className="font-medium text-foreground">
+                          {formatDate(item.completedAt)}
+                        </time>
+                      </span>
+                    )}
                   </div>
-                </li>
-              ))}
-            </ol>
-          </details>
-        )}
+                  {item.notes && (
+                    <p className="mt-2 rounded-lg bg-muted/40 px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+                      {item.notes}
+                    </p>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
     </div>
   );
 }

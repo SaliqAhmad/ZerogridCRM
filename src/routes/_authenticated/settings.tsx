@@ -76,7 +76,11 @@ function SettingsPage() {
             onChange={(section) => void navigate({ search: { section: section as Section } })}
             className="lg:hidden"
           >
-            {visible.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            {visible.map(({ id, label }) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
           </SectionSelect>
           <nav
             aria-label="Settings sections"

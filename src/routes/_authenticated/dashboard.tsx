@@ -1,5 +1,8 @@
 import { ContextualHelp } from "@/components/app/contextual-help";
-import { DashboardCalendar, type DashboardScheduleSearch } from "@/components/app/dashboard-calendar";
+import {
+  DashboardCalendar,
+  type DashboardScheduleSearch,
+} from "@/components/app/dashboard-calendar";
 import { readWithDeadline } from "@/lib/read-deadline";
 import { DashboardOverviewMetrics } from "@/components/app/dashboard-overview-metrics";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
@@ -240,7 +243,12 @@ function DashboardPage() {
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Button variant="outline" size="sm" className="hidden min-h-9 bg-card sm:inline-flex" asChild>
+            <Button
+              variant="outline"
+              size="sm"
+              className="hidden min-h-9 bg-card sm:inline-flex"
+              asChild
+            >
               <Link to="/tasks">
                 <ListChecks className="size-4" aria-hidden="true" />
                 My tasks
@@ -296,7 +304,10 @@ function DashboardPage() {
             (data && operations && (
               <>
                 {/* TAB 2: DUE TODAY */}
-                <TabsContent value="today" className="mt-0 space-y-4 focus-visible:outline-none sm:mt-4">
+                <TabsContent
+                  value="today"
+                  className="mt-0 space-y-4 focus-visible:outline-none sm:mt-4"
+                >
                   <MyTasksCard
                     orgId={activeOrg.org_id}
                     today={today}
@@ -363,7 +374,10 @@ function DashboardPage() {
                 </TabsContent>
 
                 {/* TAB 5: OVERVIEW & ANALYTICS */}
-                <TabsContent value="overview" className="mt-0 space-y-4 focus-visible:outline-none sm:mt-4 sm:space-y-6">
+                <TabsContent
+                  value="overview"
+                  className="mt-0 space-y-4 focus-visible:outline-none sm:mt-4 sm:space-y-6"
+                >
                   <DashboardOverviewMetrics totals={data.totals} />
                   <Suspense
                     fallback={
@@ -554,7 +568,6 @@ function DashboardPage() {
                           )}
                         </CardContent>
                       </Card>
-
                     </div>
                   </div>
                 </TabsContent>
@@ -570,7 +583,12 @@ function DashboardPage() {
             aria-hidden="true"
             className="pointer-events-none absolute inset-y-0 left-0 w-1/5 p-0.5 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
             style={{
-              transform: `translateX(${Math.max(0, dashboardTabs.findIndex((t) => t.value === activeTab)) * 100}%)`,
+              transform: `translateX(${
+                Math.max(
+                  0,
+                  dashboardTabs.findIndex((t) => t.value === activeTab),
+                ) * 100
+              }%)`,
             }}
           >
             <span className="block h-full w-full rounded-[14px] bg-brand-soft shadow-xs" />
@@ -599,9 +617,7 @@ function DashboardPage() {
                   strokeWidth={active ? 2.1 : 1.75}
                   aria-hidden="true"
                 />
-                <span className="whitespace-nowrap">
-                  {value === "today" ? "Today" : label}
-                </span>
+                <span className="whitespace-nowrap">{value === "today" ? "Today" : label}</span>
               </button>
             );
           })}
@@ -721,7 +737,9 @@ function DashboardAttention({
                         <span
                           className={cn(
                             "rounded-full px-1.5 text-[10px] tabular-nums sm:text-[11px]",
-                            active ? "bg-primary/15 text-foreground sm:bg-muted" : "bg-muted text-foreground",
+                            active
+                              ? "bg-primary/15 text-foreground sm:bg-muted"
+                              : "bg-muted text-foreground",
                           )}
                         >
                           {count}
@@ -818,7 +836,9 @@ function ActionItemRow({
   const rowTone =
     severity === "normal"
       ? ""
-      : getDeadlineRowClasses(severity, deadlineRules).replace(/\bborder-l-(?:4|\S+)/g, "").trim();
+      : getDeadlineRowClasses(severity, deadlineRules)
+          .replace(/\bborder-l-(?:4|\S+)/g, "")
+          .trim();
   const deadlineTone =
     severity === "normal"
       ? "border-border bg-card"
@@ -1270,7 +1290,9 @@ function ActiveInstallationsCard({
           />
         ) : filteredItems.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
-            <p className="text-sm font-medium text-foreground">No matching installation pipelines</p>
+            <p className="text-sm font-medium text-foreground">
+              No matching installation pipelines
+            </p>
             <p className="text-xs text-muted-foreground">
               Try a different search term or clear your active filters.
             </p>
@@ -1332,15 +1354,16 @@ function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }
   );
   const totalInWorkflow = activeStages.reduce((sum, s) => sum + s.count, 0);
 
-  const trackTabItems = current && types.length > 1
-    ? types.map((type) => ({
-        type,
-        label:
-          stages.find((s) => s.workflowType === type)?.workflowLabel ??
-          WORKFLOW_LABELS[type] ??
-          "Workflow",
-      }))
-    : [];
+  const trackTabItems =
+    current && types.length > 1
+      ? types.map((type) => ({
+          type,
+          label:
+            stages.find((s) => s.workflowType === type)?.workflowLabel ??
+            WORKFLOW_LABELS[type] ??
+            "Workflow",
+        }))
+      : [];
 
   return (
     <Card className="dashboard-panel">
@@ -1365,7 +1388,12 @@ function StagePipelineTracker({ stages }: { stages: InstallationStageSummary[] }
           </p>
         </div>
         <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
-          <Button variant="ghost" size="sm" className="h-8 px-2 text-xs sm:h-9 sm:px-3 sm:text-sm" asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 px-2 text-xs sm:h-9 sm:px-3 sm:text-sm"
+            asChild
+          >
             <Link to="/leads">
               View all leads
               <ArrowUpRight className="ml-1 h-3.5 w-3.5 sm:h-4 sm:w-4" />

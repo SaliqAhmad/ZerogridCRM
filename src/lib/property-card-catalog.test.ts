@@ -40,7 +40,15 @@ it("pages a saved catalog in numeric street order without reading geometry until
     Array.from({ length: 26 }, (_, index): PropertyCatalogRow => {
       const id = 26 - index;
       const address = `${id} CENTRAL ST`;
-      return [id, id === 25 ? key : null, address, catalogStreet("", address), "Single Family", "residential", 0];
+      return [
+        id,
+        id === 25 ? key : null,
+        address,
+        catalogStreet("", address),
+        "Single Family",
+        "residential",
+        0,
+      ];
     }),
   );
   catalog.splice(
@@ -56,7 +64,13 @@ it("pages a saved catalog in numeric street order without reading geometry until
     features: [
       {
         type: "Feature",
-        properties: { TOWN_ID: 160, OBJECTID: 25, SITE_ADDR: "25 CENTRAL ST", LOC_ID: "lot", PROP_ID: "25" },
+        properties: {
+          TOWN_ID: 160,
+          OBJECTID: 25,
+          SITE_ADDR: "25 CENTRAL ST",
+          LOC_ID: "lot",
+          PROP_ID: "25",
+        },
         geometry: {
           type: "Polygon",
           coordinates: [

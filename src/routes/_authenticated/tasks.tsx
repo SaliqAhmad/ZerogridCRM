@@ -1,3 +1,4 @@
+import { businessDay, nextBusinessMidnight } from "@/lib/crm-time";
 import { userErrorMessage } from "@/lib/user-error";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,9 +33,9 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { seesAllHouseholds } from "@/lib/household-sales";
-import { CreateTaskForm, TASKS_UNAVAILABLE, todayLocal } from "@/components/app/tasks-ui";
+import { CreateTaskForm, TASKS_UNAVAILABLE } from "@/components/app/tasks-ui";
 import { TaskQueue } from "@/components/app/task-queue";
-import { useOrgMembers } from "@/components/app/leads-ui";
+import { useOrgMembers } from "@/components/app/use-org-members";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { crmUuid } from "@/lib/validation";
 import { cn } from "@/lib/utils";
@@ -97,15 +98,14 @@ function WorkspaceTasks({
   const fetchTasks = useServerFn(listMyTasks);
   const markRead = useServerFn(markTaskAssignmentsRead);
   const queryClient = useQueryClient();
-  const [today, setToday] = useState(() => todayLocal());
+  const [today, setToday] = useState(() => businessDay());
   useEffect(() => {
     let timer: number;
     function syncDate() {
       window.clearTimeout(timer);
       const now = new Date();
-      setToday(todayLocal(now));
-      const midnight = new Date(now);
-      midnight.setHours(24, 0, 0, 0);
+      setToday(businessDay(now));
+      const midnight = nextBusinessMidnight(now);
       timer = window.setTimeout(syncDate, midnight.getTime() - now.getTime());
     }
     syncDate();

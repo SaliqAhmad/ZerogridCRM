@@ -4,7 +4,11 @@ import { assessorTown } from "@/lib/assessor";
 import { getParcelAssessorRecord } from "@/lib/parcels.functions";
 import type { ParcelProperties } from "@/lib/parcels";
 
-export function useParcelAssessor(orgId: string, parcel: ParcelProperties | undefined, liveLookup = true) {
+export function useParcelAssessor(
+  orgId: string,
+  parcel: ParcelProperties | undefined,
+  liveLookup = true,
+) {
   const getRecord = useServerFn(getParcelAssessorRecord);
   return useQuery({
     queryKey: ["parcel-assessor", orgId, parcel?.key, parcel?.objectId],
@@ -24,7 +28,9 @@ export function useParcelAssessor(orgId: string, parcel: ParcelProperties | unde
     initialData: parcel?.savedAssessment?.municipal
       ? { status: "found", record: parcel.savedAssessment.municipal }
       : undefined,
-    enabled: Boolean(liveLookup && parcel?.key && assessorTown(parcel.townId) && !parcel.savedAssessment),
+    enabled: Boolean(
+      liveLookup && parcel?.key && assessorTown(parcel.townId) && !parcel.savedAssessment,
+    ),
     staleTime: 60_000,
     refetchOnWindowFocus: false,
     retry: false,

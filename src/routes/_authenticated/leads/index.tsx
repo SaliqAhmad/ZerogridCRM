@@ -44,14 +44,14 @@ import {
   getDeadlineRowClasses,
 } from "@/lib/workflow";
 import { cn } from "@/lib/utils";
-import { useWorkspace, StickyPageHeader, EmptyState, ListSkeleton } from "@/components/app/workspace";
 import {
-  LeadOwnerAvatar,
-  memberName,
-  NewLeadDialog,
-  StatusBadge,
-  useOrgMembers,
-} from "@/components/app/leads-ui";
+  useWorkspace,
+  StickyPageHeader,
+  EmptyState,
+  ListSkeleton,
+} from "@/components/app/workspace";
+import { memberName, useOrgMembers } from "@/components/app/use-org-members";
+import { LeadOwnerAvatar, NewLeadDialog, StatusBadge } from "@/components/app/leads-ui";
 import { ExportLeadsButton, ImportLeadsDialog } from "@/components/app/lead-csv";
 import { userErrorMessage } from "@/lib/user-error";
 import { formatCurrency, formatDate } from "@/lib/active-org";
@@ -358,10 +358,24 @@ function LeadsPage() {
         />
       )}
       <StickyPageHeader className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 border-b border-border px-4 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-3 sm:py-4 md:px-8">
-        <h1 className="hidden min-w-0 break-words font-display sm:block sm:text-2xl md:text-3xl">Leads</h1>
+        <h1 className="hidden min-w-0 break-words font-display sm:block sm:text-2xl md:text-3xl">
+          Leads
+        </h1>
         <div className="relative min-w-0 sm:hidden">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input aria-label="Search leads" placeholder="Search…" className="h-11 bg-card pl-8 shadow-none" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+          <Search
+            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            aria-label="Search leads"
+            placeholder="Search…"
+            className="h-11 bg-card pl-8 shadow-none"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setPage(1);
+            }}
+          />
         </div>
         <div className="col-start-2 row-start-1 sm:row-span-2 max-sm:[&_button]:px-3 max-sm:[&_button]:text-xs">
           <NewLeadDialog orgId={activeOrg.org_id} />
@@ -645,9 +659,13 @@ function LeadsPage() {
                             {...holdSelection(lead.id)}
                             data-mobile-selected={selected.includes(lead.id) || undefined}
                             data-crm-list-row={lead.id}
-                            className={cn("cursor-pointer", rowHighlightClass.replace(/\bborder-l-\S+/g, "").trim())}
+                            className={cn(
+                              "cursor-pointer",
+                              rowHighlightClass.replace(/\bborder-l-\S+/g, "").trim(),
+                            )}
                             onClick={(event) => {
-                              if ((event.target as Element).closest("a, button, input, select")) return;
+                              if ((event.target as Element).closest("a, button, input, select"))
+                                return;
                               markRow(lead.id);
                               void navigate({
                                 to: "/leads/$leadId",
@@ -657,7 +675,10 @@ function LeadsPage() {
                             }}
                           >
                             {hasPermission("leads.delete") && (
-                              <TableCell className="mobile-lead-select" onClick={(e) => e.stopPropagation()}>
+                              <TableCell
+                                className="mobile-lead-select"
+                                onClick={(e) => e.stopPropagation()}
+                              >
                                 <label className="inline-flex items-center justify-center max-sm:size-11">
                                   <input
                                     type="checkbox"
@@ -684,13 +705,36 @@ function LeadsPage() {
                                 className="flex min-h-11 items-center justify-between gap-2 break-words rounded-sm hover:underline active:bg-brand-soft motion-safe:transition-colors sm:block sm:min-h-0 sm:max-w-60"
                               >
                                 <span className="flex min-w-0 items-center gap-2">
-                                  <span className="shrink-0 sm:hidden"><ProfileAvatar name={lead.name} className="size-7 text-[10px]" /></span>
+                                  <span className="shrink-0 sm:hidden">
+                                    <ProfileAvatar
+                                      name={lead.name}
+                                      className="size-7 text-[10px]"
+                                    />
+                                  </span>
                                   <span className="min-w-0">
-                                    <span className="block truncate sm:whitespace-normal" title={lead.name}>{lead.name}</span>
-                                    {lead.address && <span className="block truncate text-[11px] font-normal text-muted-foreground sm:hidden" title={lead.address}>{lead.address}</span>}
+                                    <span
+                                      className="block truncate sm:whitespace-normal"
+                                      title={lead.name}
+                                    >
+                                      {lead.name}
+                                    </span>
+                                    {lead.address && (
+                                      <span
+                                        className="block truncate text-[11px] font-normal text-muted-foreground sm:hidden"
+                                        title={lead.address}
+                                      >
+                                        {lead.address}
+                                      </span>
+                                    )}
                                   </span>
                                 </span>
-                                <span className="max-w-20 shrink-0 overflow-hidden sm:hidden [&>span]:block [&>span]:truncate [&>span]:text-[10px]"><StatusBadge status={lead.status} customColor={lead.status_color} leadStatuses={leadStatuses} /></span>
+                                <span className="max-w-20 shrink-0 overflow-hidden sm:hidden [&>span]:block [&>span]:truncate [&>span]:text-[10px]">
+                                  <StatusBadge
+                                    status={lead.status}
+                                    customColor={lead.status_color}
+                                    leadStatuses={leadStatuses}
+                                  />
+                                </span>
                               </Link>
                               <div className="mt-1 space-y-1 rounded-md bg-muted/40 px-2 py-1 sm:hidden">
                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -707,14 +751,28 @@ function LeadsPage() {
                                 </div>
                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-normal text-muted-foreground">
                                   <span className="min-w-0 break-words">
-                                  {lead.workflow_type
-                                    ? [stageObj?.name, workflowOptions(workflowConfig).find(({ id }) => id === lead.workflow_type)?.name].filter(Boolean).map((name) => mobileLeadLabel(name!)).join(" · ")
-                                    : "Choose workflow"}
+                                    {lead.workflow_type
+                                      ? [
+                                          stageObj?.name,
+                                          workflowOptions(workflowConfig).find(
+                                            ({ id }) => id === lead.workflow_type,
+                                          )?.name,
+                                        ]
+                                          .filter(Boolean)
+                                          .map((name) => mobileLeadLabel(name!))
+                                          .join(" · ")
+                                      : "Choose workflow"}
                                   </span>
-                                  {deadline && (deadline.isOverdue || deadline.severity === "warning") &&
-                                    lead.status !== "lost" && lead.status !== "won" && (
-                                    <span className={cn("shrink-0 font-semibold", deadline.textClass)}>{mobileDeadlineLabel(deadline)}</span>
-                                  )}
+                                  {deadline &&
+                                    (deadline.isOverdue || deadline.severity === "warning") &&
+                                    lead.status !== "lost" &&
+                                    lead.status !== "won" && (
+                                      <span
+                                        className={cn("shrink-0 font-semibold", deadline.textClass)}
+                                      >
+                                        {mobileDeadlineLabel(deadline)}
+                                      </span>
+                                    )}
                                 </div>
                               </div>
                               {(lead.email || lead.phone) && (

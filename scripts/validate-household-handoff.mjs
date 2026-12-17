@@ -94,6 +94,111 @@ assert.deepEqual((await db.query("select source,status,is_prelead,assigned_to fr
 assert.equal((await db.query('select theme from organizations where id=$1',[org])).rows[0].theme.lead_workflows[inbound.id].installation_stage,'assessment');
 const pipeline=(await db.query("insert into leads(org_id,name,email,status,source) values($1,'Pipeline','pipeline@example.test','qualified','api') returning assigned_to,is_prelead",[org])).rows[0];
 assert.deepEqual(pipeline,{assigned_to:admin,is_prelead:false});
+// Phase 1 runs in the same isolated PostgreSQL fixture as the legacy handoff.
+await db.exec("create table workspace_super_admins(org_id uuid,user_id uuid); alter table lead_notes add column user_id uuid, add column content text;");
+for (const file of ['0067_prelead_permissions','0068_restrict_legacy_conversion']) {
+  const migration=readFileSync('db/migrations/'+file+'.sql','utf8');
+  await db.exec(migration);
+  await db.exec(migration);
+}
+const boss='88888888-8888-4888-8888-888888888888';
+await db.query("insert into organization_members values($1,$2,'admin',now())",[org,boss]);
+await db.query("insert into workspace_super_admins values($1,$2)",[org,boss]);
+const assign=(actor,owner)=>db.query("select crm_assign_households($1,$2,$3,'{}',$4)",[
+  org,actor,owner,JSON.stringify([{...property,key:'phase1-home'}])
+]);
+await assert.rejects(assign(sales,sales),/Administrator access/);
+await assert.rejects(assign(admin,boss),/super-admin/);
+await assign(boss,admin);
+await assign(boss,boss);
+await assign(admin,admin);
+const home=(await db.query("select id,assigned_to from leads where property_key='phase1-home'")).rows[0];
+assert.equal(home.assigned_to,admin);
+await db.exec("select set_config('request.role','authenticated',false)");
+await assert.rejects(db.query("update leads set source='website' where id=$1",[home.id]),/Pre-lead source is fixed/);
+await assert.rejects(db.query("update leads set assigned_to=$2 where id=$1",[home.id,boss]),/household assignment|Only Admins/);
+await db.exec("select set_config('request.role','service_role',false)");
+await assign(admin,sales);
+const qualify=(actor,expected,id=home.id,email='new@example.test',stageArg=stage)=>
+  db.query("select crm_qualify_prelead($1,$2,$3,$4,'general_rebates',$5,$6,null,false,$7,null,'note','General') as moved",
+    [org,id,actor,expected,JSON.stringify(stageArg),expected??actor,email]).then(r=>r.rows[0].moved);
+await db.exec("set role service_role");
+await assert.rejects(db.query("select crm_claim_door($1,$2,'key','single','{}')",[org,sales]),/permission denied/);
+await assert.rejects(db.query("select convert_prelead_workflow($1,$2,'general_rebates',$3,'qualified',$4,null)",[org,home.id,JSON.stringify(stage),sales]),/permission denied/);
+assert.equal(await qualify(sales,sales),false);
+await db.exec("reset role");
+await db.query("update leads set outreach_status='interested' where id=$1",[home.id]);
+await db.exec("set role service_role");
+assert.equal(await qualify(admin,admin),false);
+assert.equal(await qualify(other,sales),false);
+assert.equal(await qualify(sales,sales,home.id,null),false);
+await assert.rejects(qualify(sales,sales,home.id,'rollback@example.test',{}),/starting stage/);
+await db.exec("reset role");
+assert.equal((await db.query("select email from leads where id=$1",[home.id])).rows[0].email,null);
+await db.exec("set role service_role");
+assert.equal(await qualify(sales,sales),true);
+assert.equal(await qualify(sales,sales),false);
+await db.exec("reset role");
+assert.deepEqual((await db.query("select is_prelead,assigned_to,email from leads where id=$1",[home.id])).rows[0],
+  {is_prelead:false,assigned_to:sales,email:'new@example.test'});
+assert.equal((await db.query("select * from lead_activities where lead_id=$1 and event_type='lead_qualified'",[home.id])).rows.length,1);
+const direct=(await db.query("insert into leads(org_id,name,email,status,source) values($1,'Web','web@example.test','new','website') returning id",[org])).rows[0];
+assert.equal(await qualify(admin,null,direct.id,null),true);
+await db.exec("alter table lead_tasks add column completed_at timestamptz, add column created_at timestamptz default now()");
+const migration = name => readFileSync('db/migrations/'+name+'.sql','utf8');
+await db.exec(migration('0005_quick_activity_guards'));
+await db.exec("select set_config('request.uid','',false)");
+const roles = migration('0058_retire_manager_and_viewer_roles');
+await db.exec(roles.slice(roles.indexOf('create or replace function public.crm_actor_all'),roles.indexOf('create or replace function public.crm_all_households',roles.indexOf('create or replace function public.crm_actor_all'))));
+const timing = migration('0065_sales_timing_and_routes').split('-- Track actual row changes')[0];
+await db.exec(timing+'commit;');
+for(let i=0;i<2;i++) await db.exec(migration('0069_household_outreach'));
+const nextHome=(await db.query("insert into leads(org_id,name,email,status,source,assigned_to,is_prelead) values($1,'QA','qa@example.test','new','property-explorer',$2,true) returning id",[org,sales])).rows[0].id;
+await assert.rejects(db.query("insert into lead_activities(org_id,lead_id,actor_id,event_type,metadata) values($1,$2,$3,'call_logged',$4)",[org,nextHome,sales,'{"type":"call"}']),/authenticated user/);
+const outreach=(expected,status,due=null,actor=sales)=>db.query("select crm_save_outreach($1,$2,$3,$4,$5,'test',$6,$7)",[org,nextHome,actor,expected,status,due,JSON.stringify({type:'call',outcome:'Answered',description:'Call logged'})]);
+const reminders=async()=> (await db.query("select due_date::text as due from lead_tasks where lead_id=$1 and status='open' order by due_date",[nextHome])).rows;
+await assert.rejects(outreach('not_contacted','follow_up',null),/Invalid follow-up/);
+assert.equal((await db.query("select * from lead_activities where lead_id=$1 and event_type='call_logged'",[nextHome])).rows.length,0);
+await assert.rejects(outreach('not_contacted','follow_up','2000-01-01'),/Past follow-up/);
+await assert.rejects(outreach('not_contacted','interested',null,other),/Household/);
+await outreach('not_contacted','follow_up','2099-01-02');
+await assert.rejects(outreach('not_contacted','interested'),/Household changed/);
+await assert.rejects(outreach('follow_up','visited'),/Only admins/);
+await outreach('follow_up','follow_up','2099-01-03');
+assert.deepEqual(await reminders(),[{due:'2099-01-03'}]);
+await outreach('follow_up','visited',null,admin);
+assert.deepEqual(await reminders(),[]);
+await db.query("insert into lead_tasks(org_id,lead_id,created_by,title,status,due_date,created_at) values($1,$2,$3,'Household follow-up','open','2099-01-10',now()-interval '1 hour')",[org,nextHome,sales]);
+await outreach('visited','follow_up','2099-01-04');
+await outreach('follow_up','interested');
+assert.deepEqual(await reminders(),[{due:'2099-01-10'}]);
+assert.equal(await qualify(sales,sales,nextHome,null),true);
+assert.deepEqual(await reminders(),[{due:'2099-01-10'}]);
+await assert.rejects(outreach('interested','not_interested'),/Household changed/);
+await db.exec("alter table lead_activities add column id uuid default gen_random_uuid(); alter table property_evaluation_intakes add column if not exists parcel_key text;");
+const fieldSql=migration('0061_canvassing');
+await db.exec(fieldSql.slice(0,fieldSql.indexOf('-- Preserve the 0005'))+
+  fieldSql.slice(fieldSql.indexOf('create or replace function public.crm_knock_blocked'),fieldSql.indexOf('-- Only server-resolved'))+'commit;');
+for(let i=0;i<2;i++) await db.exec(migration('0070_admin_field_visits'));
+const fieldKey='phase3-field';
+const assignField=(owner)=>db.query("select crm_assign_households($1,$2,$3,'{}',$4)",[
+  org,boss,owner,JSON.stringify([{...property,key:fieldKey}])
+]);
+await assignField(admin);
+const fieldId=(await db.query("select id from leads where property_key=$1",[fieldKey])).rows[0].id;
+const syncField=async(actor,request)=> (await db.query("select crm_sync_door($1,$2,$3,$4,'missed','QA',null,$5,statement_timestamp(),'not_contacted') as result",[org,actor,fieldId,fieldKey,request])).rows[0].result;
+for(const actor of [admin,boss,sales]){
+  await assignField(actor);
+  const request=crypto.randomUUID();
+  assert.equal(await syncField(actor===admin?boss:admin,request),'assignment');
+  assert.equal(await syncField(actor,request),'saved');
+  assert.equal(await syncField(actor,request),'saved');
+  assert.equal((await db.query("select id from lead_activities where id=$1",[request])).rows.length,1);
+  assert.equal((await db.query("select crm_field_summary_offline($1,$2) as summary",[org,actor])).rows[0].summary.adminOffline,true);
+}
+console.log('Phase 3 SQL passed: Admin, Super Admin and Sales replay, cross-owner rejection and retry.');
+console.log('Phase 2 SQL passed: atomic contacts, stale and unauthorized saves, rescheduling, rollback, conversion.');
+console.log('Phase 1 SQL passed: assignment roles, claims, stale owner, conversion rollback, replay and direct inquiry.');
 console.log('Household handoff SQL: estimate values, ownership, unassigned conversion, creator backfill, org isolation, and service-only access passed.');
 `;
 const path = resolve("tmp/integrated-household-handoff.mjs");

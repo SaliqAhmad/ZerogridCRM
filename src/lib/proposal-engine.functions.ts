@@ -28,7 +28,9 @@ export const listEngineProposalDrafts = createServerFn({ method: "GET" })
       .eq("org_id", data.orgId)
       .eq("lead_id", data.leadId)
       .order("updated_at", { ascending: false });
-    const engineReady = Boolean(process.env["PROPOSAL_ENGINE_URL"] && process.env["PROPOSAL_ENGINE_SECRET"]);
+    const engineReady = Boolean(
+      process.env["PROPOSAL_ENGINE_URL"] && process.env["PROPOSAL_ENGINE_SECRET"],
+    );
     if (draftStorageMissing(error)) return { drafts: [], storageReady: false, engineReady };
     if (error) throw new Error("Could not load saved engineering drafts.");
     return {
@@ -63,14 +65,18 @@ export const runEngineProposal = createServerFn({ method: "POST" })
     if (bytes.subarray(0, 5).toString("ascii") !== "%PDF-")
       throw new Error("Choose a Manual J PDF.");
     const action = z.enum(["inspect", "generate"]).parse(data.get("action"));
-    const generation = action === "generate"
-      ? engineGenerate.parse(JSON.parse(z.string().max(30_000).parse(data.get("generation"))))
-      : undefined;
+    const generation =
+      action === "generate"
+        ? engineGenerate.parse(JSON.parse(z.string().max(30_000).parse(data.get("generation"))))
+        : undefined;
     const baseUrl = process.env["PROPOSAL_ENGINE_URL"];
     const secret = process.env["PROPOSAL_ENGINE_SECRET"];
     if (!baseUrl || !secret) throw new Error("The proposal engine has not been configured.");
     const url = new URL("draft", baseUrl.endsWith("/") ? baseUrl : baseUrl + "/");
-    if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname)))
+    if (
+      url.protocol !== "https:" &&
+      !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))
+    )
       throw new Error("The proposal engine needs a secure connection.");
     let response: Response;
     try {
@@ -82,10 +88,16 @@ export const runEngineProposal = createServerFn({ method: "POST" })
         body: JSON.stringify({
           action,
           pdf: bytes.toString("base64"),
-          ...(generation ? {
-            inspected_sha256: generation.inspected_sha256,
-            intake: { ...generation.intake, allow_new_ductwork_retrofit: false, ductless_room_merges: [] },
-          } : {}),
+          ...(generation
+            ? {
+                inspected_sha256: generation.inspected_sha256,
+                intake: {
+                  ...generation.intake,
+                  allow_new_ductwork_retrofit: false,
+                  ductless_room_merges: [],
+                },
+              }
+            : {}),
         }),
       });
     } catch {
@@ -94,7 +106,8 @@ export const runEngineProposal = createServerFn({ method: "POST" })
     if (!response.ok) {
       if (response.status === 413) throw new Error("Choose a Manual J PDF up to 4 MB.");
       if (response.status === 422) {
-        const detail = z.object({ detail: z.string().max(240) })
+        const detail = z
+          .object({ detail: z.string().max(240) })
           .safeParse(await response.json().catch(() => null));
         if (detail.success) throw new Error(detail.data.detail);
       }
@@ -103,13 +116,24 @@ export const runEngineProposal = createServerFn({ method: "POST" })
     const result: unknown = await response.json();
     if (action === "inspect") return { action, report: engineReport.parse(result) };
     const draft = engineDraft.parse(result);
-    if (!generation || draft.report.reportSha256 !== generation.inspected_sha256 ||
-        draft.option !== generation.intake.option_type)
+    if (
+      !generation ||
+      draft.report.reportSha256 !== generation.inspected_sha256 ||
+      draft.option !== generation.intake.option_type
+    )
       throw new Error("The result did not match the reviewed report and option. Try again.");
-    const { error } = await admin.from("engine_proposal_drafts").upsert({
-      org_id: orgId, lead_id: leadId, option: draft.option, draft,
-      updated_by: userId, updated_at: new Date().toISOString(),
-    }, { onConflict: "org_id,lead_id,option" });
-    if (error && !draftStorageMissing(error)) throw new Error("The draft was generated but could not be saved. Try again.");
+    const { error } = await admin.from("engine_proposal_drafts").upsert(
+      {
+        org_id: orgId,
+        lead_id: leadId,
+        option: draft.option,
+        draft,
+        updated_by: userId,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "org_id,lead_id,option" },
+    );
+    if (error && !draftStorageMissing(error))
+      throw new Error("The draft was generated but could not be saved. Try again.");
     return { action, draft, saved: !error };
   });

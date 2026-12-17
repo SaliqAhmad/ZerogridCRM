@@ -1,3 +1,4 @@
+import { CRM_ZONE, formatBusinessTimestamp } from "@/lib/crm-time";
 import { userErrorMessage } from "@/lib/user-error";
 import { groupChatMessage } from "@/lib/chat-layout";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
@@ -80,8 +81,8 @@ import { EmptyState } from "@/components/app/workspace";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 
-const dateLabel = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
-const timeLabel = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
+const dateLabel = new Intl.DateTimeFormat("en-US", { timeZone: CRM_ZONE, dateStyle: "medium" });
+const timeLabel = new Intl.DateTimeFormat("en-US", { timeZone: CRM_ZONE, timeStyle: "short" });
 
 export function ChatWorkspace({
   orgId,
@@ -1222,7 +1223,7 @@ function MessageBubble({
             <time
               className="text-[11px] tabular-nums text-muted-foreground"
               dateTime={message.createdAt}
-              title={createdAt.toLocaleString()}
+              title={formatBusinessTimestamp(createdAt)}
             >
               {timeLabel.format(createdAt)}
             </time>
@@ -1321,7 +1322,7 @@ function MessageBubble({
             )}
           >
             {message.editedAt && !message.deletedAt && (
-              <span title={new Date(message.editedAt).toLocaleString()}>Edited</span>
+              <span title={formatBusinessTimestamp(message.editedAt)}>Edited</span>
             )}
             {mentioned && <span className="font-medium text-foreground">Mentioned you</span>}
           </div>

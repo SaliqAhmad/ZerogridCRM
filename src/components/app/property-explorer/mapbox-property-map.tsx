@@ -1,3 +1,4 @@
+import { createPropertyReveal } from "./property-reveal";
 import { decodeOutlines } from "@/lib/parcel-vector-decode";
 import type { OutlineTile } from "@/lib/parcel-vector";
 import type { LiveLocation } from "./live-locations";
@@ -14,7 +15,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import mapboxgl, { type FilterSpecification, type GeoJSONSource } from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import { booleanPointInPolygon } from "@turf/boolean-point-in-polygon";
-import type { GeoJSON } from "geojson";
+import type { FeatureCollection, GeoJSON } from "geojson";
 import { LocateFixed, Map as MapIcon, Minus, Plus, Satellite } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MASSACHUSETTS_BOUNDS, mapBoundsCenter, type MapBounds } from "@/lib/parcel-map-view";
@@ -62,7 +63,7 @@ const BUILDING_MIN_ZOOM = 13;
 const streetSource = "property-street-outline";
 const parcelFill = "property-parcel-fill";
 const selectionLine = "property-parcel-selected";
-const empty: GeoJSON = { type: "FeatureCollection", features: [] };
+const empty: FeatureCollection = { type: "FeatureCollection", features: [] };
 const footprintFilter = (id: string): FilterSpecification => ["==", ["get", "footprint"], id];
 const buildingFilter: FilterSpecification = [
   "all",
@@ -155,10 +156,13 @@ function syncOutlines(map: mapboxgl.Map, tiles: OutlineTile[] | undefined) {
   }
 }
 
+const arrival: mapboxgl.ExpressionSpecification = ["number", ["feature-state", "arrival"], 1];
+
 function installLayers(map: mapboxgl.Map, overlay: GeoJSON, outline: GeoJSON) {
   map.addSource(parcelsSource, {
     type: "geojson",
     data: overlay,
+    promoteId: "footprint",
     attribution: "Parcel data © MassGIS, Commonwealth of Massachusetts EOTSS",
   });
   map.addSource(streetSource, { type: "geojson", data: outline });
@@ -168,7 +172,7 @@ function installLayers(map: mapboxgl.Map, overlay: GeoJSON, outline: GeoJSON) {
     source: parcelsSource,
     paint: {
       "fill-color": ["case", hasOutreach, ["get", "outreachColor"], ["get", "fill"]],
-      "fill-opacity": ["case", hasOutreach, OUTREACH_MAP_STYLE.fillOpacity, 0.19],
+      "fill-opacity": ["*", arrival, ["case", hasOutreach, OUTREACH_MAP_STYLE.fillOpacity, 0.19]],
     },
   });
   map.addLayer({
@@ -177,7 +181,7 @@ function installLayers(map: mapboxgl.Map, overlay: GeoJSON, outline: GeoJSON) {
     source: parcelsSource,
     paint: {
       "line-color": "#37594b",
-      "line-opacity": 0.85,
+      "line-opacity": ["*", arrival, 0.85],
       "line-width": 1,
     },
   });
@@ -264,25 +268,29 @@ function installBuildingMarkers(map: mapboxgl.Map) {
     // Keep the source active for matching buildings to residential parcels.
     paint: { "icon-opacity": 0 },
   });
-  map.addSource(filteredMarkersSource, { type: "geojson", data: empty });
+  map.addSource(filteredMarkersSource, { type: "geojson", data: empty, promoteId: "footprint" });
   map.addLayer({
     id: filteredMarkerLayer,
     type: "circle",
     minzoom: PARCEL_MIN_ZOOM,
     source: filteredMarkersSource,
     paint: {
+      "circle-opacity": arrival,
+      "circle-stroke-opacity": arrival,
       "circle-radius": 4,
       "circle-color": ["get", "fill"],
       "circle-stroke-color": ["get", "outline"],
       "circle-stroke-width": 2,
     },
   });
-  map.addSource(overviewSource, { type: "geojson", data: empty });
+  map.addSource(overviewSource, { type: "geojson", data: empty, promoteId: "footprint" });
   map.addLayer({
     id: overviewLayer,
     type: "circle",
     source: overviewSource,
     paint: {
+      "circle-opacity": arrival,
+      "circle-stroke-opacity": arrival,
       "circle-radius": ["step", ["get", "count"], 6, 2, 13, 1000, 18, 10000, 23],
       "circle-color": ["get", "fill"],
       "circle-stroke-color": ["get", "outline"],
@@ -364,12 +372,6 @@ function syncStreetPresentation(map: mapboxgl.Map, props: Props) {
     ["get", "outreachColor"],
     ["get", "fill"],
   ]);
-  map.setPaintProperty(parcelFill, "fill-opacity", [
-    "case",
-    hasOutreach,
-    OUTREACH_MAP_STYLE.fillOpacity,
-    0.19,
-  ]);
   if (map.getLayer("property-street-highlight")) {
     map.setPaintProperty("property-street-highlight", "line-dasharray", undefined);
     map.setPaintProperty("property-street-highlight", "line-color", "#c6f279");
@@ -378,7 +380,6 @@ function syncStreetPresentation(map: mapboxgl.Map, props: Props) {
   }
   if (map.getLayer("property-parcel-boundaries")) {
     map.setPaintProperty("property-parcel-boundaries", "line-color", "#37594b");
-    map.setPaintProperty("property-parcel-boundaries", "line-opacity", 0.85);
     map.setPaintProperty("property-parcel-boundaries", "line-width", 1);
   }
   const footprints =
@@ -481,6 +482,7 @@ function fitMap(
 }
 
 export default function MapboxPropertyMap(props: Props) {
+  const [reveal] = useState(createPropertyReveal);
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<mapboxgl.Map | null>(null);
   const [hover, setHover] = useState<{
@@ -539,7 +541,7 @@ export default function MapboxPropertyMap(props: Props) {
     let instance: mapboxgl.Map;
     try {
       instance = new mapboxgl.Map({
-        attributionControl: !window.matchMedia("(max-width: 639px)").matches,
+        attributionControl: false,
         accessToken: props.token,
         container: container.current,
         center: mapBoundsCenter(current.current.props.viewBounds ?? MASSACHUSETTS_BOUNDS),
@@ -557,8 +559,7 @@ export default function MapboxPropertyMap(props: Props) {
       return;
     }
     map.current = instance;
-    if (window.matchMedia("(max-width: 639px)").matches)
-      instance.addControl(new mapboxgl.AttributionControl({ compact: false }), "bottom-right");
+    instance.addControl(new mapboxgl.AttributionControl({ compact: true }), "bottom-right");
     const resize = new ResizeObserver(() => instance.resize());
     resize.observe(container.current);
     instance.touchZoomRotate.disableRotation();
@@ -597,7 +598,7 @@ export default function MapboxPropertyMap(props: Props) {
       const signature = JSON.stringify(data);
       if (signature === markerSignature) return;
       markerSignature = signature;
-      instance.getSource<GeoJSONSource>(filteredMarkersSource)?.setData(data);
+      reveal.update(instance, filteredMarkersSource, data);
     };
     syncMarkers.current = updateMarkers;
     instance.on("idle", updateMarkers);
@@ -612,7 +613,7 @@ export default function MapboxPropertyMap(props: Props) {
           buildingSource = installBuildingMarkers(instance);
           markerSignature = "";
         }
-        instance.getSource<GeoJSONSource>(overviewSource)?.setData(active.props.overviewMarkers);
+        reveal.update(instance, overviewSource, active.props.overviewMarkers);
         instance.getSource<GeoJSONSource>(outreachLayer)?.setData(active.props.outreachMarkers);
         updateMarkers();
         syncStreetPresentation(instance, active.props);
@@ -808,9 +809,10 @@ export default function MapboxPropertyMap(props: Props) {
       resize.disconnect();
       syncMarkers.current = null;
       map.current = null;
+      reveal.dispose();
       instance.remove();
     };
-  }, [props.token]);
+  }, [props.token, reveal]);
 
   useEffect(() => {
     const instance = map.current;
@@ -831,8 +833,8 @@ export default function MapboxPropertyMap(props: Props) {
   }, [basemap, props.token]);
 
   useEffect(() => {
-    map.current?.getSource<GeoJSONSource>(parcelsSource)?.setData(overlay);
-  }, [overlay]);
+    if (map.current) reveal.update(map.current, parcelsSource, overlay);
+  }, [overlay, reveal]);
 
   useEffect(() => {
     if (map.current?.getLayer(parcelFill)) syncOutlines(map.current, props.outlines);
@@ -853,9 +855,9 @@ export default function MapboxPropertyMap(props: Props) {
   }, [props.streetOutline]);
 
   useEffect(() => {
-    map.current?.getSource<GeoJSONSource>(overviewSource)?.setData(props.overviewMarkers);
+    if (map.current) reveal.update(map.current, overviewSource, props.overviewMarkers);
     syncMarkers.current?.();
-  }, [props.overviewMarkers]);
+  }, [props.overviewMarkers, reveal]);
   useEffect(() => {
     map.current?.getSource<GeoJSONSource>(outreachLayer)?.setData(props.outreachMarkers);
   }, [props.outreachMarkers]);
@@ -881,16 +883,27 @@ export default function MapboxPropertyMap(props: Props) {
     const bounds = props.filterBounds;
     if (!instance || !bounds) return;
     if (bounds[0] === bounds[2] && bounds[1] === bounds[3]) {
-      const inset = props.trackingPanelOpen && window.matchMedia("(max-width: 1023px)").matches ? instance.getContainer().clientHeight * 0.45
-        : props.panelOpen ? propertySheetInset(instance) : 0;
+      const inset =
+        props.trackingPanelOpen && window.matchMedia("(max-width: 1023px)").matches
+          ? instance.getContainer().clientHeight * 0.45
+          : props.panelOpen
+            ? propertySheetInset(instance)
+            : 0;
       instance.easeTo({
         center: [bounds[0], bounds[1]],
         zoom: Math.max(instance.getZoom(), 17),
         offset: [0, -inset / 2],
         duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 500,
       });
-    } else fitMap(instance, bounds, false, true, false,
-      !!props.trackingPanelOpen && window.matchMedia("(max-width: 1023px)").matches);
+    } else
+      fitMap(
+        instance,
+        bounds,
+        false,
+        true,
+        false,
+        !!props.trackingPanelOpen && window.matchMedia("(max-width: 1023px)").matches,
+      );
   }, [props.filterBounds, props.trackingPanelOpen, props.panelOpen]);
 
   useEffect(() => {
@@ -926,7 +939,8 @@ export default function MapboxPropertyMap(props: Props) {
     if (map.current?.getLayer(parcelFill)) syncTerritories(map.current, props.territory);
   }, [props.territory]);
   useEffect(() => {
-    if (map.current?.getLayer(parcelFill)) syncFieldRoute(map.current, props.fieldRoute, props.routePosition);
+    if (map.current?.getLayer(parcelFill))
+      syncFieldRoute(map.current, props.fieldRoute, props.routePosition);
   }, [props.fieldRoute, props.routePosition]);
   useEffect(() => {
     const instance = map.current;
@@ -981,7 +995,13 @@ export default function MapboxPropertyMap(props: Props) {
   }, [props.teamLocations]);
   const routeCoordinates = props.fieldRoute?.coordinates;
   useEffect(() => {
-    if (props.fitRoute === false || !routeCoordinates || routeCoordinates.length < 2 || !map.current) return;
+    if (
+      props.fitRoute === false ||
+      !routeCoordinates ||
+      routeCoordinates.length < 2 ||
+      !map.current
+    )
+      return;
     const bounds = new mapboxgl.LngLatBounds();
     for (const point of routeCoordinates) bounds.extend(point);
     map.current.fitBounds(bounds, {

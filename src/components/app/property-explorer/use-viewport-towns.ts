@@ -1,7 +1,11 @@
 import { useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { getCompactMunicipalities, getNearbyParcels, getParcelMunicipalities } from "@/lib/parcels.functions";
+import {
+  getCompactMunicipalities,
+  getNearbyParcels,
+  getParcelMunicipalities,
+} from "@/lib/parcels.functions";
 import { getTownHouseholdStatuses, getTownMapMatches } from "@/lib/household-sales.functions";
 import { backgroundQueue, indexTowns, visibleTowns, withinTown } from "@/lib/visible-towns";
 import { boundsSchema, type MunicipalityFeature } from "@/lib/parcels";
@@ -158,7 +162,8 @@ export function useBorderMarkers(
       };
     }),
     combine: (results) => ({
-      pending: results.some((r) => r.isFetching),
+      // A refresh does not make cached markers unavailable.
+      pending: results.some((r) => r.isFetching && !r.data),
       incomplete: results.some((r) => r.isError || (wide && !r.data?.matches?.complete)),
       matches: results.flatMap((r) => r.data?.matches ?? []),
       outreach: results.flatMap((r) => r.data?.outreach ?? []),

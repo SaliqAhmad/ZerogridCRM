@@ -103,15 +103,22 @@ export function LeadPipelineProgress({
             <h3 className="text-sm font-semibold sm:text-base">Pipeline progress</h3>
             <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
               {current >= 0 ? `Stage ${current + 1} of ${stages.length}` : "Ready to start"}
-              <span className="hidden sm:inline">{current >= 0 ? ` · ${stages[current]?.name}` : ""}</span>
+              <span className="hidden sm:inline">
+                {current >= 0 ? ` · ${stages[current]?.name}` : ""}
+              </span>
             </p>
           </div>
           {stages.length > 0 && (
             <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
               <DialogTrigger asChild>
-                <Button variant="outline" size="sm" className="min-h-11 shrink-0 max-sm:px-2 max-sm:text-xs">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11 shrink-0 max-sm:px-2 max-sm:text-xs"
+                >
                   <List aria-hidden="true" />
-                  <span className="sm:hidden">All stages</span><span className="hidden sm:inline">View all stages</span>
+                  <span className="sm:hidden">All stages</span>
+                  <span className="hidden sm:inline">View all stages</span>
                 </Button>
               </DialogTrigger>
               <DialogContent
@@ -245,11 +252,15 @@ export function LeadPipelineProgress({
           />
         </div>
         <p className="text-xs text-muted-foreground">
-          <span className="sm:hidden">{completedCount} done · {skipped} skipped · {percentage}%</span>
-          <span className="hidden sm:inline">{completedCount} of {stages.length} completed · {skipped} skipped ·{" "}
-          {steps.filter((step) => step.status === "Next" || step.status === "Upcoming").length}{" "}
-          upcoming
-          {installationComplete ? " · Workflow complete" : ` · ${percentage}% progressed`}</span>
+          <span className="sm:hidden">
+            {completedCount} done · {skipped} skipped · {percentage}%
+          </span>
+          <span className="hidden sm:inline">
+            {completedCount} of {stages.length} completed · {skipped} skipped ·{" "}
+            {steps.filter((step) => step.status === "Next" || step.status === "Upcoming").length}{" "}
+            upcoming
+            {installationComplete ? " · Workflow complete" : ` · ${percentage}% progressed`}
+          </span>
         </p>
       </div>
       <ol
@@ -263,7 +274,12 @@ export function LeadPipelineProgress({
           ) => {
             return (
               <li key={stage.id} className="relative min-w-0">
-                {slot < visibleSteps.length - 1 && <span aria-hidden="true" className="absolute bottom-0 left-5 top-9 w-px bg-border sm:hidden" />}
+                {slot < visibleSteps.length - 1 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-0 left-5 top-9 w-px bg-border sm:hidden"
+                  />
+                )}
                 {slot < visibleSteps.length - 1 && (
                   <span
                     aria-hidden="true"
@@ -316,9 +332,11 @@ export function LeadPipelineProgress({
       </ol>
       <p className="border-t px-3 py-2 text-[11px] text-muted-foreground sm:px-4 sm:py-3 sm:text-xs">
         <span className="sm:hidden">Tap a stage to view details.</span>
-        <span className="hidden sm:inline">{isAdmin
-          ? "You can move between available stages. Required milestones cannot be skipped."
-          : "Advance one step at a time. Only Admins and Super Admins can skip or revisit stages; restricted steps need an Admin."}</span>
+        <span className="hidden sm:inline">
+          {isAdmin
+            ? "You can move between available stages. Required milestones cannot be skipped."
+            : "Advance one step at a time. Only Admins and Super Admins can skip or revisit stages; restricted steps need an Admin."}
+        </span>
       </p>
     </section>
   );

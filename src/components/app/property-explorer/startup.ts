@@ -16,7 +16,11 @@ import {
   type MapBounds,
 } from "@/lib/parcel-map-view";
 import type { MunicipalityFeature, ParcelQuery } from "@/lib/parcels";
-import { LOWELL_PARCEL_TOWN_ID, LOWELL_START_BOUNDS, PARCEL_PILOT_CENTERS } from "@/lib/parcel-town-snapshot";
+import {
+  LOWELL_PARCEL_TOWN_ID,
+  LOWELL_START_BOUNDS,
+  PARCEL_PILOT_CENTERS,
+} from "@/lib/parcel-town-snapshot";
 
 export const DEFAULT_TOWN_ID = LOWELL_PARCEL_TOWN_ID;
 export const DEFAULT_NEIGHBORHOOD: MapBounds = [-71.311, 42.632, -71.308, 42.635];

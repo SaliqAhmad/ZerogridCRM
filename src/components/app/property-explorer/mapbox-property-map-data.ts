@@ -22,7 +22,10 @@ type BuildingMarker = { footprint: string; fill: string; outline: string };
 
 export function mapboxHoverParcel(features: ParcelFeature[], footprint?: string) {
   const expected = footprint ?? features[0]?.properties.footprint;
-  if (!expected || (!footprint && features.some(({ properties }) => properties.footprint !== expected))) {
+  if (
+    !expected ||
+    (!footprint && features.some(({ properties }) => properties.footprint !== expected))
+  ) {
     return undefined;
   }
   const matches = features.filter(({ properties }) => properties.footprint === expected);

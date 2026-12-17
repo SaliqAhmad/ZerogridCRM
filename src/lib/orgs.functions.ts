@@ -1,3 +1,4 @@
+import { daysBetween } from "@/lib/crm-time";
 import { crmUuid } from "@/lib/validation";
 import { requireCrmReadAccessWithTheme } from "./record-access.server";
 import { createServerFn } from "@tanstack/react-start";
@@ -73,7 +74,8 @@ export const getSessionSummary = createServerFn({ method: "GET" })
       supabase.from("profiles").select("full_name, avatar_url").eq("id", userId).maybeSingle(),
     ]);
 
-    if (memberResult.error) throw new Error("Could not load your workspace memberships. Try again.");
+    if (memberResult.error)
+      throw new Error("Could not load your workspace memberships. Try again.");
 
     const memberships = (
       await Promise.all(
@@ -296,7 +298,9 @@ export const getDashboard = createServerFn({ method: "GET" })
         return canViewTeam ? leads : leads.eq("assigned_to", userId);
       }),
       loadTasks(),
-      canViewTeam ? recentActivities : recentActivities.not("event_type", "in", TASK_ACTIVITY_FILTER),
+      canViewTeam
+        ? recentActivities
+        : recentActivities.not("event_type", "in", TASK_ACTIVITY_FILTER),
     ]);
 
     if (leadsRes.error) {
@@ -317,10 +321,7 @@ export const getDashboard = createServerFn({ method: "GET" })
       ).filter(([id]) => visibleLeadIds.has(id)),
     );
 
-    const openTasks = tasksRes.rows as unknown as (Record<
-      string,
-      unknown
-    > &
+    const openTasks = tasksRes.rows as unknown as (Record<string, unknown> &
       Parameters<typeof taskAssignees>[0])[];
     const recent = recentRes.error ? [] : (recentRes.data ?? []);
 
@@ -468,10 +469,7 @@ export const getDashboard = createServerFn({ method: "GET" })
       // Pending follow-ups: New or Contacted leads
       if (leadStatus === "new" || leadStatus === "contacted") {
         const createdDate = new Date(row["created_at"] as string);
-        const ageInDays = Math.max(
-          0,
-          Math.floor((now.getTime() - createdDate.getTime()) / 86_400_000),
-        );
+        const ageInDays = Math.max(0, daysBetween(dashboardDay(createdDate), todayStr));
         const urgencyLabel =
           leadStatus === "new"
             ? ageInDays > 2

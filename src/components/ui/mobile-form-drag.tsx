@@ -19,16 +19,23 @@ export function useMobileFormDrag(forwarded: React.ForwardedRef<HTMLDivElement>,
   const gesture = React.useRef<{ y: number; height: number; moved: boolean } | null>(null);
   const skipClick = React.useRef(false);
   const [expanded, setExpanded] = React.useState(false);
-  const ref = React.useCallback((node: HTMLDivElement | null) => {
-    element.current = node;
-    collapsed.current = 0;
-    if (node) setExpanded(false);
-    if (typeof forwarded === "function") forwarded(node);
-    else if (forwarded) forwarded.current = node;
-  }, [forwarded]);
+  const ref = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      element.current = node;
+      collapsed.current = 0;
+      if (node) setExpanded(false);
+      if (typeof forwarded === "function") forwarded(node);
+      else if (forwarded) forwarded.current = node;
+    },
+    [forwarded],
+  );
   const viewport = () => window.innerHeight;
   const collapsedHeight = () => {
-    if (!collapsed.current) collapsed.current = Math.min(element.current?.getBoundingClientRect().height ?? viewport() * 0.65, viewport() * 0.65);
+    if (!collapsed.current)
+      collapsed.current = Math.min(
+        element.current?.getBoundingClientRect().height ?? viewport() * 0.65,
+        viewport() * 0.65,
+      );
     return collapsed.current;
   };
   const resize = (height: number) => {
@@ -59,7 +66,11 @@ export function useMobileFormDrag(forwarded: React.ForwardedRef<HTMLDivElement>,
         if (!element.current) return;
         collapsedHeight();
         skipClick.current = false;
-        gesture.current = { y: event.clientY, height: element.current.getBoundingClientRect().height, moved: false };
+        gesture.current = {
+          y: event.clientY,
+          height: element.current.getBoundingClientRect().height,
+          moved: false,
+        };
         element.current.style.transition = "none";
         element.current.setAttribute("data-mobile-dragging", "");
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -79,7 +90,11 @@ export function useMobileFormDrag(forwarded: React.ForwardedRef<HTMLDivElement>,
         element.current.removeAttribute("data-mobile-dragging");
         skipClick.current = start.moved;
         if (start.moved) {
-          const height = snapMobileForm(element.current.getBoundingClientRect().height, viewport(), collapsedHeight());
+          const height = snapMobileForm(
+            element.current.getBoundingClientRect().height,
+            viewport(),
+            collapsedHeight(),
+          );
           resize(height);
           setExpanded(height === viewport());
         }
@@ -92,9 +107,19 @@ export function useMobileFormDrag(forwarded: React.ForwardedRef<HTMLDivElement>,
           element.current.removeAttribute("data-mobile-dragging");
         }
       }}
-      onClick={() => { if (skipClick.current) skipClick.current = false; else toggle(); }}
-      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(); } }}
-    ><span aria-hidden="true" /></div>
+      onClick={() => {
+        if (skipClick.current) skipClick.current = false;
+        else toggle();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          toggle();
+        }
+      }}
+    >
+      <span aria-hidden="true" />
+    </div>
   ) : null;
   return { ref, handle, enabled, expanded };
 }

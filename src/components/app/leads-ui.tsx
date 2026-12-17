@@ -1,3 +1,4 @@
+import { useOrgMembers, memberName } from "@/components/app/use-org-members";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { userErrorMessage } from "@/lib/user-error";
 import { refreshLeadQueries } from "@/lib/lead-query-refresh";
@@ -15,8 +16,8 @@ import { createLead, getNewLeadProperty } from "@/lib/leads.functions";
 import { getWorkflowSettings } from "@/lib/workflow.functions";
 import { ParcelAddressSearch } from "./parcel-address-search";
 import type { AddressSuggestion } from "@/lib/parcels";
-import { listAssignableMembers, type AssignableMember } from "@/lib/team.functions";
-import { assignableMembers } from "@/lib/assignable-members";
+import { type AssignableMember } from "@/lib/team.functions";
+
 import { manualLeadInputSchema, type ManualLeadInput } from "@/lib/schemas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -74,24 +75,6 @@ export function StatusBadge({
       {label}
     </Badge>
   );
-}
-
-/** Active identities for lead owners and task assignees. */
-export function useOrgMembers(orgId: string, enabled = true) {
-  const fetchMembers = useServerFn(listAssignableMembers);
-  return useQuery({
-    queryKey: ["members", orgId, "assignable"],
-    enabled,
-    queryFn: () => fetchMembers({ data: { orgId } }),
-    select: (members) => assignableMembers(members),
-    staleTime: 60_000,
-  });
-}
-
-export function memberName(members: AssignableMember[] | undefined, userId: string | null) {
-  if (!userId) return null;
-  const m = members?.find((x) => x.user_id === userId);
-  return m ? (m.full_name ?? m.email) : "Former member";
 }
 
 export function LeadOwnerAvatar({

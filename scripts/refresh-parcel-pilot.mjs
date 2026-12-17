@@ -147,23 +147,31 @@ async function publishManifest(townId, manifest, rows) {
   }
   if (buildOutlines(townId) && !manifest.startupOutlines) {
     // Bundle only the default view so it can render before the assessment files arrive.
-    const keys = outlineTiles(LOWELL_START_BOUNDS).filter(({ key }) => manifest.outlineTiles.includes(key));
-    const entries = await Promise.all(keys.map(async ({ key }) => {
-      const { data, error } = await bucket.download(
-        parcelPilotPath(townId, manifest.version, "outline-" + key),
-      );
-      if (error || !data) throw new Error("Could not verify Lowell startup tiles.");
-      const value = JSON.parse(gunzipSync(Buffer.from(await data.arrayBuffer())).toString());
-      if (typeof value !== "string" || !value.length) throw new Error("Invalid startup tile.");
-      return [key, value];
-    }));
-    if (JSON.stringify(entries).length > 128_000) throw new Error("Lowell startup tiles exceed budget.");
+    const keys = outlineTiles(LOWELL_START_BOUNDS).filter(({ key }) =>
+      manifest.outlineTiles.includes(key),
+    );
+    const entries = await Promise.all(
+      keys.map(async ({ key }) => {
+        const { data, error } = await bucket.download(
+          parcelPilotPath(townId, manifest.version, "outline-" + key),
+        );
+        if (error || !data) throw new Error("Could not verify Lowell startup tiles.");
+        const value = JSON.parse(gunzipSync(Buffer.from(await data.arrayBuffer())).toString());
+        if (typeof value !== "string" || !value.length) throw new Error("Invalid startup tile.");
+        return [key, value];
+      }),
+    );
+    if (JSON.stringify(entries).length > 128_000)
+      throw new Error("Lowell startup tiles exceed budget.");
     manifest = { ...manifest, startupOutlines: Object.fromEntries(entries) };
   }
   if (!manifest.displayCells) await uploadFiles(townId, manifest.version, files);
   if (manifest.baseVersion) {
-    const { data, error } = await db.from("town_parcel_snapshots")
-      .select("version,source_revision").eq("town_id", townId).single();
+    const { data, error } = await db
+      .from("town_parcel_snapshots")
+      .select("version,source_revision")
+      .eq("town_id", townId)
+      .single();
     if (error || data?.version !== manifest.baseVersion || data?.source_revision !== revision)
       throw new Error("Base snapshot changed during publication. Retry the pilot refresh.");
   }

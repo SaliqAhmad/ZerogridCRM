@@ -282,7 +282,9 @@ function ResourceDirectory({
       {!visible.length && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-5 text-sm">
           <p className="text-muted-foreground">
-            {search.trim() ? "No resources match your search." : "No resources have been added yet."}
+            {search.trim()
+              ? "No resources match your search."
+              : "No resources have been added yet."}
           </p>
           {search.trim() && (
             <Button variant="outline" className="min-h-11" onClick={() => setSearch("")}>

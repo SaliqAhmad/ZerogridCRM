@@ -1,3 +1,4 @@
+import { formatBusinessDate } from "@/lib/crm-time";
 import {
   preLeadEstimateGenerationEnabled,
   preLeadEstimatePausedMessage,
@@ -177,7 +178,7 @@ export function PropertyEvaluationList({ orgId }: { orgId: string }) {
                     className="mt-1 block text-xs text-muted-foreground"
                     dateTime={row.updated_at}
                   >
-                    {new Date(row.updated_at).toLocaleDateString()}
+                    {formatBusinessDate(row.updated_at)}
                   </time>
                 </div>
                 <ArrowRight className="hidden size-4 text-muted-foreground sm:block" />

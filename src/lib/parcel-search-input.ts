@@ -7,6 +7,10 @@ export function isTownSearchInput(input: string, suggestionKind?: string, hasSug
   if (suggestionKind === "town") return true;
   if (hasSuggestion) return false;
   const name = parcelMunicipality(input.replace(/,\s*(?:MA|Massachusetts)$/i, ""));
-  return /^[a-z .'-]{2,40}$/i.test(name) &&
-    !/\b(STREET|ROAD|AVENUE|DRIVE|LANE|COURT|WAY|BOULEVARD|PLACE|TERRACE|CIRCLE|PARKWAY|HIGHWAY|TRAIL)(?: (?:NORTH|SOUTH|EAST|WEST))?$/.test(normalizeStreet(name));
+  return (
+    /^[a-z .'-]{2,40}$/i.test(name) &&
+    !/\b(STREET|ROAD|AVENUE|DRIVE|LANE|COURT|WAY|BOULEVARD|PLACE|TERRACE|CIRCLE|PARKWAY|HIGHWAY|TRAIL)(?: (?:NORTH|SOUTH|EAST|WEST))?$/.test(
+      normalizeStreet(name),
+    )
+  );
 }

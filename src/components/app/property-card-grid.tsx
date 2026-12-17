@@ -25,7 +25,10 @@ import { getPropertyCardParcel, getPropertyCards } from "@/lib/parcels.functions
 import { FUEL_STYLES, isUnbuiltParcel, parcelFuelLabel, type ParcelFuel } from "@/lib/parcel-fuel";
 import { countLabel } from "@/lib/count-label";
 import { mapLabel } from "@/lib/parcel-map-view";
-import { estimateHouseholdDefaults, householdAssignmentEligibility } from "@/lib/properties/household";
+import {
+  estimateHouseholdDefaults,
+  householdAssignmentEligibility,
+} from "@/lib/properties/household";
 import { AssignHouseholds, type AssignmentSelection } from "./household-sales";
 import type { ParcelFeature, PropertyCard, PropertyCardPage } from "@/lib/parcels";
 import {
@@ -41,7 +44,10 @@ function cardSelection(card: PropertyCard): AssignmentSelection | null {
   const { objectId, key, address, category, useDescription } = card.properties;
   const units = card.feature?.properties.units ?? null;
   const eligibility = householdAssignmentEligibility({
-    category, useDescription, units, residentialArea: card.feature?.properties.residentialArea ?? null,
+    category,
+    useDescription,
+    units,
+    residentialArea: card.feature?.properties.residentialArea ?? null,
   });
   if (!key || !eligibility) return null;
   const { unit, householdType } = estimateHouseholdDefaults({

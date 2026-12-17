@@ -541,6 +541,7 @@ it("loads workspace assignments by owner and stage, resolving exact parcels whil
         is_prelead: true,
         property_key: null,
         property_unit: "unit:2",
+        updated_at: "2026-12-17T09:52:40.511488+00:00",
         outreach_status: "interested",
       },
     ],
@@ -573,7 +574,14 @@ it("loads workspace assignments by owner and stage, resolving exact parcels whil
   expect(queue).toMatchObject({
     parcels: [],
     records: [
-      { id: "unmapped", parcelKeys: [], unit: "unit:2", outcome: "interested", followupDue: true },
+      {
+        id: "unmapped",
+        parcelKeys: [],
+        unit: "unit:2",
+        outcome: "interested",
+        followupDue: true,
+        observedUpdate: "2026-12-17T09:52:40.511488+00:00",
+      },
     ],
   });
 });
@@ -602,15 +610,25 @@ it("authorizes a large filter once while keeping individual reads scoped and bou
   await expect(run({ data, context })).resolves.toEqual({ keys: [] });
   expect(requireOrgMembership).toHaveBeenCalledTimes(1);
   expect(rpc).toHaveBeenCalledWith("explorer_assignment_filter", {
-    p_org_id: orgId, p_keys: keys, p_mine: true,
+    p_org_id: orgId,
+    p_keys: keys,
+    p_mine: true,
   });
   const groups = mapFilterBatches(keys).length;
   expect(groups).toBeLessThan(10);
   expect(query.filter).toHaveBeenCalledTimes(3 * groups);
-  rpc.mockResolvedValueOnce({data:[[keys[1],"sales",true],[keys[2],"sales",false]],error:null});
-  await expect(run({data:{...data,stage:"lead"},context})).resolves.toEqual({keys:[keys[2]]});
-  rpc.mockResolvedValueOnce({error:{code:"42501"}});
-  await expect(run({data,context})).rejects.toThrow("Could not check CRM filters");
+  rpc.mockResolvedValueOnce({
+    data: [
+      [keys[1], "sales", true],
+      [keys[2], "sales", false],
+    ],
+    error: null,
+  });
+  await expect(run({ data: { ...data, stage: "lead" }, context })).resolves.toEqual({
+    keys: [keys[2]],
+  });
+  rpc.mockResolvedValueOnce({ error: { code: "42501" } });
+  await expect(run({ data, context })).rejects.toThrow("Could not check CRM filters");
   expect(query.filter).toHaveBeenCalledTimes(3 * groups);
   expect(query.eq.mock.calls.filter(([field]) => field === "assigned_to")).toHaveLength(groups);
   expect(() => run({ data: { ...data, keys: [...keys, ...keys, "overflow"] }, context })).toThrow();

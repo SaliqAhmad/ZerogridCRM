@@ -238,7 +238,9 @@ export default function ParcelMapCanvas(props: Props) {
   const [mapUnavailable, setMapUnavailable] = useState(false);
   const [streetsReady, setStreetsReady] = useState(false);
   const onUserMove = useRef(props.onUserMove);
-  useLayoutEffect(() => { onUserMove.current = props.onUserMove; }, [props.onUserMove]);
+  useLayoutEffect(() => {
+    onUserMove.current = props.onUserMove;
+  }, [props.onUserMove]);
   const onStreetReady = props.onStreetReady;
   const updateStreetReady = useCallback(
     (ready: boolean) => {
@@ -776,11 +778,13 @@ export default function ParcelMapCanvas(props: Props) {
     if (props.fieldRoute && props.fieldRoute.coordinates.length >= 2) {
       ctx.save();
       ctx.beginPath();
-      remainingRouteCoordinates(props.fieldRoute.coordinates, props.routePosition ?? null).forEach(([lng, lat], idx) => {
-        const [rx, ry] = project(lng, lat);
-        if (idx === 0) ctx.moveTo(rx, ry);
-        else ctx.lineTo(rx, ry);
-      });
+      remainingRouteCoordinates(props.fieldRoute.coordinates, props.routePosition ?? null).forEach(
+        ([lng, lat], idx) => {
+          const [rx, ry] = project(lng, lat);
+          if (idx === 0) ctx.moveTo(rx, ry);
+          else ctx.lineTo(rx, ry);
+        },
+      );
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       ctx.strokeStyle = "#ffffff";
@@ -1208,30 +1212,38 @@ export default function ParcelMapCanvas(props: Props) {
         onLostPointerCapture={(event) => finishPointer(event, true)}
         onPointerLeave={hideHover}
       />
-      {view && size && props.teamLocations?.map((location) => {
-        const point = project(...location.point);
-        const scale = mapScale(view.zoom);
-        const left = (point[0] - view.center[0]) * scale + size.width / 2;
-        const top = (point[1] - view.center[1]) * scale + size.height / 2;
-        const destination = location.route?.stops[0]?.label;
-        return (
-          <button
-            key={location.userId}
-            type="button"
-            className="absolute flex size-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring"
-            style={{left, top}}
-            aria-label={location.name + (destination ? ", heading to " + destination : "") + ", show route"}
-            title={location.name + (destination ? " → " + destination : "")}
-            onClick={() => props.onSelectSalesperson?.(location.userId)}
-          >
-            <Navigation className="size-6 fill-primary text-white drop-shadow-sm" />
-            <span className="absolute bottom-full left-1/2 mb-1.5 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-md border border-black/10 bg-white/95 px-1.5 py-0.5 text-[10px] font-medium text-[#0c2417] shadow-sm">
-              <span className="max-w-32 truncate">{location.name}</span>
-              {destination && <span className="max-w-40 truncate border-l border-black/10 pl-1 text-[#365042]">→ {destination}</span>}
-            </span>
-          </button>
-        );
-      })}
+      {view &&
+        size &&
+        props.teamLocations?.map((location) => {
+          const point = project(...location.point);
+          const scale = mapScale(view.zoom);
+          const left = (point[0] - view.center[0]) * scale + size.width / 2;
+          const top = (point[1] - view.center[1]) * scale + size.height / 2;
+          const destination = location.route?.stops[0]?.label;
+          return (
+            <button
+              key={location.userId}
+              type="button"
+              className="absolute flex size-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring"
+              style={{ left, top }}
+              aria-label={
+                location.name + (destination ? ", heading to " + destination : "") + ", show route"
+              }
+              title={location.name + (destination ? " → " + destination : "")}
+              onClick={() => props.onSelectSalesperson?.(location.userId)}
+            >
+              <Navigation className="size-6 fill-primary text-white drop-shadow-sm" />
+              <span className="absolute bottom-full left-1/2 mb-1.5 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-md border border-black/10 bg-white/95 px-1.5 py-0.5 text-[10px] font-medium text-[#0c2417] shadow-sm">
+                <span className="max-w-32 truncate">{location.name}</span>
+                {destination && (
+                  <span className="max-w-40 truncate border-l border-black/10 pl-1 text-[#365042]">
+                    → {destination}
+                  </span>
+                )}
+              </span>
+            </button>
+          );
+        })}
       <div
         className={`absolute right-3 flex flex-col gap-1.5 ${props.showPropertyMarkers ? "max-sm:hidden" : ""} ${props.showPropertyMarkers ? "bottom-[calc(var(--property-map-inset,0px)+2rem)]" : "top-3"}`}
       >

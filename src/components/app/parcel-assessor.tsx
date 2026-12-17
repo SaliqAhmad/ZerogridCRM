@@ -1,11 +1,10 @@
+import { useSyncAssessorFuel } from "@/components/app/use-sync-assessor-fuel";
+import { formatBusinessDate } from "@/lib/crm-time";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { ExternalLink } from "lucide-react";
 import { assessorTown, type AssessorSection } from "@/lib/assessor";
 import type { ParcelProperties } from "@/lib/parcels";
 import { useParcelAssessor } from "./use-parcel-assessor";
-import { useEffect } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { syncPropertyCardFuel, syncTownMapFuel } from "@/lib/property-card-fuel-cache";
 
 const messages = {
   unmatched: "No assessor card could be confirmed for this assessment.",
@@ -16,21 +15,6 @@ const messages = {
 export function ParcelAssessor({ orgId, parcel }: { orgId: string; parcel: ParcelProperties }) {
   const query = useParcelAssessor(orgId, parcel);
   return <ParcelAssessorDetails orgId={orgId} parcel={parcel} query={query} />;
-}
-
-export function useSyncAssessorFuel(
-  orgId: string,
-  townId: ParcelProperties["townId"] | undefined,
-  result: ReturnType<typeof useParcelAssessor>["data"],
-) {
-  const client = useQueryClient();
-  useEffect(() => {
-    const saved = result?.status === "found" ? result.savedFuel : undefined;
-    if (!saved || saved.fuel === "unknown") return;
-    syncPropertyCardFuel(client, orgId, [saved]);
-    syncTownMapFuel(client, orgId, townId ?? null, [saved]);
-    void client.invalidateQueries({ queryKey: ["explorer-fuel", orgId] });
-  }, [result, client, orgId, townId]);
 }
 
 export function ParcelAssessorDetails({
@@ -69,7 +53,7 @@ export function ParcelAssessorDetails({
         <h3 className="text-sm font-semibold">{town.name} assessor record</h3>
         <p className="mt-1 text-xs text-muted-foreground">
           Vision Government Solutions
-          {record && ` · Retrieved ${new Date(record.retrievedAt).toLocaleDateString()}`}
+          {record && ` · Retrieved ${formatBusinessDate(record.retrievedAt)}`}
         </p>
       </div>
       {message && (

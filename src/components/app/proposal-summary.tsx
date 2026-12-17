@@ -54,7 +54,9 @@ export function ProposalSummary({
             <span className="text-xs font-medium sm:uppercase sm:tracking-wider">{label}</span>
             <Icon className="hidden size-4 shrink-0 sm:block" aria-hidden="true" />
           </div>
-          <p className="mt-1 break-words text-lg font-semibold tabular-nums sm:mt-2 sm:text-2xl sm:font-bold">{value}</p>
+          <p className="mt-1 break-words text-lg font-semibold tabular-nums sm:mt-2 sm:text-2xl sm:font-bold">
+            {value}
+          </p>
           <p className="mt-0.5 hidden text-xs text-muted-foreground sm:block">{note}</p>
         </div>
       ))}

@@ -1,3 +1,4 @@
+import { formatBusinessDate } from "@/lib/crm-time";
 export const ACTIVE_ORG_KEY = "servn_active_org_id";
 
 export function readStoredOrgId(): string | null {
@@ -36,9 +37,5 @@ export function formatCurrency(value: number): string {
 }
 
 export function formatDate(value: string): string {
-  return new Date(value).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  return formatBusinessDate(value);
 }

@@ -40,7 +40,8 @@ function ContractPage() {
 
   const proposal = useQuery({
     queryKey: ["proposal-contract-quote", orgId, proposalId],
-    queryFn: ({ signal }) => fetchProposal({ data: { orgId: orgId!, proposalId: proposalId! }, signal }),
+    queryFn: ({ signal }) =>
+      fetchProposal({ data: { orgId: orgId!, proposalId: proposalId! }, signal }),
     enabled: canLoad,
   });
 
@@ -52,7 +53,8 @@ function ContractPage() {
 
   const quote = proposal.isSuccess && proposal.data?.id === proposalId ? proposal.data : null;
   const failed = proposal.isError || settings.isError;
-  const loading = canLoad && !failed && (proposal.isPending || (Boolean(quote) && settings.isPending));
+  const loading =
+    canLoad && !failed && (proposal.isPending || (Boolean(quote) && settings.isPending));
   const ready = canLoad && quote && settings.isSuccess && !failed;
 
   return (
@@ -66,12 +68,12 @@ function ContractPage() {
           Back to Proposals
         </Link>
         {ready && (
-            <Button variant="outline" size="sm" asChild>
-              <Link to="/proposals/builder" search={{ proposalId }}>
-                <Edit3 className="mr-1.5 size-4" />
-                Edit in Builder
-              </Link>
-            </Button>
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/proposals/builder" search={{ proposalId }}>
+              <Edit3 className="mr-1.5 size-4" />
+              Edit in Builder
+            </Link>
+          </Button>
         )}
       </div>
 
@@ -79,16 +81,27 @@ function ContractPage() {
         {loading ? (
           <WizardLoading />
         ) : ready ? (
-          <AgreementDocument key={JSON.stringify([orgId, proposalId])} quote={quote} settings={settings.data} />
+          <AgreementDocument
+            key={JSON.stringify([orgId, proposalId])}
+            quote={quote}
+            settings={settings.data}
+          />
         ) : failed ? (
-          <Feedback kind="error" title="Couldn’t load this agreement" action="Try again" onAction={() => {
-            if (proposal.isError) void proposal.refetch();
-            if (settings.isError) void settings.refetch();
-          }}>
+          <Feedback
+            kind="error"
+            title="Couldn’t load this agreement"
+            action="Try again"
+            onAction={() => {
+              if (proposal.isError) void proposal.refetch();
+              if (settings.isError) void settings.refetch();
+            }}
+          >
             The agreement could not be opened. Try again or return to Proposals.
           </Feedback>
         ) : (
-          <Feedback title="Agreement unavailable">Open a saved proposal from the Proposals list.</Feedback>
+          <Feedback title="Agreement unavailable">
+            Open a saved proposal from the Proposals list.
+          </Feedback>
         )}
       </main>
     </div>

@@ -14,7 +14,15 @@ import { AssignStreet } from "./assign-street";
 import { householdAssignmentEligibility, unitKey } from "@/lib/properties/household";
 import { ArchivedLeads } from "./archived-leads";
 import { BulkActions } from "./bulk-actions";
-import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -63,7 +71,8 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { downloadCsv, ImportLeadsDialog } from "./lead-csv";
+import { downloadCsv } from "@/components/app/download-csv";
+import { ImportLeadsDialog } from "./lead-csv";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -95,7 +104,7 @@ import {
 } from "@/components/ui/dialog";
 import { useWorkspace } from "./workspace";
 import { ListSkeleton } from "@/components/ui/skeleton";
-import { useOrgMembers } from "./leads-ui";
+import { useOrgMembers } from "@/components/app/use-org-members";
 import { ProfileAvatar } from "./profile-avatar";
 import { AssigneeAvatars } from "./assignee-avatars";
 import {
@@ -105,15 +114,11 @@ import {
   listAssignmentNavigation,
   assignSalesHouseholds,
   updateHouseholdOutreach,
+  recentHouseholdOutreach,
   getSalesPerformance,
 } from "@/lib/household-sales.functions";
 import { bulkCrmAction } from "@/lib/bulk-actions.functions";
-import {
-  exportLeads,
-  getLeadConversionPreview,
-  logLeadActivity,
-  qualifyWebsiteLead,
-} from "@/lib/leads.functions";
+import { exportLeads, getLeadConversionPreview, qualifyWebsiteLead } from "@/lib/leads.functions";
 import { assessorHeatingType, parcelFuelLabel } from "@/lib/parcel-fuel";
 import { FuelIcon } from "./fuel-icon";
 import { useParcelAssessor } from "./use-parcel-assessor";
@@ -130,7 +135,8 @@ import {
   type OutreachStatus,
 } from "@/lib/household-sales";
 import { leadContactFields } from "@/lib/schemas";
-import { ACTIVITY_OUTCOMES, type ActivityInput } from "@/lib/lead-activity";
+import { dashboardDay } from "@/lib/dashboard-date";
+import { ACTIVITY_OUTCOMES, formatActivityTime, type ActivityInput } from "@/lib/lead-activity";
 import type { ParcelProperties } from "@/lib/parcels";
 import { TRAINING_COURSES } from "@/lib/training-courses";
 import type { MemberTrainingSummary } from "@/lib/training-types";
@@ -613,7 +619,9 @@ function elapsed(seconds: number | undefined) {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return minutes + "m";
   const hours = Math.floor(minutes / 60);
-  return hours < 24 ? hours + "h " + minutes % 60 + "m" : Math.floor(hours / 24) + "d " + hours % 24 + "h";
+  return hours < 24
+    ? hours + "h " + (minutes % 60) + "m"
+    : Math.floor(hours / 24) + "d " + (hours % 24) + "h";
 }
 
 function StatusTimes({ timing }: { timing: Record<string, number> | null }) {
@@ -1258,7 +1266,7 @@ export function AssignedHouseholds({
         },
       }),
     onSuccess: ({ csv, count }) => {
-      downloadCsv(`zerogrid-households-${new Date().toISOString().slice(0, 10)}.csv`, csv);
+      downloadCsv(`zerogrid-households-${dashboardDay()}.csv`, csv);
       toast.success(`Exported ${count} ${countLabel(count, "lead")}`);
     },
     onError: () => toast.error("Could not export leads"),
@@ -1284,16 +1292,7 @@ export function AssignedHouseholds({
   });
   const { data: members } = useOrgMembers(orgId);
   const query = useQuery({
-    queryKey: [
-      "sales-households",
-      orgId,
-      session.userId,
-      page,
-      search,
-      owner,
-      status,
-      recordId,
-    ],
+    queryKey: ["sales-households", orgId, session.userId, page, search, owner, status, recordId],
     queryFn: ({ signal }) =>
       fetch({
         signal,
@@ -1315,9 +1314,7 @@ export function AssignedHouseholds({
     session.userId,
     archived
       ? []
-      : (query.data?.rows ?? []).flatMap((row) =>
-          row.property_key ? [row.property_key] : [],
-        ),
+      : (query.data?.rows ?? []).flatMap((row) => (row.property_key ? [row.property_key] : [])),
   );
   const headerUtilities = (
     <div className="flex flex-wrap items-center gap-2">
@@ -1498,9 +1495,18 @@ export function AssignedHouseholds({
                     }}
                   >
                     <DropdownMenuRadioItem value="">All owners</DropdownMenuRadioItem>
+                    {isAdmin && (
+                      <DropdownMenuRadioItem value={session.userId}>
+                        My assignments
+                      </DropdownMenuRadioItem>
+                    )}
                     <DropdownMenuRadioItem value="unassigned">Unassigned</DropdownMenuRadioItem>
                     {members
-                      ?.filter((member) => member.status === "active")
+                      ?.filter(
+                        (member) =>
+                          member.status === "active" &&
+                          (!isAdmin || member.user_id !== session.userId),
+                      )
                       .map((member) => (
                         <DropdownMenuRadioItem key={member.user_id} value={member.user_id}>
                           {member.full_name || member.email}
@@ -1695,7 +1701,7 @@ export function AssignedHouseholds({
                     const canQualify = row.is_prelead && hasPermission("inbox.qualify");
                     const canMoveDirect = directInquiry && Boolean(row.email || row.phone);
                     const canMove = canQualify && (interested || canMoveDirect);
-                    const canEdit = hasPermission("leads.edit");
+                    const canEdit = row.is_prelead && hasPermission("leads.edit");
                     const canEstimate =
                       preLeadEstimateGenerationEnabled &&
                       row.is_prelead &&
@@ -1835,15 +1841,21 @@ export function AssignedHouseholds({
                         </TableCell>
                         <TableCell className="household-status">
                           <HouseholdStatus record={row} />
-                          {!broad && activeOrg.role === "sales" && row.is_prelead && row.property_key && row.assigned_to === session.userId &&
+                          {(isAdmin || activeOrg.role === "sales") &&
+                            row.is_prelead &&
+                            row.property_key &&
+                            row.assigned_to === session.userId &&
                             row.outreach_status !== "not_interested" && (
-                            <Button variant="outline" size="sm" asChild>
-                              <Link to="/inbox" search={{ view: "properties", record: row.id }}
-                                aria-label={`Start tracking to ${row.address || row.name}`}>
-                                <MapPin /> Start tracking
-                              </Link>
-                            </Button>
-                          )}
+                              <Button variant="outline" size="sm" asChild>
+                                <Link
+                                  to="/inbox"
+                                  search={{ view: "properties", record: row.id }}
+                                  aria-label={`Start tracking to ${row.address || row.name}`}
+                                >
+                                  <MapPin /> Start tracking
+                                </Link>
+                              </Button>
+                            )}
                         </TableCell>
                         <TableCell className="household-owner text-xs text-muted-foreground">
                           {row.assigned_to ? (
@@ -2128,13 +2140,22 @@ export function AssignedHouseholds({
           key={detailsTarget.id}
           target={detailsTarget}
           reviewContext={reviewContext}
-          trackingId={!broad && activeOrg.role === "sales" && detailsTarget.assigned_to === session.userId &&
-            detailsTarget.is_prelead && rows.some((row) => row.id === detailsTarget.id && row.property_key &&
-              row.outreach_status !== "not_interested")
-            ? detailsTarget.id : undefined}
+          trackingId={
+            (isAdmin || activeOrg.role === "sales") &&
+            detailsTarget.assigned_to === session.userId &&
+            detailsTarget.is_prelead &&
+            rows.some(
+              (row) =>
+                row.id === detailsTarget.id &&
+                row.property_key &&
+                row.outreach_status !== "not_interested",
+            )
+              ? detailsTarget.id
+              : undefined
+          }
           onClose={() => setDetailsTarget(null)}
           onOutreach={
-            hasPermission("leads.edit")
+            detailsTarget.is_prelead && hasPermission("leads.edit")
               ? () => {
                   const target = detailsTarget;
                   setDetailsTarget(null);
@@ -2265,7 +2286,7 @@ export function HouseholdRecordActions({
     record.is_prelead && hasPermission("inbox.qualify") && (interested || allowDirectQualify);
   return (
     <>
-      {hasPermission("leads.edit") && (
+      {record.is_prelead && hasPermission("leads.edit") && (
         <Button
           size="sm"
           variant="outline"
@@ -2750,7 +2771,7 @@ function PreLeadDetailsDialog({
           </Button>
           {trackingId && (
             <Button size="sm" asChild>
-              <Link to="/inbox" search={{view: "properties", record: trackingId}}>
+              <Link to="/inbox" search={{ view: "properties", record: trackingId }}>
                 <MapPin className="size-4" /> Start tracking
               </Link>
             </Button>
@@ -2798,7 +2819,7 @@ function HouseholdOutreachDialog({
   onClose: () => void;
   onMove?: (() => void) | undefined;
 }) {
-  const { activeOrg, isAdmin } = useWorkspace();
+  const { activeOrg, isAdmin, session } = useWorkspace();
   const orgId = activeOrg.org_id;
   const initialStatus =
     OUTREACH_STATUSES.find((status) => status === target.outreach_status) ?? "not_contacted";
@@ -2807,12 +2828,21 @@ function HouseholdOutreachDialog({
   const [date, setDate] = useState("");
   const [activity, setActivity] = useState<ActivityInput["type"] | "status">("status");
   const [outcome, setOutcome] = useState("");
-  const effectiveStatus = activity === "status" ? initialStatus : suggestedOutreachStatus(initialStatus, activity, outcome);
-  const activitySaved = useRef(false);
-  const [partialSave, setPartialSave] = useState(false);
+  const effectiveStatus =
+    activity === "status"
+      ? initialStatus
+      : suggestedOutreachStatus(initialStatus, activity, outcome);
+  const today = dashboardDay();
+  const [showHistory, setShowHistory] = useState(false);
+  const loadHistory = useServerFn(recentHouseholdOutreach);
+  const history = useQuery({
+    queryKey: ["household-outreach", orgId, target.id, session.userId],
+    queryFn: () => loadHistory({ data: { orgId, leadId: target.id } }),
+    enabled: showHistory,
+    retry: false,
+  });
   const [rollbackIntent, setRollbackIntent] = useState<boolean | null>(null);
   const update = useServerFn(updateHouseholdOutreach);
-  const log = useServerFn(logLeadActivity);
   const refresh = useRefreshSales();
   const changeActivity = (type: ActivityInput["type"] | "status", result: string) => {
     setActivity(type);
@@ -2823,28 +2853,17 @@ function HouseholdOutreachDialog({
   };
   const mutation = useMutation({
     mutationFn: async (_moveToSales: boolean = false) => {
-      const saveActivity = activity !== "status" && !activitySaved.current;
-      if (saveActivity) {
-        await log({
-          data: { orgId, leadId: target.id, activity: { type: activity, outcome, note } },
-        });
-        activitySaved.current = true;
-        setPartialSave(true);
-      }
-      try {
-        await update({
-          data: {
-            orgId,
-            leadId: target.id,
-            status: next,
-            note: activity === "status" ? note : "",
-            ...(next === "follow_up" && date ? { followup: `${date}T12:00:00Z` } : {}),
-          },
-        });
-      } catch (error) {
-        if (saveActivity) refresh(orgId, target.id);
-        throw error;
-      }
+      await update({
+        data: {
+          orgId,
+          leadId: target.id,
+          expected: initialStatus,
+          status: next,
+          note,
+          ...(activity !== "status" ? { contact: { type: activity, outcome, note: "" } } : {}),
+          ...(next === "follow_up" && date ? { followup: `${date}T12:00:00Z` } : {}),
+        },
+      });
     },
     onSuccess: (_result, moveToSales) => {
       refresh(orgId, target.id);
@@ -2855,10 +2874,11 @@ function HouseholdOutreachDialog({
     onError: (error) => toast.error(userErrorMessage(error, "Could not save outreach. Try again.")),
   });
   const submitUpdate = (move: boolean) => {
-    if (isAdmin && outreachRollback(effectiveStatus,next)) setRollbackIntent(move);
+    if (move && next === initialStatus && activity === "status" && !note.trim()) return onMove?.();
+    if (isAdmin && outreachRollback(effectiveStatus, next)) setRollbackIntent(move);
     else mutation.mutate(move);
   };
-  const locked = mutation.isPending || partialSave;
+  const locked = mutation.isPending;
   return (
     <Dialog
       open
@@ -2873,6 +2893,42 @@ function HouseholdOutreachDialog({
             {target.name} · Current status: {OUTREACH_LABELS[initialStatus]}
           </DialogDescription>
         </DialogHeader>
+        <details
+          className="rounded-lg border bg-card px-3 py-2 text-sm"
+          onToggle={(event) => setShowHistory(event.currentTarget.open)}
+        >
+          <summary className="cursor-pointer font-medium">Recent outreach</summary>
+          {showHistory &&
+            (history.isPending ? (
+              <p role="status" className="py-2">
+                Loading history…
+              </p>
+            ) : history.isError ? (
+              <Button variant="ghost" size="sm" onClick={() => void history.refetch()}>
+                Retry history
+              </Button>
+            ) : history.data.length === 0 ? (
+              <p className="py-2 text-muted-foreground">No outreach recorded yet.</p>
+            ) : (
+              <ol className="mt-2 max-h-52 divide-y overflow-y-auto">
+                {history.data.map((event) => (
+                  <li key={event.id} className="space-y-1 py-2 break-words">
+                    <p className="font-medium">
+                      {event.previous &&
+                        event.previous !== event.status &&
+                        OUTREACH_LABELS[event.previous] + " → "}
+                      {event.status ? OUTREACH_LABELS[event.status] : event.description}
+                      {event.due && ` · Due ${event.due}`}
+                    </p>
+                    {event.note && <p className="whitespace-pre-wrap">{event.note}</p>}
+                    <p className="text-xs text-muted-foreground">
+                      {event.actor} · {formatActivityTime(event.time)}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            ))}
+        </details>
         <fieldset disabled={locked} className="space-y-4 disabled:opacity-70">
           <fieldset className="space-y-2">
             <legend className="mb-2 text-sm font-medium">Where does this household stand?</legend>
@@ -2887,7 +2943,9 @@ function HouseholdOutreachDialog({
                     className="size-4 shrink-0 accent-primary"
                     name="household-outreach-status"
                     disabled={
-                      !isAdmin && (status === effectiveStatus || outreachRollback(effectiveStatus, status))
+                      !isAdmin &&
+                      ((status === next && next === effectiveStatus) ||
+                        outreachRollback(effectiveStatus, status))
                     }
                     value={status}
                     checked={next === status}
@@ -2895,16 +2953,24 @@ function HouseholdOutreachDialog({
                     aria-describedby="outreach-status-help"
                   />
                   <span className="flex-1">{OUTREACH_LABELS[status]}</span>
-                  {status === initialStatus && <span className="text-[10px] font-medium">Current</span>}
+                  {status === initialStatus && (
+                    <span className="text-[10px] font-medium">Current</span>
+                  )}
                 </label>
               ))}
             </div>
             {isAdmin && outreachRollback(effectiveStatus, next) && (
-              <div role="alert" className="flex gap-3 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900">
+              <div
+                role="alert"
+                className="flex gap-3 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900"
+              >
                 <AlertTriangle className="mt-0.5 size-5 shrink-0 text-red-700" aria-hidden="true" />
                 <div className="space-y-1">
                   <p className="font-bold">Moving back resets performance timers</p>
-                  <p>The status and conversion timers restart. The current interval will be excluded from performance averages. Activity history is retained.</p>
+                  <p>
+                    The status and conversion timers restart. The current interval will be excluded
+                    from performance averages. Activity history is retained.
+                  </p>
                 </div>
               </div>
             )}
@@ -2917,11 +2983,17 @@ function HouseholdOutreachDialog({
               <span>Follow-up date</span>
               <Input
                 type="date"
+                min={today}
                 required
                 disabled={mutation.isPending}
                 value={date}
                 onChange={(event) => setDate(event.target.value)}
               />
+              {date && date < today && (
+                <span role="alert" className="text-destructive">
+                  Choose today or later in Massachusetts.
+                </span>
+              )}
             </label>
           )}
           <label className="block space-y-1.5 text-sm font-medium">
@@ -2982,12 +3054,6 @@ function HouseholdOutreachDialog({
           </details>
         </fieldset>
 
-        {partialSave && mutation.isError && (
-          <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm">
-            The activity was recorded, but the status was not saved. Retry below to finish without
-            recording the activity twice.
-          </p>
-        )}
         <DialogFooter className="max-sm:flex-row max-sm:flex-wrap max-sm:[&>button]:min-h-11 max-sm:[&>button]:flex-1">
           <Button variant="outline" disabled={mutation.isPending} onClick={onClose}>
             Close
@@ -2998,37 +3064,52 @@ function HouseholdOutreachDialog({
               disabled={mutation.isPending || (activity !== "status" && !outcome)}
               onClick={() => submitUpdate(true)}
             >
-              Move to sales <ArrowRight className="size-4" />
+              Continue to Leads <ArrowRight className="size-4" />
             </Button>
           )}
           <Button
             disabled={
               mutation.isPending ||
               (activity !== "status" && !outcome) ||
-              (next === "follow_up" && !date)
+              (next === "follow_up" && (!date || date < today)) ||
+              (activity === "status" &&
+                next === initialStatus &&
+                !note.trim() &&
+                next !== "follow_up")
             }
             onClick={() => submitUpdate(false)}
           >
             <PendingLabel pending={mutation.isPending} label="Saving outreach…">
-              {partialSave && mutation.isError ? "Retry status update" : "Save update"}
+              Save update
             </PendingLabel>
           </Button>
         </DialogFooter>
-        <AlertDialog open={rollbackIntent !== null} onOpenChange={(open) => { if (!open) setRollbackIntent(null); }}>
+        <AlertDialog
+          open={rollbackIntent !== null}
+          onOpenChange={(open) => {
+            if (!open) setRollbackIntent(null);
+          }}
+        >
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>Move back to {OUTREACH_LABELS[next]}?</AlertDialogTitle>
               <AlertDialogDescription>
-                This restarts the status and conversion timers. The unfinished interval will be excluded from performance averages. Completed intervals and activity history are retained.
+                This restarts the status and conversion timers. The unfinished interval will be
+                excluded from performance averages. Completed intervals and activity history are
+                retained.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Keep editing</AlertDialogCancel>
-              <AlertDialogAction onClick={() => {
-                const move = rollbackIntent;
-                setRollbackIntent(null);
-                if (move !== null) mutation.mutate(move);
-              }}>Confirm reset and save</AlertDialogAction>
+              <AlertDialogAction
+                onClick={() => {
+                  const move = rollbackIntent;
+                  setRollbackIntent(null);
+                  if (move !== null) mutation.mutate(move);
+                }}
+              >
+                Confirm reset and save
+              </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

@@ -3,7 +3,7 @@ import * as React from "react";
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog";
 
 import { cn } from "@/lib/utils";
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 
 const AlertDialog = AlertDialogPrimitive.Root;
 
@@ -32,22 +32,25 @@ const AlertDialogContent = React.forwardRef<
 >(({ className, children, ...props }, ref) => {
   const drag = useMobileFormDrag(ref);
   return (
-  <AlertDialogPortal>
-    <AlertDialogOverlay />
-    <AlertDialogPrimitive.Content
-      ref={drag.ref}
-      data-mobile-draggable={drag.enabled ? "" : undefined}
-      data-mobile-expanded={drag.enabled && drag.expanded ? "" : undefined}
-      className={cn(
-        "fixed z-50 grid w-[calc(100%-1.5rem)] max-w-lg max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain gap-4 border bg-background p-4 sm:p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 rounded-lg",
-        drag.enabled
-          ? "sm:left-[50%] sm:top-[50%] sm:translate-x-[-50%] sm:translate-y-[-50%] max-sm:left-0 max-sm:right-0 max-sm:bottom-0 max-sm:top-auto max-sm:translate-x-0 max-sm:translate-y-0"
-          : "left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%]",
-        className,
-      )}
-      {...props}
-    >{drag.handle}{children}</AlertDialogPrimitive.Content>
-  </AlertDialogPortal>
+    <AlertDialogPortal>
+      <AlertDialogOverlay />
+      <AlertDialogPrimitive.Content
+        ref={drag.ref}
+        data-mobile-draggable={drag.enabled ? "" : undefined}
+        data-mobile-expanded={drag.enabled && drag.expanded ? "" : undefined}
+        className={cn(
+          "fixed z-50 grid w-[calc(100%-1.5rem)] max-w-lg max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain gap-4 border bg-background p-4 sm:p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 rounded-lg",
+          drag.enabled
+            ? "sm:left-[50%] sm:top-[50%] sm:translate-x-[-50%] sm:translate-y-[-50%] max-sm:left-0 max-sm:right-0 max-sm:bottom-0 max-sm:top-auto max-sm:translate-x-0 max-sm:translate-y-0"
+            : "left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%]",
+          className,
+        )}
+        {...props}
+      >
+        {drag.handle}
+        {children}
+      </AlertDialogPrimitive.Content>
+    </AlertDialogPortal>
   );
 });
 AlertDialogContent.displayName = AlertDialogPrimitive.Content.displayName;

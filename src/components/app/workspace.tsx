@@ -512,8 +512,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   actorId={session.userId}
                 >
                   {!isAdmin && activeOrg.role === "sales" && checkPermission("inbox.view") ? (
-                    <SalesLocation key={activeOrg.org_id + session.userId} orgId={activeOrg.org_id}>{children}</SalesLocation>
-                  ) : children}
+                    <SalesLocation key={activeOrg.org_id + session.userId} orgId={activeOrg.org_id}>
+                      {children}
+                    </SalesLocation>
+                  ) : (
+                    children
+                  )}
                 </VisitSync>
               </MobileFormDragContext.Provider>
             </main>

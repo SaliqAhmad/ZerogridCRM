@@ -17,7 +17,7 @@ import { ExplorerPropertyFilters } from "./explorer-fuel-filters";
 import { useExplorerFuel } from "./use-explorer-fuel";
 import { useExplorerCrmFilter } from "./use-explorer-crm-filter";
 import { useNearbyParcels } from "./use-nearby-parcels";
-import { useOrgMembers } from "./leads-ui";
+import { useOrgMembers } from "@/components/app/use-org-members";
 import { MAP_FILTER_LIMIT, type ParcelCrmStage } from "@/lib/parcel-crm-filter";
 import { householdAssignmentEligibility } from "@/lib/properties/household";
 import {
@@ -158,7 +158,7 @@ import { Button } from "@/components/ui/button";
 import { LeadLinker } from "./property-explorer/lead-linker";
 import { Label } from "@/components/ui/label";
 import { ParcelAddressSearch } from "./parcel-address-search";
-import { useSyncAssessorFuel } from "./parcel-assessor";
+import { useSyncAssessorFuel } from "@/components/app/use-sync-assessor-fuel";
 import { useParcelAssessor } from "./use-parcel-assessor";
 import { countLabel } from "@/lib/count-label";
 import { mapBoundsCenter, mapGeometryBounds, mapLabel, roadViewport } from "@/lib/parcel-map-view";
@@ -190,14 +190,23 @@ const money = (v: number | null | undefined) =>
 const number = (v: number | null | undefined) =>
   v == null ? "Not recorded" : v.toLocaleString("en-US");
 
-export default function PropertyExplorer({ navigation, destinationId }: { navigation: ReactNode; destinationId?: string | undefined }) {
+export default function PropertyExplorer({
+  navigation,
+  destinationId,
+}: {
+  navigation: ReactNode;
+  destinationId?: string | undefined;
+}) {
   const { activeOrg, hasPermission, isAdmin, session } = useWorkspace();
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [assignmentBasket, setAssignmentBasket] = useState<AssignmentSelection[]>([]);
   const [mapSelecting, setMapSelecting] = useState(false);
   const [lasso, setLasso] = useState(false);
   const orgId = activeOrg.org_id;
-  const management = isAdmin;
+  const [personal, setPersonal] = useState(Boolean(destinationId));
+  const management = isAdmin && !personal;
+  const fieldAccess = !management && (isAdmin || activeOrg.role === "sales");
+  const requestedStop = useRef(destinationId);
   const members = useOrgMembers(orgId, management && hasPermission("team.view"));
   const team = useTeamLocations(
     orgId,
@@ -221,7 +230,7 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
     if (team.followPaused) return null;
     if (team.routeFocus && team.route?.coordinates.length) {
       const lngs = team.route.coordinates.map(([lng]) => lng);
-      const lats = team.route.coordinates.map(([,lat]) => lat);
+      const lats = team.route.coordinates.map(([, lat]) => lat);
       return [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)];
     }
     if (team.overview && team.enabled && team.locations.length) {
@@ -234,12 +243,18 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
       : [followLng, followLat, followLng, followLat];
     // Reapply bounds even when the rep has not moved since the last center request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [followLng, followLat, team.centerRequest, team.overview, team.enabled, team.locations, team.route, team.routeFocus, team.followPaused]);
-  const queue = useAssignedQueue(
-    orgId,
-    session.userId,
-    !management && hasPermission("inbox.view"),
-  );
+  }, [
+    followLng,
+    followLat,
+    team.centerRequest,
+    team.overview,
+    team.enabled,
+    team.locations,
+    team.route,
+    team.routeFocus,
+    team.followPaused,
+  ]);
+  const queue = useAssignedQueue(orgId, session.userId, !management && hasPermission("inbox.view"));
   const field = useField(
     orgId,
     session.userId,
@@ -447,10 +462,7 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
   const [showWholeTown, setShowWholeTown] = useState(false);
   const startingNeighborhood =
     townId === start.townId && mapTownFocus === start.focus && !showWholeTown;
-  const initialBounds = useMemo(
-    () => initialParcelBounds(start.focus),
-    [start],
-  );
+  const initialBounds = useMemo(() => initialParcelBounds(start.focus), [start]);
   const onViewport = useCallback(
     (bounds: [number, number, number, number], zoom: number, filterFit = false) =>
       setViewport((previous) =>
@@ -784,9 +796,10 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
   );
   // Reuse one CRM filter result across short pans inside this buffered area.
   const crmSources = useMemo(
-    () => view === "area" && zoomedIn && townFeatures.length <= MAP_FILTER_LIMIT
-      ? [townFeatures]
-      : [neighborhood, baseFeatures],
+    () =>
+      view === "area" && zoomedIn && townFeatures.length <= MAP_FILTER_LIMIT
+        ? [townFeatures]
+        : [neighborhood, baseFeatures],
     [view, zoomedIn, townFeatures, neighborhood, baseFeatures],
   );
   const crm = useExplorerCrmFilter(orgId, session.userId, crmSources, owner, stage);
@@ -1569,25 +1582,28 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
   const { goTo, destinations, summary, active } = field;
   useEffect(() => {
     const records = queue.data?.records;
-    if (!records) return;
-    if (!active && !openedQueue.current && (records[0] || destinationId)) {
+    if (management || !records) return;
+    const requested = requestedStop.current;
+    if (!active && !openedQueue.current && (records[0] || requested)) {
       openedQueue.current = true;
-      if (destinationId && !management) {
-        if (
-          summary.isPending ||
-          (queue.locating && !records.some((r) => r.id === destinationId))
-        ) {
+      if (requested) {
+        if (summary.isPending || (queue.locating && !records.some((r) => r.id === requested))) {
           openedQueue.current = false;
           return;
         }
-        const stop = destinations.find((s) => s.record.id === destinationId);
+        requestedStop.current = undefined;
+        const stop = destinations.find((s) => s.record.id === requested);
         if (stop) {
-          const parcel = queue.data?.parcels.find((p) => p.properties.key === stop.record.directKey);
+          const parcel = queue.data?.parcels.find(
+            (p) => p.properties.key === stop.record.directKey,
+          );
           if (parcel) setTownId(parcel.properties.townId);
-          goTo(destinationId);
+          goTo(requested);
         } else {
-          toast.info("This household is unavailable for canvassing. Check its assignment, visits and follow-up date.");
-          if (records.some((r) => r.id === destinationId)) openAssignment(destinationId, false);
+          toast.info(
+            "This household is unavailable for canvassing. Check its assignment, visits and follow-up date.",
+          );
+          if (records.some((r) => r.id === requested)) openAssignment(requested, false);
         }
       } else if (records[0]) openAssignment(records[0].id, false);
     } else if (activeAssignment && !records.some(({ id }) => id === activeAssignment)) {
@@ -1607,17 +1623,6 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
     goTo,
     queue.locating,
   ]);
-  const { claimed, setClaimed } = field;
-  useEffect(() => {
-    if (!claimed || queue.isFetching) return;
-    if (queue.data?.records.some((record) => record.id === claimed)) {
-      openAssignment(claimed);
-      setClaimed(null);
-    } else if (queue.isError) {
-      setClaimed(null);
-      toast.info("Claim saved. Refresh your assignments to open the household.");
-    }
-  }, [claimed, setClaimed, openAssignment, queue.data, queue.isFetching, queue.isError]);
   const queueRecord = queue.data?.records.find(({ id }) => id === activeAssignment);
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const resultsHeading = useRef<HTMLHeadingElement>(null);
@@ -1853,7 +1858,9 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
   const visibleSelected =
     selected && (queueRecord || matchesCrm(selected.properties.key)) ? selected : null;
   const matchedParcel =
-    lockedResult?.scope?.kind === "address" ? lockedResult.collection.features.find(filterProperty) : undefined;
+    lockedResult?.scope?.kind === "address"
+      ? lockedResult.collection.features.find(filterProperty)
+      : undefined;
   const selectedProperties = visibleSelected?.properties;
   const savedSelection = useQuery({
     ...savedAssessmentOptions(selectedProperties),
@@ -2021,6 +2028,26 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
             crm.pending ||
             (fuelFilterActive && !fuelDataAvailable && mapFuelQuery.isFetching))
         : areaWaiting || (!mapOverview && townMatches.isFetching)));
+  // Ignore background refreshes and short cache hits. Neighboring towns may
+  // still be arriving after the first set of overview markers is visible.
+  const mapPending =
+    showMap &&
+    !team.enabled &&
+    !streetSearchActive &&
+    (loadingTown ||
+      matchesPending ||
+      (zoomedIn && nearby.isFetching && !nearby.data) ||
+      (!zoomedIn && neighbors.pending));
+  const [showProgress, setShowProgress] = useState(false);
+  useEffect(() => {
+    if (!mapPending) {
+      setShowProgress(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowProgress(true), 300);
+    return () => window.clearTimeout(timer);
+  }, [mapPending]);
+  const loadingProperties = mapPending && showProgress;
   const matchCount = localAreaSearch ? localMatches?.count : mapOverview?.count;
   const completeCoverage =
     !coverage.pending &&
@@ -2188,9 +2215,7 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
     (queue.isError || Boolean(queue.data?.records.length));
   const assignmentControls = !management && hasPermission("inbox.view") && (
     <section aria-label="My assigned pre-leads" className="space-y-1">
-      <p className="text-[11px] font-medium text-muted-foreground">
-        My assigned pre-leads
-      </p>
+      <p className="text-[11px] font-medium text-muted-foreground">My assigned pre-leads</p>
       {queue.incomplete && !queue.isError && (
         <Button variant="ghost" size="sm" onClick={() => void queue.refetch()}>
           Retry missing locations
@@ -2227,8 +2252,7 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
       field={field}
       property={property}
       records={queue.data?.records ?? []}
-      admin={management}
-      canClaim={false}
+      admin={isAdmin}
       canEdit={hasPermission("leads.edit")}
       open={openAssignment}
       selected={activeAssignment}
@@ -2236,7 +2260,7 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
     />
   );
   const startTrackingTo = (id: string) => {
-    if (management || activeOrg.role !== "sales") return;
+    if (!fieldAccess) return;
     const stop = field.destinations.find((stop) => stop.record.id === id);
     if (!stop) return;
     const parcel = queue.data?.parcels.find((p) => p.properties.key === stop.record.directKey);
@@ -2247,16 +2271,28 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
       field.recenter();
     } else field.goTo(id);
   };
-  const detailTrackingStops = !management && activeOrg.role === "sales" && p?.key
-    ? field.destinations.filter((stop) => stop.record.id === activeAssignment ||
-        (!activeAssignment && stop.record.parcelKeys.includes(p.key!)))
-    : [];
+  const detailTrackingStops =
+    fieldAccess && p?.key
+      ? field.destinations.filter(
+          (stop) =>
+            stop.record.id === activeAssignment ||
+            (!activeAssignment && stop.record.parcelKeys.includes(p.key!)),
+        )
+      : [];
   const trackingActions = detailTrackingStops.length > 0 && (
     <div className="contents">
-      {detailTrackingStops.map(({record}) => (
-        <Button key={record.id} size="sm" className="min-h-11 sm:min-h-9" onClick={() => startTrackingTo(record.id)}>
-          <Navigation className="size-4" /> {field.destination === record.id ? "Resume route" : "Start tracking"}
-          {detailTrackingStops.length > 1 && record.unit?.startsWith("unit:") && ` · ${record.unit.slice(5)}`}
+      {detailTrackingStops.map(({ record }) => (
+        <Button
+          key={record.id}
+          size="sm"
+          className="min-h-11 sm:min-h-9"
+          onClick={() => startTrackingTo(record.id)}
+        >
+          <Navigation className="size-4" />{" "}
+          {field.destination === record.id ? "Resume route" : "Start tracking"}
+          {detailTrackingStops.length > 1 &&
+            record.unit?.startsWith("unit:") &&
+            ` · ${record.unit.slice(5)}`}
         </Button>
       ))}
     </div>
@@ -2283,7 +2319,12 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
             outreach_status: queueRecord.outcome,
           }}
         />
-        <Button size="sm" variant="ghost" className="justify-start px-0 text-xs text-muted-foreground" asChild>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="justify-start px-0 text-xs text-muted-foreground"
+          asChild
+        >
           <Link to="/leads/$leadId" params={{ leadId: queueRecord.id }}>
             Details &amp; history
           </Link>
@@ -2378,11 +2419,55 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
       )}
     >
       {!field.expanded && navigation}
+      {isAdmin && hasPermission("inbox.view") && !field.expanded && (
+        <div className="flex shrink-0 justify-center border-b bg-card px-2 py-1.5 sm:justify-start">
+          <div
+            role="group"
+            aria-label="Household map view"
+            className="grid w-full max-w-sm grid-cols-2 gap-1 rounded-xl bg-muted p-1 sm:w-auto"
+          >
+            {(["All households", "My assignments"] as const).map((label, index) => {
+              const mine = index === 1;
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={mine === personal}
+                  disabled={assignmentBasket.length > 0 && mine}
+                  title={
+                    assignmentBasket.length > 0 && mine
+                      ? "Finish or cancel your selection first"
+                      : undefined
+                  }
+                  className="min-h-10 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 aria-pressed:bg-primary aria-pressed:text-primary-foreground sm:min-h-8 sm:px-4 sm:text-sm"
+                  onClick={() => {
+                    if (mine === personal) return;
+                    field.endDirections();
+                    requestedStop.current = undefined;
+                    clearSearch();
+                    clearMapFilters();
+                    setMobileSearchOpen(false);
+                    openedQueue.current = false;
+                    setPersonal(mine);
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <section
-        className={`relative isolate flex min-h-0 flex-1 flex-col overflow-hidden bg-muted [--property-sheet-height:54%] [--property-panel-width:clamp(22rem,31vw,29rem)] ${panelVisible ? "[--property-map-inset:var(--property-sheet-height)] lg:[--property-map-inset:0px]" : field.active ? field.panelOpen ? "[--property-map-inset:45%]" : "[--property-map-inset:4rem]" : "[--property-map-inset:0px]"}`}
+        className={`relative isolate flex min-h-0 flex-1 flex-col overflow-hidden bg-muted [--property-sheet-height:54%] [--property-panel-width:clamp(22rem,31vw,29rem)] ${panelVisible ? "[--property-map-inset:var(--property-sheet-height)] lg:[--property-map-inset:0px]" : field.active ? (field.panelOpen ? "[--property-map-inset:45%]" : "[--property-map-inset:4rem]") : "[--property-map-inset:0px]"}`}
         aria-label="Massachusetts property explorer"
-        data-parcel-state={nearby.isError || crm.error ? "error" :
-          nearby.data && !nearby.isPlaceholderData && !crm.pending && coversArea ? "ready" : "loading"}
+        data-parcel-state={
+          nearby.isError || crm.error
+            ? "error"
+            : nearby.data && !nearby.isPlaceholderData && !crm.pending && coversArea
+              ? "ready"
+              : "loading"
+        }
         data-parcel-count={collection.features.length}
       >
         <div
@@ -2425,7 +2510,7 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
                   >
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute top-1/2 left-2.5 z-10 hidden -translate-y-1/2 text-muted-foreground sm:block"
+                      className="pointer-events-none absolute top-1/2 left-2 z-10 hidden -translate-y-1/2 text-muted-foreground sm:block"
                     >
                       <Search className="size-3.5" />
                     </span>
@@ -2700,6 +2785,20 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
               />
             </div>
           )}
+          {isAdmin &&
+            !management &&
+            !panelVisible &&
+            !field.active &&
+            !queue.isPending &&
+            !queue.isError &&
+            !queue.data?.records.length && (
+              <p
+                role="status"
+                className="w-fit rounded-lg border bg-card px-3 py-2 text-xs shadow-sm sm:hidden"
+              >
+                No residential pre-leads assigned to you.
+              </p>
+            )}
           {!panelVisible && assignmentControls && (
             <div className="pointer-events-auto hidden w-fit max-w-full rounded-lg border border-border bg-card p-1.5 shadow-sm animate-in fade-in-0 slide-in-from-top-1 duration-150 sm:block">
               {assignmentControls}
@@ -2727,7 +2826,7 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
               </Button>
             </div>
           )}
-          {searchStatus && (
+          {searchStatus && (!loadingTown || statusError || searchNotice || locatingTown) && (
             <div className="pointer-events-auto flex w-fit max-w-lg flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-card px-3 py-2 text-xs shadow-sm max-sm:max-w-[calc(100vw-8.5rem)] max-sm:gap-1.5 max-sm:rounded-lg max-sm:px-2 max-sm:py-1.5 max-sm:text-[11px]">
               <div
                 id="parcel-search-error"
@@ -2811,7 +2910,11 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
                 {useMapbox ? (
                   <MapboxPropertyMap
                     outlines={
-                      zoomedIn && view === "area" && !streetSearchActive && !crmActive && !fuelFilterActive
+                      zoomedIn &&
+                      view === "area" &&
+                      !streetSearchActive &&
+                      !crmActive &&
+                      !fuelFilterActive
                         ? outlines
                         : undefined
                     }
@@ -2875,7 +2978,8 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
                       visibleSelected?.properties.footprint ??
                       (view === "point"
                         ? pointFootprint
-                        : (matchedParcel ?? (management ? entryParcel : null))?.properties.footprint)
+                        : (matchedParcel ?? (management ? entryParcel : null))?.properties
+                            .footprint)
                     }
                     activeMatch={currentFuelMatch?.properties.footprint}
                     streetOutline={
@@ -2886,14 +2990,20 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
                     viewBounds={showWholeTown ? townBounds : searchFocus}
                     detailBounds={mapboxDetailBounds}
                     filterBounds={
-                      team.enabled ? (homeBounds ?? followBounds) : field.active ? navigationBounds : (restoredBounds ?? filterFocus)
+                      team.enabled
+                        ? (homeBounds ?? followBounds)
+                        : field.active
+                          ? navigationBounds
+                          : (restoredBounds ?? filterFocus)
                     }
                     teamLocations={team.locations}
                     onSelectSalesperson={team.showRoute}
                     wholeTown={showWholeTown}
                     showParcelZoom={false}
                     panelOpen={panelVisible}
-                    trackingPanelOpen={team.open || (!panelVisible && field.active && field.panelOpen)}
+                    trackingPanelOpen={
+                      team.open || (!panelVisible && field.active && field.panelOpen)
+                    }
                     focusRequest={focusRequest}
                     onViewport={onViewport}
                     onUserMove={() => {
@@ -2941,7 +3051,11 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
                       : {})}
                     focusRequest={focusRequest}
                     filterBounds={
-                      team.enabled ? (homeBounds ?? followBounds) : field.active ? navigationBounds : (restoredBounds ?? filterFocus)
+                      team.enabled
+                        ? (homeBounds ?? followBounds)
+                        : field.active
+                          ? navigationBounds
+                          : (restoredBounds ?? filterFocus)
                     }
                     teamLocations={team.locations}
                     onSelectSalesperson={team.showRoute}
@@ -2950,7 +3064,9 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
                       currentFuelMatch?.properties.footprint
                     }
                     panelOpen={panelOpen || Boolean(selected)}
-                    trackingPanelOpen={team.open || (!panelVisible && field.active && field.panelOpen)}
+                    trackingPanelOpen={
+                      team.open || (!panelVisible && field.active && field.panelOpen)
+                    }
                     townId={townId}
                     onBrowse={browseTown}
                     {...(fuelColors ? { parcelColors: fuelColors } : {})}
@@ -2969,9 +3085,29 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
                     onPoint={team.enabled ? () => {} : openMapPoint}
                   />
                 )}
+                {loadingProperties && (
+                  <div
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-x-0 top-0 bottom-[var(--property-map-inset)] z-10 grid place-items-center ${panelVisible ? "lg:right-[var(--property-panel-width)]" : field.active ? "lg:bottom-0" : ""}`}
+                  >
+                    <span
+                      data-property-loading=""
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card text-xs font-medium text-card-foreground motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150 lg:w-auto lg:gap-1.5 lg:px-2.5"
+                    >
+                      <span
+                        data-property-loading-ring=""
+                        className="size-5 shrink-0 rounded-full border-2 border-primary/20 border-t-primary border-r-primary motion-safe:animate-spin lg:size-4"
+                      />
+                      <span className="hidden lg:inline">Loading homes</span>
+                    </span>
+                  </div>
+                )}
               </Suspense>
+              <span role="status" className="sr-only">
+                {loadingProperties ? "Loading households in this area." : ""}
+              </span>
               {showMobileAssignmentNav && (
-                <div className="absolute right-3 bottom-[calc(var(--property-map-inset)+1.25rem)] z-30 sm:hidden">
+                <div className="absolute right-3 bottom-[calc(var(--property-map-inset)+2rem)] z-30 sm:hidden">
                   {queue.isError ? (
                     <Button size="sm" variant="outline" onClick={() => void queue.refetch()}>
                       Retry assignments
@@ -2987,18 +3123,11 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
                   ) : null}
                 </div>
               )}
-              {backupDots && primaryOverview && !nearby.isError && !panelVisible && (
-                <div
-                  role="status"
-                  className="pointer-events-none absolute bottom-20 left-1/2 z-10 -translate-x-1/2 rounded-lg border bg-card px-3 py-2 text-xs shadow-sm"
-                >
-                  Showing saved markers while boundaries load
-                </div>
-              )}
               {(coverage.limited ||
                 coverage.failed ||
                 border.incomplete ||
                 (neighbors.incomplete && !neighbors.pending)) &&
+                !(regionalMode && regional.isPending) &&
                 !panelVisible && (
                   <div
                     role="status"
@@ -3006,26 +3135,11 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
                   >
                     {regionalGrid
                       ? "Approximate household counts. Zoom in for CRM status."
-                      : regionalMode && regional.isPending
-                        ? "Loading statewide counts…"
-                        : coverage.limited
-                          ? "Showing nearby towns. Zoom in for more coverage."
-                          : "Some properties could not load. Zoom in or try again."}
+                      : coverage.limited
+                        ? "Showing nearby towns. Zoom in for more coverage."
+                        : "Some properties could not load. Zoom in or try again."}
                   </div>
                 )}
-              {mapReady && (matchesPending || (zoomedIn && nearby.isFetching && !nearby.data)) && (
-                <div
-                  role="status"
-                  className={`pointer-events-none absolute inset-x-0 top-0 z-30 h-1 overflow-hidden bg-primary ${panelVisible ? "lg:right-[var(--property-panel-width)]" : ""}`}
-                >
-                  <span className="zg-loading-travel block h-full w-[30%] rounded-full bg-accent motion-reduce:w-full" />
-                  <span className="sr-only">
-                    {matchesPending
-                      ? `Looking for matches ${matchScope}…`
-                      : "Loading nearby properties…"}
-                  </span>
-                </div>
-              )}
               {searchScope === "town" &&
                 filtersActive &&
                 townMatch &&
@@ -3085,10 +3199,7 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
                     </div>
                     <div className="grid grid-cols-2 gap-1">
                       {(Object.keys(HOUSEHOLD_MAP_STATUS) as HouseholdMarker[])
-                        .filter(
-                          (status) =>
-                            status !== "converted" && status !== "restricted",
-                        )
+                        .filter((status) => status !== "converted" && status !== "restricted")
                         .map((status) => (
                           <button
                             key={status}
@@ -3170,10 +3281,16 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
               </details>
             </div>
             {field.active && (
-              <div role="group" aria-label="Navigation view" className="absolute right-3 bottom-[calc(var(--property-map-inset)+0.75rem)] z-30 flex items-center gap-1 rounded-full border bg-card p-1 shadow-md">
+              <div
+                role="group"
+                aria-label="Navigation view"
+                className="absolute right-3 bottom-[calc(var(--property-map-inset)+2rem)] z-30 flex items-center gap-1 rounded-full border bg-card p-1 shadow-md"
+              >
                 <Button
                   size="sm"
-                  variant={field.cameraMode === "follow" && field.position ? "secondary" : "default"}
+                  variant={
+                    field.cameraMode === "follow" && field.position ? "secondary" : "default"
+                  }
                   className="size-11 shrink-0 rounded-full p-0"
                   aria-label={field.position ? "Recenter on my location" : "Use GPS"}
                   title={field.position ? "Recenter on my location" : "Use GPS"}
@@ -3182,29 +3299,38 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
                   <LocateFixed className="size-4" />
                 </Button>
                 {field.route.data && (
-                  <Button size="sm" variant={field.cameraMode === "route" ? "secondary" : "ghost"}
-                    className="rounded-full" aria-label="Route overview" aria-pressed={field.cameraMode === "route"}
-                    onClick={() => field.setCameraMode(field.cameraMode === "route" ? "follow" : "route")}>
+                  <Button
+                    size="sm"
+                    variant={field.cameraMode === "route" ? "secondary" : "ghost"}
+                    className="rounded-full"
+                    aria-label="Route overview"
+                    aria-pressed={field.cameraMode === "route"}
+                    onClick={() =>
+                      field.setCameraMode(field.cameraMode === "route" ? "follow" : "route")
+                    }
+                  >
                     <MapIcon className="size-4" /> Route
                   </Button>
                 )}
               </div>
             )}
-      {!panelVisible && !management && hasPermission("inbox.view") && (
-        <FieldBar
-          field={field}
-          open={(id) => {
-            openAssignment(id);
-            setDetailOrigin("navigation");
-          }}
-          close={dismissResults}
-          current={
-            activeAssignment ?? queue.data?.records.find((r) => r.directKey === p?.key)?.id ?? null
-          }
-          mapbox={useMapbox}
-          queueError={queue.isError}
-        />
-      )}
+            {!panelVisible && !management && hasPermission("inbox.view") && (
+              <FieldBar
+                field={field}
+                open={(id) => {
+                  openAssignment(id);
+                  setDetailOrigin("navigation");
+                }}
+                close={dismissResults}
+                current={
+                  activeAssignment ??
+                  queue.data?.records.find((r) => r.directKey === p?.key)?.id ??
+                  null
+                }
+                mapbox={useMapbox}
+                queueError={queue.isError}
+              />
+            )}
             {mapReady && team.mobileBar}
             {team.panel}
             <aside
@@ -3253,7 +3379,13 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
                       }}
                     >
                       <ChevronLeft className="size-4" aria-hidden="true" />
-                      {returnToSaved || view === "saved" ? "Saved properties" : detailOrigin === "navigation" ? "Household navigation" : detailOrigin === "map" ? "Map" : "Results"}
+                      {returnToSaved || view === "saved"
+                        ? "Saved properties"
+                        : detailOrigin === "navigation"
+                          ? "Household navigation"
+                          : detailOrigin === "map"
+                            ? "Map"
+                            : "Results"}
                     </Button>
                     <Button
                       size="icon"
@@ -3780,8 +3912,10 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
                       </p>
                     ) : (
                       features.slice(0, visibleResultCount).map((feature) => {
-                        const trackingStops = !management && activeOrg.role === "sales"
-                          ? field.destinations.filter((stop) => stop.record.parcelKeys.includes(feature.properties.key ?? ""))
+                        const trackingStops = fieldAccess
+                          ? field.destinations.filter((stop) =>
+                              stop.record.parcelKeys.includes(feature.properties.key ?? ""),
+                            )
                           : [];
                         const estimate = mapEstimateStatus[feature.properties.footprint];
                         const recordedFuel = fuel.rows.get(feature.properties.key ?? "")?.fuel;
@@ -3797,152 +3931,155 @@ export default function PropertyExplorer({ navigation, destinationId }: { naviga
                           );
                         return (
                           <div key={feature.properties.objectId} className="border-b border-border">
-                          <button
-                            type="button"
-                            data-parcel-result={feature.properties.objectId}
-                            className="group flex w-full gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/60 focus-visible:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-                            onPointerEnter={(event) => {
-                              if (event.pointerType !== "mouse") return;
-                              window.clearTimeout(rowWarmTimer.current);
-                              rowWarmTimer.current = window.setTimeout(
-                                () => warmProperty(feature.properties),
-                                150,
-                              );
-                            }}
-                            onPointerLeave={() => window.clearTimeout(rowWarmTimer.current)}
-                            onFocus={() => warmProperty(feature.properties)}
-                            onClick={() => {
-                              lastResult.current = feature.properties.objectId;
-                              choose(
-                                feature,
-                                view === "saved"
-                                  ? saved.data?.prospects.find(
-                                      (s) => s.parcel_key === feature.properties.key,
-                                    )
-                                  : undefined,
-                              );
-                            }}
-                          >
-                            <span
-                              className="mt-1 size-2.5 shrink-0 rounded-full"
-                              style={{
-                                background: colorByFuel
-                                  ? FUEL_STYLES[recordedFuel ?? "unknown"].color
-                                  : PARCEL_COLORS[feature.properties.category],
+                            <button
+                              type="button"
+                              data-parcel-result={feature.properties.objectId}
+                              className="group flex w-full gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/60 focus-visible:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                              onPointerEnter={(event) => {
+                                if (event.pointerType !== "mouse") return;
+                                window.clearTimeout(rowWarmTimer.current);
+                                rowWarmTimer.current = window.setTimeout(
+                                  () => warmProperty(feature.properties),
+                                  150,
+                                );
                               }}
-                            />
-                            <span className="min-w-0 flex-1">
-                              <span className="block text-sm font-semibold">
-                                {feature.properties.address ||
-                                  feature.properties.mapId ||
-                                  "Unaddressed parcel"}
+                              onPointerLeave={() => window.clearTimeout(rowWarmTimer.current)}
+                              onFocus={() => warmProperty(feature.properties)}
+                              onClick={() => {
+                                lastResult.current = feature.properties.objectId;
+                                choose(
+                                  feature,
+                                  view === "saved"
+                                    ? saved.data?.prospects.find(
+                                        (s) => s.parcel_key === feature.properties.key,
+                                      )
+                                    : undefined,
+                                );
+                              }}
+                            >
+                              <span
+                                className="mt-1 size-2.5 shrink-0 rounded-full"
+                                style={{
+                                  background: colorByFuel
+                                    ? FUEL_STYLES[recordedFuel ?? "unknown"].color
+                                    : PARCEL_COLORS[feature.properties.category],
+                                }}
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-sm font-semibold">
+                                  {feature.properties.address ||
+                                    feature.properties.mapId ||
+                                    "Unaddressed parcel"}
+                                </span>
+                                <span className="mt-0.5 block text-xs text-muted-foreground">
+                                  {feature.properties.town} ·{" "}
+                                  {feature.properties.useDescription ||
+                                    feature.properties.useCode ||
+                                    "Unclassified"}
+                                </span>
+                                {(propertyOwners?.[feature.properties.key ?? ""] ||
+                                  feature.properties.owner?.trim()) && (
+                                  <span className="mt-1 block text-xs text-muted-foreground">
+                                    {propertyOwners?.[feature.properties.key ?? ""] ||
+                                      feature.properties.owner}
+                                  </span>
+                                )}
+                                {fuelMode && (
+                                  <span className="mt-1 inline-flex items-center gap-1.5 text-xs font-medium">
+                                    <FuelIcon
+                                      fuel={recordedFuel ?? "unknown"}
+                                      className="size-3.5 shrink-0"
+                                    />
+                                    {parcelFuelLabel(recordedFuel, {
+                                      ...fuelState,
+                                      unavailable: !feature.properties.key || fuelState.unavailable,
+                                    })}
+                                  </span>
+                                )}
+                                {estimate && (
+                                  <span className="mt-1.5 inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium">
+                                    {PARCEL_ESTIMATE_STYLES[estimate].label}
+                                  </span>
+                                )}
                               </span>
-                              <span className="mt-0.5 block text-xs text-muted-foreground">
-                                {feature.properties.town} ·{" "}
-                                {feature.properties.useDescription ||
-                                  feature.properties.useCode ||
-                                  "Unclassified"}
-                              </span>
-                              {(propertyOwners?.[
-                                feature.properties.key ?? ""
-                              ] ||
-                                feature.properties.owner?.trim()) && (
-                                <span className="mt-1 block text-xs text-muted-foreground">
-                                  {propertyOwners?.[
-                                    feature.properties.key ?? ""
-                                  ] || feature.properties.owner}
-                                </span>
-                              )}
-                              {fuelMode && (
-                                <span className="mt-1 inline-flex items-center gap-1.5 text-xs font-medium">
-                                  <FuelIcon
-                                    fuel={recordedFuel ?? "unknown"}
-                                    className="size-3.5 shrink-0"
-                                  />
-                                  {parcelFuelLabel(recordedFuel, {
-                                    ...fuelState,
-                                    unavailable: !feature.properties.key || fuelState.unavailable,
-                                  })}
-                                </span>
-                              )}
-                              {estimate && (
-                                <span className="mt-1.5 inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium">
-                                  {PARCEL_ESTIMATE_STYLES[estimate].label}
-                                </span>
-                              )}
-                            </span>
-                            {
-                              <TooltipProvider delayDuration={150}>
-                                <span className="ml-auto flex shrink-0 flex-col items-end gap-1.5 self-start pt-0.5">
-                                  {rowMarker ? (
-                                    <StatusLabel status={rowMarker} />
-                                  ) : (
-                                    <span className="rounded-full border bg-card px-2 py-1 text-[11px] font-medium">
-                                      {parcelListSummary.isPending
-                                        ? "Checking..."
-                                        : parcelListSummary.isError
-                                          ? "Status unavailable"
-                                          : "Unassigned"}
-                                    </span>
-                                  )}
-                                  {owners.length > 0 && (
-                                    <Tooltip>
-                                      <TooltipTrigger asChild>
-                                        <span className="inline-flex items-center">
-                                          {owners.slice(0, 3).map((person, index) => (
-                                            <ProfileAvatar
-                                              key={person.id}
-                                              name={person.name}
-                                              path={person.avatarPath}
-                                              className={cn(
-                                                "size-7 border-2 border-card text-[10px]",
-                                                index > 0 && "-ml-1.5",
-                                              )}
+                              {
+                                <TooltipProvider delayDuration={150}>
+                                  <span className="ml-auto flex shrink-0 flex-col items-end gap-1.5 self-start pt-0.5">
+                                    {rowMarker ? (
+                                      <StatusLabel status={rowMarker} />
+                                    ) : (
+                                      <span className="rounded-full border bg-card px-2 py-1 text-[11px] font-medium">
+                                        {parcelListSummary.isPending
+                                          ? "Checking..."
+                                          : parcelListSummary.isError
+                                            ? "Status unavailable"
+                                            : "Unassigned"}
+                                      </span>
+                                    )}
+                                    {owners.length > 0 && (
+                                      <Tooltip>
+                                        <TooltipTrigger asChild>
+                                          <span className="inline-flex items-center">
+                                            {owners.slice(0, 3).map((person, index) => (
+                                              <ProfileAvatar
+                                                key={person.id}
+                                                name={person.name}
+                                                path={person.avatarPath}
+                                                className={cn(
+                                                  "size-7 border-2 border-card text-[10px]",
+                                                  index > 0 && "-ml-1.5",
+                                                )}
+                                              />
+                                            ))}
+                                            {owners.length > 3 && (
+                                              <span className="-ml-1.5 grid size-7 shrink-0 place-items-center rounded-full border-2 border-card bg-muted text-[10px] font-semibold text-foreground">
+                                                +{owners.length - 3}
+                                              </span>
+                                            )}
+                                          </span>
+                                        </TooltipTrigger>
+                                        <TooltipContent>
+                                          Assigned to {owners.map((o) => o.name).join(", ")}
+                                        </TooltipContent>
+                                      </Tooltip>
+                                    )}
+                                    {isSaved && (
+                                      <Tooltip>
+                                        <TooltipTrigger asChild>
+                                          <span
+                                            aria-label="Saved prospect"
+                                            className="inline-flex size-7 items-center justify-center rounded-md border border-positive/35 bg-positive-soft text-positive dark:border-positive/40 dark:bg-positive/20 dark:text-emerald-300"
+                                          >
+                                            <Bookmark
+                                              className="size-3.5 fill-current"
+                                              aria-hidden="true"
                                             />
-                                          ))}
-                                          {owners.length > 3 && (
-                                            <span className="-ml-1.5 grid size-7 shrink-0 place-items-center rounded-full border-2 border-card bg-muted text-[10px] font-semibold text-foreground">
-                                              +{owners.length - 3}
-                                            </span>
-                                          )}
-                                        </span>
-                                      </TooltipTrigger>
-                                      <TooltipContent>
-                                        Assigned to {owners.map((o) => o.name).join(", ")}
-                                      </TooltipContent>
-                                    </Tooltip>
-                                  )}
-                                  {isSaved && (
-                                    <Tooltip>
-                                      <TooltipTrigger asChild>
-                                        <span
-                                          aria-label="Saved prospect"
-                                          className="inline-flex size-7 items-center justify-center rounded-md border border-positive/35 bg-positive-soft text-positive dark:border-positive/40 dark:bg-positive/20 dark:text-emerald-300"
-                                        >
-                                          <Bookmark
-                                            className="size-3.5 fill-current"
-                                            aria-hidden="true"
-                                          />
-                                        </span>
-                                      </TooltipTrigger>
-                                      <TooltipContent>Saved prospect</TooltipContent>
-                                    </Tooltip>
-                                  )}
-                                </span>
-                              </TooltipProvider>
-                            }
-                          </button>
-                          {trackingStops.length > 0 && (
-                            <div className="flex flex-wrap gap-2 px-4 pb-3">
-                              {trackingStops.map(({record}) => (
-                                <Button key={record.id} size="sm" onClick={() => startTrackingTo(record.id)}
-                                  aria-label={`Start tracking to ${record.address || record.name}${record.unit?.startsWith("unit:") ? " " + record.unit.slice(5) : ""}`}>
-                                  <Navigation className="size-4" /> Start tracking
-                                  {trackingStops.length > 1 && record.unit?.startsWith("unit:") && ` · ${record.unit.slice(5)}`}
-                                </Button>
-                              ))}
-                            </div>
-                          )}
+                                          </span>
+                                        </TooltipTrigger>
+                                        <TooltipContent>Saved prospect</TooltipContent>
+                                      </Tooltip>
+                                    )}
+                                  </span>
+                                </TooltipProvider>
+                              }
+                            </button>
+                            {trackingStops.length > 0 && (
+                              <div className="flex flex-wrap gap-2 px-4 pb-3">
+                                {trackingStops.map(({ record }) => (
+                                  <Button
+                                    key={record.id}
+                                    size="sm"
+                                    onClick={() => startTrackingTo(record.id)}
+                                    aria-label={`Start tracking to ${record.address || record.name}${record.unit?.startsWith("unit:") ? " " + record.unit.slice(5) : ""}`}
+                                  >
+                                    <Navigation className="size-4" /> Start tracking
+                                    {trackingStops.length > 1 &&
+                                      record.unit?.startsWith("unit:") &&
+                                      ` · ${record.unit.slice(5)}`}
+                                  </Button>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         );
                       })

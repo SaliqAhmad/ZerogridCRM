@@ -1,3 +1,4 @@
+import { updateTier } from "@/components/proposals/update-tier";
 import { useWorkspace } from "@/components/app/workspace";
 import { useState } from "react";
 import { Copy, Plus, Search, Trash2, Package, Wrench } from "lucide-react";
@@ -8,9 +9,6 @@ import { CATEGORY_ORDER, EQUIPMENT, addonLine, equipmentLine, uid } from "@/lib/
 import { lineRetail, retailFromCost, tierTotals, usd } from "@/lib/proposals/pricing";
 import { setQuote, setSettings, useStore } from "@/lib/proposals/store";
 import type { Tier, LineItem, Equipment } from "@/lib/proposals/types";
-
-export const updateTier = (id: string, fn: (t: Tier) => Tier) =>
-  setQuote((q) => ({ ...q, tiers: q.tiers.map((t) => (t.id === id ? fn(t) : t)) }));
 
 const defaultGroups = [
   {

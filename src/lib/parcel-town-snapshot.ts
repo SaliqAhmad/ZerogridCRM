@@ -4,7 +4,9 @@ export const TOWN_PARCEL_FIELDS =
   "OBJECTID,TOWN_ID,LOC_ID,PROP_ID,MAP_PAR_ID,SITE_ADDR,CITY,USE_CODE,USE_DESC,FY";
 
 export const LOWELL_PARCEL_TOWN_ID = 160;
-export const LOWELL_START_BOUNDS: [number, number, number, number] = [-71.315, 42.63, -71.304, 42.637];
+export const LOWELL_START_BOUNDS: [number, number, number, number] = [
+  -71.315, 42.63, -71.304, 42.637,
+];
 export const PARCEL_POINT_CELL_DENSITY = 400;
 export const PARCEL_PILOT_TOWNS = {
   35: "Boston",
@@ -19,9 +21,12 @@ export const PARCEL_PILOT_CENTERS = {
 // Version the file name whenever coverage or encoding changes.
 export const STARTUP_FILE = "startup-v1";
 export function startupCoverage(townId: number): [number, number, number, number] | null {
-  const center = townId === LOWELL_PARCEL_TOWN_ID
-    ? [-71.3095, 42.6335] as const
-    : townId === 35 || townId === 347 ? PARCEL_PILOT_CENTERS[townId] : null;
+  const center =
+    townId === LOWELL_PARCEL_TOWN_ID
+      ? ([-71.3095, 42.6335] as const)
+      : townId === 35 || townId === 347
+        ? PARCEL_PILOT_CENTERS[townId]
+        : null;
   if (!center) return null;
   const [x, y] = center;
   return [x - 0.008, y - 0.006, x + 0.008, y + 0.006];

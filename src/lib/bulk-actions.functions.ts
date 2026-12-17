@@ -28,7 +28,10 @@ export const bulkCrmAction = createServerFn({ method: "POST" })
       // Recheck placement in the update itself in case an inquiry was moved to Leads.
       let update = admin
         .from("leads")
-        .update({ deleted_at: new Date().toISOString(), ...(data.archiveReason ? { lost_reason: data.archiveReason } : {}) })
+        .update({
+          deleted_at: new Date().toISOString(),
+          ...(data.archiveReason ? { lost_reason: data.archiveReason } : {}),
+        })
         .eq("org_id", data.orgId)
         .eq("is_prelead", true)
         .is("deleted_at", null)
@@ -153,7 +156,10 @@ export const listArchivedLeads = createServerFn({ method: "GET" })
     );
     let q = getSupabaseAdmin()
       .from("leads")
-      .select("id,name,address,assigned_to,deleted_at,lost_reason,email,phone,outreach_status,property_key,property_unit,is_prelead,source,notes,created_at", { count: "exact" })
+      .select(
+        "id,name,address,assigned_to,deleted_at,lost_reason,email,phone,outreach_status,property_key,property_unit,is_prelead,source,notes,created_at",
+        { count: "exact" },
+      )
       .eq("org_id", data.orgId)
       .not("deleted_at", "is", null)
       .eq("is_prelead", data.preleads);
@@ -168,10 +174,26 @@ export const listArchivedLeads = createServerFn({ method: "GET" })
       .range((data.page - 1) * 25, data.page * 25 - 1);
     if (error) throw new Error("Could not load archived leads.");
     const [profiles, propertyParcels] = await Promise.all([
-      loadActivityProfiles(getSupabaseAdmin(), (rows ?? []).map((row) => row.assigned_to)),
-      data.preleads ? resolveHouseholdAssignmentParcels((rows ?? []).flatMap((row) => row.property_key ? [row.property_key] : []), true).catch(() => new Map<string, ParcelFeature>()) : new Map<string, ParcelFeature>(),
+      loadActivityProfiles(
+        getSupabaseAdmin(),
+        (rows ?? []).map((row) => row.assigned_to),
+      ),
+      data.preleads
+        ? resolveHouseholdAssignmentParcels(
+            (rows ?? []).flatMap((row) => (row.property_key ? [row.property_key] : [])),
+            true,
+          ).catch(() => new Map<string, ParcelFeature>())
+        : new Map<string, ParcelFeature>(),
     ]);
-    return { rows: (rows ?? []).map((row) => ({ ...row, propertyOwner: propertyParcels.get(row.property_key ?? "")?.properties.owner?.trim() || null, owner: activityActorProfile(profiles, row.assigned_to, "Unassigned") })), total: count ?? 0 };
+    return {
+      rows: (rows ?? []).map((row) => ({
+        ...row,
+        propertyOwner:
+          propertyParcels.get(row.property_key ?? "")?.properties.owner?.trim() || null,
+        owner: activityActorProfile(profiles, row.assigned_to, "Unassigned"),
+      })),
+      total: count ?? 0,
+    };
   });
 
 export const deleteArchivedPreLeads = createServerFn({ method: "POST" })

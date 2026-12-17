@@ -345,7 +345,10 @@ function ProposalCatalogPage() {
             <option value="margins">Margins &amp; Rebates</option>
             <option value="company">Contractor Info</option>
           </SectionSelect>
-          <TabsList aria-label="Equipment and pricing sections" className="hidden bg-muted/70 p-1 sm:inline-flex">
+          <TabsList
+            aria-label="Equipment and pricing sections"
+            className="hidden bg-muted/70 p-1 sm:inline-flex"
+          >
             <TabsTrigger value="equipment" className="gap-2 text-xs font-medium">
               <Package className="size-3.5" />
               Equipment Catalog ({equipmentList.length})
@@ -364,7 +367,10 @@ function ProposalCatalogPage() {
           <TabsContent value="equipment" className="space-y-4">
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
               <div className="relative w-full min-w-0 flex-1 sm:max-w-sm">
-                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
                 <Input
                   aria-label="Search equipment"
                   placeholder="Search models, capacities…"
@@ -373,7 +379,11 @@ function ProposalCatalogPage() {
                   className="min-h-11 bg-card pl-9 sm:min-h-9"
                 />
               </div>
-              <div role="group" aria-label="Equipment brands" className="flex flex-wrap items-center gap-1">
+              <div
+                role="group"
+                aria-label="Equipment brands"
+                className="flex flex-wrap items-center gap-1"
+              >
                 {["all", "bosch", "fujitsu", "custom"].map((b) => (
                   <Button
                     key={b}
@@ -418,7 +428,10 @@ function ProposalCatalogPage() {
                             <Button
                               variant="outline"
                               className="min-h-11"
-                              onClick={() => { setSearch(""); setFilterBrand("all"); }}
+                              onClick={() => {
+                                setSearch("");
+                                setFilterBrand("all");
+                              }}
                             >
                               Clear filters
                             </Button>

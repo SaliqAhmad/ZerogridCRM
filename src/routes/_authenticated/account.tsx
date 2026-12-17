@@ -162,7 +162,10 @@ function AccountSettings() {
                 </p>
               )}
               <div className="flex flex-wrap gap-2">
-                <Button className="min-h-11" disabled={!dirty || !name.trim() || !!fileError || save.isPending}>
+                <Button
+                  className="min-h-11"
+                  disabled={!dirty || !name.trim() || !!fileError || save.isPending}
+                >
                   {save.isPending ? "Saving…" : save.isError ? "Try again" : "Save changes"}
                 </Button>
                 {(dirty || fileError) && (
@@ -179,7 +182,11 @@ function AccountSettings() {
                   </Button>
                 )}
               </div>
-              {save.isSuccess && <p role="status" className="text-sm text-success">Profile saved</p>}
+              {save.isSuccess && (
+                <p role="status" className="text-sm text-success">
+                  Profile saved
+                </p>
+              )}
             </form>
           </CardContent>
         </Card>
