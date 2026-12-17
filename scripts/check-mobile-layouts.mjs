@@ -281,7 +281,7 @@ const plugin = {
             if (n === "shareSalesLocation")
               return "export const shareSalesLocation=async({data})=>{if(window.qaSharingFails)throw new Error('offline');window.qaShared=data;return {unavailable:false};};";
             if (n === "getSessionSummary")
-              return "export const getSessionSummary=async()=>{ const session=values.getSessionSummary; if(location.search.includes('superAdmin=true')) return {...session,memberships:session.memberships.map(m=>({...m,custom_role:'super_admin'}))}; return /mode=(new-lead|explorer-sales)/.test(location.search)?{...session,userId:'33333333-3333-4333-8333-333333333333',memberships:session.memberships.map(m=>({...m,role:'sales'}))}:session; };";
+              return "export const getSessionSummary=async()=>{ await window.sessionFault?.(); const session=values.getSessionSummary; if(location.search.includes('superAdmin=true')) return {...session,memberships:session.memberships.map(m=>({...m,custom_role:'super_admin'}))}; return /mode=(new-lead|explorer-sales)/.test(location.search)?{...session,userId:'33333333-3333-4333-8333-333333333333',memberships:session.memberships.map(m=>({...m,role:'sales'}))}:session; };";
             if (n === "filterMapPropertyAssignments")
               return "export const filterMapPropertyAssignments=async({data})=>{ window.qaCrmFilter=data;const assignments={'qa-0':['A','prelead'],'qa-1':['B','lead']};const owner=data.owner==='mine'?'A':data.owner;return {keys:data.keys.filter(k=>{const row=assignments[k];return row?(owner==='all'||owner===row[0])&&(data.stage==='all'||data.stage===row[1]):owner==='unassigned'&&data.stage==='all';})}; };";
             if (n === "listAssignedMapProperties")
@@ -327,7 +327,9 @@ import {NewLeadDialog} from '@/components/app/leads-ui';
 const mode=new URLSearchParams(location.search).get('mode');
 function ContextProbe(){useWorkspace();window.__crmContextRenders=(window.__crmContextRenders||0)+1;return null;}
 function PropertyActions(){const [basket,setBasket]=React.useState([]);return <AssignExplorerHousehold property={{key:"qa-parcel",objectId:1,address:"10 Pilot Street",street:"PILOT ST",town:"CHELMSFORD",townId:56,footprint:"qa-footprint",category:"residential",units:1,useDescription:"Single Family"}} basket={basket} setBasket={setBasket}/>;}
-function App(){return <QueryClientProvider client={new QueryClient()}><WorkspaceShell><ContextProbe/>{mode==='new-lead'?<NewLeadDialog orgId="qa-org"/>:mode==='inquiries'?<InboxRoute.component/>:mode?.startsWith('explorer')?<div className="flex flex-col" style={{height:"calc(100dvh - 80px)"}}><SalesMapGate><PropertyExplorer/></SalesMapGate></div>:mode==='chat'?<ChatWorkspace orgId="qa-org" userId="qa-user" initialRoom="qa-general-room"/>:<>
+const client=new QueryClient();
+window.refreshSessionSummary=()=>client.refetchQueries({queryKey:["session-summary"]});
+function App(){return <QueryClientProvider client={client}><WorkspaceShell><ContextProbe/>{mode==='new-lead'?<NewLeadDialog orgId="qa-org"/>:mode==='inquiries'?<InboxRoute.component/>:mode?.startsWith('explorer')?<div className="flex flex-col" style={{height:"calc(100dvh - 80px)"}}><SalesMapGate><PropertyExplorer/></SalesMapGate></div>:mode==='chat'?<ChatWorkspace orgId="qa-org" userId="qa-user" initialRoom="qa-general-room"/>:<>
 <PageHeader title="Households and property estimates" description="Synthetic mobile layout checks" action={<><Button>Assign household</Button><Button variant="outline">Archive selected</Button></>}/>
 <div className="space-y-4 p-4 md:p-8">
 {mode==='dashboard'?<DashboardOverviewMetrics totals={{pipelineValue:12345678,wonValue:3456,leads:123,open:120,won:2,lost:1,newLast30:22,winRate:67,avgDealValue:1728}}/>:<>
@@ -800,6 +802,21 @@ try {
   if (!newLeadOnly && !process.env.CRM_QA_INQUIRIES_ONLY) {
     await page.setViewportSize({ width: 390, height: 780 });
     await page.goto("http://127.0.0.1:5187/?mode=explorer");
+    await page.getByTestId("explorer-map").waitFor();
+    const refresh = await page.evaluate(async () => {
+      const map = document.querySelector('[data-testid="explorer-map"]');
+      let calls = 0;
+      window.sessionFault = () => {
+        calls++;
+        if (calls === 1) return new Promise(() => {});
+        if (calls === 2) throw new TypeError("Load failed");
+      };
+      await window.refreshSessionSummary();
+      delete window.sessionFault;
+      return { calls, retained: map.isConnected };
+    });
+    assert.deepEqual(refresh, { calls: 3, retained: true });
+    console.log("PASS Mobile map stays mounted through a session timeout and connection failure");
     await page.getByRole("button", { name: "Open live tracking" }).click();
     const live = page.getByRole("complementary", { name: "Live sales tracking" });
     await live.getByRole("button", { name: /Gas Test Street/ }).click();
@@ -809,6 +826,19 @@ try {
     await page.getByRole("button", { name: "Collapse live tracking" }).click();
     await live.waitFor({ state: "hidden" });
     console.log("PASS Admin tracking, home focus, return and collapse");
+    const deniedCalls = await page.evaluate(async () => {
+      let calls = 0;
+      window.sessionFault = () => {
+        calls++;
+        throw new Error("Permission denied");
+      };
+      await window.refreshSessionSummary();
+      return calls;
+    });
+    assert.equal(deniedCalls, 1);
+    await page.getByText("Unable to load workspace").waitFor();
+    assert.equal(await page.getByTestId("explorer-map").count(), 0);
+    console.log("PASS Workspace closes immediately on denied access");
     await page.addInitScript(() => {
       if (!location.search.includes("blocked=true")) return;
       Object.defineProperty(navigator.permissions, "query", {

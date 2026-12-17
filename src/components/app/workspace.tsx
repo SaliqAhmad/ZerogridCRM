@@ -35,7 +35,7 @@ import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { type PermissionKey } from "@/lib/permissions";
 import { isProfileQuery } from "@/lib/profile";
-import { readWithDeadline } from "@/lib/read-deadline";
+import { ReadTimeoutError, readWithDeadline } from "@/lib/read-deadline";
 import { WorkspaceSearch } from "./workspace-search";
 import { WorkspaceNotifications } from "./workspace-notifications";
 import { NAV } from "./workspace-navigation-items";
@@ -114,7 +114,17 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     staleTime: 30_000,
     refetchInterval: 30_000,
     gcTime: 15 * 60_000,
-    retry: false,
+    // Query keeps the current page mounted during retries. Never retry an initial
+    // load, a rejected session, or a refresh after the auth cache was cleared.
+    retry: (failures, cause) =>
+      failures < 2 &&
+      queryClient.getQueryState(["session-summary"])?.status === "success" &&
+      (cause instanceof ReadTimeoutError ||
+        (cause instanceof TypeError &&
+          /^(failed to fetch|load failed|network request failed|networkerror when attempting to fetch resource\.?)$/i.test(
+            cause.message,
+          ))),
+    retryDelay: (attempt) => 1000 * 2 ** attempt,
     networkMode: "always",
   });
 

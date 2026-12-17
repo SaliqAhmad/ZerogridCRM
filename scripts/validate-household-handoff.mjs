@@ -101,6 +101,12 @@ for (const file of ['0067_prelead_permissions','0068_restrict_legacy_conversion'
   await db.exec(migration);
   await db.exec(migration);
 }
+for (const role of ['anon','authenticated','service_role']) {
+  const grants = (await db.query(\`select
+    has_function_privilege($1::name,'public.convert_prelead_workflow(uuid,uuid,text,jsonb,public.lead_status,uuid,numeric)','execute') as legacy,
+    has_function_privilege($1::name,'public.crm_qualify_prelead(uuid,uuid,uuid,uuid,text,jsonb,uuid,numeric,boolean,text,text,text,text)','execute') as wrapper\`,[role])).rows[0];
+  assert.deepEqual(grants,{legacy:false,wrapper:role==='service_role'},role);
+}
 const boss='88888888-8888-4888-8888-888888888888';
 await db.query("insert into organization_members values($1,$2,'admin',now())",[org,boss]);
 await db.query("insert into workspace_super_admins values($1,$2)",[org,boss]);
