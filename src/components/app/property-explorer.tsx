@@ -517,14 +517,16 @@ export default function PropertyExplorer({
   const roaming = useMapbox && searchScope === "area" && !streetSearchActive && !team.enabled;
   const [settled, setSettled] = useState(viewport);
   useEffect(() => {
-    if (!viewport) {
-      setSettled(null);
+    if (viewport === settled) return;
+    if (!viewport || !settled) {
+      setSettled(viewport);
       return;
     }
     const timer = setTimeout(() => setSettled(viewport), 180);
     return () => clearTimeout(timer);
-  }, [viewport]);
-  const areaView = roaming ? settled : viewport;
+  }, [viewport, settled]);
+  // The first camera fit has no prior view to retain. Debounce subsequent pans only.
+  const areaView = roaming && viewport ? (settled ?? viewport) : viewport;
   const coverage = useViewportTowns(
     orgId,
     session.userId,
@@ -1470,10 +1472,10 @@ export default function PropertyExplorer({
   // The startup bounds are provisional. Query badges only for the settled map.
   const estimateFootprints = useMemo(
     () =>
-      zoomedIn && areaView && !nearby.isPlaceholderData
+      zoomedIn && areaView && areaTownBounds && !nearby.isPlaceholderData
         ? [...new Set(neighborhood.map((f) => f.properties.footprint))].sort().slice(0, 5000)
         : [],
-    [neighborhood, zoomedIn, areaView, nearby.isPlaceholderData],
+    [neighborhood, zoomedIn, areaView, areaTownBounds, nearby.isPlaceholderData],
   );
   const estimateStatus = useQuery({
     queryKey: ["household-estimates", orgId, "map", estimateFootprints],
@@ -1484,7 +1486,7 @@ export default function PropertyExplorer({
   });
   const mapEstimateStatus = useMemo(
     () =>
-      !estimateStatus.data?.statuses.length
+      !estimateStatus.data?.statuses?.length
         ? noEstimates
         : Object.fromEntries(
             estimateStatus.data.statuses.map(

@@ -577,13 +577,11 @@ export default function MapboxPropertyMap(props: Props) {
     instance.on("sourcedata", (event) => {
       if (!buildingSource || event.sourceId !== buildingSource || !event.tile) return;
       tilesChanged = true;
-      if (
-        instance.isMoving() ||
-        markerTimer !== undefined ||
-        !buildingMatcher.current ||
-        instance.getZoom() < PARCEL_MIN_ZOOM
-      )
+      if (instance.isMoving() || !buildingMatcher.current || instance.getZoom() < PARCEL_MIN_ZOOM)
         return;
+      // Flush the final tile promptly instead of waiting out a partial batch.
+      if (markerTimer !== undefined && !event.isSourceLoaded) return;
+      window.clearTimeout(markerTimer);
       markerTimer = window.setTimeout(
         () => {
           markerTimer = undefined;

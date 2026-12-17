@@ -106,6 +106,8 @@ The CRM UI calls exported Start functions, so use the function and its validator
 
 ## 9. Current status
 
+**December 17 camera follow-up (dev).** On 6538865, five warm desktop and five mobile-width preview loads each made one estimate request instead of two. Full-load medians were 2.52 s and 2.21 s. Apply the first measured camera bounds immediately, keep the 180 ms debounce for pans and flush a pending marker batch when the last tile arrives. Skip provisional badges without town bounds. Missing estimate lists render as empty. The isolated Explorer browser checks passed at 320, 768 and 1440 px plus synthetic Admin and Sales flows after fixing the missing-list fallback. Compare the new preview against 54286e4 before master.
+
 **December 17 Explorer startup follow-up (dev).** On 54286e4, five warm signed-in preview loads per viewport each requested estimate status twice. The new query waits for real viewport bounds and skips placeholder data. Estimate reads reuse the same request's authorized membership and retain the assignment guard. Session permissions resolve independently of the profile and platform-admin queries. Mapbox draws the first batch immediately, avoids repeated uploads of unchanged collections, and keeps arrival animations for additions. The cache distinguishes new sources after a style switch.
 
 Local verification passed 814 tests, strict lint, TypeScript, production build, 180 server function checks and 160 public asset checks. Compare request counts, parcel readiness and full map load on the signed-in preview before master. No migration for this change. Keep 0068 deferred until both deployments are updated.
