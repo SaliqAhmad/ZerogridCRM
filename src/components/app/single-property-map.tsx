@@ -8,6 +8,15 @@ import { mapboxToken, mapStyles } from "./property-explorer/map-styles";
 
 const fit = { padding: 48, maxZoom: 19 };
 
+// Fetch only local application assets on explicit map intent. No map instance,
+// location, style or tile request before the user opens the preview.
+function loadPreviewEngine() {
+  return Promise.all([import("mapbox-gl"), import("mapbox-gl/dist/mapbox-gl.css")]);
+}
+function warmPreview() {
+  if (mapboxToken) void loadPreviewEngine().catch(() => {});
+}
+
 function Preview({ parcel }: { parcel: ParcelFeature }) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapboxMap | null>(null);
@@ -31,10 +40,7 @@ function Preview({ parcel }: { parcel: ParcelFeature }) {
     start();
     setSatellite(true);
     async function initialize() {
-      const [{ default: gl }] = await Promise.all([
-        import("mapbox-gl"),
-        import("mapbox-gl/dist/mapbox-gl.css"),
-      ]);
+      const [{ default: gl }] = await loadPreviewEngine();
       if (disposed || !node) return;
       const instance = new gl.Map({
         accessToken: mapboxToken,
@@ -165,6 +171,9 @@ export function SinglePropertyMap({ parcel }: { parcel: ParcelFeature }) {
         className="min-h-12 w-full justify-start rounded-xl bg-card px-4 shadow-none"
         type="button"
         aria-expanded={open}
+        onPointerEnter={warmPreview}
+        onPointerDown={warmPreview}
+        onFocus={warmPreview}
         onClick={() => setOpen(!open)}
       >
         <MapPin aria-hidden className="size-4 text-muted-foreground" />

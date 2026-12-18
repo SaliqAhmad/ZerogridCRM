@@ -88,3 +88,23 @@ export function propertyCatalogPage(
   }
   return { page, next: null };
 }
+
+/** One extra residential row preserves the exact next-page decision. */
+export function catalogPreviewPath(townId: number, version: string, size: number) {
+  return `catalog-preview/v1/${townId}/${version}-${size}.json.gz`;
+}
+
+export function readCatalogPreview(raw: unknown, townId: number, version: string, size: number) {
+  const parsed = z
+    .object({
+      townId: z.literal(townId),
+      version: z.literal(version),
+      rows: propertyCatalogRows.max(size + 1),
+      complete: z.boolean(),
+    })
+    .safeParse(raw);
+  if (!parsed.success) return null;
+  const { rows, complete } = parsed.data;
+  if (complete !== rows.length <= size || !rows.every(isResidentialPropertyCard)) return null;
+  return rows;
+}

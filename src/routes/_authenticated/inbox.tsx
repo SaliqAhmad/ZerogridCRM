@@ -12,11 +12,9 @@ import {
 } from "@/components/app/mobile-list-controls";
 import {
   explorerStart,
-  initialParcelBounds,
   startupMunicipalityOptions,
-  startupParcelOptions,
 } from "@/components/app/property-explorer/startup";
-import { getParcelMunicipalities, getNearbyParcels } from "@/lib/parcels.functions";
+import { getParcelMunicipalities } from "@/lib/parcels.functions";
 import {
   SalesPerformance,
   AssignHouseholds,
@@ -175,7 +173,6 @@ function PreLeadsPage() {
   const orgId = activeOrg.org_id;
   const queryClient = useQueryClient();
   const readMunicipality = useServerFn(getParcelMunicipalities);
-  const readNearbyParcels = useServerFn(getNearbyParcels);
   const loadEvaluations = useServerFn(getActiveEvaluationCount);
   const evaluations = useQuery({
     queryKey: ["property-evaluations", orgId, "active-count"],
@@ -191,17 +188,7 @@ function PreLeadsPage() {
     void queryClient.prefetchQuery(
       startupMunicipalityOptions(readMunicipality, orgId, start.townId),
     );
-    void queryClient.prefetchQuery(
-      startupParcelOptions(
-        readNearbyParcels,
-        orgId,
-        start.townId,
-        initialParcelBounds(start.focus),
-        session.userId,
-        queryClient,
-      ),
-    );
-  }, [canView, orgId, queryClient, readMunicipality, readNearbyParcels, session.userId]);
+  }, [canView, orgId, queryClient, readMunicipality, session.userId]);
   useEffect(() => {
     if (view === "properties") warmMap();
   }, [view, warmMap]);

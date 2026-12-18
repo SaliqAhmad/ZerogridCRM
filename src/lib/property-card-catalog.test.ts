@@ -9,6 +9,8 @@ import {
 } from "./parcel-town-snapshot.server";
 import { exactPropertyAddress } from "./exact-property-address";
 import {
+  catalogPreviewPath,
+  readCatalogPreview,
   propertyCatalogPage,
   catalogStreet,
   propertyCatalogPath,
@@ -108,7 +110,8 @@ it("pages a saved catalog in numeric street order without reading geometry until
   expect(second?.next).toBeNull();
   const unfiltered = await readStoredPropertyCardPage(townId, "2A Central St", 0);
   expect(unfiltered?.cards[0]?.properties.category).toBe("commercial");
-  expect(download).toHaveBeenCalledTimes(1);
+  expect(download).toHaveBeenNthCalledWith(1, catalogPreviewPath(townId, version, 24));
+  expect(download).toHaveBeenCalledTimes(2);
   expect(maybeSingle).toHaveBeenCalledTimes(1);
   expect((await readStoredCardParcel(townId, version, 0, 25))?.properties.objectId).toBe(25);
   expect(download).toHaveBeenLastCalledWith(townParcelChunkPath(townId, version, 0));
@@ -163,4 +166,41 @@ it("pages qualified addresses without scanning past the next eligible match", ()
   });
   expect(propertyCatalogPage(rows, "2 Main", 0, 3, false)).toEqual({ page: [rows[1]], next: null });
   expect(propertyCatalogPage(rows, "", 10, 3, true)).toEqual({ page: [], next: null });
+});
+
+it("uses a versioned first page without downloading the town catalog", async () => {
+  const townId = 35,
+    version = "current";
+  const rows = Array.from({ length: 25 }, (_, i) => [
+    i + 1,
+    null,
+    "House " + i,
+    "Street",
+    "House",
+    "residential",
+    0,
+  ]);
+  const payload = { townId, version, rows, complete: false };
+  const download = vi.fn(async () => ({ data: blob(payload), error: null }));
+  vi.mocked(getSupabaseAdmin).mockReturnValue({
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({ data: { version, chunk_count: 1 }, error: null }),
+        }),
+      }),
+    }),
+    storage: { from: () => ({ download }) },
+  } as unknown as ReturnType<typeof getSupabaseAdmin>);
+  const first = await readStoredPropertyCardPage(townId, "", 0, true);
+  expect(first?.cards).toHaveLength(24);
+  expect(first?.next).toBe(24);
+  expect(await readStoredPropertyCardPage(townId, "", 0, true)).toEqual(first);
+  expect(download).toHaveBeenCalledTimes(1);
+  expect(download).toHaveBeenCalledWith(catalogPreviewPath(townId, version, 24));
+  expect(readCatalogPreview(payload, townId, "other", 24)).toBeNull();
+  expect(readCatalogPreview({ ...payload, complete: true }, townId, version, 24)).toBeNull();
+  expect(
+    readCatalogPreview({ ...payload, rows: rows.slice(0, 24) }, townId, version, 24),
+  ).toBeNull();
 });

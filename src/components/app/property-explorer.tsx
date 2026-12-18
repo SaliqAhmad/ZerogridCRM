@@ -530,6 +530,18 @@ export default function PropertyExplorer({
   const zoomedIn = Boolean(parcelViewport);
   const visibleBounds = coverage.primary && zoomedIn && areaView ? areaView.bounds : parcelViewport;
   const settledWideArea = searchScope === "area" && !zoomedIn ? areaView?.bounds : undefined;
+  // The authorized queue already contains parcel shapes for personal review.
+  // Keep the normal viewport path for results, filters and incomplete queues.
+  const reviewingQueue =
+    !management &&
+    !team.enabled &&
+    !fuelMode &&
+    stage === "all" &&
+    searchScope === "area" &&
+    view === "area" &&
+    !queue.isError &&
+    !queue.incomplete &&
+    (queue.isPending || Boolean(activeAssignment && panelOpen));
   const {
     query: nearby,
     bounds: nearbyBounds,
@@ -538,7 +550,7 @@ export default function PropertyExplorer({
     orgId,
     session.userId,
     areaTownId,
-    streetSearchActive ? null : parcelViewport,
+    streetSearchActive || reviewingQueue ? null : parcelViewport,
     areaTownBounds,
     startingNeighborhood && areaTownId === start.townId ? initialBounds : null,
   );
@@ -546,15 +558,16 @@ export default function PropertyExplorer({
     orgId,
     session.userId,
     coverage.others,
-    zoomedIn,
+    zoomedIn && !reviewingQueue,
     coverage.schedule,
   );
   const nearbyFeatures = useMemo(() => {
+    if (reviewingQueue) return queue.data?.parcels.filter(isResidentialParcel) ?? empty.features;
     const primary = nearby.data?.collection.features ?? empty.features;
     return (border.features.length ? primary.concat(border.features) : primary).filter(
       isResidentialParcel,
     );
-  }, [nearby.data, border.features]);
+  }, [nearby.data, border.features, reviewingQueue, queue.data?.parcels]);
   const townFeatures = useMemo(
     () =>
       entryParcel &&
@@ -739,7 +752,7 @@ export default function PropertyExplorer({
     view === "saved"
       ? saved.isPending
       : view === "area"
-        ? zoomedIn && !nearby.data && nearby.isPending
+        ? !reviewingQueue && zoomedIn && !nearby.data && nearby.isPending
         : Boolean(activeQuery) && results.isPending;
   const listError = view === "saved" ? saved.isError : view !== "area" && results.isError;
   const listNotice = view === "area" ? undefined : results.data?.notice;
@@ -2880,6 +2893,7 @@ export default function PropertyExplorer({
                 {useMapbox ? (
                   <MapboxPropertyMap
                     outlines={
+                      !reviewingQueue &&
                       zoomedIn &&
                       view === "area" &&
                       !streetSearchActive &&

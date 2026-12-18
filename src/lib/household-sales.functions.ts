@@ -243,11 +243,15 @@ export const getHouseholdPropertyDetails = createServerFn({ method: "GET" })
     const { data: row, error } = await query.maybeSingle();
     if (error || !row) throw new Error("This CRM record is unavailable or is not assigned to you.");
     const parcelKey = typeof row.property_key === "string" ? row.property_key : null;
+    const fuelRead = readParcelFuels(parcelKey ? [parcelKey] : []).catch(() => ({
+      rows: [],
+      unavailable: true,
+    }));
     const [resolved, fuel] = await Promise.all([
-      parcelKey ? resolveHouseholdAssignmentParcels([parcelKey], true).catch(() => null) : null,
       parcelKey
-        ? readParcelFuels([parcelKey]).catch(() => ({ rows: [], unavailable: true }))
-        : { rows: [], unavailable: false },
+        ? resolveHouseholdAssignmentParcels([parcelKey], { fuel: fuelRead }).catch(() => null)
+        : null,
+      fuelRead,
     ]);
     return {
       lead: {

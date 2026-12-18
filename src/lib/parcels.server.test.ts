@@ -1101,5 +1101,5 @@ it("loads the same saved assessment facts as the map when household details are 
   });
   vi.mocked(withSavedParcelAssessment).mockResolvedValueOnce(detailed);
   expect((await resolveHouseholdAssignmentParcels([key], true)).get(key)).toEqual(detailed);
-  expect(withSavedParcelAssessment).toHaveBeenCalledWith(feature, "current", 1);
+  expect(withSavedParcelAssessment).toHaveBeenCalledWith(feature, "current", 1, undefined);
 });

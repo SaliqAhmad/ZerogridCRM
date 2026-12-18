@@ -33,7 +33,7 @@ export const Route = createFileRoute("/_authenticated")({
         .catch(() => {});
     }
     if (orgId && openingMap) {
-      // A stored workspace is a hint only. Both reads verify the current user's access.
+      // A stored workspace is a hint only. The boundary read verifies the current user's access.
       void Promise.all([
         import("@/components/app/property-explorer/startup"),
         import("@/lib/parcels.functions"),
@@ -44,16 +44,6 @@ export const Route = createFileRoute("/_authenticated")({
           const client = context.queryClient;
           void client.prefetchQuery(
             map.startupMunicipalityOptions(api.getParcelMunicipalities, orgId, start.townId),
-          );
-          void client.prefetchQuery(
-            map.startupParcelOptions(
-              api.getNearbyParcels,
-              orgId,
-              start.townId,
-              map.initialParcelBounds(start.focus),
-              userId,
-              client,
-            ),
           );
         })
         .catch(() => {});
