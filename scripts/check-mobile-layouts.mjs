@@ -309,7 +309,7 @@ const plugin = {
             if (n === "listAssignedMapProperties")
               return "export const listAssignedMapProperties=async({data})=>{window.qaAssignmentRequest=data;const gas=values.queryParcels.collection.features[0];const remote={...gas,properties:{...gas.properties,key:'qa-remote',footprint:'remote',objectId:44,address:'Remote Test Property'},geometry:{...gas.geometry,coordinates:gas.geometry.coordinates.map(r=>r.map(([x,y])=>[x-1,y]))}};return data.stage==='lead'?{parcels:[],records:[],geometryUnavailable:false}:{parcels:[gas,remote],records:[{id:'remote',name:'Remote assignment',address:'Remote Test Property',directKey:'qa-remote',outcome:'not_contacted',isPrelead:true,followupDue:true,parcelKeys:['qa-remote']},{id:'gas',name:'Local assignment',address:'Gas Test Street',directKey:'qa-0',observedUpdate:window.qaObservedUpdate??=new Date(Date.now()+60000).toISOString(),outcome:'contacted',isPrelead:true,followupDue:false,parcelKeys:['qa-0']},{id:'unmapped',name:'Unmapped assignment',isPrelead:true,followupDue:false,parcelKeys:[]}],geometryUnavailable:false};};";
             if (n === "getNearbyParcels")
-              return "import {packViewport} from '@/lib/parcel-viewport';export const getNearbyParcels=async()=>{if(location.search.includes('hold=true')) await new Promise(resolve=>(window.pendingAreas??=[]).push(resolve));return packViewport(values.queryParcels)};";
+              return "import {packViewport} from '@/lib/parcel-viewport';export const getNearbyParcels=async()=>{window.qaNearbyReads=(window.qaNearbyReads||0)+1;if(location.search.includes('hold=true')) await new Promise(resolve=>(window.pendingAreas??=[]).push(resolve));return packViewport(values.queryParcels)};";
             if (n === "queryParcels")
               return "export const queryParcels=async({data})=>data.query.mode==='search'?{...values.queryParcels,scope:{kind:'street',label:'QA Street, Chelmsford',footprints:values.queryParcels.collection.features.map(f=>f.properties.footprint)}}:values.queryParcels;";
             if (n === "getExactPropertyParcel")
@@ -1056,6 +1056,7 @@ try {
         "Gas Test Street",
     );
     assert.equal(await page.evaluate(() => window.qaAssignmentRequest.owner), "mine");
+    assert.equal(await page.evaluate(() => window.qaNearbyReads ?? 0), 0);
     const review = page.getByRole("navigation", { name: "Assigned household navigation" });
     const panel = page.getByRole("complementary", { name: "Property details and results" });
     await panel.getByRole("heading", { name: "Remote Test Property" }).waitFor();

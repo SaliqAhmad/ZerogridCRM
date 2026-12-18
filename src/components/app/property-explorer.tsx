@@ -530,8 +530,58 @@ export default function PropertyExplorer({
   const zoomedIn = Boolean(parcelViewport);
   const visibleBounds = coverage.primary && zoomedIn && areaView ? areaView.bounds : parcelViewport;
   const settledWideArea = searchScope === "area" && !zoomedIn ? areaView?.bounds : undefined;
+  const readRegional = useServerFn(getStatewideOverview);
+  const regionalMode =
+    coverage.limited && !zoomedIn && management && !crmActive && !fuelMode && !field.active;
+  const regional = useQuery({
+    queryKey: ["statewide-overview", orgId, session.userId],
+    enabled: regionalMode,
+    queryFn: ({ signal }) => readRegional({ data: { orgId }, signal }),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const regionalGrid = regionalMode ? regional.data : null;
+  const useLocalReads = !regionalMode || (!regional.isPending && !regionalGrid);
+  const shareTownRead =
+    searchScope === "town" &&
+    crmActive &&
+    !fuelMode &&
+    !streetSearchActive &&
+    hasPermission("inbox.view");
+  const fetchTownStatuses = useServerFn(getTownHouseholdStatuses);
+  const statusFilters = {
+    orgId,
+    townId: areaTownId!,
+    owner,
+    stage,
+    category,
+    includeMatches: shareTownRead,
+    showRestricted: false,
+  };
+  const townStatuses = useQuery({
+    queryKey: ["property-assignments", orgId, "outreach-map", statusFilters, session.userId],
+    queryFn: ({ signal }) => fetchTownStatuses({ data: statusFilters, signal }),
+    enabled: useLocalReads && areaTownId !== null && !fuelMode && hasPermission("inbox.view"),
+    retry: false,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
   // The authorized queue already contains parcel shapes for personal review.
   // Keep the normal viewport path for results, filters and incomplete queues.
+  // While the initial assignment opens, avoid a transient viewport request.
+  // An empty queue can still have converted leads. Fetch their shapes if
+  // statuses exist, a neighboring town is visible, or the status read failed.
+  const [queueOpened, setQueueOpened] = useState(false);
+  useEffect(() => {
+    if (activeAssignment) setQueueOpened(true);
+  }, [activeAssignment]);
+  const queueOnlyArea =
+    !panelOpen &&
+    ((!queueOpened && Boolean(queue.data?.records.length)) ||
+      (!townStatuses.isError &&
+        !coverage.others.length &&
+        !Object.keys(townStatuses.data?.statuses ?? {}).length));
   const reviewingQueue =
     !management &&
     !team.enabled &&
@@ -541,7 +591,7 @@ export default function PropertyExplorer({
     view === "area" &&
     !queue.isError &&
     !queue.incomplete &&
-    (queue.isPending || Boolean(activeAssignment && panelOpen));
+    (queue.isPending || queueOnlyArea || Boolean(activeAssignment && panelOpen));
   const {
     query: nearby,
     bounds: nearbyBounds,
@@ -1074,18 +1124,6 @@ export default function PropertyExplorer({
     (nearby.isError || (waitingForDetail && slowArea === parcelViewport));
   const areaWaiting =
     searchScope === "area" && !localAreaSearch && (!settledWideArea || coverage.pending);
-  const readRegional = useServerFn(getStatewideOverview);
-  const regionalMode =
-    coverage.limited && !zoomedIn && management && !crmActive && !fuelMode && !field.active;
-  const regional = useQuery({
-    queryKey: ["statewide-overview", orgId, session.userId],
-    enabled: regionalMode,
-    queryFn: ({ signal }) => readRegional({ data: { orgId }, signal }),
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
-  const regionalGrid = regionalMode ? regional.data : null;
-  const useLocalReads = !regionalMode || (!regional.isPending && !regionalGrid);
   const fetchTownMatches = useServerFn(getTownMapMatches);
   const townFilters = {
     orgId,
@@ -1098,12 +1136,6 @@ export default function PropertyExplorer({
     bounds: backupDots ? parcelViewport! : searchScope === "area" ? settledWideArea : undefined,
     ...(backupDots ? { compactOnly: true } : {}),
   } as const;
-  const shareTownRead =
-    searchScope === "town" &&
-    crmActive &&
-    !fuelMode &&
-    !streetSearchActive &&
-    hasPermission("inbox.view");
   const separateMatches = useQuery({
     queryKey: ["property-assignments", orgId, "town-map", townFilters, session.userId],
     queryFn: ({ signal }) => fetchTownMatches({ data: townFilters, signal }),
@@ -1116,25 +1148,6 @@ export default function PropertyExplorer({
       !streetSearchActive,
     staleTime: 30_000,
     retry: false,
-  });
-  const fetchTownStatuses = useServerFn(getTownHouseholdStatuses);
-  const statusFilters = {
-    orgId,
-    townId: areaTownId!,
-    owner,
-    stage,
-    category,
-    includeMatches: shareTownRead,
-    showRestricted: false,
-  };
-  const townStatuses = useQuery({
-    queryKey: ["property-assignments", orgId, "outreach-map", statusFilters, session.userId],
-    queryFn: ({ signal }) => fetchTownStatuses({ data: statusFilters, signal }),
-    enabled: useLocalReads && areaTownId !== null && !fuelMode && hasPermission("inbox.view"),
-    retry: false,
-    staleTime: 30_000,
-    refetchInterval: 60_000,
-    refetchOnWindowFocus: true,
   });
   const townMatches = shareTownRead ? townStatuses : separateMatches;
   const primaryOverview = shareTownRead
@@ -2450,11 +2463,17 @@ export default function PropertyExplorer({
         className={`relative isolate flex min-h-0 flex-1 flex-col overflow-hidden bg-muted [--property-sheet-height:54%] [--property-panel-width:clamp(22rem,31vw,29rem)] ${panelVisible ? "[--property-map-inset:var(--property-sheet-height)] lg:[--property-map-inset:0px]" : navigationVisible ? (field.panelOpen ? "[--property-map-inset:45%] lg:[--property-map-inset:0px]" : "[--property-map-inset:4rem] lg:[--property-map-inset:0px]") : "[--property-map-inset:0px]"}`}
         aria-label="Massachusetts property explorer"
         data-parcel-state={
-          nearby.isError || crm.error
-            ? "error"
-            : nearby.data && !nearby.isPlaceholderData && !crm.pending && coversArea
-              ? "ready"
-              : "loading"
+          reviewingQueue
+            ? townStatuses.isError || crm.error
+              ? "error"
+              : queue.isPending || townStatuses.isPending || crm.pending
+                ? "loading"
+                : "ready"
+            : nearby.isError || crm.error
+              ? "error"
+              : nearby.data && !nearby.isPlaceholderData && !crm.pending && coversArea
+                ? "ready"
+                : "loading"
         }
         data-parcel-count={collection.features.length}
       >
