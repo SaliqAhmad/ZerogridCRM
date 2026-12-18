@@ -44,7 +44,7 @@ export const Route = createFileRoute("/_authenticated/property-evaluation")({
 function PropertyEvaluationPage() {
   const search = Route.useSearch();
   const [evaluationPhase, setEvaluationPhase] = useState<string | null>("Loading estimate...");
-  const { activeOrg, hasPermission } = useWorkspace();
+  const { activeOrg, hasPermission, isAdmin } = useWorkspace();
   const orgId = activeOrg.org_id;
   const canView = hasPermission("inbox.view") && hasPermission("proposals.view");
   const canGenerate =
@@ -179,11 +179,11 @@ function PropertyEvaluationPage() {
       ) : !locator ? (
         <section className="space-y-3 rounded-xl border bg-card p-4">
           <p className="text-sm text-muted-foreground">
-            Open a household in Property Explorer or Households, or reopen a saved estimate.
+            Choose a household or reopen a saved estimate.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button asChild className="min-h-11">
-              <Link to="/inbox" search={{ view: "properties" }}>
+              <Link to="/inbox" search={{ view: isAdmin ? "discover" : "properties" }}>
                 Find a property
               </Link>
             </Button>

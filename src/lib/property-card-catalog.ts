@@ -36,7 +36,7 @@ export function catalogStreet(street: string, address: string) {
   return street || streetFromAddress(address);
 }
 
-export function searchPropertyCatalog(rows: PropertyCatalogRow[], input: string) {
+function catalogMatcher(input: string) {
   const normalize = (value: string) =>
     value
       .toUpperCase()
@@ -51,7 +51,40 @@ export function searchPropertyCatalog(rows: PropertyCatalogRow[], input: string)
       .replace(/\b(?:TE|TER|TERRACE)(?=$|\s+#)/g, "TER")
       .replace(/\bDRIVE\b/g, "DR");
   const text = normalize(input);
-  return text
-    ? rows.filter((row) => normalize(row[2]).startsWith(text) || normalize(row[3]).startsWith(text))
-    : rows;
+  // Catalogs are sorted by street. Reuse the match for adjacent doors without
+  // retaining a second normalized copy of the town in server memory.
+  let lastStreet: string | undefined;
+  let streetMatches = false;
+  return (row: PropertyCatalogRow) => {
+    if (!text) return true;
+    if (row[3] !== lastStreet) {
+      lastStreet = row[3];
+      streetMatches = normalize(lastStreet).startsWith(text);
+    }
+    return streetMatches || normalize(row[2]).startsWith(text);
+  };
+}
+
+export function searchPropertyCatalog(rows: PropertyCatalogRow[], input: string) {
+  return rows.filter(catalogMatcher(input));
+}
+
+/** Skip nonmatching rows before counting the offset. One extra match proves a next page. */
+export function propertyCatalogPage(
+  rows: PropertyCatalogRow[],
+  input: string,
+  offset: number,
+  size: number,
+  residentialOnly: boolean,
+) {
+  const matches = catalogMatcher(input);
+  const page: PropertyCatalogRow[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    if (!matches(row) || (residentialOnly && !isResidentialPropertyCard(row))) continue;
+    if (skipped++ < offset) continue;
+    if (page.length === size) return { page, next: offset + size };
+    page.push(row);
+  }
+  return { page, next: null };
 }

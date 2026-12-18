@@ -1,5 +1,14 @@
-import { retryHouseholdRead } from "@/lib/auth-availability";
+import {
+  PropertyHeader,
+  PropertySection,
+  PropertyDetailCell,
+  drawerBody,
+  propertyDrawer,
+} from "./property-drawer";
+import { SinglePropertyMap } from "./single-property-map";
+import { SheetContent } from "@/components/ui/sheet";
 import { useParcelOwners } from "./use-parcel-owners";
+import { householdListOptions } from "@/lib/household-list-query";
 import { StatusIcon } from "./property-explorer/status-marker";
 import { useHoldSelection } from "@/hooks/use-hold-selection";
 import { outreachRollback, suggestedOutreachStatus, OUTREACH_HELP } from "@/lib/household-sales";
@@ -30,12 +39,12 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  Home,
   Download,
   Eye,
   FileSpreadsheet,
   Globe,
   GraduationCap,
-  Home,
   Mail,
   MapPin,
   Minus,
@@ -110,7 +119,6 @@ import { AssigneeAvatars } from "./assignee-avatars";
 import {
   getHouseholdPropertyDetails,
   getPropertyAssignments,
-  listSalesHouseholds,
   listAssignmentNavigation,
   assignSalesHouseholds,
   updateHouseholdOutreach,
@@ -367,8 +375,6 @@ export function AssignExplorerHousehold({
   activeAssignment,
 }: {
   property: ParcelProperties;
-  basket: AssignmentSelection[];
-  setBasket: import("react").Dispatch<import("react").SetStateAction<AssignmentSelection[]>>;
   saveAction?: ReactNode;
   activeAssignment?: string | null;
 }) {
@@ -1222,7 +1228,12 @@ export function AssignedHouseholds({
     [status, setStatus] = useState<HouseholdStatusFilter>(initialStatus),
     [recordId, setRecordId] = useState<string | undefined>(initialRecord);
   const [selected, setSelected] = useState<string[]>([]);
-  const fetch = useServerFn(listSalesHouseholds);
+  const [settledSearch, setSettledSearch] = useState(initialSearch);
+  useEffect(() => {
+    if (!search || search === settledSearch) return;
+    const timer = setTimeout(() => setSettledSearch(search), 250);
+    return () => clearTimeout(timer);
+  }, [search, settledSearch]);
   const canAssign = isAdmin;
   const canCreate = hasPermission("leads.create");
   const canDelete = hasPermission("leads.delete");
@@ -1292,27 +1303,15 @@ export function AssignedHouseholds({
   });
   const { data: members } = useOrgMembers(orgId);
   const query = useQuery({
-    queryKey: ["sales-households", orgId, session.userId, page, search, owner, status, recordId],
-    queryFn: ({ signal }) =>
-      fetch({
-        signal,
-        data: {
-          orgId,
-          page,
-          search,
-          ...(owner ? { owner } : {}),
-          ...(status ? { status } : {}),
-          ...(recordId ? { record: recordId } : {}),
-        },
-      }),
-    enabled: !archived,
-    retry: retryHouseholdRead,
+    ...householdListOptions(orgId, session.userId, page, search, owner, status, recordId),
+    enabled: !archived && search === settledSearch,
     refetchInterval: 30_000,
   });
-  const propertyOwners = useParcelOwners(
+  // Keep Sales field labels intact. Admins resolve assessor names on opening details.
+  const fieldOwners = useParcelOwners(
     orgId,
     session.userId,
-    archived
+    archived || broad
       ? []
       : (query.data?.rows ?? []).flatMap((row) => (row.property_key ? [row.property_key] : [])),
   );
@@ -1410,10 +1409,7 @@ export function AssignedHouseholds({
         backLabel="Back to households"
       />
     );
-  const rows = (query.data?.rows ?? []).map((row) => ({
-    ...row,
-    propertyOwner: propertyOwners?.[row.property_key ?? ""],
-  }));
+  const rows = query.data?.rows ?? [];
   const allRowsSelected = rows.length > 0 && rows.every((r) => selected.includes(r.id));
   const someRowsSelected = !allRowsSelected && rows.some((r) => selected.includes(r.id));
   return (
@@ -1432,6 +1428,7 @@ export function AssignedHouseholds({
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
+                if (!e.target.value) setSettledSearch("");
                 setRecordId(undefined);
                 setPage(1);
                 setSelected([]);
@@ -1624,7 +1621,7 @@ export function AssignedHouseholds({
             <div className="rounded-xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
               {search || status || owner
                 ? "No households match these filters."
-                : "No households yet. An Admin can assign properties from Property Explorer, import a CSV, or receive website inquiries."}
+                : "No households yet. An admin can assign properties from Discover Properties, import a CSV, or receive website inquiries."}
             </div>
           )}
 
@@ -1695,6 +1692,7 @@ export function AssignedHouseholds({
                 </TableHeader>
                 <TableBody>
                   {rows.map((row) => {
+                    const displayName = fieldOwners?.[row.property_key ?? ""] || row.name;
                     const { tags, text } = parseInquiryDetails(row.notes);
                     const directInquiry = isInquiryLead(row.source);
                     const interested = canMoveHouseholdToLeads(row.outreach_status);
@@ -1758,16 +1756,16 @@ export function AssignedHouseholds({
                               >
                                 <span className="shrink-0 sm:hidden">
                                   <ProfileAvatar
-                                    name={row.propertyOwner || row.name}
+                                    name={displayName}
                                     className="size-7 text-[10px]"
                                   />
                                 </span>
                                 <span className="min-w-0">
                                   <span
                                     className="block truncate sm:whitespace-normal"
-                                    title={row.propertyOwner || row.name}
+                                    title={displayName}
                                   >
-                                    {row.propertyOwner || row.name}
+                                    {displayName}
                                   </span>
                                   {row.address && (
                                     <span
@@ -1891,7 +1889,7 @@ export function AssignedHouseholds({
                                         variant="ghost"
                                         size="icon"
                                         className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
-                                        aria-label={`View notes for ${row.propertyOwner || row.name}`}
+                                        aria-label={`View notes for ${displayName}`}
                                         title="View notes"
                                       >
                                         <StickyNote className="size-4" aria-hidden="true" />
@@ -1900,7 +1898,7 @@ export function AssignedHouseholds({
                                     <PopoverContent
                                       align="start"
                                       className="w-80 space-y-3 text-xs"
-                                      aria-label={`Notes for ${row.propertyOwner || row.name}`}
+                                      aria-label={`Notes for ${displayName}`}
                                     >
                                       <h3 className="text-sm font-semibold">Household notes</h3>
                                       {tags.length > 0 && (
@@ -1980,7 +1978,7 @@ export function AssignedHouseholds({
                                 variant="ghost"
                                 className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
                                 onClick={() => setDetailsTarget(row)}
-                                aria-label={`Details for ${row.propertyOwner || row.name}`}
+                                aria-label={`Details for ${displayName}`}
                                 title="Details"
                               >
                                 <Eye className="size-4 sm:hidden" aria-hidden="true" />
@@ -2139,6 +2137,7 @@ export function AssignedHouseholds({
         <PreLeadDetailsDialog
           key={detailsTarget.id}
           target={detailsTarget}
+          assignee={rows.find((row) => row.id === detailsTarget.id)?.owner.name}
           reviewContext={reviewContext}
           trackingId={
             (isAdmin || activeOrg.role === "sales") &&
@@ -2513,35 +2512,68 @@ const propertyCurrency = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
 });
 
-function NotRecorded() {
+function RecentOutreach({ target }: { target: HouseholdActionRecord }) {
+  const {
+    activeOrg: { org_id: orgId },
+    session,
+  } = useWorkspace();
+  const [showHistory, setShowHistory] = useState(false);
+  const loadHistory = useServerFn(recentHouseholdOutreach);
+  const history = useQuery({
+    queryKey: ["household-outreach", orgId, target.id, session.userId],
+    queryFn: () => loadHistory({ data: { orgId, leadId: target.id } }),
+    enabled: showHistory,
+    retry: false,
+  });
   return (
-    <span className="inline-flex items-center gap-1 font-normal text-muted-foreground/80">
-      <Minus className="size-3 shrink-0 opacity-70" aria-hidden="true" />
-      <span>Not recorded</span>
-    </span>
-  );
-}
-
-function PropertyDetailCell({
-  label,
-  value,
-  wide = false,
-}: {
-  label: string;
-  value: ReactNode | null | undefined;
-  wide?: boolean;
-}) {
-  return (
-    <div className={wide ? "col-span-2" : undefined}>
-      <dt className="text-[11px] font-medium text-muted-foreground">{label}</dt>
-      <dd className="mt-1 break-words text-[13px] font-medium leading-snug text-foreground">
-        {value ?? <NotRecorded />}
-      </dd>
-    </div>
+    <details
+      className="group/history rounded-xl border bg-card px-4 text-sm open:pb-3"
+      onToggle={(event) => setShowHistory(event.currentTarget.open)}
+    >
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 font-medium [&::-webkit-details-marker]:hidden">
+        <Clock className="size-4 text-muted-foreground" aria-hidden />
+        Recent outreach
+        <ChevronDown
+          className="ml-auto size-4 text-muted-foreground group-open/history:rotate-180"
+          aria-hidden
+        />
+      </summary>
+      {showHistory &&
+        (history.isPending ? (
+          <p role="status" className="py-2">
+            Loading history…
+          </p>
+        ) : history.isError ? (
+          <Button variant="ghost" size="sm" onClick={() => void history.refetch()}>
+            Retry history
+          </Button>
+        ) : history.data.length === 0 ? (
+          <p className="py-2 text-muted-foreground">No outreach recorded yet.</p>
+        ) : (
+          <ol className="mt-2 max-h-52 divide-y overflow-y-auto">
+            {history.data.map((event) => (
+              <li key={event.id} className="space-y-1 py-2 break-words">
+                <p className="font-medium">
+                  {event.previous &&
+                    event.previous !== event.status &&
+                    OUTREACH_LABELS[event.previous] + " → "}
+                  {event.status ? OUTREACH_LABELS[event.status] : event.description}
+                  {event.due && ` · Due ${event.due}`}
+                </p>
+                {event.note && <p className="whitespace-pre-wrap">{event.note}</p>}
+                <p className="text-xs text-muted-foreground">
+                  {event.actor} · {formatActivityTime(event.time)}
+                </p>
+              </li>
+            ))}
+          </ol>
+        ))}
+    </details>
   );
 }
 
 function PreLeadDetailsDialog({
+  assignee,
   trackingId,
   target,
   reviewContext,
@@ -2559,12 +2591,14 @@ function PreLeadDetailsDialog({
     created_at?: string | undefined;
   };
   reviewContext?: AssignmentNavigation | undefined;
+  assignee?: string | undefined;
   trackingId?: string | undefined;
   onClose: () => void;
   onOutreach?: (() => void) | undefined;
   onMove?: (() => void) | undefined;
 }) {
-  const { activeOrg } = useWorkspace();
+  const { activeOrg, isAdmin } = useWorkspace();
+  const DetailsContent = isAdmin ? SheetContent : DialogContent;
   const orgId = activeOrg.org_id;
   const loadDetails = useServerFn(getHouseholdPropertyDetails);
   const query = useQuery({
@@ -2602,37 +2636,39 @@ function PreLeadDetailsDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="flex max-h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:max-h-[92dvh] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:data-[state=open]:slide-in-from-bottom-4 max-sm:data-[state=closed]:slide-out-to-bottom-4 max-sm:data-[state=open]:zoom-in-100 max-sm:data-[state=closed]:zoom-out-100">
-        <DialogHeader className="border-b border-border px-4 py-3">
-          <div className="flex flex-wrap items-center gap-2 pr-6">
-            <DialogTitle className="text-base font-semibold">
-              {p?.owner?.trim() || lead?.name || target.name}
-            </DialogTitle>
-            <HouseholdStatus
-              record={{
-                is_prelead: target.is_prelead,
-                outreach_status: target.outreach_status,
-                lifecycle: lead?.lifecycle,
-              }}
-            />
-            {(lead?.source ?? target.source) === "website" && (
-              <Badge
-                variant="outline"
-                className="gap-1 border-primary/25 bg-brand-soft py-0 text-[10px] font-medium text-primary"
-              >
-                <Globe className="size-3" aria-hidden="true" />
-                Website Inquiry
-              </Badge>
-            )}
-          </div>
-          <DialogDescription className="text-xs">
-            {p
+      <DetailsContent
+        className={
+          isAdmin
+            ? propertyDrawer
+            : "flex max-h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:max-h-[92dvh] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:data-[state=open]:slide-in-from-bottom-4 max-sm:data-[state=closed]:slide-out-to-bottom-4 max-sm:data-[state=open]:zoom-in-100 max-sm:data-[state=closed]:zoom-out-100"
+        }
+      >
+        <PropertyHeader
+          title={p?.owner?.trim() || lead?.name || target.name}
+          description={
+            p
               ? [p.address, p.town, "MA", p.zip].filter(Boolean).join(", ")
-              : displayAddress || "Property details"}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-[5px] text-xs">
+              : displayAddress || "Property details"
+          }
+        >
+          <HouseholdStatus
+            record={{
+              is_prelead: target.is_prelead,
+              outreach_status: target.outreach_status,
+              lifecycle: lead?.lifecycle,
+            }}
+          />
+          {(lead?.source ?? target.source) === "website" && (
+            <Badge
+              variant="outline"
+              className="gap-1 border-primary/25 bg-brand-soft py-0 text-[10px] font-medium text-primary"
+            >
+              <Globe className="size-3" aria-hidden="true" />
+              Website Inquiry
+            </Badge>
+          )}
+        </PropertyHeader>
+        <div className={drawerBody}>
           {(contactEmail || contactPhone || tags.length > 0 || text) && (
             <div className="grid gap-1.5 rounded-xl border border-border bg-muted/30 p-3">
               {(contactEmail || contactPhone) && (
@@ -2682,6 +2718,36 @@ function PreLeadDetailsDialog({
             </div>
           )}
 
+          {isAdmin && (
+            <>
+              <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
+                <div className="min-w-0">
+                  <h3 className="text-xs text-muted-foreground">CRM owner</h3>
+                  <p className="mt-1 font-semibold">
+                    {assignee ||
+                      (!lead
+                        ? query.isPending
+                          ? "Checking…"
+                          : "Unavailable"
+                        : lead.assigned_to
+                          ? "Assigned"
+                          : "Unassigned")}
+                  </p>
+                </div>
+                {lead?.is_prelead && lead.status !== "lost" && (
+                  <AssignHouseholds
+                    className="max-sm:w-full"
+                    leadIds={[target.id]}
+                    address={displayAddress || target.name}
+                    label={lead.assigned_to ? "Reassign household" : "Assign household"}
+                    onDone={onClose}
+                  />
+                )}
+              </section>
+              {parcel && <SinglePropertyMap parcel={parcel} />}
+              <RecentOutreach target={target} />
+            </>
+          )}
           {query.isPending ? (
             <PreLeadLoading compact title="Loading property details…" />
           ) : query.isError ? (
@@ -2689,64 +2755,51 @@ function PreLeadDetailsDialog({
               Could not load property details.
             </p>
           ) : p ? (
-            <section className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
-              <header className="flex items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-2.5">
-                <div className="flex items-center gap-2">
-                  <Home className="size-4 text-muted-foreground" aria-hidden="true" />
-                  <h3 className="text-sm font-semibold">Property details</h3>
-                </div>
-                {p.propertyId && (
-                  <span className="text-[11px] tabular-nums text-muted-foreground">
-                    Parcel {p.propertyId}
-                  </span>
-                )}
-              </header>
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 p-3 sm:gap-x-6 sm:gap-y-4 sm:p-4">
-                <PropertyDetailCell
-                  label="Use"
-                  value={p.useDescription?.trim() || p.category || null}
-                />
-                <PropertyDetailCell
-                  label="Units"
-                  value={p.units && p.units > 0 ? String(p.units) : null}
-                />
-                <PropertyDetailCell
-                  label="Year built"
-                  value={p.yearBuilt && p.yearBuilt > 0 ? String(p.yearBuilt) : null}
-                />
-                <PropertyDetailCell
-                  label="Residential area"
-                  value={
-                    p.residentialArea && p.residentialArea > 0
-                      ? `${p.residentialArea.toLocaleString("en-US")} sq ft`
-                      : null
-                  }
-                />
-                <PropertyDetailCell label="Lot size" value={lotSizeText} />
-                <PropertyDetailCell label="Heating system" value={heatingSystem} />
-                <PropertyDetailCell
-                  label="Heating fuel"
-                  value={
-                    heatingFuel === "unknown" ? null : (
-                      <span className="inline-flex items-center gap-1.5">
-                        <FuelIcon fuel={heatingFuel} className="size-3.5 shrink-0" />
-                        <span>{parcelFuelLabel(heatingFuel)}</span>
-                      </span>
-                    )
-                  }
-                />
-                <PropertyDetailCell
-                  label={`Assessed value${p.fiscalYear ? ` · FY ${p.fiscalYear}` : ""}`}
-                  value={p.assessedValue == null ? null : propertyCurrency.format(p.assessedValue)}
-                />
-                <PropertyDetailCell label="Recorded owner" value={p.owner?.trim() || null} />
-                <PropertyDetailCell
-                  label="Owner mailing address"
-                  value={p.mailingAddress?.trim() || null}
-                  wide
-                />
-              </dl>
-            </section>
+            <PropertySection id={p.propertyId}>
+              <PropertyDetailCell
+                label="Use"
+                value={p.useDescription?.trim() || p.category || null}
+              />
+              <PropertyDetailCell
+                label="Units"
+                value={p.units && p.units > 0 ? String(p.units) : null}
+              />
+              <PropertyDetailCell
+                label="Year built"
+                value={p.yearBuilt && p.yearBuilt > 0 ? String(p.yearBuilt) : null}
+              />
+              <PropertyDetailCell
+                label="Residential area"
+                value={
+                  p.residentialArea && p.residentialArea > 0
+                    ? `${p.residentialArea.toLocaleString("en-US")} sq ft`
+                    : null
+                }
+              />
+              <PropertyDetailCell label="Lot size" value={lotSizeText} />
+              <PropertyDetailCell label="Heating system" value={heatingSystem} />
+              <PropertyDetailCell
+                label="Heating fuel"
+                value={
+                  heatingFuel === "unknown" ? null : (
+                    <span className="inline-flex items-center gap-1.5">
+                      <FuelIcon fuel={heatingFuel} className="size-3.5 shrink-0" />
+                      <span>{parcelFuelLabel(heatingFuel)}</span>
+                    </span>
+                  )
+                }
+              />
+              <PropertyDetailCell
+                label={`Assessed value${p.fiscalYear ? ` · FY ${p.fiscalYear}` : ""}`}
+                value={p.assessedValue == null ? null : propertyCurrency.format(p.assessedValue)}
+              />
+              <PropertyDetailCell label="Recorded owner" wide value={p.owner?.trim() || null} />
+              <PropertyDetailCell
+                label="Owner mailing address"
+                value={p.mailingAddress?.trim() || null}
+                wide
+              />
+            </PropertySection>
           ) : (
             <div className="flex items-center gap-2 rounded-xl border border-dashed border-border bg-card p-4 text-muted-foreground">
               <Minus className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
@@ -2759,7 +2812,7 @@ function PreLeadDetailsDialog({
           )}
         </div>
 
-        <DialogFooter className="flex-row items-center gap-1 border-t border-border px-3 py-2 sm:space-x-0 [&_button]:px-2 [&_button]:text-xs">
+        <DialogFooter className="shrink-0 flex-row flex-wrap items-center gap-2 border-t bg-card px-4 py-3 sm:space-x-0 sm:px-5 [&_button]:min-h-11">
           <Button
             type="button"
             size="sm"
@@ -2780,10 +2833,11 @@ function PreLeadDetailsDialog({
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant={onMove || trackingId ? "outline" : "default"}
               className="min-h-11"
               onClick={onOutreach}
             >
+              <Phone className="size-4" aria-hidden />
               Log contact
             </Button>
           )}
@@ -2805,7 +2859,7 @@ function PreLeadDetailsDialog({
             </Button>
           )}
         </DialogFooter>
-      </DialogContent>
+      </DetailsContent>
     </Dialog>
   );
 }
@@ -2819,7 +2873,7 @@ function HouseholdOutreachDialog({
   onClose: () => void;
   onMove?: (() => void) | undefined;
 }) {
-  const { activeOrg, isAdmin, session } = useWorkspace();
+  const { activeOrg, isAdmin } = useWorkspace();
   const orgId = activeOrg.org_id;
   const initialStatus =
     OUTREACH_STATUSES.find((status) => status === target.outreach_status) ?? "not_contacted";
@@ -2833,14 +2887,6 @@ function HouseholdOutreachDialog({
       ? initialStatus
       : suggestedOutreachStatus(initialStatus, activity, outcome);
   const today = dashboardDay();
-  const [showHistory, setShowHistory] = useState(false);
-  const loadHistory = useServerFn(recentHouseholdOutreach);
-  const history = useQuery({
-    queryKey: ["household-outreach", orgId, target.id, session.userId],
-    queryFn: () => loadHistory({ data: { orgId, leadId: target.id } }),
-    enabled: showHistory,
-    retry: false,
-  });
   const [rollbackIntent, setRollbackIntent] = useState<boolean | null>(null);
   const update = useServerFn(updateHouseholdOutreach);
   const refresh = useRefreshSales();
@@ -2893,42 +2939,7 @@ function HouseholdOutreachDialog({
             {target.name} · Current status: {OUTREACH_LABELS[initialStatus]}
           </DialogDescription>
         </DialogHeader>
-        <details
-          className="rounded-lg border bg-card px-3 py-2 text-sm"
-          onToggle={(event) => setShowHistory(event.currentTarget.open)}
-        >
-          <summary className="cursor-pointer font-medium">Recent outreach</summary>
-          {showHistory &&
-            (history.isPending ? (
-              <p role="status" className="py-2">
-                Loading history…
-              </p>
-            ) : history.isError ? (
-              <Button variant="ghost" size="sm" onClick={() => void history.refetch()}>
-                Retry history
-              </Button>
-            ) : history.data.length === 0 ? (
-              <p className="py-2 text-muted-foreground">No outreach recorded yet.</p>
-            ) : (
-              <ol className="mt-2 max-h-52 divide-y overflow-y-auto">
-                {history.data.map((event) => (
-                  <li key={event.id} className="space-y-1 py-2 break-words">
-                    <p className="font-medium">
-                      {event.previous &&
-                        event.previous !== event.status &&
-                        OUTREACH_LABELS[event.previous] + " → "}
-                      {event.status ? OUTREACH_LABELS[event.status] : event.description}
-                      {event.due && ` · Due ${event.due}`}
-                    </p>
-                    {event.note && <p className="whitespace-pre-wrap">{event.note}</p>}
-                    <p className="text-xs text-muted-foreground">
-                      {event.actor} · {formatActivityTime(event.time)}
-                    </p>
-                  </li>
-                ))}
-              </ol>
-            ))}
-        </details>
+        <RecentOutreach target={target} />
         <fieldset disabled={locked} className="space-y-4 disabled:opacity-70">
           <fieldset className="space-y-2">
             <legend className="mb-2 text-sm font-medium">Where does this household stand?</legend>

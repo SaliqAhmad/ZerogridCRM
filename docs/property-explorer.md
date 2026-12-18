@@ -54,7 +54,7 @@ The explorer fits the workspace height on desktop, with an independently scrolli
 ### Town boundaries and visible parcels
 
 - The map opens with the selected parcel and requests a buffered neighborhood. Panning within that area reuses loaded parcels and moving farther requests the new area. The map draws shared footprints once and fetches richer details on hover or click.
-- Mapbox uses the build-time `VITE_MAPBOX_PUBLIC_TOKEN`. Map and directions requests can count toward provider usage. If Mapbox is unavailable, the fallback OpenStreetMap basemap from [OpenFreeMap](https://openfreemap.org/) is clipped to the selected town. If the street layer does not render, the selected town can use MassGIS roads while the basemap retries.
+- Mapbox is the only basemap. Configure a URL-restricted VITE_MAPBOX_PUBLIC_TOKEN at build time. Map and directions requests can count toward provider usage. MassGIS and municipal assessors supply parcel boundaries and property details. The household preview loads only on request and offers satellite and streets views. Test a denied style request and retry before release.
 - Heating fuel and property type filters apply to the loaded neighborhood and current results. The explorer filters each assessment separately, including units that share an outline. CRM filters use live, permission-checked records for the current results and visible neighborhood.
 - Nearby properties lists the parcels in view. The assessment picker remains available for shared footprints such as condominiums. A failed search leaves the current town open.
 

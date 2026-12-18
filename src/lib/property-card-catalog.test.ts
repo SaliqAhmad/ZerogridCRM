@@ -9,6 +9,7 @@ import {
 } from "./parcel-town-snapshot.server";
 import { exactPropertyAddress } from "./exact-property-address";
 import {
+  propertyCatalogPage,
   catalogStreet,
   propertyCatalogPath,
   searchPropertyCatalog,
@@ -134,4 +135,32 @@ it("opens only a complete unique address and preserves ambiguity across units", 
   expect(exactPropertyAddress(rows, "10 Main Street Apt 2")?.[0]).toBe(3);
   expect(exactPropertyAddress(rows, "11 Main St")).toBeNull();
   expect(exactPropertyAddress([...rows, rows[0]!], "9 Main St")).toBeNull();
+});
+
+it("pages qualified addresses without scanning past the next eligible match", () => {
+  const rows: PropertyCatalogRow[] = Array.from({ length: 8 }, (_, i) => [
+    i + 1,
+    null,
+    i + 1 + " MAIN ST",
+    "MAIN ST",
+    i === 1 ? "Vacant" : "House",
+    "residential",
+    0,
+  ]);
+  const guarded = [...rows];
+  Object.defineProperty(guarded, 5, {
+    get() {
+      throw new Error("unnecessary scan");
+    },
+  });
+  expect(propertyCatalogPage(guarded, "Main Street", 0, 3, true)).toEqual({
+    page: [rows[0], rows[2], rows[3]],
+    next: 3,
+  });
+  expect(propertyCatalogPage(rows, "Main", 3, 4, true)).toEqual({
+    page: rows.slice(4),
+    next: null,
+  });
+  expect(propertyCatalogPage(rows, "2 Main", 0, 3, false)).toEqual({ page: [rows[1]], next: null });
+  expect(propertyCatalogPage(rows, "", 10, 3, true)).toEqual({ page: [], next: null });
 });

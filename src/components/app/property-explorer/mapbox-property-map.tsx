@@ -38,10 +38,7 @@ import {
   type ParcelPreview,
 } from "./parcel-hover-details";
 
-const styles = {
-  streets: "mapbox://styles/mapbox/streets-v12",
-  satellite: "mapbox://styles/mapbox/satellite-streets-v12",
-} as const;
+import { mapStyles as styles } from "./map-styles";
 type Basemap = keyof typeof styles;
 
 const parcelsSource = "property-parcels";
@@ -117,7 +114,7 @@ type Props = {
   crmPreview: ParcelPreview | undefined;
   hoverPointProperty: ParcelProperties | undefined;
   hoverPointPending: boolean;
-  onFallback: () => void;
+  onUnavailable: () => void;
 };
 
 const hasOutreach = ["!=", ["get", "outreachColor"], ""] as const;
@@ -521,7 +518,7 @@ export default function MapboxPropertyMap(props: Props) {
         renderWorldCopies: false,
       });
     } catch {
-      current.current.props.onFallback();
+      current.current.props.onUnavailable();
       return;
     }
     map.current = instance;
@@ -618,13 +615,13 @@ export default function MapboxPropertyMap(props: Props) {
         window.clearTimeout(refreshTimeout.current);
         publishViewport();
       } catch {
-        current.current.props.onFallback();
+        current.current.props.onUnavailable();
       }
     });
     instance.on("error", ({ error }) => {
       const status = (error as Error & { status?: number }).status;
       if (!styleReady.current && (status === 401 || status === 403))
-        current.current.props.onFallback();
+        current.current.props.onUnavailable();
     });
 
     const markerAt = ({ x, y }: mapboxgl.Point) => {
@@ -810,7 +807,7 @@ export default function MapboxPropertyMap(props: Props) {
     const instance = map.current;
     if (!instance) return;
     styleReady.current = false;
-    refreshTimeout.current = window.setTimeout(() => current.current.props.onFallback(), 12_000);
+    refreshTimeout.current = window.setTimeout(() => current.current.props.onUnavailable(), 12_000);
     try {
       if (appliedBasemap.current !== basemap) {
         appliedBasemap.current = basemap;
@@ -822,7 +819,7 @@ export default function MapboxPropertyMap(props: Props) {
       }
     } catch {
       window.clearTimeout(refreshTimeout.current);
-      current.current.props.onFallback();
+      current.current.props.onUnavailable();
     }
     return () => window.clearTimeout(refreshTimeout.current);
   }, [basemap, props.token]);

@@ -78,6 +78,7 @@ const propertyCardPageInput = orgInput.extend({
   townId: townIdInput,
   text: z.string().trim().max(160),
   offset: z.number().int().nonnegative(),
+  summaryOnly: z.boolean().optional(),
 });
 const columns = "id,parcel_key,snapshot,retrieved_at,created_at,lead_id";
 export const getPropertyCardTowns = createServerFn({ method: "GET" })
@@ -92,7 +93,13 @@ export const getPropertyCards = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) => propertyCardPageInput.parse(input))
   .handler(async ({ data, context }): Promise<PropertyCardPage> => {
-    await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    const { access } = await requireParcelAccess(context.supabase, context.userId, data.orgId);
+    if (data.summaryOnly) {
+      if (access.role !== "admin") throw new Error("Administrator access required.");
+      const page = await readStoredPropertyCardPage(data.townId, data.text, data.offset, true);
+      if (!page) throw new Error("The saved property catalog is unavailable.");
+      return page;
+    }
     return withPropertyCardDetails(
       readStoredPropertyCardPage(data.townId, data.text, data.offset, true),
       data.townId,

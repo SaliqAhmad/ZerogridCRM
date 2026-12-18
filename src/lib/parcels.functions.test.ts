@@ -1,4 +1,5 @@
 import {
+  readStoredPropertyCardPage,
   readStoredAssessmentByKey,
   readStoredStreet,
   readStoredPropertyCatalog,
@@ -6,6 +7,7 @@ import {
 import { suggestParcelPilot } from "./parcel-pilot.server";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
+  getPropertyCards,
   linkPropertyLead,
   getPropertyProspect,
   listPropertyProspects,
@@ -334,6 +336,7 @@ vi.mock("./parcel-town-snapshot.server", async (original) => ({
   ...(await original<typeof import("./parcel-town-snapshot.server")>()),
   readStoredAssessmentByKey: vi.fn(),
   readStoredStreet: vi.fn().mockResolvedValue(null),
+  readStoredPropertyCardPage: vi.fn(),
   readStoredPropertyCatalog: vi.fn().mockResolvedValue(null),
 }));
 it("serves a saved Lowell street without querying MassGIS", async () => {
@@ -528,4 +531,26 @@ it.each([35, 347])("keeps the Lowell preview disabled for town %i", async (townI
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+it("limits household discovery summaries to admins and skips all enrichment", async () => {
+  const input = { orgId, townId: 160, text: " Main ", offset: 24, summaryOnly: true };
+  const authorize = (role: string) =>
+    vi
+      .mocked(requireParcelAccess)
+      .mockResolvedValueOnce({ access: { role } } as Awaited<
+        ReturnType<typeof requireParcelAccess>
+      >);
+  authorize("sales");
+  await expect(call(getPropertyCards, input)).rejects.toThrow("Administrator");
+  expect(readStoredPropertyCardPage).not.toHaveBeenCalled();
+  authorize("admin");
+  const page = { cards: [], next: null };
+  vi.mocked(readStoredPropertyCardPage).mockResolvedValueOnce(page);
+  await expect(call(getPropertyCards, input)).resolves.toBe(page);
+  expect(readStoredPropertyCardPage).toHaveBeenCalledWith(160, "Main", 24, true);
+  expect(getSupabaseAdmin).not.toHaveBeenCalled();
+  authorize("admin");
+  vi.mocked(readStoredPropertyCardPage).mockResolvedValueOnce(null);
+  await expect(call(getPropertyCards, input)).rejects.toThrow("catalog is unavailable");
 });

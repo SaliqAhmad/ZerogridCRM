@@ -1,3 +1,4 @@
+import { MapUnavailable, ParcelMapCredits } from "./parcel-map-credits";
 import { gridMarkers } from "@/lib/statewide-overview";
 import {
   useViewportTowns,
@@ -88,7 +89,6 @@ import {
   getSavedAssessmentParcel,
   getPropertyCardTowns,
   getParcelMunicipalities,
-  getParcelMapRoads,
   listPropertyProspects,
   savePropertyProspect,
   removePropertyProspect,
@@ -161,26 +161,27 @@ import { ParcelAddressSearch } from "./parcel-address-search";
 import { useSyncAssessorFuel } from "@/components/app/use-sync-assessor-fuel";
 import { useParcelAssessor } from "./use-parcel-assessor";
 import { countLabel } from "@/lib/count-label";
-import { mapBoundsCenter, mapGeometryBounds, mapLabel, roadViewport } from "@/lib/parcel-map-view";
+import { mapBoundsCenter, mapGeometryBounds, mapLabel } from "@/lib/parcel-map-view";
 import {
   initialParcelBounds,
   explorerStart,
   rememberExplorerArea,
   loadMapboxMap,
-  loadMapCanvas,
   mapboxToken,
   municipalityOptions,
   parcelSearchOptions,
   townNeighborhoodBounds,
 } from "./property-explorer/startup";
-const MapCanvas = lazy(loadMapCanvas);
-const MapboxPropertyMap = lazy(loadMapboxMap);
+const MapboxPropertyMap = lazy(() =>
+  loadMapboxMap().catch(() => ({
+    default: () => <MapUnavailable retry={() => window.location.reload()} />,
+  })),
+);
 const RESULT_PAGE_SIZE = 50;
 const category = "residential";
 const noEstimates: Record<string, "estimated" | "updated"> = {};
 const emptyMarkers: TownMapMarkers = { type: "FeatureCollection", features: [] };
 const empty: ParcelCollection = { type: "FeatureCollection", features: [] };
-const noMunicipalities: NonNullable<Awaited<ReturnType<typeof getParcelMunicipalities>>> = [];
 const currencyFormat = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
@@ -193,9 +194,11 @@ const number = (v: number | null | undefined) =>
 
 export default function PropertyExplorer({
   navigation,
+  personalOnly = false,
   destinationId,
 }: {
   navigation: ReactNode;
+  personalOnly?: boolean;
   destinationId?: string | undefined;
 }) {
   const { activeOrg, hasPermission, isAdmin, session } = useWorkspace();
@@ -204,15 +207,16 @@ export default function PropertyExplorer({
   const [mapSelecting, setMapSelecting] = useState(false);
   const [lasso, setLasso] = useState(false);
   const orgId = activeOrg.org_id;
-  const [personal, setPersonal] = useState(Boolean(destinationId));
+  const [personal, setPersonal] = useState(personalOnly || Boolean(destinationId));
   const management = isAdmin && !personal;
   const fieldAccess = !management && (isAdmin || activeOrg.role === "sales");
   const requestedStop = useRef(destinationId);
-  const members = useOrgMembers(orgId, management && hasPermission("team.view"));
+  const canTrackTeam = management || (isAdmin && personalOnly);
+  const members = useOrgMembers(orgId, canTrackTeam && hasPermission("team.view"));
   const team = useTeamLocations(
     orgId,
     session.userId,
-    management && ["admin", "super_admin"].includes(activeOrg.custom_role ?? activeOrg.role),
+    canTrackTeam && ["admin", "super_admin"].includes(activeOrg.custom_role ?? activeOrg.role),
     members.data,
     () => {
       if (panelOpen || selected) dismissResults();
@@ -285,7 +289,7 @@ export default function PropertyExplorer({
   const [basemap, setBasemap] = useState<"streets" | "satellite">("satellite");
   const useMapbox = Boolean(mapboxToken) && !mapboxUnavailable;
   useEffect(() => {
-    void (useMapbox ? loadMapboxMap() : loadMapCanvas()).catch(() => {});
+    if (useMapbox) void loadMapboxMap().catch(() => setMapboxUnavailable(true));
   }, [useMapbox]);
   const [entryParcel, setEntryParcel] = useState<ParcelFeature | null>(null);
   const getTownDirectory = useServerFn(getPropertyCardTowns);
@@ -306,7 +310,6 @@ export default function PropertyExplorer({
   const fetchParcels = useServerFn(queryParcels);
   const suggestAddress = useServerFn(suggestParcelAddresses);
   const fetchMunicipalities = useServerFn(getParcelMunicipalities);
-  const fetchRoads = useServerFn(getParcelMapRoads);
   const fetchSaved = useServerFn(listPropertyProspects);
   const save = useServerFn(savePropertyProspect);
   const remove = useServerFn(removePropertyProspect);
@@ -391,35 +394,6 @@ export default function PropertyExplorer({
     if (!viewportCenter || !town || booleanPointInPolygon(viewportCenter, town)) return undefined;
     return [Number(viewportCenter[0].toFixed(3)), Number(viewportCenter[1].toFixed(3))];
   }, [viewportCenter, town]);
-  const [streetReady, setStreetReady] = useState<boolean | null>(null);
-  const overviewRoadArea = townBounds && roadViewport(townBounds, 10);
-  const [fallbackArea, setFallbackArea] = useState<ReturnType<typeof roadViewport>>(null);
-  useEffect(() => {
-    if (streetReady !== false || !viewport || !townBounds) return;
-    const timer = window.setTimeout(() => {
-      const [w, s, e, n] = viewport.bounds;
-      const area = roadViewport(
-        [
-          Math.max(w, townBounds[0]),
-          Math.max(s, townBounds[1]),
-          Math.min(e, townBounds[2]),
-          Math.min(n, townBounds[3]),
-        ],
-        viewport.zoom,
-      );
-      setFallbackArea(area?.detail ? area : null);
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [streetReady, viewport, townBounds]);
-  const roadArea = fallbackArea ?? overviewRoadArea;
-  const fallbackRoads = useQuery({
-    queryKey: ["parcel-map-fallback-roads", orgId, townId, roadArea],
-    queryFn: ({ signal }) => fetchRoads({ data: { orgId, ...roadArea! }, signal }),
-    enabled: !useMapbox && streetReady === false && Boolean(town && roadArea),
-    staleTime: 30 * 60_000,
-    retry: false,
-    placeholderData: (previous, prior) => (prior?.queryKey[2] === townId ? previous : undefined),
-  });
   const [searchQuery, setSearchQuery] = useState<ParcelQuery | null>(null);
   const [searchPropertyTown, setSearchPropertyTown] = useState<number | null>(null);
   const [point, setPoint] = useState<ParcelQuery | null>(null);
@@ -496,7 +470,7 @@ export default function PropertyExplorer({
   );
   const onPoint = useCallback(
     (longitude: number, latitude: number, footprint?: string) => {
-      if (!useMapbox && !town) return;
+      if (!useMapbox) return;
       setDetailOrigin("map");
       setPointTownHint(snapshotHint(longitude, latitude));
       setPointFootprint(footprint);
@@ -511,7 +485,7 @@ export default function PropertyExplorer({
       setSelectedSaved(null);
       setFocus(null);
     },
-    [snapshotHint, town, useMapbox],
+    [snapshotHint, useMapbox],
   );
   // Keep the camera target stable while the data follows manual pans.
   const roaming = useMapbox && searchScope === "area" && !streetSearchActive && !team.enabled;
@@ -602,12 +576,7 @@ export default function PropertyExplorer({
   }, [visibleBounds, townFeatures, neighborhoodBounds]);
   const activeQuery = view === "search" ? searchQuery : view === "point" ? point : null;
   const pointHint = activeQuery?.mode === "point" ? pointTownHint : undefined;
-  const queryTown =
-    activeQuery?.mode === "point" && !useMapbox
-      ? townId
-      : activeQuery?.mode === "property"
-        ? searchPropertyTown
-        : null;
+  const queryTown = activeQuery?.mode === "property" ? searchPropertyTown : null;
   const selectResidentialResult = useCallback(
     (result: ParcelResult) =>
       residentialExplorerResult(result, view === "point" ? pointFootprint : undefined),
@@ -630,7 +599,6 @@ export default function PropertyExplorer({
       if (!result.collection.features.length && result.notice && !result.scope) return;
       if (matchedTown !== townId) {
         setViewport(null);
-        setFallbackArea(null);
         setTownId(matchedTown);
       }
       setEntryParcel(null);
@@ -641,7 +609,6 @@ export default function PropertyExplorer({
         setSearchScope("area");
         setFocusRequest((n) => n + 1);
         setViewport(null);
-        setFallbackArea(null);
         setView("area");
         setPanelOpen(false);
       } else {
@@ -1014,11 +981,7 @@ export default function PropertyExplorer({
     [parcelListSummary.data?.savedKeys],
   );
   const hasCachedAreaResults = view === "area" && features.length > 0;
-  const mapFeatures = streetSearchActive
-    ? features
-    : useMapbox || crmActive
-      ? neighborhood
-      : townFeatures;
+  const mapFeatures = streetSearchActive ? features : neighborhood;
   const mapMatches = useMemo(
     () => mapFeatures.filter(filterProperty),
     [mapFeatures, filterProperty],
@@ -1681,7 +1644,6 @@ export default function PropertyExplorer({
     setShowWholeTown(false);
     setFocusRequest((n) => n + 1);
     setViewport(null);
-    setFallbackArea(null);
     setPanelOpen(false);
   };
   // Keep unqualified address searches aligned with the town under the map center.
@@ -2036,7 +1998,7 @@ export default function PropertyExplorer({
         : areaWaiting || (!mapOverview && townMatches.isFetching)));
   // Ignore background refreshes and short cache hits. Neighboring towns may
   // still be arriving after the first set of overview markers is visible.
-  const mapPending =
+  const areaPending =
     showMap &&
     !team.enabled &&
     !streetSearchActive &&
@@ -2044,6 +2006,11 @@ export default function PropertyExplorer({
       matchesPending ||
       (zoomedIn && nearby.isFetching && !nearby.data) ||
       (!zoomedIn && neighbors.pending));
+  // Personal maps already have the assignment queue. Panning refreshes background
+  // parcel data independently and must not restart the assignment indicator.
+  const mapPending = management
+    ? areaPending
+    : showMap && !team.enabled && hasPermission("inbox.view") && queue.isPending;
   const [showProgress, setShowProgress] = useState(false);
   useEffect(() => {
     if (!mapPending) {
@@ -2214,6 +2181,8 @@ export default function PropertyExplorer({
     </div>
   );
   const panelVisible = panelOpen || Boolean(selected);
+  const navigationVisible =
+    !panelVisible && !management && field.active && hasPermission("inbox.view");
   const showMobileAssignmentNav =
     !field.active &&
     !management &&
@@ -2425,7 +2394,7 @@ export default function PropertyExplorer({
       )}
     >
       {!field.expanded && navigation}
-      {isAdmin && hasPermission("inbox.view") && !field.expanded && (
+      {isAdmin && !personalOnly && hasPermission("inbox.view") && !field.expanded && (
         <div className="flex shrink-0 justify-center border-b bg-card px-2 py-1.5 sm:justify-start">
           <div
             role="group"
@@ -2465,7 +2434,7 @@ export default function PropertyExplorer({
         </div>
       )}
       <section
-        className={`relative isolate flex min-h-0 flex-1 flex-col overflow-hidden bg-muted [--property-sheet-height:54%] [--property-panel-width:clamp(22rem,31vw,29rem)] ${panelVisible ? "[--property-map-inset:var(--property-sheet-height)] lg:[--property-map-inset:0px]" : field.active ? (field.panelOpen ? "[--property-map-inset:45%]" : "[--property-map-inset:4rem]") : "[--property-map-inset:0px]"}`}
+        className={`relative isolate flex min-h-0 flex-1 flex-col overflow-hidden bg-muted [--property-sheet-height:54%] [--property-panel-width:clamp(22rem,31vw,29rem)] ${panelVisible ? "[--property-map-inset:var(--property-sheet-height)] lg:[--property-map-inset:0px]" : navigationVisible ? (field.panelOpen ? "[--property-map-inset:45%] lg:[--property-map-inset:0px]" : "[--property-map-inset:4rem] lg:[--property-map-inset:0px]") : "[--property-map-inset:0px]"}`}
         aria-label="Massachusetts property explorer"
         data-parcel-state={
           nearby.isError || crm.error
@@ -2477,7 +2446,7 @@ export default function PropertyExplorer({
         data-parcel-count={collection.features.length}
       >
         <div
-          className={`@container pointer-events-none absolute inset-x-3 top-3 z-20 space-y-2 sm:inset-x-4 sm:top-4 ${panelVisible ? "lg:right-[calc(var(--property-panel-width)+1rem)]" : ""}`}
+          className={`@container pointer-events-none absolute inset-x-3 top-3 z-20 space-y-2 sm:inset-x-4 sm:top-4 ${panelVisible || navigationVisible ? "lg:right-[calc(var(--property-panel-width)+1rem)]" : ""}`}
         >
           <div className="flex items-start justify-between gap-2">
             <div
@@ -2658,9 +2627,9 @@ export default function PropertyExplorer({
                 {renderResultsTabs(false, true)}
               </div>
             )}
-            {mapReady && (!panelVisible || team.open) && (
+            {mapReady && (!panelVisible || team.open || (personalOnly && team.button)) && (
               <div className="pointer-events-auto hidden h-[46px] shrink-0 items-center self-start rounded-xl border border-border bg-card p-1 shadow-sm sm:flex">
-                {renderResultsTabs(false)}
+                {(!panelVisible || team.open) && renderResultsTabs(false)}
                 {team.button && (
                   <div
                     className="inline-flex items-center"
@@ -2810,17 +2779,6 @@ export default function PropertyExplorer({
               {assignmentControls}
             </div>
           )}
-          {mapReady && mapboxUnavailable && (
-            <div
-              className="pointer-events-auto flex w-fit flex-wrap items-center gap-2 rounded-xl border bg-card px-3 py-1 text-xs shadow-sm"
-              role="status"
-            >
-              <span>Mapbox is unavailable. Showing the existing map.</span>
-              <Button size="sm" variant="ghost" onClick={() => setMapboxUnavailable(false)}>
-                Retry Mapbox
-              </Button>
-            </div>
-          )}
           {townStatuses.isError && !fuelMode && (
             <div
               role="status"
@@ -2900,7 +2858,13 @@ export default function PropertyExplorer({
         )}
         {showMap && (
           <div className="relative grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden">
-            <div className="relative min-h-0 overflow-hidden">
+            <div
+              className={
+                navigationVisible
+                  ? "relative min-h-0 overflow-hidden lg:mr-[var(--property-panel-width)]"
+                  : "relative min-h-0 overflow-hidden"
+              }
+            >
               <Suspense
                 fallback={
                   <div
@@ -3022,76 +2986,12 @@ export default function PropertyExplorer({
                     crmPreview={crmPreview}
                     hoverPointProperty={pointHoverProperty}
                     hoverPointPending={hoverPoint.isPending}
-                    onFallback={() => setMapboxUnavailable(true)}
+                    onUnavailable={() => setMapboxUnavailable(true)}
                   />
                 ) : (
-                  <MapCanvas
-                    collection={team.enabled ? trackingCollection : collection}
-                    municipalities={individualTown.data ?? noMunicipalities}
-                    townOnly
-                    showPropertyMarkers
-                    {...(fitMap ? { fitLabel, onFit: fitMap } : {})}
-                    colorPropertyMarkers
-                    markerStageColor={stageColor}
-                    outreachMarkers={team.enabled ? emptyMarkers : outreachMarkers}
-                    outreachColors={outreachColors}
-                    {...(town ? { townBoundary: town } : {})}
-                    initialFocus={searchFocus}
-                    fitWholeTown={showWholeTown}
-                    streetBasemap
-                    onStreetReady={setStreetReady}
-                    {...(streetReady === false && fallbackRoads.data
-                      ? { roads: fallbackRoads.data }
-                      : {})}
-                    showParcelZoom={false}
-                    estimateStatus={mapEstimateStatus}
-                    selected={
-                      team.enabled
-                        ? team.homeFocus
-                        : (visibleSelected ?? matchedParcel ?? (management ? entryParcel : null))
-                    }
-                    focus={focus}
-                    scope={null}
-                    {...(activeScope?.kind === "street"
-                      ? { searchOutline: activeScope.geometry }
-                      : {})}
-                    focusRequest={focusRequest}
-                    filterBounds={
-                      team.enabled
-                        ? (homeBounds ?? followBounds)
-                        : field.active
-                          ? navigationBounds
-                          : (restoredBounds ?? filterFocus)
-                    }
-                    teamLocations={team.locations}
-                    onSelectSalesperson={team.showRoute}
-                    activeMatch={
-                      (view === "point" ? pointFootprint : undefined) ??
-                      currentFuelMatch?.properties.footprint
-                    }
-                    panelOpen={panelOpen || Boolean(selected)}
-                    trackingPanelOpen={
-                      team.open || (!panelVisible && field.active && field.panelOpen)
-                    }
-                    townId={townId}
-                    onBrowse={browseTown}
-                    {...(fuelColors ? { parcelColors: fuelColors } : {})}
-                    {...(colorByFuel ? { parcelFuels: mapFuels } : {})}
-                    restrictToVisible
-                    fieldRoute={team.enabled ? team.route : field.route.data}
-                    routePosition={team.enabled ? team.routePosition : field.position}
-                    {...(crmPreview ? { crmPreview } : {})}
-                    onHoverParcel={setHoverParcel}
-                    onViewport={onViewport}
-                    onUserMove={() => {
-                      if (team.enabled) team.pauseFollow();
-                      if (field.active) field.setCameraMode("free");
-                      if (!team.enabled) setRestoredBounds(null);
-                    }}
-                    onPoint={team.enabled ? () => {} : openMapPoint}
-                  />
+                  <MapUnavailable retry={() => setMapboxUnavailable(false)} />
                 )}
-                {loadingProperties && (
+                {useMapbox && loadingProperties && (
                   <div
                     aria-hidden="true"
                     className={`pointer-events-none absolute inset-x-0 top-0 bottom-[var(--property-map-inset)] z-10 grid place-items-center ${panelVisible ? "lg:right-[var(--property-panel-width)]" : field.active ? "lg:bottom-0" : ""}`}
@@ -3266,31 +3166,14 @@ export default function PropertyExplorer({
                     Selected
                   </li>
                 </ul>
-                <p className="max-w-xs space-y-1 border-t px-2.5 py-2 text-xs text-muted-foreground">
-                  <span className="block">
-                    MassGIS and municipal assessor data · Approximate parcel boundaries
-                  </span>
-                  <span>
-                    <a className="underline" href="https://openfreemap.org/">
-                      OpenFreeMap
-                    </a>
-                    {" · "}
-                    <a className="underline" href="https://www.openmaptiles.org/">
-                      © OpenMapTiles
-                    </a>
-                    {" · "}
-                    <a className="underline" href="https://www.openstreetmap.org/copyright">
-                      © OpenStreetMap contributors
-                    </a>
-                  </span>
-                </p>
+                <ParcelMapCredits />
               </details>
             </div>
             {field.active && (
               <div
                 role="group"
                 aria-label="Navigation view"
-                className="absolute right-3 bottom-[calc(var(--property-map-inset)+2rem)] z-30 flex items-center gap-1 rounded-full border bg-card p-1 shadow-md"
+                className="absolute right-3 bottom-[calc(var(--property-map-inset)+2rem)] z-30 flex items-center gap-1 rounded-full border bg-card p-1 shadow-md lg:right-[calc(var(--property-panel-width)+1rem)] lg:bottom-20"
               >
                 <Button
                   size="sm"
@@ -3320,7 +3203,7 @@ export default function PropertyExplorer({
                 )}
               </div>
             )}
-            {!panelVisible && !management && hasPermission("inbox.view") && (
+            {navigationVisible && (
               <FieldBar
                 field={field}
                 open={(id) => {
@@ -3460,8 +3343,6 @@ export default function PropertyExplorer({
                   {fieldPanel(p)}
                   <AssignExplorerHousehold
                     property={p}
-                    basket={assignmentBasket}
-                    setBasket={setAssignmentBasket}
                     activeAssignment={activeAssignment}
                     saveAction={
                       currentSaved || canSave ? (

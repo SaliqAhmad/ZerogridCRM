@@ -12,11 +12,11 @@ The live demo incident, exact console error, database region, quota enforcement,
 
 | Layer | Current implementation |
 | --- | --- |
-| Client | React 19.2, TanStack Router 1.170.41, TanStack Query 5.101, Tailwind 4.2, Radix, Recharts. Vite 8.2 builds route chunks. Mapbox and MapLibre are feature-specific. |
+| Client | React 19.2, TanStack Router 1.170.41, TanStack Query 5.101, Tailwind 4.2, Radix, Recharts. Vite 8.2 builds route chunks. Mapbox loads on demand. |
 | Server | TanStack Start 1.168.60 on Nitro 3.0 beta and Node 24. `src/start.ts` registers CSRF protection and client bearer attachment. `src/server.ts` wraps the Node entry and exposes OAuth discovery. APIs under `src/routes/api` cover public lead intake, internal scheduled jobs, and MCP OAuth and tools. |
 | Auth and tenant | Supabase JS 2.112. Browser singleton persists the session and refreshes tokens. Each protected server function validates its bearer through GoTrue and creates an RLS-bound client. Joined membership, role configuration and authoritative Super Admin grants resolve separately. Admin client usage is restricted to authorized server paths. |
 | Data | PostgreSQL with RLS. Organizations own memberships, leads, workflows, tasks, notes, activities, invitations and chat. Tasks can link to leads and have multiple assignees. Employee profiles reference Auth users. Parcel and assessor catalogs use Storage with versioned paths. Workspace JSON also contains workflow state, role overrides and commercial settings. |
-| Integrations | MassGIS, municipal assessor sources, Mapbox/OpenFreeMap, optional Google Drive, a FastAPI/Python proposal engine, and separate Customer and Installer Portals. |
+| Integrations | MassGIS, municipal assessor sources, Mapbox, optional Google Drive, a FastAPI/Python proposal engine, and separate Customer and Installer Portals. |
 | Config | `vite.config.ts` uses the Vercel preset. `vercel.json` installs with the frozen Bun lockfile and declares cron schedules. `.env.example` documents the browser Supabase URL/public key, matching server project, canonical origin, server-only credentials, and optional integration settings. The generated Vercel function configuration specified Node 24 and streaming. It contained no region or duration override. |
 
 1. Vercel returns the document shell and asset references. CSS, entry JavaScript and route chunks precede React hydration. The shell also links Google Fonts. Protected routes use `ssr: false`, so their data loads in the browser.

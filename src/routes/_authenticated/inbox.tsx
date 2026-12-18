@@ -63,12 +63,7 @@ import {
 import { parseInquiryDetails } from "@/lib/household-sales";
 import { countLabel } from "@/lib/count-label";
 import { LEADS_PAGE_SIZE } from "@/lib/schemas";
-import {
-  useWorkspace,
-  EmptyState,
-  ListSkeleton,
-  StickyPageHeader,
-} from "@/components/app/workspace";
+import { useWorkspace, EmptyState, ListSkeleton } from "@/components/app/workspace";
 import { memberName, useOrgMembers } from "@/components/app/use-org-members";
 import { LeadOwnerAvatar, StatusBadge } from "@/components/app/leads-ui";
 import { ImportLeadsDialog, ExportLeadsButton } from "@/components/app/lead-csv";
@@ -116,7 +111,7 @@ export const Route = createFileRoute("/_authenticated/inbox")({
   validateSearch: (
     search: Record<string, unknown>,
   ): {
-    view?: "properties" | "inquiries" | "evaluations" | "assigned" | "performance";
+    view?: "discover" | "properties" | "inquiries" | "evaluations" | "assigned" | "performance";
     record?: string;
     owner?: string;
     householdSearch?: string;
@@ -134,7 +129,8 @@ export const Route = createFileRoute("/_authenticated/inbox")({
       /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(search["owner"])
         ? { owner: search["owner"] }
         : {}),
-      ...(view === "properties" ||
+      ...(view === "discover" ||
+      view === "properties" ||
       view === "inquiries" ||
       view === "evaluations" ||
       view === "assigned" ||
@@ -159,19 +155,20 @@ const inquiryViews = [
 ] as const;
 
 const PropertyExplorer = lazy(loadExplorer);
+const DiscoverProperties = lazy(() => import("@/components/app/discover-properties"));
 
 function PreLeadsPage() {
   const { activeOrg, hasPermission, isAdmin, session } = useWorkspace();
   const {
-    view: requestedView = isAdmin || activeOrg.custom_role === "manager"
-      ? "properties"
-      : "assigned",
+    view: requestedView = "assigned",
     record,
     owner,
     householdSearch,
     householdStatus,
   } = Route.useSearch();
-  const view = requestedView === "inquiries" ? "assigned" : requestedView;
+  const discover = isAdmin && requestedView === "discover";
+  const view =
+    requestedView === "inquiries" || requestedView === "discover" ? "assigned" : requestedView;
   const management = isAdmin || activeOrg.custom_role === "manager";
   const canView = hasPermission("inbox.view");
   const canViewEvaluations = hasPermission("proposals.view");
@@ -214,37 +211,17 @@ function PreLeadsPage() {
         You do not have permission to view Pre-Leads.
       </p>
     );
-  const renderNavigationLinks = (presentation: PreLeadsNavPresentation) => (
+  const navigationLinks = (
     <>
-      {!management && (
-        <PreLeadsNavLink
-          presentation={presentation}
-          view="assigned"
-          current={view}
-          label="Households"
-          icon={UserCheck}
-        />
-      )}
+      <PreLeadsNavLink view="assigned" current={view} label="Households" icon={UserCheck} />
       <PreLeadsNavLink
-        presentation={presentation}
         view="properties"
-        onIntent={warmMap}
         current={view}
-        label="Map"
+        label={isAdmin ? "My assignments" : "Map"}
         icon={Map}
       />
-      {management && (
-        <PreLeadsNavLink
-          presentation={presentation}
-          view="assigned"
-          current={view}
-          label="Households"
-          icon={UserCheck}
-        />
-      )}
       {canViewEvaluations && (
         <PreLeadsNavLink
-          presentation={presentation}
           view="evaluations"
           current={view}
           label="Estimates"
@@ -255,7 +232,6 @@ function PreLeadsPage() {
       )}
       {management && (
         <PreLeadsNavLink
-          presentation={presentation}
           view="performance"
           current={view}
           label="Performance"
@@ -264,62 +240,66 @@ function PreLeadsPage() {
       )}
     </>
   );
-  const sectionNavigation = (
-    <nav
-      className="relative flex min-w-0 max-w-full items-center justify-around gap-1 overflow-x-auto overscroll-x-contain"
-      aria-label="Pre-Leads workspace"
-      ref={(nav) => {
-        const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
-        if (nav && active) {
-          nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
-        }
-      }}
-    >
-      {renderNavigationLinks("map")}
-    </nav>
-  );
-  const mapNavigation = view === "properties" && (
-    <>
+  const workspaceNavigation = (
+    <div className="@container sticky top-0 z-30 min-w-0 shrink-0 border-b bg-card px-3 py-1">
       <nav
-        className="hidden shrink-0 items-center gap-1 overflow-x-auto border-b bg-card px-3 py-1 @min-[48rem]:flex"
+        className="relative flex min-w-0 max-w-full items-center justify-around gap-1 overflow-x-auto overscroll-x-contain @min-[48rem]:justify-start"
         aria-label="Pre-Leads workspace"
+        ref={(nav) => {
+          const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+          if (nav && active) {
+            nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
+          }
+        }}
       >
-        {renderNavigationLinks("map")}
+        {navigationLinks}
       </nav>
-      <div className="hidden min-w-0 shrink-0 border-b bg-card px-3 py-2 sm:block @min-[48rem]:hidden">
-        {sectionNavigation}
-      </div>
-    </>
+    </div>
   );
   return (
     <div className={view === "properties" ? "flex h-full min-h-[26rem] flex-col" : ""}>
-      <div className="sticky top-0 z-30 min-w-0 shrink-0 border-b border-border bg-card px-3 py-1 sm:hidden">
-        {view !== "properties" && <h1 className="sr-only">Pre-Leads</h1>}
-        {sectionNavigation}
-      </div>
-      {view === "properties" ? (
-        <h1 className="sr-only">Pre-Leads</h1>
-      ) : (
-        <StickyPageHeader className="hidden shrink-0 px-3 pt-3 sm:block md:px-5">
-          <h1 className="sr-only text-xl font-semibold tracking-tight sm:not-sr-only">Pre-Leads</h1>
-          <p className="mt-1 hidden text-xs text-muted-foreground sm:block">
-            {view === "assigned"
-              ? management
-                ? "Review the households your team is working on."
-                : "Follow up with the households assigned to you."
-              : view === "evaluations"
-                ? "Reopen or manage saved property estimates."
-                : "Review your team’s household outreach."}
-          </p>
-          <nav
-            className="mt-2 hidden flex-wrap gap-x-5 border-b border-border sm:flex"
-            aria-label="Pre-Leads workspace"
-          >
-            {renderNavigationLinks("tabs")}
-          </nav>
-        </StickyPageHeader>
+      <h1 className="sr-only">Pre-Leads</h1>
+      {view !== "properties" && workspaceNavigation}
+      {isAdmin && view === "assigned" && (
+        <nav aria-label="Household source" className="mx-auto max-w-7xl px-4 pt-4 md:px-5">
+          <div className="inline-flex w-full rounded-xl border bg-muted p-1 sm:w-auto">
+            {(["assigned", "discover"] as const).map((source) => {
+              const active = discover === (source === "discover");
+              return (
+                <Link
+                  key={source}
+                  to="/inbox"
+                  search={{ view: source }}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-2 text-center text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring sm:flex-none sm:px-4 sm:text-sm",
+                    active
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {source === "assigned" ? (
+                    <>
+                      <UserCheck className="size-4 shrink-0" aria-hidden />
+                      CRM Households
+                    </>
+                  ) : (
+                    <>
+                      <Search className="size-4 shrink-0" aria-hidden />
+                      Discover Properties
+                    </>
+                  )}
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
       )}
-      {view === "performance" ? (
+      {discover ? (
+        <Suspense fallback={<PreLeadLoading title="Loading property search…" />}>
+          <DiscoverProperties key={orgId} />
+        </Suspense>
+      ) : view === "performance" ? (
         <div className="p-4 md:p-5">
           <SalesPerformance full />
         </div>
@@ -335,17 +315,18 @@ function PreLeadsPage() {
         <Suspense
           fallback={
             <div className="@container flex min-h-0 flex-1 flex-col bg-muted">
-              {mapNavigation}
+              {workspaceNavigation}
               <div className="grid flex-1 place-items-center p-4">
                 <PreLeadLoading title="Loading Property Explorer…" />
               </div>
             </div>
           }
         >
-          <SalesMapGate navigation={mapNavigation}>
+          <SalesMapGate navigation={workspaceNavigation}>
             <PropertyExplorer
               key={`${orgId}:${session.userId}:${record ?? ""}`}
-              navigation={mapNavigation}
+              navigation={workspaceNavigation}
+              personalOnly={isAdmin}
               destinationId={record}
             />
           </SalesMapGate>
@@ -361,49 +342,35 @@ function PreLeadsPage() {
   );
 }
 
-type PreLeadsNavPresentation = "tabs" | "map";
-
 function PreLeadsNavLink({
-  presentation,
   view,
   current,
   label,
   icon: Icon,
   count,
   countLabel: meaning,
-  onIntent,
 }: {
-  presentation: PreLeadsNavPresentation;
   view: "properties" | "inquiries" | "evaluations" | "assigned" | "performance";
   current: "properties" | "inquiries" | "evaluations" | "assigned" | "performance";
   label: string;
   icon: typeof Map;
   count?: number | null | undefined;
   countLabel?: string;
-  onIntent?: () => void;
 }) {
   const link = (
     <Link
       to="/inbox"
       search={{ view }}
-      onPointerEnter={onIntent}
-      onFocus={onIntent}
+      preload={view === "properties" ? false : "intent"}
       aria-current={view === current ? "page" : undefined}
       className={cn(
         "preleads-nav-item relative inline-flex min-h-11 min-w-0 flex-none flex-col justify-center items-center gap-0.5 whitespace-normal text-center text-[10px] leading-tight font-medium sm:min-h-11 sm:flex-none sm:flex-row sm:gap-1.5 sm:whitespace-nowrap sm:text-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-        presentation === "tabs"
-          ? cn(
-              "border-b-2 px-1.5 sm:gap-2 sm:px-2 sm:text-sm",
-              view === current
-                ? "border-brand text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
-            )
-          : cn(
-              "min-w-12 rounded-lg border-0 px-2 py-1 sm:px-2.5",
-              view === current
-                ? "font-semibold text-foreground sm:bg-brand-soft"
-                : "text-muted-foreground hover:text-foreground sm:hover:bg-muted",
-            ),
+        cn(
+          "min-w-12 rounded-lg border-0 px-2 py-1 sm:px-2.5",
+          view === current
+            ? "font-semibold text-foreground sm:bg-brand-soft"
+            : "text-muted-foreground hover:text-foreground sm:hover:bg-muted",
+        ),
       )}
     >
       <Icon className="size-3.5 shrink-0 sm:size-4" aria-hidden="true" />

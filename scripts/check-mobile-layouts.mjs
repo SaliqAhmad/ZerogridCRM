@@ -237,8 +237,8 @@ const values = {
 const plugin = {
   name: "synthetic-crm-data",
   enforce: "pre",
-  resolveId(id) {
-    if (id === "./parcel-map" || id === "../parcel-map") return "\0qa-map";
+  resolveId(id, importer) {
+    if (id === "./mapbox-property-map") return "\0qa-map";
     if (id.endsWith(".functions")) return "\0qa-functions:" + id;
     if (id === "@tanstack/react-start") return "\0qa-start";
     if (id === "@tanstack/react-router") return "\0qa-router";
@@ -250,7 +250,7 @@ const plugin = {
       return `import React,{useEffect} from 'react'; export default function MapFixture(props){useEffect(()=>{props.onViewport([-71.36,42.59,-71.34,42.61],16);window.qaPanExplorer=()=>props.onViewport([-71.35,42.59,-71.33,42.61],16)},[props.onViewport,props.focusRequest]); return React.createElement('div',{'data-testid':'explorer-map','data-route':props.fieldRoute?.coordinates.length,'data-visible':props.collection.features.map(f=>f.properties.address).join('|'),'data-colors':JSON.stringify(props.parcelColors||{}),'data-filter-bounds':JSON.stringify(props.filterBounds),'data-focus-key':props.focus?.properties.key,style:{height:'100%'}});}`;
     if (id === "\0qa-start") return "export const useServerFn = fn => fn;";
     if (id === "\0qa-router")
-      return `import React from 'react'; export const Link=({to,search,params,state,...props})=>React.createElement('a',{...props,href:to+(search?'?'+new URLSearchParams(search):'')});export const createFileRoute=()=>options=>({...options,useSearch:()=>({view:'inquiries'})});export const useNavigate=()=>()=>{};export const useRouter=()=>({});export const useLocation=()=>({state:{}});export const useRouterState=({select})=>select({location:{pathname:'/leads'}});`;
+      return `import React from 'react'; export const Link=({to,search,params,state,preload,...props})=>React.createElement('a',{...props,href:to+(search?'?'+new URLSearchParams(search):'')});export const createFileRoute=()=>options=>({...options,useSearch:()=>({view:new URLSearchParams(location.search).get('view')??(location.search.includes('mode=inquiries')?'inquiries':undefined)})});export const useNavigate=()=>()=>{};export const useRouter=()=>({});export const useLocation=()=>({state:{}});export const useRouterState=({select})=>select({location:{pathname:'/leads'}});`;
     if (id === "\0qa-supabase")
       return `const channel={on(){return this},subscribe(){return this}};export const supabase={channel:()=>channel,removeChannel(){},auth:{signOut:async()=>{}},storage:{from:()=>({getPublicUrl:()=>({data:{publicUrl:''}})})}};`;
     if (id.startsWith("\0qa-functions:")) {
@@ -270,6 +270,26 @@ const plugin = {
               return "export const assignSalesHouseholds=async({data})=>{ window.qaAssignment=data; return {ok:true}; };";
             if (n === "getPropertyAssignments")
               return "export const getPropertyAssignments=async()=>window.qaAssignment ? [{id:'qa-household',property_unit:'single',is_prelead:true,status:'new',assigned_to:window.qaAssignment.owners[0],owner:{name:'Salesperson '+window.qaAssignment.owners[0],avatarPath:null}}] : [];";
+            if (n === "getPropertyCardTowns")
+              return 'export const getPropertyCardTowns=async()=>[{id:56,name:"Chelmsford"}];';
+            if (n === "getPropertyCards")
+              return `export const getPropertyCards=async({data})=>{
+                (window.qaCatalog??=[]).push(data);
+                const features=values.queryParcels.collection.features;
+                return {cards:features.slice(data.offset?1:0,data.offset?2:1).map(({properties})=>({properties,snapshot:{version:"a".repeat(64),chunk:0}})),next:data.offset?null:24};
+              };`;
+            if (n === "getPropertyCardParcel")
+              return "export const getPropertyCardParcel=async({data})=>values.queryParcels.collection.features.find(p=>p.properties.objectId===data.objectId);";
+            if (n === "getHouseholdPropertyDetails")
+              return 'export const getHouseholdPropertyDetails=async()=>({lead:{name:"Sample contact",is_prelead:true,status:"new"},parcel:values.queryParcels.collection.features[0]});';
+            if (n === "listSalesHouseholds")
+              return `export const listSalesHouseholds=async({data})=>{
+                (window.qaHouseholdReads??=[]).push(data.search);
+                if(!data.search) return values.listSalesHouseholds;
+                return {total:1,rows:[{id:"test-household",name:"Sample contact",address:"24 Main St",property_key:"qa-24",is_prelead:true,status:"new",outreach_status:"not_contacted",owner:{name:"Unassigned"},created_at:"2026-12-01T17:00:00Z"}]};
+              };`;
+            if (n === "getParcelOwners" || n === "getParcelMunicipalities")
+              return `export const ${n}=async()=>{(window.qaParcelReads??=[]).push("${n}");return values.${n}};`;
             if (n === "listLeads")
               return "export const listLeads=async()=>{ const removed=window.qaDeletedInquiries??[]; return {total:values.listLeads.total-removed.length,leads:values.listLeads.leads.filter(row=>!removed.includes(row.id))}; };";
             if (n === "listArchivedLeads")
@@ -281,9 +301,11 @@ const plugin = {
             if (n === "shareSalesLocation")
               return "export const shareSalesLocation=async({data})=>{if(window.qaSharingFails)throw new Error('offline');window.qaShared=data;return {unavailable:false};};";
             if (n === "getSessionSummary")
-              return "export const getSessionSummary=async()=>{ await window.sessionFault?.(); const session=values.getSessionSummary; if(location.search.includes('superAdmin=true')) return {...session,memberships:session.memberships.map(m=>({...m,custom_role:'super_admin'}))}; return /mode=(new-lead|explorer-sales)/.test(location.search)?{...session,userId:'33333333-3333-4333-8333-333333333333',memberships:session.memberships.map(m=>({...m,role:'sales'}))}:session; };";
+              return "export const getSessionSummary=async()=>{ await window.sessionFault?.(); const session=values.getSessionSummary; if(location.search.includes('superAdmin=true')) return {...session,memberships:session.memberships.map(m=>({...m,custom_role:'super_admin'}))}; return /mode=(new-lead|explorer-sales|preleads-sales)/.test(location.search)?{...session,userId:'33333333-3333-4333-8333-333333333333',memberships:session.memberships.map(m=>({...m,role:'sales'}))}:session; };";
             if (n === "filterMapPropertyAssignments")
               return "export const filterMapPropertyAssignments=async({data})=>{ window.qaCrmFilter=data;const assignments={'qa-0':['A','prelead'],'qa-1':['B','lead']};const owner=data.owner==='mine'?'A':data.owner;return {keys:data.keys.filter(k=>{const row=assignments[k];return row?(owner==='all'||owner===row[0])&&(data.stage==='all'||data.stage===row[1]):owner==='unassigned'&&data.stage==='all';})}; };";
+            if (n === "getSalesPerformance")
+              return "export const getSalesPerformance=async()=>({rows:[],total:0,canViewTeam:true,trainingUnavailable:false})";
             if (n === "listAssignedMapProperties")
               return "export const listAssignedMapProperties=async({data})=>{window.qaAssignmentRequest=data;const gas=values.queryParcels.collection.features[0];const remote={...gas,properties:{...gas.properties,key:'qa-remote',footprint:'remote',objectId:44,address:'Remote Test Property'},geometry:{...gas.geometry,coordinates:gas.geometry.coordinates.map(r=>r.map(([x,y])=>[x-1,y]))}};return data.stage==='lead'?{parcels:[],records:[],geometryUnavailable:false}:{parcels:[gas,remote],records:[{id:'remote',name:'Remote assignment',address:'Remote Test Property',directKey:'qa-remote',outcome:'not_contacted',isPrelead:true,followupDue:true,parcelKeys:['qa-remote']},{id:'gas',name:'Local assignment',address:'Gas Test Street',directKey:'qa-0',observedUpdate:window.qaObservedUpdate??=new Date(Date.now()+60000).toISOString(),outcome:'contacted',isPrelead:true,followupDue:false,parcelKeys:['qa-0']},{id:'unmapped',name:'Unmapped assignment',isPrelead:true,followupDue:false,parcelKeys:[]}],geometryUnavailable:false};};";
             if (n === "getNearbyParcels")
@@ -329,7 +351,7 @@ function ContextProbe(){useWorkspace();window.__crmContextRenders=(window.__crmC
 function PropertyActions(){const [basket,setBasket]=React.useState([]);return <AssignExplorerHousehold property={{key:"qa-parcel",objectId:1,address:"10 Pilot Street",street:"PILOT ST",town:"CHELMSFORD",townId:56,footprint:"qa-footprint",category:"residential",units:1,useDescription:"Single Family"}} basket={basket} setBasket={setBasket}/>;}
 const client=new QueryClient();
 window.refreshSessionSummary=()=>client.refetchQueries({queryKey:["session-summary"]});
-function App(){return <QueryClientProvider client={client}><WorkspaceShell><ContextProbe/>{mode==='new-lead'?<NewLeadDialog orgId="qa-org"/>:mode==='inquiries'?<InboxRoute.component/>:mode?.startsWith('explorer')?<div className="flex flex-col" style={{height:"calc(100dvh - 80px)"}}><SalesMapGate><PropertyExplorer/></SalesMapGate></div>:mode==='chat'?<ChatWorkspace orgId="qa-org" userId="qa-user" initialRoom="qa-general-room"/>:<>
+function App(){return <QueryClientProvider client={client}><WorkspaceShell><ContextProbe/>{mode==='new-lead'?<NewLeadDialog orgId="qa-org"/>:(mode==='inquiries'||mode?.startsWith('preleads'))?<InboxRoute.component/>:mode?.startsWith('explorer')?<div className="flex flex-col" style={{height:"calc(100dvh - 80px)"}}><SalesMapGate><PropertyExplorer/></SalesMapGate></div>:mode==='chat'?<ChatWorkspace orgId="qa-org" userId="qa-user" initialRoom="qa-general-room"/>:<>
 <PageHeader title="Households and property estimates" description="Synthetic mobile layout checks" action={<><Button>Assign household</Button><Button variant="outline">Archive selected</Button></>}/>
 <div className="space-y-4 p-4 md:p-8">
 {mode==='dashboard'?<DashboardOverviewMetrics totals={{pipelineValue:12345678,wonValue:3456,leads:123,open:120,won:2,lost:1,newLast30:22,winRate:67,avgDealValue:1728}}/>:<>
@@ -348,6 +370,7 @@ createRoot(document.getElementById('root')).render(<App/>);
 const server = await createServer({
   configFile: false,
   root,
+  define: { "import.meta.env.VITE_MAPBOX_PUBLIC_TOKEN": JSON.stringify("pk.fixture") },
   publicDir: resolve("public"),
   plugins: [plugin, react(), tailwind()],
   resolve: { alias: { "@": resolve("src") } },
@@ -368,6 +391,18 @@ try {
   await page.route("**/*", (route) =>
     new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort(),
   );
+  const styles = [];
+  await page.route("https://api.mapbox.com/styles/v1/mapbox/**", (route) => {
+    styles.push(new URL(route.request().url()).pathname.split("/").pop());
+    return route.fulfill({
+      json: {
+        version: 8,
+        sources: {},
+        layers: [{ id: "base", type: "background", paint: { "background-color": "#555555" } }],
+      },
+      headers: { "access-control-allow-origin": "*" },
+    });
+  });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(10000);
@@ -889,6 +924,9 @@ try {
       const sheet = page.getByRole("region", { name: "Household navigation" });
       await page.getByRole("button", { name: "Route overview" }).click();
       await page.getByRole("button", { name: "Recenter on my location" }).click();
+      await page.evaluate(() => window.qaPanExplorer());
+      await page.waitForTimeout(500);
+      assert.equal(await page.locator("[data-property-loading]").count(), 0);
       assert.equal(await sheet.getByRole("combobox").inputValue(), "gas");
       assert.equal(await page.evaluate(() => Boolean(window.qaShared)), false);
       await sheet.getByRole("button", { name: "Visit & details" }).click();
@@ -916,7 +954,7 @@ try {
       assert.equal(await page.getByRole("region", { name: "My assigned pre-leads" }).count(), 0);
       console.log("PASS Admin personal queue, GPS, visit controls and return", width);
     }
-    for (const width of [320, 390, 563]) {
+    for (const width of [320, 390, 563, 1440]) {
       await page.setViewportSize({ width, height: 780 });
       await page.goto("http://127.0.0.1:5187/?mode=explorer-sales");
       assert.equal(await page.getByRole("group", { name: "Household map view" }).count(), 0);
@@ -928,12 +966,26 @@ try {
       await panel.getByRole("button", { name: "Start tracking" }).click();
       await page.getByRole("button", { name: "Route overview" }).click();
       await page.getByRole("button", { name: "Recenter on my location" }).click();
+      await page.evaluate(() => window.qaPanExplorer());
+      await page.waitForTimeout(500);
+      assert.equal(await page.locator("[data-property-loading]").count(), 0);
       assert.equal(await sheet.getByRole("combobox").inputValue(), "gas");
       assert(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
       await sheet.getByRole("button", { name: "Visit & details" }).click();
       await panel.getByRole("button", { name: "Household navigation" }).click();
-      await sheet.getByRole("button", { name: "Collapse household navigation" }).click();
-      await sheet.getByRole("button", { name: "Open household navigation" }).click();
+      if (width >= 1024) {
+        await sheet.getByRole("heading", { name: "Assigned households" }).waitFor();
+        assert.equal(
+          await sheet.getByRole("button", { name: "Collapse household navigation" }).count(),
+          0,
+        );
+        const box = await sheet.boundingBox();
+        const mapBox = await page.getByTestId("explorer-map").boundingBox();
+        assert(box.x >= mapBox.x + mapBox.width - 1 && box.height >= mapBox.height - 1);
+      } else {
+        await sheet.getByRole("button", { name: "Collapse household navigation" }).click();
+        await sheet.getByRole("button", { name: "Open household navigation" }).click();
+      }
       if (width === 390) {
         await page.waitForFunction(
           () => window.qaShared?.route?.stops[0]?.label === "Gas Test Street",
@@ -1019,13 +1071,148 @@ try {
     );
     console.log("PASS Sales Explorer scope and lead-stage filter");
   }
-  for (const width of newLeadOnly || process.env.CRM_QA_EXPLORER_ONLY ? [] : [390, 1440]) {
+  for (const width of newLeadOnly || process.env.CRM_QA_EXPLORER_ONLY ? [] : [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("http://127.0.0.1:5187/?mode=inquiries");
     const workspace = page.getByRole("main");
     await workspace.getByText(/No households yet/).waitFor();
     assert.equal(await workspace.getByRole("heading", { name: "Incoming inquiries" }).count(), 0);
     assert(await workspace.evaluate((element) => element.scrollWidth <= element.clientWidth + 1));
+    const mapLink = workspace.getByRole("link", { name: "My assignments", exact: true });
+    await mapLink.hover();
+    await mapLink.focus();
+    const search = workspace.getByRole("textbox", { name: "Search households" });
+    await search.pressSequentially("Main", { delay: 20 });
+    await workspace.getByRole("button", { name: "Details for Sample contact" }).first().waitFor();
+    await workspace.getByRole("button", { name: "Details for Sample contact" }).first().click();
+    const crm = page.getByRole("dialog");
+    const checkDrawer = async (dialog) => {
+      const facts = dialog.getByRole("heading", { name: "Property details", exact: true });
+      await facts.waitFor();
+      const rect = await dialog.evaluate((el) => ({
+        width: el.offsetWidth,
+        height: el.offsetHeight,
+      }));
+      assert(rect.width <= width && rect.height <= 800);
+      assert(
+        await facts.evaluate((el) => {
+          const grid = el.closest("section").querySelector("dl");
+          return grid.scrollWidth <= grid.clientWidth + 1;
+        }),
+      );
+      assert(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      return rect.width;
+    };
+    const crmWidth = await checkDrawer(crm);
+    await crm.getByText("Recent outreach").click();
+    await crm.getByRole("button", { name: "View on map" }).click();
+    const checkOutline = async (container, address) => {
+      const region = container.getByRole("region", { name: "Map of " + address });
+      const streets = region.getByRole("button", { name: "Streets", exact: true });
+      await region.locator("canvas.mapboxgl-canvas").waitFor();
+      assert.equal(styles.at(-1), "satellite-streets-v12");
+      await streets.click();
+      const satellite = region.getByRole("button", { name: "Satellite", exact: true });
+      await satellite.waitFor();
+      assert.equal(styles.at(-1), "streets-v12");
+      await satellite.click();
+      await region.getByRole("button", { name: "Center on property" }).click();
+      assert.equal(styles.at(-1), "satellite-streets-v12");
+    };
+    await checkOutline(crm, "Gas Test Street");
+    await page.keyboard.press("Escape");
+    await crm.waitFor({ state: "hidden" });
+    await search.fill("");
+    await workspace.getByText(/No households yet/).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.qaHouseholdReads), ["", "Main"]);
+    assert.deepEqual(await page.evaluate(() => window.qaParcelReads ?? []), []);
+    console.log("PASS Debounced search, cached clear, no owner or map prefetch at", width);
+    const base = "http://127.0.0.1:5187/?mode=preleads";
+    await page.goto(base);
+    await workspace.getByText(/No households yet/).waitFor();
+    const checkBar = async () => {
+      const bar = workspace.getByRole("navigation", { name: "Pre-Leads workspace" });
+      await bar.waitFor();
+      const layout = await bar.evaluate((el) => {
+        const first = el.querySelector("a").getBoundingClientRect();
+        const active = el.querySelector('[aria-current="page"]');
+        return {
+          left: Math.round(first.left - el.getBoundingClientRect().left),
+          height: el.clientHeight,
+          radius: parseFloat(getComputedStyle(active).borderRadius),
+          background: getComputedStyle(active).backgroundColor,
+        };
+      });
+      if (width >= 1024) assert.equal(layout.left, 0);
+      assert(layout.radius > 0 && layout.height >= 44);
+      return layout;
+    };
+    const householdBar = await checkBar();
+    assert.equal(await page.getByTestId("explorer-map").count(), 0);
+    await workspace.getByRole("link", { name: "Discover Properties" }).waitFor();
+    await page.goto(base + "&view=discover&superAdmin=" + (width === 1440));
+    const town = workspace.getByRole("combobox", { name: "Massachusetts town" });
+    await town.waitFor();
+    assert.deepEqual(await checkBar(), householdBar);
+    assert.equal(await page.evaluate(() => window.qaCatalog?.length ?? 0), 0);
+    await town.selectOption("56");
+    await workspace.getByRole("button", { name: /Gas Test Street/ }).waitFor();
+    assert.equal(await page.evaluate(() => window.qaCatalog[0].summaryOnly), true);
+    assert.deepEqual(await page.evaluate(() => window.qaParcelReads ?? []), []);
+    await workspace.getByRole("button", { name: "Next", exact: true }).click();
+    const oil = workspace.getByRole("button", { name: /Oil Test Street/ });
+    await oil.click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("button", { name: "Assign owner", exact: true }).waitFor();
+    assert.equal(await page.getByTestId("explorer-map").count(), 0);
+    assert.equal(await checkDrawer(sheet), crmWidth);
+    await sheet.getByRole("button", { name: "View on map" }).click();
+    await checkOutline(sheet, "Oil Test Street");
+    assert(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({ state: "hidden" });
+    await oil.waitFor();
+    assert(await workspace.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await page.goto(base + "&view=properties");
+    await page.getByTestId("explorer-map").waitFor();
+    assert.deepEqual(await checkBar(), householdBar);
+    assert.equal(
+      await page.getByRole("button", { name: "All households", exact: true }).count(),
+      0,
+    );
+    await (
+      width < 640
+        ? page.getByRole("button", { name: "Open live tracking" })
+        : page.getByRole("switch", { name: "Live sales tracking" })
+    ).waitFor();
+    if (width === 1440) {
+      for (const view of ["evaluations", "performance"]) {
+        await page.goto(base + "&view=" + view);
+        assert.deepEqual(await checkBar(), householdBar);
+        await workspace
+          .locator(
+            'nav[aria-label="Pre-Leads workspace"] a[aria-current="page"][href*="view=' +
+              view +
+              '"]',
+          )
+          .waitFor();
+      }
+    }
+    await page.goto(base + "-sales&view=discover");
+    const prompt = page.getByRole("dialog", { name: "Enable Sales location" });
+    await prompt
+      .or(workspace.getByRole("link", { name: "Map", exact: true }))
+      .first()
+      .waitFor();
+    if (await prompt.isVisible()) await prompt.getByRole("button", { name: "Close" }).click();
+    await workspace.getByText(/No households yet/).waitFor();
+    assert.equal(await workspace.getByRole("link", { name: "Discover Properties" }).count(), 0);
+    await workspace.getByRole("link", { name: "Map", exact: true }).waitFor();
+    await checkBar();
+    console.log(
+      "PASS Admin default list, discovery, single map, tracking access and Sales scope",
+      width,
+    );
     console.log("PASS Legacy inquiries link opens the Households view at", width);
   }
   if (!process.env.CRM_QA_EXPLORER_ONLY && !process.env.CRM_QA_INQUIRIES_ONLY) {

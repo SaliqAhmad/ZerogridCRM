@@ -12,11 +12,10 @@ import {
 } from "./parcels";
 import { townMapOverviewPath, townMapParcel, type TownMapParcel } from "./town-map-overview";
 import {
-  isResidentialPropertyCard,
+  propertyCatalogPage,
   propertyCatalogPath,
   propertyCatalogRows,
   type PropertyCatalogRow,
-  searchPropertyCatalog,
 } from "./property-card-catalog";
 import {
   TOWN_PARCEL_BUCKET,
@@ -213,17 +212,18 @@ export async function readStoredPropertyCardPage(
   const catalog = await readStoredPropertyCatalog(townId);
   if (!catalog) return null;
   const { version, rows } = catalog;
-  const matchingAddresses = searchPropertyCatalog(rows, text);
-  const matches = residentialOnly
-    ? matchingAddresses.filter(isResidentialPropertyCard)
-    : matchingAddresses;
-  const cards = matches
-    .slice(offset, offset + PROPERTY_CARD_PAGE_SIZE)
-    .map(([objectId, key, address, , useDescription, category, chunk]) => ({
-      properties: { objectId, key, address, useDescription, category },
-      snapshot: { version, chunk },
-    }));
-  return { cards, next: offset + cards.length < matches.length ? offset + cards.length : null };
+  const { page, next } = propertyCatalogPage(
+    rows,
+    text,
+    offset,
+    PROPERTY_CARD_PAGE_SIZE,
+    residentialOnly,
+  );
+  const cards = page.map(([objectId, key, address, , useDescription, category, chunk]) => ({
+    properties: { objectId, key, address, useDescription, category },
+    snapshot: { version, chunk },
+  }));
+  return { cards, next };
 }
 
 export async function readStoredCardParcel(

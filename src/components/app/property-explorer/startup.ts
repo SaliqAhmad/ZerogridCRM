@@ -101,7 +101,7 @@ export function townNeighborhoodBounds(town: MunicipalityFeature): MapBounds {
   return [lng - 0.0015, lat - 0.001, lng + 0.0015, lat + 0.001];
 }
 
-export { loadMapCanvas, loadMapboxMap, mapboxToken } from "./map-modules";
+export { loadMapboxMap, mapboxToken } from "./map-modules";
 
 export function municipalityOptions(
   read: (
