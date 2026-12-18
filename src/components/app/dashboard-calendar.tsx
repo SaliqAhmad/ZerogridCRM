@@ -3,7 +3,6 @@ import { InlineLoading } from "@/components/ui/loading-spinner";
 import {
   createContext,
   useContext,
-  useEffect,
   useId,
   useMemo,
   useRef,
@@ -130,13 +129,11 @@ export function DashboardCalendar({
   today,
   selection,
   onSelectionChange,
-  onSettled,
 }: {
   attention: ReactNode;
   today: string;
   selection: DashboardScheduleSearch;
   onSelectionChange: (change: DashboardScheduleSearch) => void;
-  onSettled?: () => void;
 }) {
   const { activeOrg, session } = useWorkspace();
   const isMobile = useIsMobile();
@@ -187,11 +184,7 @@ export function DashboardCalendar({
   });
   const data = calendar.data;
   const calendarLoading = calendar.isPending;
-  useEffect(() => {
-    if (!calendarLoading) {
-      onSettled?.();
-    }
-  }, [calendarLoading, onSettled]);
+
   const calendarFailed = calendar.isError;
   const calendarRetrying = calendar.isFetching;
   const calendarTasksUnavailable = data?.tasksUnavailable;

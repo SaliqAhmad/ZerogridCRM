@@ -35,7 +35,8 @@ import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { type PermissionKey } from "@/lib/permissions";
 import { isProfileQuery } from "@/lib/profile";
-import { ReadTimeoutError, readWithDeadline } from "@/lib/read-deadline";
+import { loadWorkspaceSession, SessionRejected } from "@/lib/workspace-session";
+import { ReadTimeoutError } from "@/lib/read-deadline";
 import { WorkspaceSearch } from "./workspace-search";
 import { WorkspaceNotifications } from "./workspace-notifications";
 import { NAV } from "./workspace-navigation-items";
@@ -89,28 +90,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   } = useQuery({
     queryKey: ["session-summary"],
     queryFn: ({ signal }) =>
-      readWithDeadline(async (requestSignal) => {
-        const load = () => fetchSession({ signal: requestSignal });
-        let result;
-        try {
-          result = await load();
-        } catch (error) {
-          const unauthorized =
-            (error instanceof Response && error.status === 401) ||
-            (error instanceof Error && error.message === "Unauthorized");
-          if (!unauthorized) throw error;
-          requestSignal.throwIfAborted();
-          const { data, error: refreshError } = await supabase.auth.refreshSession();
-          requestSignal.throwIfAborted();
-          if (refreshError || !data.session) {
-            throw new Error("Your workspace session may have expired. Please sign in again.");
-          }
-          result = await load();
-        }
-        if (!result || !Array.isArray(result.memberships))
-          throw new Error("The server returned an invalid workspace session. Try again.");
-        return result;
-      }, signal),
+      loadWorkspaceSession<SessionSummary>(
+        (requestSignal) => fetchSession({ signal: requestSignal }),
+        () => supabase.auth.refreshSession(),
+        signal,
+      ),
+    enabled: (query) => !(query.state.error instanceof SessionRejected),
     staleTime: 30_000,
     refetchInterval: 30_000,
     gcTime: 15 * 60_000,
@@ -127,6 +112,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     retryDelay: (attempt) => 1000 * 2 ** attempt,
     networkMode: "always",
   });
+
+  useEffect(() => {
+    if (!(error instanceof SessionRejected)) return;
+    // Drop in-memory workspace data and bypass auto-entry with a stale local session.
+    window.location.replace("/auth?reauth=1");
+  }, [error]);
 
   const accessSignature = session
     ? JSON.stringify([
@@ -208,8 +199,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   }
 
   const activeOrg = useMemo(
-    () => session?.memberships?.find((m) => m.org_id === activeOrgId) ?? null,
-    [session, activeOrgId],
+    () => (isError ? null : (session?.memberships?.find((m) => m.org_id === activeOrgId) ?? null)),
+    [session, activeOrgId, isError],
   );
 
   const effectiveTheme = useMemo(
@@ -313,12 +304,10 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     [session, activeOrg, isAdmin, checkPermission, permissions, setActiveOrg],
   );
 
-  const isDashboardRoute = pathname.replace(/\/+$/, "") === "/dashboard";
+  // Calendar and dashboard reads have their own loading and error states.
   useEffect(() => {
-    if (isError || session?.memberships.length === 0 || (workspaceValue && !isDashboardRoute)) {
-      finish();
-    }
-  }, [finish, isDashboardRoute, isError, session, workspaceValue]);
+    if (isError || session?.memberships.length === 0 || workspaceValue) finish();
+  }, [finish, isError, session, workspaceValue]);
 
   if (isLoading) {
     return (

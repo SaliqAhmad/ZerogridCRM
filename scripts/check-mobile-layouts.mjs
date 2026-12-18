@@ -252,7 +252,7 @@ const plugin = {
     if (id === "\0qa-router")
       return `import React from 'react'; export const Link=({to,search,params,state,preload,...props})=>React.createElement('a',{...props,href:to+(search?'?'+new URLSearchParams(search):'')});export const createFileRoute=()=>options=>({...options,useSearch:()=>({view:new URLSearchParams(location.search).get('view')??(location.search.includes('mode=inquiries')?'inquiries':undefined)})});export const useNavigate=()=>()=>{};export const useRouter=()=>({});export const useLocation=()=>({state:{}});export const useRouterState=({select})=>select({location:{pathname:'/leads'}});`;
     if (id === "\0qa-supabase")
-      return `const channel={on(){return this},subscribe(){return this}};export const supabase={channel:()=>channel,removeChannel(){},auth:{signOut:async()=>{}},storage:{from:()=>({getPublicUrl:()=>({data:{publicUrl:''}})})}};`;
+      return `const channel={on(){return this},subscribe(){return this}};export const supabase={channel:()=>channel,removeChannel(){},auth:{signOut:async()=>{},refreshSession:async()=>{window.refreshCount=(window.refreshCount??0)+1;return {data:{session:{}},error:null}}},storage:{from:()=>({getPublicUrl:()=>({data:{publicUrl:''}})})}};`;
     if (id.startsWith("\0qa-functions:")) {
       const file = resolve("src/lib", basename(id) + ".ts");
       const names = [
@@ -301,7 +301,7 @@ const plugin = {
             if (n === "shareSalesLocation")
               return "export const shareSalesLocation=async({data})=>{if(window.qaSharingFails)throw new Error('offline');window.qaShared=data;return {unavailable:false};};";
             if (n === "getSessionSummary")
-              return "export const getSessionSummary=async()=>{ await window.sessionFault?.(); const session=values.getSessionSummary; if(location.search.includes('superAdmin=true')) return {...session,memberships:session.memberships.map(m=>({...m,custom_role:'super_admin'}))}; return /mode=(new-lead|explorer-sales|preleads-sales)/.test(location.search)?{...session,userId:'33333333-3333-4333-8333-333333333333',memberships:session.memberships.map(m=>({...m,role:'sales'}))}:session; };";
+              return "export const getSessionSummary=async()=>{ const fault=await window.sessionFault?.(); if(fault)return fault; const session=values.getSessionSummary; if(location.search.includes('superAdmin=true')) return {...session,memberships:session.memberships.map(m=>({...m,custom_role:'super_admin'}))}; return /mode=(new-lead|explorer-sales|preleads-sales)/.test(location.search)?{...session,userId:'33333333-3333-4333-8333-333333333333',memberships:session.memberships.map(m=>({...m,role:'sales'}))}:session; };";
             if (n === "filterMapPropertyAssignments")
               return "export const filterMapPropertyAssignments=async({data})=>{ window.qaCrmFilter=data;const assignments={'qa-0':['A','prelead'],'qa-1':['B','lead']};const owner=data.owner==='mine'?'A':data.owner;return {keys:data.keys.filter(k=>{const row=assignments[k];return row?(owner==='all'||owner===row[0])&&(data.stage==='all'||data.stage===row[1]):owner==='unassigned'&&data.stage==='all';})}; };";
             if (n === "getSalesPerformance")
@@ -861,6 +861,16 @@ try {
     await page.getByRole("button", { name: "Collapse live tracking" }).click();
     await live.waitFor({ state: "hidden" });
     console.log("PASS Admin tracking, home focus, return and collapse");
+    const recovery = await page.evaluate(async () => {
+      let calls = 0;
+      window.sessionFault = () => (++calls === 1 ? new Response(null, { status: 401 }) : undefined);
+      await window.refreshSessionSummary();
+      delete window.sessionFault;
+      return { calls, refreshes: window.refreshCount };
+    });
+    assert.deepEqual(recovery, { calls: 2, refreshes: 1 });
+    await page.getByTestId("explorer-map").waitFor();
+    console.log("PASS Returned 401 refreshes once and retains the workspace");
     const deniedCalls = await page.evaluate(async () => {
       let calls = 0;
       window.sessionFault = () => {
@@ -874,6 +884,17 @@ try {
     await page.getByText("Unable to load workspace").waitFor();
     assert.equal(await page.getByTestId("explorer-map").count(), 0);
     console.log("PASS Workspace closes immediately on denied access");
+    await page.route("**/auth?reauth=1", (route) =>
+      route.fulfill({ contentType: "text/html", body: "Sign in again" }),
+    );
+    await page.goto("http://127.0.0.1:5187/?mode=explorer");
+    await page.getByTestId("explorer-map").waitFor();
+    await page.evaluate(() => {
+      window.sessionFault = () => new Response(null, { status: 401 });
+      void window.refreshSessionSummary();
+    });
+    await page.waitForURL("**/auth?reauth=1");
+    console.log("PASS Repeated session rejection leaves the workspace for sign-in");
     await page.addInitScript(() => {
       if (!location.search.includes("blocked=true")) return;
       Object.defineProperty(navigator.permissions, "query", {

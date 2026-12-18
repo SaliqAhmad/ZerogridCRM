@@ -10,7 +10,7 @@ import { AssigneeAvatars } from "@/components/app/assignee-avatars";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { z } from "zod";
 import {
   getDeadlineBadgeClasses,
@@ -50,7 +50,7 @@ import { crmUuid } from "@/lib/validation";
 import { formatActivityTime } from "@/lib/lead-activity";
 import { listMyTasks } from "@/lib/tasks.functions";
 import { useWorkspace, ListSkeleton } from "@/components/app/workspace";
-import { useStartup } from "@/components/app/startup-context";
+
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { NewLeadDialog, StatusBadge } from "@/components/app/leads-ui";
 import { TaskRows } from "@/components/app/tasks-ui";
@@ -170,10 +170,6 @@ function DashboardPage() {
   const setActiveTab = (tab: DashboardTab) => {
     navigate({ search: (prev) => ({ ...prev, tab }), replace: true });
   };
-  const { finish } = useStartup();
-  const [calendarSettled, setCalendarSettled] = useState(activeTab !== "attention");
-  const markCalendarSettled = useCallback(() => setCalendarSettled(true), []);
-
   const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["dashboard", activeOrg.org_id, today, session.userId, activeOrg.custom_role],
     queryFn: ({ signal }) =>
@@ -190,16 +186,6 @@ function DashboardPage() {
     retry: false,
     networkMode: "always",
   });
-
-  useEffect(() => {
-    if (activeTab !== "attention") setCalendarSettled(true);
-  }, [activeTab]);
-
-  useEffect(() => {
-    if (!isLoading && (activeTab !== "attention" || calendarSettled)) {
-      finish();
-    }
-  }, [activeTab, calendarSettled, finish, isLoading]);
 
   const operations = data?.operations;
   const tasksIncomplete = operations?.tasksIncomplete === true;
@@ -280,7 +266,6 @@ function DashboardPage() {
             key={`${activeOrg.org_id}:${session.userId}:${activeOrg.custom_role}`}
             today={today}
             selection={search}
-            onSettled={markCalendarSettled}
             onSelectionChange={(change) =>
               void navigate({
                 search: (prev) => ({ ...prev, ...change }),
