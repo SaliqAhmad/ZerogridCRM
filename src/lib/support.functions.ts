@@ -19,6 +19,7 @@ export type SupportMessage = {
   id: number;
   sender_id: string | null;
   body: string;
+  has_image?: boolean;
   created_at: string;
 };
 type SupportPerson = { name: string; avatarPath: string | null };
@@ -81,15 +82,22 @@ export const readSupport = createServerFn({ method: "GET" })
           .maybeSingle();
         unreadThrough = notice?.occurred_at ?? null;
       }
-      let query = supabase
-        .from("support_messages")
-        .select("id,sender_id,body,created_at")
-        .eq("conversation_id", data.threadId);
-      if (data.before) query = query.lt("id", data.before);
-      const result = await query.order("id", { ascending: false }).limit(51);
+      const load = (images: boolean) => {
+        let query = supabase
+          .from("support_messages")
+          .select(
+            images ? "id,sender_id,body,created_at,has_image" : "id,sender_id,body,created_at",
+          )
+          .eq("conversation_id", data.threadId);
+        if (data.before) query = query.lt("id", data.before);
+        return query.order("id", { ascending: false }).limit(51);
+      };
+      let result = await load(true);
+      if (result.error?.code === "42703" && result.error.message.includes("has_image"))
+        result = await load(false);
       if (result.error) throw new Error("Could not load support messages.");
       hasOlder = result.data.length > 50;
-      messages = (result.data as SupportMessage[]).slice(0, 50).reverse();
+      messages = (result.data as unknown as SupportMessage[]).slice(0, 50).reverse();
     }
     const profiles = await loadActivityProfiles(getSupabaseAdmin(), [
       ...conversations.map(({ requester_id }) => requester_id),
@@ -106,6 +114,13 @@ export const readSupport = createServerFn({ method: "GET" })
     };
   });
 
+const attachment = z
+  .string()
+  .min(8)
+  .max(900000)
+  .regex(/^\/9j\/[a-zA-Z0-9+/]+={0,2}$/)
+  .optional();
+
 export const writeSupport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
@@ -114,29 +129,40 @@ export const writeSupport = createServerFn({ method: "POST" })
         z.object({
           action: z.literal("create"),
           subject: z.string().trim().min(1).max(120),
-          body: z.string().trim().min(1).max(4000),
+          body: z.string().trim().max(4000),
+          image: attachment,
         }),
         z.object({
           action: z.literal("reply"),
           threadId: crmUuid(),
-          body: z.string().trim().min(1).max(4000),
+          body: z.string().trim().max(4000),
+          image: attachment,
         }),
         z.object({ action: z.enum(["resolve", "reopen"]), threadId: crmUuid() }),
       ]),
     ),
   )
   .handler(async ({ data, context }) => {
-    const { data: id, error } = await context.supabase.rpc("write_support_conversation", {
-      p_org: data.orgId,
-      p_id: "threadId" in data ? data.threadId : null,
-      p_action: data.action,
-      p_subject: "subject" in data ? data.subject : null,
-      p_body: "body" in data ? data.body : null,
-    });
+    const image = "image" in data ? data.image : undefined;
+    if ("body" in data && !data.body && !image)
+      throw new Error("Enter a message or attach an image.");
+    const { data: id, error } = await context.supabase.rpc(
+      image ? "write_support_image" : "write_support_conversation",
+      {
+        ...(image ? { p_image: image } : {}),
+        p_org: data.orgId,
+        p_id: "threadId" in data ? data.threadId : null,
+        p_action: data.action,
+        p_subject: "subject" in data ? data.subject : null,
+        p_body: "body" in data ? data.body || "Image attached" : null,
+      },
+    );
     if (error || typeof id !== "string")
       throw new Error(
         error?.code === "PGRST202"
-          ? "Apply migration 0033 to enable Support."
+          ? image
+            ? "Apply migration 0072 to send images. Remove the image to send text only."
+            : "Apply migration 0033 to enable Support."
           : error?.code === "42501"
             ? "This conversation is unavailable."
             : "The support update could not be saved. Check the conversation and try again.",

@@ -24,16 +24,9 @@ import {
   EmptyState,
   ListSkeleton,
 } from "@/components/app/workspace";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { seesAllHouseholds } from "@/lib/household-sales";
-import { CreateTaskForm, TASKS_UNAVAILABLE } from "@/components/app/tasks-ui";
+import { CreateTaskDialogContent, TASKS_UNAVAILABLE } from "@/components/app/tasks-ui";
 import { TaskQueue } from "@/components/app/task-queue";
 import { useOrgMembers } from "@/components/app/use-org-members";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -275,19 +268,11 @@ function WorkspaceTasks({
                     <span className="hidden md:inline">New task</span>
                   </Button>
                 </DialogTrigger>
-                <DialogContent className="max-h-[90dvh] overflow-y-auto">
-                  <DialogHeader>
-                    <DialogTitle>New task</DialogTitle>
-                    <DialogDescription>
-                      Add a standalone task or link it to a lead or installation project.
-                    </DialogDescription>
-                  </DialogHeader>
-                  <CreateTaskForm
-                    orgId={orgId}
-                    initialDue={initialDue}
-                    onCreated={() => setCreating(false)}
-                  />
-                </DialogContent>
+                <CreateTaskDialogContent
+                  orgId={orgId}
+                  initialDue={initialDue}
+                  onCreated={() => setCreating(false)}
+                />
               </Dialog>
             )}
           </div>

@@ -44,7 +44,7 @@ export const Route = createFileRoute("/_authenticated/property-evaluation")({
 function PropertyEvaluationPage() {
   const search = Route.useSearch();
   const [evaluationPhase, setEvaluationPhase] = useState<string | null>("Loading estimate...");
-  const { activeOrg, hasPermission, isAdmin } = useWorkspace();
+  const { activeOrg, hasPermission } = useWorkspace();
   const orgId = activeOrg.org_id;
   const canView = hasPermission("inbox.view") && hasPermission("proposals.view");
   const canGenerate =
@@ -183,7 +183,7 @@ function PropertyEvaluationPage() {
           </p>
           <div className="flex flex-wrap gap-2">
             <Button asChild className="min-h-11">
-              <Link to="/inbox" search={{ view: isAdmin ? "discover" : "properties" }}>
+              <Link to="/inbox" search={{ view: "properties" }}>
                 Find a property
               </Link>
             </Button>

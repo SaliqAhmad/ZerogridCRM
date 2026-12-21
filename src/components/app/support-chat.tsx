@@ -70,6 +70,7 @@ export function SupportChat({
         <Button
           type="button"
           variant="outline"
+          data-workspace-support-trigger
           aria-label={launcherLabel}
           title={launcherLabel}
           className="relative size-11 shrink-0 border-primary/15 bg-brand-soft p-0 text-foreground shadow-none hover:bg-brand-soft/75 lg:w-auto lg:px-3"

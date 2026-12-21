@@ -2,6 +2,8 @@ import { formatBusinessTimestamp } from "@/lib/crm-time";
 import { refreshVisits } from "../use-visit-sync";
 import { fieldDate, reviewReasons } from "@/lib/visit-outbox";
 import { useState, useRef, useMemo } from "react";
+import { MobileMapSheetHandle } from "./mobile-map-sheet";
+import { finishMobileMapSheetMotion, useMobileMapSheetPresence } from "./mobile-map-sheet-motion";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -151,6 +153,7 @@ export function FieldBar({
     close();
     f.goTo(id);
   };
+  const directionsPresent = useMobileMapSheetPresence(f.panelOpen);
   if (!f.active) return null;
   return (
     <section
@@ -189,8 +192,17 @@ export function FieldBar({
         </span>
       </div>
       <div
-        className={`min-h-0 space-y-4 overflow-y-auto overscroll-contain border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))] ${f.panelOpen ? "" : "max-lg:hidden"}`}
+        data-map-sheet="directions"
+        onAnimationEnd={finishMobileMapSheetMotion}
+        data-map-sheet-state={f.panelOpen ? "open" : directionsPresent ? "closing" : "closed"}
+        className={`min-h-0 space-y-4 overflow-y-auto overscroll-contain border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:pt-0 ${f.panelOpen ? "" : directionsPresent ? "sm:max-lg:hidden" : "max-lg:hidden"}`}
       >
+        {f.panelOpen && (
+          <MobileMapSheetHandle
+            label="Dismiss household navigation"
+            onDismiss={() => f.setPanelOpen(false)}
+          />
+        )}
         <VisitStatus field={f} assignmentError={queueError} />
         {f.destinations.length > 0 ? (
           <div className="flex min-w-0 items-center gap-1 rounded-xl border bg-muted/30 p-1">

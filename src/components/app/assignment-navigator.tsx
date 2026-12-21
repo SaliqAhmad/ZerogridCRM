@@ -27,7 +27,7 @@ export function AssignmentNavigator({
       aria-label="Assigned household navigation"
       className={
         compact
-          ? "flex items-center gap-2"
+          ? "flex items-center gap-0.5 rounded-xl border border-border bg-card p-0.5 shadow-sm"
           : "grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center rounded-md border border-border bg-card p-0.5"
       }
     >
@@ -37,7 +37,7 @@ export function AssignmentNavigator({
         variant="ghost"
         className={
           compact
-            ? "size-11 [&_svg]:size-5 rounded-full border border-border bg-card/95 p-0 text-primary shadow-md backdrop-blur-sm hover:bg-card active:scale-95 disabled:opacity-50 motion-reduce:transition-none"
+            ? "size-11 rounded-lg p-0 text-primary shadow-none hover:bg-muted active:bg-muted disabled:opacity-40 motion-reduce:transition-none [&_svg]:size-[1.125rem]"
             : "h-8 min-w-0 gap-1 px-1.5 text-[11px] shadow-none"
         }
         aria-label="Previous assigned household"
@@ -72,7 +72,7 @@ export function AssignmentNavigator({
         variant="ghost"
         className={
           compact
-            ? "size-11 [&_svg]:size-5 rounded-full border border-border bg-card/95 p-0 text-primary shadow-md backdrop-blur-sm hover:bg-card active:scale-95 disabled:opacity-50 motion-reduce:transition-none"
+            ? "size-11 rounded-lg p-0 text-primary shadow-none hover:bg-muted active:bg-muted disabled:opacity-40 motion-reduce:transition-none [&_svg]:size-[1.125rem]"
             : "h-8 min-w-0 gap-1 px-1.5 text-[11px] font-semibold shadow-none"
         }
         aria-label={current ? "Next household" : "Start review"}

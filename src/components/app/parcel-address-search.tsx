@@ -2,7 +2,7 @@ import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { MapPin, X } from "lucide-react";
+import { Building2, MapPin, X } from "lucide-react";
 import { suggestParcelAddresses } from "@/lib/parcels.functions";
 import type { AddressSuggestion } from "@/lib/parcels";
 import { mapLabel } from "@/lib/parcel-map-view";
@@ -23,7 +23,7 @@ export function ParcelAddressSearch({
   includeTowns = false,
   inputClassName,
   placeholder,
-  compactMobile = false,
+  mobileMapSearch = false,
 }: {
   orgId: string;
   town?: string;
@@ -38,12 +38,13 @@ export function ParcelAddressSearch({
   includeTowns?: boolean;
   inputClassName?: string | undefined;
   placeholder?: string;
-  compactMobile?: boolean;
+  mobileMapSearch?: boolean;
 }) {
   const fetchSuggestions = useServerFn(suggestParcelAddresses);
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
   const activeOption = useRef<HTMLButtonElement>(null);
+  const suggestionPopup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const hasClear = Boolean(value || onClear);
@@ -72,6 +73,26 @@ export function ParcelAddressSearch({
   useEffect(() => {
     if (expanded && active >= 0) activeOption.current?.scrollIntoView({ block: "nearest" });
   }, [active, expanded]);
+  useEffect(() => {
+    if (!mobileMapSearch || !open) return;
+    const viewport = window.visualViewport;
+    const fitSuggestions = () => {
+      const popup = suggestionPopup.current;
+      if (!popup) return;
+      const visibleBottom = viewport ? viewport.height + viewport.offsetTop : window.innerHeight;
+      const available = visibleBottom - popup.getBoundingClientRect().top - 12;
+      popup.style.setProperty("--map-suggestion-height", `${Math.max(0, Math.floor(available))}px`);
+    };
+    fitSuggestions();
+    viewport?.addEventListener("resize", fitSuggestions);
+    viewport?.addEventListener("scroll", fitSuggestions);
+    window.addEventListener("resize", fitSuggestions);
+    return () => {
+      viewport?.removeEventListener("resize", fitSuggestions);
+      viewport?.removeEventListener("scroll", fitSuggestions);
+      window.removeEventListener("resize", fitSuggestions);
+    };
+  }, [mobileMapSearch, open, value]);
   const pick = (suggestion: AddressSuggestion) => {
     setOpen(false);
     setActive(-1);
@@ -79,7 +100,7 @@ export function ParcelAddressSearch({
   };
   return (
     <div
-      className={compactMobile ? "relative max-sm:static" : "relative"}
+      className={mobileMapSearch ? "relative max-sm:static" : "relative"}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) {
           setOpen(false);
@@ -99,8 +120,14 @@ export function ParcelAddressSearch({
         }
         aria-invalid={invalid}
         aria-describedby={[`${listId}-hint`, descriptionId].filter(Boolean).join(" ")}
+        enterKeyHint={mobileMapSearch ? "search" : undefined}
         autoComplete="off"
-        className={cn("h-11", hasClear && "pr-11", inputClassName, compactMobile && "max-sm:pr-2")}
+        className={cn(
+          "h-11",
+          hasClear && "pr-11",
+          inputClassName,
+          mobileMapSearch && "max-sm:pl-0 max-sm:text-base",
+        )}
         value={value}
         required
         minLength={2}
@@ -154,7 +181,7 @@ export function ParcelAddressSearch({
           }
           className={cn(
             "absolute inset-y-0 right-0 my-auto flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
-            compactMobile && "max-sm:hidden",
+            mobileMapSearch && "max-sm:right-11",
           )}
           onClick={() => {
             if (onClear) onClear();
@@ -173,13 +200,14 @@ export function ParcelAddressSearch({
       </span>
       {open && value.trim().length >= 3 && (
         <div
+          ref={suggestionPopup}
           className={
             inline
               ? "mt-2 overflow-hidden rounded-lg border border-border bg-card animate-in fade-in-0 slide-in-from-top-1 duration-150"
               : cn(
                   "absolute -left-1.5 top-full z-30 mt-2 w-[min(20.5rem,calc(100vw-1.5rem))] overflow-hidden rounded-xl border border-border/90 bg-popover p-1 shadow-lg animate-in fade-in-0 zoom-in-95 slide-in-from-top-1 duration-150",
-                  compactMobile &&
-                    "max-sm:-left-11 max-sm:w-[calc(100%+3rem)] max-sm:mt-2 max-sm:rounded-lg max-sm:p-0.5 max-sm:shadow-sm max-sm:[&_button]:min-h-0 max-sm:[&_button]:gap-1.5 max-sm:[&_button]:px-2 max-sm:[&_button]:py-1 max-sm:[&_button]:text-[11px] max-sm:[&_button>span:first-child]:size-5 max-sm:[&_p]:gap-1.5 max-sm:[&_p]:px-2 max-sm:[&_p]:py-1.5 max-sm:[&_p]:text-[11px]",
+                  mobileMapSearch &&
+                    "max-sm:-left-[3px] max-sm:w-[calc(100%+6px)] max-sm:bg-card max-sm:max-h-[var(--map-suggestion-height,38dvh)] max-sm:overflow-y-auto max-sm:overscroll-contain max-sm:touch-pan-y max-sm:[&_button]:min-h-12 max-sm:[&_button]:text-sm max-sm:[&_button>span:first-child]:size-8 max-sm:[&_button>span:first-child]:bg-brand-soft max-sm:[&_button>span:first-child]:text-primary",
                 )
           }
         >
@@ -204,7 +232,10 @@ export function ParcelAddressSearch({
                 className={
                   inline
                     ? "max-h-[min(16rem,36dvh)] divide-y overflow-y-auto overscroll-contain"
-                    : "max-h-[min(15rem,38dvh)] space-y-0.5 overflow-y-auto overscroll-contain"
+                    : cn(
+                        "max-h-[min(15rem,38dvh)] space-y-0.5 overflow-y-auto overscroll-contain",
+                        mobileMapSearch && "max-sm:max-h-none max-sm:overflow-visible",
+                      )
                 }
               >
                 {items.map((item, i) => {
@@ -225,7 +256,16 @@ export function ParcelAddressSearch({
                         className={`flex min-h-8 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors ${active === i ? "bg-muted text-foreground" : "hover:bg-muted/70"}`}
                       >
                         <span className="grid size-6 shrink-0 place-items-center rounded-md bg-muted/70 text-muted-foreground">
-                          <MapPin className="size-3.5" aria-hidden="true" />
+                          {mobileMapSearch && item.kind === "town" && (
+                            <Building2 className="size-3.5 sm:hidden" aria-hidden="true" />
+                          )}
+                          <MapPin
+                            className={cn(
+                              "size-3.5",
+                              mobileMapSearch && item.kind === "town" && "max-sm:hidden",
+                            )}
+                            aria-hidden="true"
+                          />
                         </span>
                         <span className="min-w-0 flex-1">
                           {item.kind === "town" ? (
@@ -236,6 +276,21 @@ export function ParcelAddressSearch({
                               <span className="block truncate text-[11px] text-muted-foreground">
                                 Massachusetts town
                               </span>
+                            </>
+                          ) : mobileMapSearch ? (
+                            <>
+                              <span className="block truncate font-medium text-foreground">
+                                {mapLabel(primary)}
+                              </span>
+                              <span className="block truncate text-[11px] text-muted-foreground sm:hidden">
+                                {/^[0-9]/.test(primary) ? "Address" : "Street"}
+                                {secondary ? ` · ${mapLabel(secondary)}` : ""}
+                              </span>
+                              {secondary && (
+                                <span className="hidden truncate text-[11px] text-muted-foreground sm:block">
+                                  {mapLabel(secondary)}
+                                </span>
+                              )}
                             </>
                           ) : !secondary ? (
                             <span className="block truncate font-medium text-foreground">

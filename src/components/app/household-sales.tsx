@@ -9,6 +9,9 @@ import { SinglePropertyMap } from "./single-property-map";
 import { SheetContent } from "@/components/ui/sheet";
 import { useParcelOwners } from "./use-parcel-owners";
 import { householdListOptions } from "@/lib/household-list-query";
+import { MobileMapSheetHandle } from "./property-explorer/mobile-map-sheet";
+import { finishMobileMapSheetMotion } from "./property-explorer/mobile-map-sheet-motion";
+import { MobileSalesPerformance } from "./mobile-sales-performance";
 import { StatusIcon } from "./property-explorer/status-marker";
 import { useHoldSelection } from "@/hooks/use-hold-selection";
 import { outreachRollback, suggestedOutreachStatus, OUTREACH_HELP } from "@/lib/household-sales";
@@ -29,6 +32,7 @@ import {
   useId,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
 } from "react";
@@ -36,8 +40,11 @@ import {
   AlertTriangle,
   ArrowRight,
   Calculator,
+  Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
+  CheckSquare,
   Clock,
   Home,
   Download,
@@ -58,6 +65,8 @@ import {
   UsersRound,
   Archive,
   Upload,
+  UserRound,
+  UserRoundMinus,
   UserRoundPlus,
 } from "lucide-react";
 import { countLabel } from "@/lib/count-label";
@@ -112,7 +121,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { useWorkspace } from "./workspace";
-import { ListSkeleton } from "@/components/ui/skeleton";
+import { ListSkeleton, Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { useOrgMembers } from "@/components/app/use-org-members";
 import { ProfileAvatar } from "./profile-avatar";
 import { AssigneeAvatars } from "./assignee-avatars";
@@ -373,10 +382,12 @@ export function AssignExplorerHousehold({
   property,
   saveAction,
   activeAssignment,
+  mobileDetail = false,
 }: {
   property: ParcelProperties;
   saveAction?: ReactNode;
   activeAssignment?: string | null;
+  mobileDetail?: boolean;
 }) {
   const { isAdmin, activeOrg, hasPermission, session } = useWorkspace();
   const headingId = useId();
@@ -432,7 +443,8 @@ export function AssignExplorerHousehold({
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <h3 id={headingId} className="text-sm font-semibold">
-            CRM status and owner
+            <span className={mobileDetail ? "max-sm:hidden" : undefined}>CRM status and owner</span>
+            {mobileDetail && <span className="sm:hidden">CRM status and assignment</span>}
           </h3>
           {visibleHouseholds.length === 0 && !assignments.isPending && !assignments.isError && (
             <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
@@ -475,10 +487,17 @@ export function AssignExplorerHousehold({
                           people={[{ ...row.owner, id: row.assigned_to }]}
                         />
                         <div className="min-w-0">
-                          <p className="truncate text-xs font-medium text-foreground">
+                          <p
+                            className={cn(
+                              "truncate text-xs font-medium text-foreground",
+                              mobileDetail &&
+                                "max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere]",
+                            )}
+                          >
                             {row.owner.name}
                           </p>
                           <p className="text-[11px] text-muted-foreground">
+                            {mobileDetail && <span className="sm:hidden">CRM assignee · </span>}
                             {row.is_prelead ? "Pre-Lead" : "Lead"}
                             {row.property_unit === "building" && " · Whole building"}
                             {row.property_unit?.startsWith("unit:") &&
@@ -509,8 +528,9 @@ export function AssignExplorerHousehold({
       </div>
       {hasOwner && canEstimate && (
         <p className="text-xs text-muted-foreground">
-          The owner can find this household in My households. You can also prepare its estimate
-          here.
+          <span className={mobileDetail ? "max-sm:hidden" : undefined}>The owner</span>
+          {mobileDetail && <span className="sm:hidden">The assignee</span>} can find this household
+          in My households. You can also prepare its estimate here.
         </p>
       )}
       {hasFooterActions && (
@@ -519,7 +539,22 @@ export function AssignExplorerHousehold({
             <AssignHouseholds
               properties={[{ ...selection, wholeBuilding: multifamily }]}
               address={property.address}
-              label={hasOwner && !multifamily ? "Change owner" : "Assign owner"}
+              label={
+                mobileDetail ? (
+                  <>
+                    <span className="max-sm:hidden">
+                      {hasOwner && !multifamily ? "Change owner" : "Assign owner"}
+                    </span>
+                    <span className="sm:hidden">
+                      {hasOwner && !multifamily ? "Reassign" : "Assign staff"}
+                    </span>
+                  </>
+                ) : hasOwner && !multifamily ? (
+                  "Change owner"
+                ) : (
+                  "Assign owner"
+                )
+              }
               primary={isAdmin}
               className="h-9 min-h-9 px-2.5 text-xs"
             />
@@ -604,7 +639,13 @@ function compactTrainingLabel(training: MemberTrainingSummary | null | undefined
   };
 }
 
-export function SalesPerformance({ full = false }: { full?: boolean }) {
+export function SalesPerformance({
+  full = false,
+  dashboardMobile = false,
+}: {
+  full?: boolean;
+  dashboardMobile?: boolean;
+}) {
   const { activeOrg, session } = useWorkspace();
   return (
     <WorkspaceSalesPerformance
@@ -615,6 +656,7 @@ export function SalesPerformance({ full = false }: { full?: boolean }) {
         activeOrg.custom_role,
       ])}
       full={full}
+      dashboardMobile={dashboardMobile}
     />
   );
 }
@@ -657,7 +699,13 @@ const activityMetrics = [
   ["converted", "Converted"],
 ] as const;
 
-function WorkspaceSalesPerformance({ full }: { full: boolean }) {
+function WorkspaceSalesPerformance({
+  full,
+  dashboardMobile,
+}: {
+  full: boolean;
+  dashboardMobile: boolean;
+}) {
   const [page, setPage] = useState(1),
     [search, setSearch] = useState(""),
     [inspectMember, setInspectMember] = useState<InspectableTrainingMember | null>(null);
@@ -728,8 +776,34 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
   const updating = report.isPlaceholderData || term.trim() !== search;
   return (
     <div className="space-y-5">
-      <section className="min-w-0 space-y-4 rounded-xl border bg-card p-3 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {showTiming && (
+        <MobileSalesPerformance
+          rows={rows}
+          total={total}
+          page={page}
+          term={term}
+          search={search}
+          updating={updating}
+          trainingUnavailable={trainingUnavailable}
+          onSearch={setTerm}
+          onPage={setPage}
+          onInspect={setInspectMember}
+          elapsed={elapsed}
+        />
+      )}
+      <section
+        className={cn(
+          "min-w-0 space-y-4 rounded-xl border bg-card p-3 sm:p-5",
+          dashboardMobile && "space-y-2.5",
+          showTiming && "hidden sm:block",
+        )}
+      >
+        <div
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-3",
+            dashboardMobile && "gap-y-0",
+          )}
+        >
           <div>
             <h2 className="text-lg font-semibold">
               {canViewTeam ? "Household outreach" : "My household outreach"}
@@ -760,7 +834,12 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
             </div>
           )}
           {!full && (
-            <Button variant="outline" size="sm" asChild>
+            <Button
+              variant={dashboardMobile ? "ghost" : "outline"}
+              size="sm"
+              className={dashboardMobile ? "min-h-11 px-2" : undefined}
+              asChild
+            >
               <Link to="/inbox" search={{ view: "performance" }}>
                 {canViewTeam ? "View all performance" : "View my performance"}
               </Link>
@@ -835,19 +914,30 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
               ...(showTiming ? [["Avg. to lead", elapsed(r.timing?.["conversion"])] as const] : []),
             ] as const;
             return (
-              <div key={r.user_id} className="rounded-xl border border-border/80 bg-muted/15 p-2.5">
+              <div
+                key={r.user_id}
+                className={cn(
+                  "rounded-xl border border-border/80 bg-muted/15 p-2.5",
+                  dashboardMobile && "bg-card py-1.5",
+                )}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <Link
                     to="/inbox"
                     search={{ view: "assigned", owner: r.user_id }}
-                    className="flex min-w-0 items-center gap-2 text-sm font-semibold underline-offset-4 hover:underline"
+                    className={cn(
+                      "flex min-w-0 items-center gap-2 text-sm font-semibold underline-offset-4 hover:underline",
+                      dashboardMobile && "min-h-11",
+                    )}
                   >
                     <ProfileAvatar
                       name={r.profile.name}
                       path={r.profile.avatarPath}
                       className="size-7 shrink-0"
                     />
-                    <span className="truncate">{r.profile.name}</span>
+                    <span className={dashboardMobile ? "[overflow-wrap:anywhere]" : "truncate"}>
+                      {r.profile.name}
+                    </span>
                   </Link>
                   {trainingUnavailable || !r.training || !trainingBadge ? (
                     <span className="text-xs text-muted-foreground">—</span>
@@ -861,7 +951,15 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
                           summary: r.training!,
                         })
                       }
-                      className="inline-flex shrink-0 items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      className={cn(
+                        "inline-flex shrink-0 items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                        dashboardMobile && "min-h-11",
+                      )}
+                      aria-label={
+                        dashboardMobile
+                          ? `Training for ${r.profile.name}: ${trainingBadge.label}`
+                          : undefined
+                      }
                     >
                       <Badge
                         variant="secondary"
@@ -872,17 +970,60 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
                     </button>
                   )}
                 </div>
-                <div className="mt-2 grid grid-cols-2 gap-1.5 min-[440px]:grid-cols-4">
-                  {metrics.map(([label, val]) => (
-                    <div
-                      key={label}
-                      className="rounded-lg border border-border/60 bg-card px-2 py-1"
-                    >
-                      <p className="text-xs font-semibold tabular-nums text-foreground">{val}</p>
-                      <p className="truncate text-[10px] text-muted-foreground">{label}</p>
-                    </div>
-                  ))}
-                </div>
+                {dashboardMobile ? (
+                  <>
+                    <dl className="grid grid-cols-3 divide-x rounded-lg bg-muted/45 py-1.5">
+                      {metrics
+                        .filter(([label]) => ["Assigned", "Contacted", "Converted"].includes(label))
+                        .map(([label, val]) => (
+                          <div key={label} className="min-w-0 px-2">
+                            <dt className="text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                              {label}
+                            </dt>
+                            <dd className="text-sm font-semibold tabular-nums [overflow-wrap:anywhere]">
+                              {val}
+                            </dd>
+                          </div>
+                        ))}
+                    </dl>
+                    <details className="group">
+                      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-1 text-xs font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">
+                        More metrics<span className="sr-only"> for {r.profile.name}</span>
+                        <ChevronDown
+                          className="size-3.5 group-open:rotate-180"
+                          aria-hidden="true"
+                        />
+                      </summary>
+                      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t px-1 py-2">
+                        {metrics
+                          .filter(
+                            ([label]) => !["Assigned", "Contacted", "Converted"].includes(label),
+                          )
+                          .map(([label, val]) => (
+                            <div
+                              key={label}
+                              className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-1"
+                            >
+                              <dt className="text-xs text-muted-foreground">{label}</dt>
+                              <dd className="text-xs font-semibold tabular-nums">{val}</dd>
+                            </div>
+                          ))}
+                      </dl>
+                    </details>
+                  </>
+                ) : (
+                  <div className="mt-2 grid grid-cols-2 gap-1.5 min-[440px]:grid-cols-4">
+                    {metrics.map(([label, val]) => (
+                      <div
+                        key={label}
+                        className="rounded-lg border border-border/60 bg-card px-2 py-1"
+                      >
+                        <p className="text-xs font-semibold tabular-nums text-foreground">{val}</p>
+                        <p className="truncate text-[10px] text-muted-foreground">{label}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {showTiming && (
                   <details className="mt-2 text-xs">
                     <summary className="cursor-pointer py-2 font-medium">
@@ -1038,7 +1179,12 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
       </section>
 
       {full && (
-        <section className="min-w-0 space-y-3 rounded-xl border bg-card p-4">
+        <section
+          className={cn(
+            "min-w-0 space-y-3 rounded-xl border bg-card p-4",
+            showTiming && "hidden sm:block",
+          )}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <GraduationCap className="size-5 text-primary" aria-hidden="true" />
@@ -1171,13 +1317,42 @@ function WorkspaceSalesPerformance({ full }: { full: boolean }) {
           )}
         </section>
       )}
-
       <TrainingInspectDialog member={inspectMember} onClose={() => setInspectMember(null)} />
     </div>
   );
 }
 
 type HouseholdStatusFilter = OutreachStatus | "converted" | "";
+
+function HouseholdFilterOption({
+  value,
+  icon,
+  children,
+}: {
+  value: string;
+  icon: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <DropdownMenuRadioItem value={value}>
+      <span aria-hidden="true" className="household-filter-option-icon sm:hidden">
+        {icon}
+      </span>
+      <span className="household-filter-option-label sm:contents">{children}</span>
+      <Check className="household-filter-option-check size-4 sm:hidden" aria-hidden="true" />
+    </DropdownMenuRadioItem>
+  );
+}
+
+const householdPhoneQuery = "(max-width: 639px)";
+function subscribeToHouseholdPhoneLayout(notify: () => void) {
+  const media = window.matchMedia(householdPhoneQuery);
+  media.addEventListener("change", notify);
+  return () => media.removeEventListener("change", notify);
+}
+function isHouseholdPhoneLayout() {
+  return window.matchMedia(householdPhoneQuery).matches;
+}
 
 export function AssignedHouseholds({
   initialOwner,
@@ -1192,6 +1367,11 @@ export function AssignedHouseholds({
 }) {
   const { activeOrg, isAdmin, hasPermission, session } = useWorkspace();
   const orgId = activeOrg.org_id;
+  const phoneLayout = useSyncExternalStore(
+    subscribeToHouseholdPhoneLayout,
+    isHouseholdPhoneLayout,
+    () => false,
+  );
   const [archived, setArchived] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [assignTarget, setAssignTarget] = useState<{ id: string; address: string } | null>(null);
@@ -1213,9 +1393,11 @@ export function AssignedHouseholds({
       })
     | null
   >(null);
+  const mobileDetailsTrigger = useRef<HTMLButtonElement | null>(null);
   const [archiveReason, setArchiveReason] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<HouseholdActionRecord | null>(null);
   const broad = isAdmin || activeOrg.custom_role === "manager"; // Server always enforces the effective scope.
+  const personalSalesList = !broad && activeOrg.role === "sales";
   const navigate = useNavigate();
   const client = useQueryClient();
   const refresh = useRefreshSales();
@@ -1302,6 +1484,9 @@ export function AssignedHouseholds({
       toast.error(userErrorMessage(err, "We couldn’t archive this pre-lead. Try again.")),
   });
   const { data: members } = useOrgMembers(orgId);
+  const filterAssignees = members?.filter(
+    (member) => member.status === "active" && (!isAdmin || member.user_id !== session.userId),
+  );
   const query = useQuery({
     ...householdListOptions(orgId, session.userId, page, search, owner, status, recordId),
     enabled: !archived && search === settledSearch,
@@ -1414,15 +1599,15 @@ export function AssignedHouseholds({
   const someRowsSelected = !allRowsSelected && rows.some((r) => selected.includes(r.id));
   return (
     <div className="mx-auto max-w-7xl space-y-4 p-4 pb-20 md:p-5">
-      <div className="flex flex-col gap-2 max-sm:flex-row max-sm:flex-nowrap max-sm:items-center lg:flex-row lg:items-center lg:justify-between">
+      <div className="household-list-toolbar flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="max-sm:contents sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-1.5">
-          <div className="relative min-w-0 max-sm:flex-1 sm:w-64">
+          <div className="household-list-search relative min-w-0 sm:w-64 lg:w-[clamp(20rem,34vw,30rem)]">
             <Search
               aria-hidden="true"
               className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
             />
             <Input
-              className="h-8 rounded-md border-border bg-card pl-8 text-xs shadow-none focus-visible:ring-2"
+              className="h-8 rounded-md border-border bg-card pl-8 text-xs shadow-none focus-visible:ring-2 max-sm:rounded-xl lg:h-11 lg:pl-9 lg:text-sm"
               aria-label="Search households"
               placeholder="Search households…"
               value={search}
@@ -1435,21 +1620,39 @@ export function AssignedHouseholds({
               }}
             />
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="household-list-filters flex shrink-0 items-center gap-1.5">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
                   size="icon"
                   variant={status ? "default" : "outline"}
-                  className="size-8"
+                  className="household-filter-trigger size-8"
+                  data-filter-active={Boolean(status) || undefined}
                   title="Filter by status"
                   aria-label={`Filter by status${status ? ": " + status : ""}`}
                 >
-                  <ListFilter className="size-4" />
+                  <ListFilter className="size-4 max-sm:hidden" aria-hidden="true" />
+                  <span className="sm:hidden">Status</span>
+                  <ChevronDown className="size-3.5 sm:hidden" aria-hidden="true" />
+                  {status && (
+                    <span
+                      className="size-1.5 shrink-0 rounded-full bg-current sm:hidden"
+                      aria-hidden="true"
+                    />
+                  )}
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
-                <DropdownMenuLabel>Status</DropdownMenuLabel>
+              <DropdownMenuContent
+                align="start"
+                className="household-filter-menu max-h-80 overflow-y-auto"
+              >
+                <DropdownMenuLabel className="household-filter-menu-heading">
+                  <span className="hidden sm:inline">Status</span>
+                  <span className="sm:hidden">Filter by status</span>
+                  <span className="household-filter-menu-help sm:hidden">
+                    Show households by contact outcome or whether they’ve been converted.
+                  </span>
+                </DropdownMenuLabel>
                 <DropdownMenuRadioGroup
                   value={status}
                   onValueChange={(value) => {
@@ -1458,12 +1661,20 @@ export function AssignedHouseholds({
                     setSelected([]);
                   }}
                 >
-                  <DropdownMenuRadioItem value="">All statuses</DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="converted">Converted</DropdownMenuRadioItem>
+                  <HouseholdFilterOption value="" icon={<Home className="size-4" />}>
+                    All statuses
+                  </HouseholdFilterOption>
+                  <HouseholdFilterOption value="converted" icon={<StatusIcon status="converted" />}>
+                    Converted
+                  </HouseholdFilterOption>
                   {OUTREACH_STATUSES.map((value) => (
-                    <DropdownMenuRadioItem key={value} value={value}>
+                    <HouseholdFilterOption
+                      key={value}
+                      value={value}
+                      icon={<StatusIcon status={value} />}
+                    >
                       {OUTREACH_LABELS[value]}
-                    </DropdownMenuRadioItem>
+                    </HouseholdFilterOption>
                   ))}
                 </DropdownMenuRadioGroup>
               </DropdownMenuContent>
@@ -1474,15 +1685,33 @@ export function AssignedHouseholds({
                   <Button
                     size="icon"
                     variant={owner ? "default" : "outline"}
-                    className="size-8"
+                    className="household-filter-trigger size-8"
+                    data-filter-active={Boolean(owner) || undefined}
                     title="Filter by owner"
                     aria-label="Filter by owner"
                   >
-                    <UsersRound className="size-4" />
+                    <UsersRound className="size-4 max-sm:hidden" aria-hidden="true" />
+                    <span className="sm:hidden">Assignee</span>
+                    <ChevronDown className="size-3.5 sm:hidden" aria-hidden="true" />
+                    {owner && (
+                      <span
+                        className="size-1.5 shrink-0 rounded-full bg-current sm:hidden"
+                        aria-hidden="true"
+                      />
+                    )}
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
-                  <DropdownMenuLabel>Owner</DropdownMenuLabel>
+                <DropdownMenuContent
+                  align="start"
+                  className="household-filter-menu max-h-80 overflow-y-auto"
+                >
+                  <DropdownMenuLabel className="household-filter-menu-heading">
+                    <span className="sm:hidden">Filter by assignee</span>
+                    <span className="hidden sm:inline">Owner</span>
+                    <span className="household-filter-menu-help sm:hidden">
+                      Show households assigned to a team member, or find unassigned households.
+                    </span>
+                  </DropdownMenuLabel>
                   <DropdownMenuRadioGroup
                     value={owner}
                     onValueChange={(value) => {
@@ -1491,24 +1720,38 @@ export function AssignedHouseholds({
                       setSelected([]);
                     }}
                   >
-                    <DropdownMenuRadioItem value="">All owners</DropdownMenuRadioItem>
+                    <HouseholdFilterOption value="" icon={<UsersRound className="size-4" />}>
+                      <span className="sm:hidden">All households</span>
+                      <span className="hidden sm:inline">All owners</span>
+                    </HouseholdFilterOption>
                     {isAdmin && (
-                      <DropdownMenuRadioItem value={session.userId}>
+                      <HouseholdFilterOption
+                        value={session.userId}
+                        icon={<UserRound className="size-4" />}
+                      >
                         My assignments
-                      </DropdownMenuRadioItem>
+                      </HouseholdFilterOption>
                     )}
-                    <DropdownMenuRadioItem value="unassigned">Unassigned</DropdownMenuRadioItem>
-                    {members
-                      ?.filter(
-                        (member) =>
-                          member.status === "active" &&
-                          (!isAdmin || member.user_id !== session.userId),
-                      )
-                      .map((member) => (
-                        <DropdownMenuRadioItem key={member.user_id} value={member.user_id}>
-                          {member.full_name || member.email}
-                        </DropdownMenuRadioItem>
-                      ))}
+                    <HouseholdFilterOption
+                      value="unassigned"
+                      icon={<UserRoundMinus className="size-4" />}
+                    >
+                      Unassigned
+                    </HouseholdFilterOption>
+                    {Boolean(filterAssignees?.length) && (
+                      <DropdownMenuLabel className="household-filter-team-label sm:hidden">
+                        Team members
+                      </DropdownMenuLabel>
+                    )}
+                    {filterAssignees?.map((member) => (
+                      <HouseholdFilterOption
+                        key={member.user_id}
+                        value={member.user_id}
+                        icon={<UserRound className="size-4" />}
+                      >
+                        {member.full_name || member.email}
+                      </HouseholdFilterOption>
+                    ))}
                   </DropdownMenuRadioGroup>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -1518,29 +1761,51 @@ export function AssignedHouseholds({
         <div className="max-sm:contents sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 lg:shrink-0 lg:justify-end">
           {!query.isPending && !query.isError && !query.data?.unavailable && (
             <p
-              className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
+              className="household-list-count shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
               aria-label={`${query.data.total} households · Page ${page}`}
             >
               {query.data.total.toLocaleString()}
+              <span className="sm:hidden"> {countLabel(query.data.total, "household")}</span>
               <span className="hidden sm:inline">
                 {" "}
                 {countLabel(query.data.total, "household")} · Page {page}
               </span>
             </p>
           )}
+          {(status || owner) && (
+            <Button
+              className="household-clear-filters sm:hidden"
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setStatus("");
+                setOwner("");
+                setPage(1);
+                setSelected([]);
+              }}
+            >
+              Clear filters
+            </Button>
+          )}
           <div className="hidden sm:block">{headerUtilities}</div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 size="icon"
-                variant="outline"
-                className="size-9 sm:hidden"
-                aria-label="More household actions"
+                variant="ghost"
+                className="household-list-utilities size-11 w-auto gap-1.5 px-2.5 sm:hidden"
+                aria-label="More household list actions"
               >
-                <MoreHorizontal className="size-4" />
+                <MoreHorizontal className="size-4" aria-hidden="true" />
+                <span>More</span>
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48 sm:hidden">
+            <DropdownMenuContent
+              align="end"
+              className="w-48 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto sm:hidden [&_[role=menuitem]]:min-h-11"
+            >
+              <DropdownMenuLabel>List actions</DropdownMenuLabel>
               {canCreate && (
                 <DropdownMenuItem onClick={() => setImportOpen(true)}>
                   <Upload className="size-4" />
@@ -1621,7 +1886,7 @@ export function AssignedHouseholds({
             <div className="rounded-xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
               {search || status || owner
                 ? "No households match these filters."
-                : "No households yet. An admin can assign properties from Discover Properties, import a CSV, or receive website inquiries."}
+                : "No households yet. An admin can assign properties from the map, import a CSV, or receive website inquiries."}
             </div>
           )}
 
@@ -1639,6 +1904,15 @@ export function AssignedHouseholds({
                 />
                 <span>{selected.length} selected</span>
               </label>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground sm:hidden"
+                onClick={() => setSelected([])}
+              >
+                Clear selection
+              </Button>
               <div className="ml-auto flex flex-wrap items-center gap-1.5">
                 {canAssign && (
                   <AssignHouseholds
@@ -1711,16 +1985,32 @@ export function AssignedHouseholds({
                       estimate: canEstimate,
                       remove: row.is_prelead && canDelete,
                     };
+                    const hasNotes = tags.length > 0 || Boolean(text);
+                    const duplicateAddress =
+                      row.address?.trim().toLowerCase() === displayName.trim().toLowerCase();
+                    const ownAssignment = row.assigned_to === session.userId;
+                    const canTrack =
+                      (isAdmin || activeOrg.role === "sales") &&
+                      row.is_prelead &&
+                      Boolean(row.property_key) &&
+                      ownAssignment &&
+                      row.outreach_status !== "not_interested";
                     const hasOverflow =
                       overflowItems.changeOwner ||
                       overflowItems.editStatus ||
                       overflowItems.estimate ||
                       overflowItems.remove;
+                    const hasPrimaryActions =
+                      showInlineAssign || (canEdit && !interested) || canMove;
+                    const hasMobileMenu = hasOverflow || hasNotes || canBulk;
                     return (
                       <TableRow
                         key={row.id}
                         {...holdSelection(row.id)}
                         data-mobile-selected={selected.includes(row.id) || undefined}
+                        data-mobile-actions={
+                          hasPrimaryActions || canTrack || hasMobileMenu || undefined
+                        }
                         style={
                           {
                             "--household-status": HOUSEHOLD_MAP_STATUS[householdMarker(row)],
@@ -1751,30 +2041,34 @@ export function AssignedHouseholds({
                               <button
                                 type="button"
                                 data-selection-target
-                                onClick={() => setDetailsTarget(row)}
-                                className="flex min-w-0 flex-1 items-center gap-2 break-words text-left font-medium text-foreground hover:underline"
+                                className="household-name-action flex min-w-0 flex-1 items-center gap-2 break-words text-left font-medium text-foreground hover:underline max-sm:focus-visible:outline max-sm:focus-visible:outline-2 max-sm:focus-visible:outline-ring"
+                                onClick={(event) => {
+                                  mobileDetailsTrigger.current = window.matchMedia(
+                                    "(max-width: 639px)",
+                                  ).matches
+                                    ? event.currentTarget
+                                    : null;
+                                  setDetailsTarget(row);
+                                }}
                               >
-                                <span className="shrink-0 sm:hidden">
-                                  <ProfileAvatar
-                                    name={displayName}
-                                    className="size-7 text-[10px]"
-                                  />
-                                </span>
                                 <span className="min-w-0">
                                   <span
-                                    className="block truncate sm:whitespace-normal"
+                                    className="block whitespace-normal [overflow-wrap:anywhere] sm:truncate sm:whitespace-normal"
                                     title={displayName}
                                   >
                                     {displayName}
                                   </span>
-                                  {row.address && (
+                                  {row.address && !duplicateAddress && (
                                     <span
-                                      className="block truncate text-[11px] font-normal text-muted-foreground sm:hidden"
+                                      className="block [overflow-wrap:anywhere] text-xs font-normal text-muted-foreground sm:hidden"
                                       title={row.address}
                                     >
                                       {row.address}
                                     </span>
                                   )}
+                                </span>
+                                <span className="household-details-cue sm:hidden">
+                                  Details <ChevronRight className="size-3.5" aria-hidden="true" />
                                 </span>
                               </button>
                             </div>
@@ -1839,30 +2133,36 @@ export function AssignedHouseholds({
                         </TableCell>
                         <TableCell className="household-status">
                           <HouseholdStatus record={row} />
-                          {(isAdmin || activeOrg.role === "sales") &&
-                            row.is_prelead &&
-                            row.property_key &&
-                            row.assigned_to === session.userId &&
-                            row.outreach_status !== "not_interested" && (
-                              <Button variant="outline" size="sm" asChild>
-                                <Link
-                                  to="/inbox"
-                                  search={{ view: "properties", record: row.id }}
-                                  aria-label={`Start tracking to ${row.address || row.name}`}
-                                >
-                                  <MapPin /> Start tracking
-                                </Link>
-                              </Button>
-                            )}
+                          {canTrack && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="hidden sm:inline-flex"
+                              asChild
+                            >
+                              <Link
+                                to="/inbox"
+                                search={{ view: "properties", record: row.id }}
+                                aria-label={`Start tracking to ${row.address || row.name}`}
+                              >
+                                <MapPin /> Start tracking
+                              </Link>
+                            </Button>
+                          )}
                         </TableCell>
-                        <TableCell className="household-owner text-xs text-muted-foreground">
+                        <TableCell
+                          className={cn(
+                            "household-owner text-xs text-muted-foreground",
+                            personalSalesList && "household-owner-personal",
+                          )}
+                        >
                           {row.assigned_to ? (
                             <span className="inline-flex min-w-0 items-center gap-1.5">
                               <AssigneeAvatars
                                 label="Owner"
+                                compactMobileName={phoneLayout}
                                 people={[{ ...row.owner, id: row.assigned_to }]}
                               />
-                              <span className="truncate sm:hidden">{row.owner.name}</span>
                             </span>
                           ) : (
                             <span className="inline-flex items-center rounded-md border border-dashed border-border px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
@@ -1875,12 +2175,18 @@ export function AssignedHouseholds({
                         </TableCell>
                         <TableCell className="household-actions">
                           <div className="flex flex-wrap items-center justify-end gap-2 sm:flex-nowrap">
-                            {(tags.length > 0 ||
-                              text ||
+                            {(hasNotes ||
+                              canTrack ||
                               showInlineAssign ||
                               (canEdit && !interested) ||
                               canMove) && (
-                              <div className="household-primary-actions flex items-center gap-1.5">
+                              <div
+                                className={cn(
+                                  "household-primary-actions flex items-center gap-1.5",
+                                  !canTrack && !hasPrimaryActions && "max-sm:hidden",
+                                  canTrack && !hasNotes && !hasPrimaryActions && "sm:hidden",
+                                )}
+                              >
                                 {tags.length > 0 || text ? (
                                   <Popover>
                                     <PopoverTrigger asChild>
@@ -1888,7 +2194,7 @@ export function AssignedHouseholds({
                                         type="button"
                                         variant="ghost"
                                         size="icon"
-                                        className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                                        className="hidden size-8 shrink-0 text-muted-foreground hover:text-foreground sm:inline-flex"
                                         aria-label={`View notes for ${displayName}`}
                                         title="View notes"
                                       >
@@ -1946,7 +2252,7 @@ export function AssignedHouseholds({
                                   <Button
                                     size="sm"
                                     variant="outline"
-                                    className="h-8 shrink-0 px-2 text-xs sm:w-36 sm:px-2.5"
+                                    className="household-log-contact h-8 shrink-0 px-2 text-xs sm:w-36 sm:px-2.5"
                                     onClick={() => setOutreachTarget(row)}
                                   >
                                     Log contact
@@ -1963,6 +2269,22 @@ export function AssignedHouseholds({
                                     Convert
                                   </Button>
                                 )}
+                                {canTrack && (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="household-track sm:hidden"
+                                    asChild
+                                  >
+                                    <Link
+                                      to="/inbox"
+                                      search={{ view: "properties", record: row.id }}
+                                      aria-label={"Start tracking to " + (row.address || row.name)}
+                                    >
+                                      <MapPin aria-hidden="true" /> Start tracking
+                                    </Link>
+                                  </Button>
+                                )}
                               </div>
                             )}
                             {(showInlineAssign || (canEdit && !interested) || canMove) && (
@@ -1976,28 +2298,68 @@ export function AssignedHouseholds({
                                 type="button"
                                 size="sm"
                                 variant="ghost"
-                                className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                                className="hidden h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground sm:inline-flex"
                                 onClick={() => setDetailsTarget(row)}
                                 aria-label={`Details for ${displayName}`}
                                 title="Details"
                               >
-                                <Eye className="size-4 sm:hidden" aria-hidden="true" />
                                 <span className="hidden sm:inline">Details</span>
                               </Button>
-                              {hasOverflow && (
+                              {hasMobileMenu && (
                                 <DropdownMenu>
                                   <DropdownMenuTrigger asChild>
                                     <Button
                                       type="button"
                                       size="icon"
                                       variant="ghost"
-                                      className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                                      className={cn(
+                                        "household-row-more size-8 shrink-0 text-muted-foreground hover:text-foreground",
+                                        !hasOverflow && "sm:hidden",
+                                      )}
                                       aria-label={`More actions for ${row.name}`}
                                     >
                                       <MoreHorizontal className="size-4" aria-hidden="true" />
+                                      <span className="sm:hidden">More</span>
                                     </Button>
                                   </DropdownMenuTrigger>
-                                  <DropdownMenuContent align="end" className="w-44">
+                                  <DropdownMenuContent
+                                    align="end"
+                                    className={cn(
+                                      "w-44 max-sm:w-48 max-sm:[&_[role=menuitem]]:min-h-11",
+                                      !hasOverflow && "sm:hidden",
+                                    )}
+                                  >
+                                    {hasNotes && (
+                                      <DropdownMenuItem
+                                        className="sm:hidden"
+                                        onSelect={() => {
+                                          mobileDetailsTrigger.current = null;
+                                          setDetailsTarget(row);
+                                        }}
+                                      >
+                                        <StickyNote className="size-4" aria-hidden="true" />
+                                        <span>View details and notes</span>
+                                      </DropdownMenuItem>
+                                    )}
+                                    {canBulk && (
+                                      <DropdownMenuItem
+                                        className="sm:hidden"
+                                        onSelect={() =>
+                                          setSelected((ids) =>
+                                            ids.includes(row.id)
+                                              ? ids.filter((id) => id !== row.id)
+                                              : [...ids, row.id],
+                                          )
+                                        }
+                                      >
+                                        <CheckSquare className="size-4" aria-hidden="true" />
+                                        <span>
+                                          {selected.includes(row.id)
+                                            ? "Deselect household"
+                                            : "Select household"}
+                                        </span>
+                                      </DropdownMenuItem>
+                                    )}
                                     {overflowItems.editStatus && (
                                       <DropdownMenuItem onClick={() => setOutreachTarget(row)}>
                                         <Pencil className="size-4" aria-hidden="true" />
@@ -2015,7 +2377,14 @@ export function AssignedHouseholds({
                                       >
                                         <UserRoundPlus className="size-4" aria-hidden="true" />
                                         <span>
-                                          {row.assigned_to ? "Change owner" : "Assign owner"}
+                                          <span className="sm:hidden">
+                                            {row.assigned_to
+                                              ? "Change assignee"
+                                              : "Assign household"}
+                                          </span>
+                                          <span className="hidden sm:inline">
+                                            {row.assigned_to ? "Change owner" : "Assign owner"}
+                                          </span>
                                         </span>
                                       </DropdownMenuItem>
                                     )}
@@ -2059,7 +2428,12 @@ export function AssignedHouseholds({
               </Table>
             </div>
           )}
-          <div className="flex justify-between">
+          <div
+            className={cn(
+              "flex items-center justify-between",
+              query.data.total <= 25 && "max-sm:hidden",
+            )}
+          >
             <Button
               variant="outline"
               disabled={page === 1}
@@ -2070,6 +2444,9 @@ export function AssignedHouseholds({
             >
               Previous
             </Button>
+            <span className="text-xs tabular-nums text-muted-foreground sm:hidden">
+              Page {page} of {Math.max(1, Math.ceil(query.data.total / 25))}
+            </span>
             <Button
               variant="outline"
               disabled={page * 25 >= query.data.total}
@@ -2153,6 +2530,10 @@ export function AssignedHouseholds({
               : undefined
           }
           onClose={() => setDetailsTarget(null)}
+          onReturnFocus={() => {
+            mobileDetailsTrigger.current?.focus({ preventScroll: true });
+            mobileDetailsTrigger.current = null;
+          }}
           onOutreach={
             detailsTarget.is_prelead && hasPermission("leads.edit")
               ? () => {
@@ -2578,6 +2959,7 @@ function PreLeadDetailsDialog({
   target,
   reviewContext,
   onClose,
+  onReturnFocus,
   onOutreach,
   onMove,
 }: {
@@ -2589,16 +2971,23 @@ function PreLeadDetailsDialog({
     phone?: string | null | undefined;
     notes?: string | null | undefined;
     created_at?: string | undefined;
+    assigned_to?: string | null | undefined;
   };
   reviewContext?: AssignmentNavigation | undefined;
   assignee?: string | undefined;
   trackingId?: string | undefined;
   onClose: () => void;
+  onReturnFocus: () => void;
   onOutreach?: (() => void) | undefined;
   onMove?: (() => void) | undefined;
 }) {
-  const { activeOrg, isAdmin } = useWorkspace();
+  const { activeOrg, isAdmin, session } = useWorkspace();
   const DetailsContent = isAdmin ? SheetContent : DialogContent;
+  const [open, setOpen] = useState(true);
+  const dismiss = () => {
+    if (window.matchMedia("(max-width: 639px)").matches) setOpen(false);
+    else onClose();
+  };
   const orgId = activeOrg.org_id;
   const loadDetails = useServerFn(getHouseholdPropertyDetails);
   const query = useQuery({
@@ -2631,24 +3020,50 @@ function PreLeadDetailsDialog({
       : null;
   return (
     <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) dismiss();
       }}
     >
       <DetailsContent
-        className={
+        data-map-sheet="household-list-details"
+        mobileDraggable={false}
+        overlayClassName="max-sm:bg-black/50"
+        onAnimationEnd={finishMobileMapSheetMotion}
+        onCloseAutoFocus={(event) => {
+          if (open) return;
+          event.preventDefault();
+          onClose();
+          onReturnFocus();
+        }}
+        className={cn(
+          "household-list-details-sheet",
           isAdmin
             ? propertyDrawer
-            : "flex max-h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:max-h-[92dvh] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:data-[state=open]:slide-in-from-bottom-4 max-sm:data-[state=closed]:slide-out-to-bottom-4 max-sm:data-[state=open]:zoom-in-100 max-sm:data-[state=closed]:zoom-out-100"
-        }
+            : "flex max-h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:max-h-[92dvh] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:data-[state=open]:slide-in-from-bottom-4 max-sm:data-[state=closed]:slide-out-to-bottom-4 max-sm:data-[state=open]:zoom-in-100 max-sm:data-[state=closed]:zoom-out-100",
+        )}
       >
+        <MobileMapSheetHandle label="Dismiss household details" onDismiss={dismiss} />
         <PropertyHeader
-          title={p?.owner?.trim() || lead?.name || target.name}
+          title={
+            <>
+              <span className="sm:hidden">{target.address || displayAddress || target.name}</span>
+              <span className="hidden sm:inline">
+                {p?.owner?.trim() || lead?.name || target.name}
+              </span>
+            </>
+          }
           description={
-            p
-              ? [p.address, p.town, "MA", p.zip].filter(Boolean).join(", ")
-              : displayAddress || "Property details"
+            <>
+              <span className="sm:hidden">
+                {p?.town ? [p.town, "MA", p.zip].filter(Boolean).join(", ") : "Household details"}
+              </span>
+              <span className="hidden sm:inline">
+                {p
+                  ? [p.address, p.town, "MA", p.zip].filter(Boolean).join(", ")
+                  : displayAddress || "Property details"}
+              </span>
+            </>
           }
         >
           <HouseholdStatus
@@ -2669,6 +3084,31 @@ function PreLeadDetailsDialog({
           )}
         </PropertyHeader>
         <div className={drawerBody}>
+          <dl className="household-list-details-summary sm:hidden">
+            <div>
+              <dt>Recorded owner</dt>
+              <dd>
+                {p?.owner?.trim() ||
+                  (query.isPending ? "Checking…" : query.isError ? "Unavailable" : "Not recorded")}
+              </dd>
+            </div>
+            <div>
+              <dt>Assigned to</dt>
+              <dd>
+                {(lead?.assigned_to ?? target.assigned_to) === session.userId
+                  ? "You"
+                  : (lead?.assigned_to ?? target.assigned_to)
+                    ? assignee || "Assigned"
+                    : "Unassigned"}
+              </dd>
+            </div>
+            {target.created_at && (
+              <div>
+                <dt>Added</dt>
+                <dd>{formatDate(target.created_at)}</dd>
+              </div>
+            )}
+          </dl>
           {(contactEmail || contactPhone || tags.length > 0 || text) && (
             <div className="grid gap-1.5 rounded-xl border border-border bg-muted/30 p-3">
               {(contactEmail || contactPhone) && (
@@ -2749,11 +3189,42 @@ function PreLeadDetailsDialog({
             </>
           )}
           {query.isPending ? (
-            <PreLeadLoading compact title="Loading property details…" />
+            <>
+              <SkeletonRegion
+                message="Loading property details."
+                className="household-details-loading rounded-xl border border-border bg-card p-4 sm:hidden"
+              >
+                <div className="space-y-4">
+                  <Skeleton className="h-4 w-32" />
+                  <div className="grid grid-cols-2 gap-4">
+                    {Array.from({ length: 4 }, (_, index) => (
+                      <div key={index} className="space-y-2">
+                        <Skeleton className="h-3 w-14" />
+                        <Skeleton className="h-4 w-20 max-w-full" />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </SkeletonRegion>
+              <div className="hidden sm:block">
+                <PreLeadLoading compact title="Loading property details…" />
+              </div>
+            </>
           ) : query.isError ? (
-            <p role="alert" className="text-destructive">
-              Could not load property details.
-            </p>
+            <div>
+              <p role="alert" className="text-destructive">
+                Could not load property details.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-2 sm:hidden"
+                onClick={() => void query.refetch()}
+              >
+                Try again
+              </Button>
+            </div>
           ) : p ? (
             <PropertySection id={p.propertyId}>
               <PropertyDetailCell
@@ -2793,7 +3264,9 @@ function PreLeadDetailsDialog({
                 label={`Assessed value${p.fiscalYear ? ` · FY ${p.fiscalYear}` : ""}`}
                 value={p.assessedValue == null ? null : propertyCurrency.format(p.assessedValue)}
               />
-              <PropertyDetailCell label="Recorded owner" wide value={p.owner?.trim() || null} />
+              <div className="hidden sm:contents">
+                <PropertyDetailCell label="Recorded owner" wide value={p.owner?.trim() || null} />
+              </div>
               <PropertyDetailCell
                 label="Owner mailing address"
                 value={p.mailingAddress?.trim() || null}
@@ -2818,7 +3291,7 @@ function PreLeadDetailsDialog({
             size="sm"
             variant="ghost"
             className="mr-auto min-h-11"
-            onClick={onClose}
+            onClick={dismiss}
           >
             Close
           </Button>

@@ -409,7 +409,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           >
             Skip to page content
           </a>
-          <header className="relative flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-2 sm:px-4 md:px-8">
+          <header className="workspace-topbar relative flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-2 sm:px-4 md:px-8">
             <div className="flex min-w-0 items-center gap-2 sm:gap-3">
               <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
                 <SheetTrigger asChild>

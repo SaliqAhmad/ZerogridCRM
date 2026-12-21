@@ -124,7 +124,7 @@ export function PropertyEvaluationList({ orgId }: { orgId: string }) {
           )}
           {preLeadEstimateGenerationEnabled && !archived && page === 1 && (
             <Button size="sm" variant="outline" asChild className="mt-4">
-              <Link to="/inbox" search={{ view: isAdmin ? "discover" : "properties" }}>
+              <Link to="/inbox" search={{ view: "properties" }}>
                 Find a property
               </Link>
             </Button>

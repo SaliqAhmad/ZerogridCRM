@@ -5,7 +5,8 @@ import { refreshLeadQueries } from "@/lib/lead-query-refresh";
 import { useWorkspace } from "./workspace";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
 import { AssigneeAvatars } from "@/components/app/assignee-avatars";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ArrowRight, MapPin, PencilLine, Search } from "lucide-react";
 import { useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -153,11 +154,41 @@ export function OwnerSelect({
   );
 }
 
-export function NewLeadDialog({ orgId }: { orgId: string }) {
+const newLeadMobileQuery = "(max-width: 639px)";
+
+function subscribeToNewLeadViewport(notify: () => void) {
+  const media = window.matchMedia(newLeadMobileQuery);
+  media.addEventListener("change", notify);
+  return () => media.removeEventListener("change", notify);
+}
+
+function isNewLeadMobileViewport() {
+  return window.matchMedia(newLeadMobileQuery).matches;
+}
+
+const serverNewLeadViewport = () => false;
+
+export function NewLeadDialog({
+  orgId,
+  dashboardMobile = false,
+}: {
+  orgId: string;
+  dashboardMobile?: boolean;
+}) {
   const { isAdmin, session, hasPermission } = useWorkspace();
+  const mobileViewport = useSyncExternalStore(
+    subscribeToNewLeadViewport,
+    isNewLeadMobileViewport,
+    serverNewLeadViewport,
+  );
   const [open, setOpen] = useState(false);
   const canSearch = hasPermission("inbox.view");
   const [details, setDetails] = useState(false);
+  const [pickedProperty, setPickedProperty] = useState(false);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const summaryRef = useRef<HTMLDivElement>(null);
   const searching = canSearch && !details;
   const [addressSearch, setAddressSearch] = useState("");
   const [workflow, setWorkflow] = useState("general_rebates");
@@ -188,7 +219,55 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
     },
   });
 
+  useEffect(() => {
+    if (!dashboardMobile || !open || !window.visualViewport) return;
+    const viewport = window.visualViewport;
+    const media = window.matchMedia(newLeadMobileQuery);
+    const clear = (sheet: HTMLDivElement) => {
+      sheet.style.removeProperty("bottom");
+      sheet.style.removeProperty("max-height");
+    };
+    let lastSheet: HTMLDivElement | null = null;
+    const sync = () => {
+      const sheet = sheetRef.current;
+      if (!sheet) return;
+      if (lastSheet && lastSheet !== sheet) clear(lastSheet);
+      lastSheet = sheet;
+      const inset = window.innerHeight - viewport.height - viewport.offsetTop;
+      if (!media.matches || viewport.scale !== 1 || inset < 75) {
+        clear(sheet);
+        return;
+      }
+      // Override the shared draggable sheet bounds only while a mobile keyboard covers them.
+      sheet.style.setProperty("bottom", String(Math.round(inset)) + "px", "important");
+      sheet.style.setProperty(
+        "max-height",
+        String(Math.floor(viewport.height)) + "px",
+        "important",
+      );
+    };
+    const frame = window.requestAnimationFrame(sync);
+    viewport.addEventListener("resize", sync);
+    viewport.addEventListener("scroll", sync);
+    media.addEventListener("change", sync);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      viewport.removeEventListener("resize", sync);
+      viewport.removeEventListener("scroll", sync);
+      media.removeEventListener("change", sync);
+      if (lastSheet) clear(lastSheet);
+    };
+  }, [dashboardMobile, open]);
+
+  useEffect(() => {
+    if (!dashboardMobile || !open || !pickedProperty) return;
+    if (!window.matchMedia(newLeadMobileQuery).matches) return;
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    summaryRef.current?.focus({ preventScroll: true });
+  }, [dashboardMobile, open, pickedProperty]);
+
   function resetDraft() {
+    setPickedProperty(false);
     lookupId.current++;
     setDetails(false);
     setAddressSearch("");
@@ -211,6 +290,7 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
   }
 
   function changeProperty() {
+    setPickedProperty(false);
     stopLookup();
     setAddressSearch(form.getValues("address") ?? "");
     form.resetField("name");
@@ -222,6 +302,7 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
 
   async function pickAddress(suggestion: AddressSuggestion) {
     const request = ++lookupId.current;
+    if (dashboardMobile) setPickedProperty(true);
     setDetails(true);
     setAddressSearch(suggestion.text);
     form.setValue("address", suggestion.text, { shouldDirty: true });
@@ -284,45 +365,169 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
           New lead
         </Button>
       </DialogTrigger>
-      <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg max-sm:inset-x-0 max-sm:bottom-0 max-sm:top-auto max-sm:w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:data-[state=open]:slide-in-from-bottom max-sm:data-[state=closed]:slide-out-to-bottom">
+      <DialogContent
+        ref={dashboardMobile ? sheetRef : undefined}
+        onOpenAutoFocus={
+          dashboardMobile
+            ? (event) => {
+                if (!window.matchMedia(newLeadMobileQuery).matches || !headingRef.current) return;
+                event.preventDefault();
+                headingRef.current.focus({ preventScroll: true });
+              }
+            : undefined
+        }
+        className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg max-sm:inset-x-0 max-sm:bottom-0 max-sm:top-auto max-sm:w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:data-[state=open]:slide-in-from-bottom max-sm:data-[state=closed]:slide-out-to-bottom"
+      >
         <div
           className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-border sm:hidden"
           aria-hidden="true"
         />
         <DialogHeader className="shrink-0 border-b px-4 py-4 pr-14 text-left sm:px-6">
-          <DialogTitle>New lead</DialogTitle>
+          <DialogTitle
+            ref={dashboardMobile ? headingRef : undefined}
+            tabIndex={dashboardMobile ? -1 : undefined}
+            className={dashboardMobile ? "max-sm:text-xl max-sm:leading-tight" : undefined}
+          >
+            New lead
+          </DialogTitle>
           <DialogDescription>
-            {searching
-              ? "Select a property to fill in the lead details."
-              : "Enter the lead contact details, owner, and workflow."}
+            <span className={dashboardMobile ? "max-sm:hidden" : undefined}>
+              {searching
+                ? "Select a property to fill in the lead details."
+                : "Enter the lead contact details, owner, and workflow."}
+            </span>
+            {dashboardMobile && (
+              <span className="hidden max-sm:inline">
+                {searching
+                  ? "Search for an address to fill in property details."
+                  : "Add the contact details and choose a workflow."}
+              </span>
+            )}
           </DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+        <div
+          ref={dashboardMobile ? bodyRef : undefined}
+          className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6"
+        >
           {searching ? (
-            <div className="space-y-1.5 rounded-lg border bg-muted/20 p-3">
+            <div
+              className={cn(
+                "space-y-1.5 rounded-lg border bg-muted/20 p-3",
+                dashboardMobile &&
+                  "max-sm:space-y-2.5 max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:[&_[role=option]]:min-h-12 max-sm:[&_[role=option]]:px-3 max-sm:[&_[role=option]]:text-sm",
+              )}
+            >
               <Label htmlFor="parcel-search">Find property</Label>
-              <ParcelAddressSearch
-                orgId={orgId}
-                inline
-                value={addressSearch}
-                placeholder="Search by street address and town…"
-                onPick={(suggestion) => void pickAddress(suggestion)}
-                onChange={setAddressSearch}
-              />
-              <Button type="button" variant="link" className="px-0" onClick={enterManually}>
+              <div
+                className={cn(
+                  "relative",
+                  dashboardMobile &&
+                    "max-sm:[&_[role=combobox]+button]:top-0 max-sm:[&_[role=combobox]+button]:bottom-auto max-sm:[&_[role=combobox]+button]:my-0 max-sm:[&_[role=combobox]+button]:h-12",
+                )}
+              >
+                {dashboardMobile && (
+                  <Search
+                    className="pointer-events-none absolute top-3.5 left-3.5 z-10 hidden size-5 text-muted-foreground max-sm:block"
+                    aria-hidden="true"
+                  />
+                )}
+                <ParcelAddressSearch
+                  orgId={orgId}
+                  inline
+                  value={addressSearch}
+                  placeholder={
+                    dashboardMobile && mobileViewport
+                      ? "Street address and town"
+                      : "Search by street address and town."
+                  }
+                  inputClassName={
+                    dashboardMobile
+                      ? "max-sm:h-12 max-sm:rounded-xl max-sm:bg-background max-sm:pl-11 max-sm:text-base"
+                      : undefined
+                  }
+                  onPick={(suggestion) => void pickAddress(suggestion)}
+                  onChange={setAddressSearch}
+                />
+              </div>
+              {dashboardMobile && (
+                <div className="hidden border-t pt-3 max-sm:block">
+                  <button
+                    type="button"
+                    onClick={enterManually}
+                    aria-labelledby="new-lead-manual-label"
+                    aria-describedby="new-lead-manual-help"
+                    className="flex min-h-14 w-full cursor-pointer items-center gap-3 rounded-xl border bg-muted/30 px-3 py-2.5 text-left transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:bg-muted"
+                  >
+                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-background text-primary">
+                      <PencilLine className="size-4" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span id="new-lead-manual-label" className="block text-sm font-semibold">
+                        Enter details manually
+                      </span>
+                      <span
+                        id="new-lead-manual-help"
+                        className="block text-xs text-muted-foreground"
+                      >
+                        Use this if you can’t find the property.
+                      </span>
+                    </span>
+                    <ArrowRight
+                      className="size-4 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
+              )}
+              <Button
+                type="button"
+                variant="link"
+                className={cn("px-0", dashboardMobile && "max-sm:hidden")}
+                onClick={enterManually}
+              >
                 Enter details manually
               </Button>
             </div>
           ) : (
             <form
               id="new-lead-form"
-              className="space-y-3 [&_input]:shadow-none [&_[role=combobox]]:shadow-none"
+              className={cn(
+                "space-y-3 [&_input]:shadow-none [&_[role=combobox]]:shadow-none",
+                dashboardMobile &&
+                  "max-sm:space-y-4 max-sm:[&_input]:min-h-11 max-sm:[&_input]:text-base max-sm:[&_textarea]:text-base max-sm:[&_[role=combobox]]:min-h-11",
+              )}
               onSubmit={form.handleSubmit((values) => {
                 if (workflow && !lookingUp && !mutation.isPending) mutation.mutate(values);
               })}
               noValidate
             >
               <div className="space-y-2">
+                {dashboardMobile && pickedProperty && (
+                  <div
+                    ref={summaryRef}
+                    tabIndex={-1}
+                    className="hidden items-center gap-3 rounded-xl border bg-muted/30 p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:flex"
+                  >
+                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-primary">
+                      <MapPin className="size-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-muted-foreground">Selected property</p>
+                      <p className="break-words text-sm font-semibold">{form.watch("address")}</p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="min-h-11 shrink-0 px-2"
+                      aria-label="Change property"
+                      disabled={mutation.isPending}
+                      onClick={changeProperty}
+                    >
+                      Change
+                    </Button>
+                  </div>
+                )}
                 {lookingUp && (
                   <div
                     role="status"
@@ -346,7 +551,12 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
                     {lookupError}
                   </p>
                 )}
-                <div className="flex items-center justify-between gap-2">
+                <div
+                  className={cn(
+                    "flex items-center justify-between gap-2",
+                    dashboardMobile && pickedProperty && "max-sm:hidden",
+                  )}
+                >
                   <Label htmlFor="address">Property address</Label>
                   {canSearch && (
                     <Button
@@ -364,7 +574,13 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
                 <Input
                   id="address"
                   maxLength={300}
-                  autoFocus
+                  className={dashboardMobile && pickedProperty ? "max-sm:hidden" : undefined}
+                  autoFocus={
+                    !dashboardMobile ||
+                    !pickedProperty ||
+                    (typeof window !== "undefined" &&
+                      !window.matchMedia(newLeadMobileQuery).matches)
+                  }
                   {...form.register("address", { onChange: stopLookup })}
                 />
                 {form.formState.errors.address ? (
@@ -373,6 +589,14 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
                   </p>
                 ) : null}
               </div>
+              {dashboardMobile && (
+                <div className="hidden border-t pt-3 max-sm:block">
+                  <h3 className="text-sm font-semibold">Contact details</h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Add an email or a phone number.
+                  </p>
+                </div>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="name">Name</Label>
                 <Input id="name" maxLength={160} {...form.register("name")} />
@@ -400,6 +624,14 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
                   ) : null}
                 </div>
               </div>
+              {dashboardMobile && (
+                <div className="hidden border-t pt-3 max-sm:block">
+                  <h3 className="text-sm font-semibold">Lead setup</h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Set the owner and workflow.
+                  </p>
+                </div>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="new-lead-owner">Owner</Label>
                 <OwnerSelect
@@ -489,7 +721,7 @@ export function NewLeadDialog({ orgId }: { orgId: string }) {
             <Button
               type="submit"
               form="new-lead-form"
-              className="min-h-11 w-full sm:w-auto"
+              className={cn("min-h-11 w-full sm:w-auto", dashboardMobile && "max-sm:min-h-12")}
               disabled={mutation.isPending || lookingUp || !workflow}
             >
               {mutation.isPending ? "Saving…" : "Create lead"}

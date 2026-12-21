@@ -15,6 +15,7 @@ export type Task = {
   lead_name: string;
   can_open_lead: boolean;
   title: string;
+  description?: string | null;
   due_date: string | null;
   assigned_to: string | null;
   created_by: string | null;
@@ -28,6 +29,30 @@ const TASK_COLUMNS =
   "id, lead_id, title, due_date, assigned_to, created_by, status, completed_at, leads(name)";
 
 const MULTI_COLUMNS = TASK_COLUMNS + ", assignee_ids";
+
+type TaskError = { code?: string; message?: string } | null;
+
+function missingDescription(error: TaskError) {
+  return (
+    !!error &&
+    ["42703", "PGRST204"].includes(error.code ?? "") &&
+    /\bdescription\b/i.test(error.message ?? "")
+  );
+}
+
+// A legacy schema may lack either optional column. Retry reads only.
+export async function readTaskRows<T extends { error: TaskError }>(
+  load: (multi: boolean, extra: string) => PromiseLike<T>,
+) {
+  let multi = true;
+  let extra = ", description";
+  for (;;) {
+    const result = await load(multi, extra);
+    if (extra && missingDescription(result.error)) extra = "";
+    else if (multi && missingTaskAssignees(result.error)) multi = false;
+    else return result;
+  }
+}
 
 export function missingTaskAssignees(error: { code?: string; message?: string } | null) {
   return (
@@ -62,6 +87,8 @@ export function filterPersonalTasks<Query extends { or: (filters: string) => Que
 }
 
 export function taskAssignmentError(error: { code?: string; message?: string } | null) {
+  if (missingDescription(error))
+    return "Task descriptions require migration 0071. Remove the description to save without it.";
   if (error?.code === "23514") return "Select active members of this workspace.";
   if (
     error?.code === "42501" &&
@@ -82,6 +109,7 @@ function mapTask(row: Record<string, unknown>): Task {
     lead_name: lead?.name ?? (row["lead_id"] ? "Linked lead or project" : "Standalone task"),
     can_open_lead: Boolean(lead),
     title: row["title"] as string,
+    description: (row["description"] as string | null) ?? null,
     due_date: (row["due_date"] as string | null) ?? null,
     assigned_to: (row["assigned_to"] as string | null) ?? null,
     created_by: (row["created_by"] as string | null) ?? null,
@@ -183,10 +211,15 @@ export const listMyTasks = createServerFn({ method: "GET" })
       const access = await requireOrgMembership(supabase, userId, data.orgId);
       const canViewTeam = seesAllHouseholds(access);
       const ownTasks = data.scope === "mine" || !canViewTeam;
-      const load = (multi: boolean, taskId?: string, status: "open" | "done" = "open") => {
+      const load = (
+        multi: boolean,
+        extra: string,
+        taskId?: string,
+        status: "open" | "done" = "open",
+      ) => {
         let q = supabase
           .from("lead_tasks")
-          .select(multi ? MULTI_COLUMNS : TASK_COLUMNS)
+          .select((multi ? MULTI_COLUMNS : TASK_COLUMNS) + extra)
           .eq("org_id", data.orgId)
           .order(status === "done" ? "completed_at" : "due_date", {
             ascending: status !== "done",
@@ -203,8 +236,7 @@ export const listMyTasks = createServerFn({ method: "GET" })
         }
         return taskId ? q.eq("id", taskId) : q;
       };
-      let result = await load(true);
-      if (missingTaskAssignees(result.error)) result = await load(false);
+      const result = await readTaskRows(load);
       const { data: rows, error } = result;
       if (error) {
         if (tableMissing(error.message))
@@ -220,14 +252,12 @@ export const listMyTasks = createServerFn({ method: "GET" })
       }
       const tasks = ((rows ?? []) as unknown as Record<string, unknown>[]).map(mapTask);
       if (data.taskId && !tasks.some(({ id }) => id === data.taskId)) {
-        let target = await load(true, data.taskId);
-        if (missingTaskAssignees(target.error)) target = await load(false, data.taskId);
+        const target = await readTaskRows((multi, extra) => load(multi, extra, data.taskId));
         if (target.error) throw new Error("Could not load the linked task");
         tasks.push(...(target.data as unknown as Record<string, unknown>[]).map(mapTask));
       }
       if (data.includeCompleted) {
-        let done = await load(true, undefined, "done");
-        if (missingTaskAssignees(done.error)) done = await load(false, undefined, "done");
+        const done = await readTaskRows((multi, extra) => load(multi, extra, undefined, "done"));
         if (done.error) throw new Error("Could not load completed tasks");
         const seen = new Set(tasks.map((task) => task.id));
         tasks.push(
@@ -280,18 +310,17 @@ export const listLeadTasks = createServerFn({ method: "GET" })
   .handler(async ({ data, context }): Promise<{ tasks: Task[]; unavailable: boolean }> => {
     const { supabase, userId } = context;
     const access = await requireOrgMembership(supabase, userId, data.orgId);
-    const load = (multi: boolean) => {
+    const load = (multi: boolean, extra: string) => {
       const query = supabase
         .from("lead_tasks")
-        .select(multi ? MULTI_COLUMNS : TASK_COLUMNS)
+        .select((multi ? MULTI_COLUMNS : TASK_COLUMNS) + extra)
         .eq("org_id", data.orgId)
         .eq("lead_id", data.leadId)
         .order("status", { ascending: true })
         .order("due_date", { ascending: true });
       return seesAllHouseholds(access) ? query : filterPersonalTasks(query, multi, userId);
     };
-    let result = await load(true);
-    if (missingTaskAssignees(result.error)) result = await load(false);
+    const result = await readTaskRows(load);
     const { data: rows, error } = result;
     if (error) {
       if (tableMissing(error.message)) return { tasks: [], unavailable: true };
@@ -394,6 +423,7 @@ export const createTask = createServerFn({ method: "POST" })
         org_id: data.orgId,
         lead_id: data.leadId,
         title: data.task.title,
+        ...(data.task.description ? { description: data.task.description } : {}),
         due_date: data.task.due_date,
         ...(multi ? { assignee_ids: assignees } : { assigned_to: assignees[0] }),
         created_by: userId,
@@ -557,6 +587,9 @@ export const updateTask = createServerFn({ method: "POST" })
         .update({
           ...statusChange,
           title: data.task.title,
+          ...(data.task.description !== undefined
+            ? { description: data.task.description || null }
+            : {}),
           due_date: data.task.due_date,
           ...(assignees
             ? multi

@@ -11,8 +11,7 @@ export const Route = createFileRoute("/_authenticated")({
     const inbox = location.pathname === "/inbox" && !preload;
     const params = new URLSearchParams(location.searchStr);
     const openingMap = inbox && params.get("view") === "properties";
-    const openingList =
-      inbox && (params.size === 0 || (params.size === 1 && params.get("view") === "assigned"));
+    const openingList = inbox && params.size === 1 && params.get("view") === "assigned";
     if (openingMap) warmMapModules();
     const { data, error } = await readWithDeadline(
       () => supabase.auth.getSession(),

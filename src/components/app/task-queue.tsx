@@ -48,6 +48,7 @@ export function TaskQueue({
   const matches = (task: Task) =>
     !term ||
     task.title.toLocaleLowerCase().includes(term) ||
+    task.description?.toLocaleLowerCase().includes(term) ||
     (task.lead_id && task.lead_name.toLocaleLowerCase().includes(term));
   const filtered = queueGroups.map((group) => ({
     ...group,

@@ -166,3 +166,13 @@ it("keeps a single assignee on older schemas and refuses to drop additional assi
   ).toBe(true);
   expect(requests.at(-1)?.body).toEqual({ assignee_ids: [teammate, another] });
 });
+
+it("stores instructions and scopes description-only edits to the Sales creator", async () => {
+  const { call, requests } = fixture("sales");
+  await call("add_task", { title: "Call", description: "Confirm access", due_date: "2026-12-11" });
+  await call("update_task", { task_id: taskId, description: "" });
+  const writes = requests.filter(({ table }) => table === "lead_tasks");
+  expect(writes[0]?.body["description"]).toBe("Confirm access");
+  expect(writes[1]?.body).toEqual({ description: null });
+  expect(writes[1]?.url.searchParams.get("created_by")).toBe("eq." + userId);
+});

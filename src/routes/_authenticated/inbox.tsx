@@ -1,3 +1,5 @@
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ChevronDown as MenuArrow } from "lucide-react";
 import { loadExplorer, warmMapModules } from "@/components/app/property-explorer/map-modules";
 import { SalesMapGate } from "@/components/app/sales-location";
 import { preLeadEstimateGenerationEnabled } from "@/lib/prelead-estimates";
@@ -109,7 +111,7 @@ export const Route = createFileRoute("/_authenticated/inbox")({
   validateSearch: (
     search: Record<string, unknown>,
   ): {
-    view?: "discover" | "properties" | "inquiries" | "evaluations" | "assigned" | "performance";
+    view?: "properties" | "inquiries" | "evaluations" | "assigned" | "performance";
     record?: string;
     owner?: string;
     householdSearch?: string;
@@ -127,8 +129,7 @@ export const Route = createFileRoute("/_authenticated/inbox")({
       /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(search["owner"])
         ? { owner: search["owner"] }
         : {}),
-      ...(view === "discover" ||
-      view === "properties" ||
+      ...(view === "properties" ||
       view === "inquiries" ||
       view === "evaluations" ||
       view === "assigned" ||
@@ -153,20 +154,19 @@ const inquiryViews = [
 ] as const;
 
 const PropertyExplorer = lazy(loadExplorer);
-const DiscoverProperties = lazy(() => import("@/components/app/discover-properties"));
 
 function PreLeadsPage() {
   const { activeOrg, hasPermission, isAdmin, session } = useWorkspace();
   const {
-    view: requestedView = "assigned",
+    view: requestedView = isAdmin || activeOrg.custom_role === "manager"
+      ? "properties"
+      : "assigned",
     record,
     owner,
     householdSearch,
     householdStatus,
   } = Route.useSearch();
-  const discover = isAdmin && requestedView === "discover";
-  const view =
-    requestedView === "inquiries" || requestedView === "discover" ? "assigned" : requestedView;
+  const view = requestedView === "inquiries" ? "assigned" : requestedView;
   const management = isAdmin || activeOrg.custom_role === "manager";
   const canView = hasPermission("inbox.view");
   const canViewEvaluations = hasPermission("proposals.view");
@@ -192,21 +192,21 @@ function PreLeadsPage() {
   useEffect(() => {
     if (view === "properties") warmMap();
   }, [view, warmMap]);
+  const [navOpen, setNavOpen] = useState(false);
   if (!canView)
     return (
       <p className="p-8 text-sm text-muted-foreground">
         You do not have permission to view Pre-Leads.
       </p>
     );
+  const householdLink = (
+    <PreLeadsNavLink view="assigned" current={view} label="Households" icon={UserCheck} />
+  );
   const navigationLinks = (
     <>
-      <PreLeadsNavLink view="assigned" current={view} label="Households" icon={UserCheck} />
-      <PreLeadsNavLink
-        view="properties"
-        current={view}
-        label={isAdmin ? "My assignments" : "Map"}
-        icon={Map}
-      />
+      {!management && householdLink}
+      <PreLeadsNavLink view="properties" current={view} label="Map" icon={Map} />
+      {management && householdLink}
       {canViewEvaluations && (
         <PreLeadsNavLink
           view="evaluations"
@@ -228,7 +228,24 @@ function PreLeadsPage() {
     </>
   );
   const workspaceNavigation = (
-    <div className="@container sticky top-0 z-30 min-w-0 shrink-0 border-b bg-card px-3 py-1">
+    <div className="preleads-tabs @container sticky top-0 z-30 min-w-0 shrink-0 border-b bg-card px-3 py-1">
+      {view === "properties" && (
+        <Popover open={navOpen} onOpenChange={setNavOpen}>
+          <PopoverTrigger className="map-nav-trigger hidden h-11 items-center gap-2 px-2 text-sm font-semibold">
+            Pre-Leads
+            <MenuArrow className="size-4 text-muted-foreground" />
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-56 rounded-xl p-1.5 sm:hidden">
+            <nav
+              onClick={() => setNavOpen(false)}
+              aria-label="Pre-Leads workspace"
+              className="grid gap-1 [&>a]:flex-row [&>a]:justify-start [&>a]:gap-3 [&>a]:px-3 [&>a]:text-sm"
+            >
+              {navigationLinks}
+            </nav>
+          </PopoverContent>
+        </Popover>
+      )}
       <nav
         className="relative flex min-w-0 max-w-full items-center justify-around gap-1 overflow-x-auto overscroll-x-contain @min-[48rem]:justify-start"
         aria-label="Pre-Leads workspace"
@@ -247,46 +264,7 @@ function PreLeadsPage() {
     <div className={view === "properties" ? "flex h-full min-h-[26rem] flex-col" : ""}>
       <h1 className="sr-only">Pre-Leads</h1>
       {view !== "properties" && workspaceNavigation}
-      {isAdmin && view === "assigned" && (
-        <nav aria-label="Household source" className="mx-auto max-w-7xl px-4 pt-4 md:px-5">
-          <div className="inline-flex w-full rounded-xl border bg-muted p-1 sm:w-auto">
-            {(["assigned", "discover"] as const).map((source) => {
-              const active = discover === (source === "discover");
-              return (
-                <Link
-                  key={source}
-                  to="/inbox"
-                  search={{ view: source }}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-2 text-center text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring sm:flex-none sm:px-4 sm:text-sm",
-                    active
-                      ? "bg-card text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {source === "assigned" ? (
-                    <>
-                      <UserCheck className="size-4 shrink-0" aria-hidden />
-                      CRM Households
-                    </>
-                  ) : (
-                    <>
-                      <Search className="size-4 shrink-0" aria-hidden />
-                      Discover Properties
-                    </>
-                  )}
-                </Link>
-              );
-            })}
-          </div>
-        </nav>
-      )}
-      {discover ? (
-        <Suspense fallback={<PreLeadLoading title="Loading property search…" />}>
-          <DiscoverProperties key={orgId} />
-        </Suspense>
-      ) : view === "performance" ? (
+      {view === "performance" ? (
         <div className="p-4 md:p-5">
           <SalesPerformance full />
         </div>
@@ -313,7 +291,6 @@ function PreLeadsPage() {
             <PropertyExplorer
               key={`${orgId}:${session.userId}:${record ?? ""}`}
               navigation={workspaceNavigation}
-              personalOnly={isAdmin}
               destinationId={record}
             />
           </SalesMapGate>
@@ -356,7 +333,7 @@ function PreLeadsNavLink({
           "min-w-12 rounded-lg border-0 px-2 py-1 sm:px-2.5",
           view === current
             ? "font-semibold text-foreground sm:bg-brand-soft"
-            : "text-muted-foreground hover:text-foreground sm:hover:bg-muted",
+            : "font-semibold text-muted-foreground hover:text-foreground sm:font-medium sm:hover:bg-muted",
         ),
       )}
     >

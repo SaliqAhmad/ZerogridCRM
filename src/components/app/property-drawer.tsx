@@ -12,8 +12,8 @@ export function PropertyHeader({
   description,
   children,
 }: {
-  title: string;
-  description: string;
+  title: ReactNode;
+  description: ReactNode;
   children?: ReactNode;
 }) {
   const Icon = children ? Users : MapPin;

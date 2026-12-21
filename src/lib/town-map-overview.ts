@@ -20,6 +20,7 @@ export type TownMapMarkers = FeatureCollection<
     fill: string;
     outline: string;
     count: number;
+    shortCount?: string;
     status?: HouseholdMarker;
     label?: string;
   }

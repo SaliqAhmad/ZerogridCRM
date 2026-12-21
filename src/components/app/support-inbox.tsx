@@ -1,3 +1,5 @@
+import { encodeSupportImage } from "@/lib/support-image";
+import { ImagePicker, SupportImage } from "./support-image";
 import { formatBusinessTimestamp } from "@/lib/crm-time";
 import { userErrorMessage } from "@/lib/user-error";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -66,7 +68,7 @@ export default function SupportInbox({
   view: SupportView;
   updateView: (changes: Partial<SupportView>) => void;
 }) {
-  const { selected, creating, subject, body, before } = view;
+  const { selected, creating, subject, body, image, before } = view;
   const read = useServerFn(readSupport);
   const write = useServerFn(writeSupport);
   const markRead = useServerFn(markWorkspaceNotificationsRead);
@@ -90,13 +92,25 @@ export default function SupportInbox({
     retry: false,
   });
   const mutation = useMutation({
-    mutationFn: (action: "create" | "reply" | "resolve" | "reopen") =>
+    mutationFn: async (action: "create" | "reply" | "resolve" | "reopen") =>
       write({
         data:
           action === "create"
-            ? { orgId, action, subject, body }
+            ? {
+                orgId,
+                action,
+                subject,
+                body,
+                ...(image ? { image: await encodeSupportImage(image) } : {}),
+              }
             : action === "reply"
-              ? { orgId, action, threadId: selected!, body }
+              ? {
+                  orgId,
+                  action,
+                  threadId: selected!,
+                  body,
+                  ...(image ? { image: await encodeSupportImage(image) } : {}),
+                }
               : { orgId, action, threadId: selected! },
       }),
     onSuccess: async ({ id }, action) => {
@@ -382,7 +396,7 @@ export default function SupportInbox({
                     <p className="break-words rounded-md border bg-muted/40 px-3 py-2 text-sm font-medium">
                       {thread.subject}
                     </p>
-                    {!!body.trim() && (
+                    {(!!body.trim() || image) && (
                       <p className="text-sm text-muted-foreground">
                         Resolving will discard your unsent reply.
                       </p>
@@ -475,9 +489,12 @@ export default function SupportInbox({
                     {formatBusinessTimestamp(message.created_at)}
                   </time>
                 </p>
-                <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm">
-                  {message.body}
-                </p>
+                {message.has_image && <SupportImage threadId={thread.id} messageId={message.id} />}
+                {(!message.has_image || message.body !== "Image attached") && (
+                  <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm">
+                    {message.body}
+                  </p>
+                )}
               </li>
             ))}
             {thread.resolved_at && !before && (
@@ -519,11 +536,11 @@ export default function SupportInbox({
             "space-y-2 px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]",
             creating
               ? "min-h-0 flex-1 overflow-y-auto"
-              : "grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 border-t bg-card",
+              : "grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2 border-t bg-card",
           )}
           onSubmit={(event) => {
             event.preventDefault();
-            if (!mutation.isPending && body.trim() && (!creating || subject.trim()))
+            if (!mutation.isPending && (body.trim() || image) && (!creating || subject.trim()))
               mutation.mutate(creating ? "create" : "reply");
           }}
         >
@@ -542,9 +559,22 @@ export default function SupportInbox({
               </label>
             </>
           )}
+          <ImagePicker
+            image={image}
+            onChange={(image) => updateView({ image })}
+            disabled={mutation.isPending}
+            creating={creating}
+          />
           <Textarea
+            disabled={sending}
             aria-label="Support message"
-            placeholder={creating ? "What happened, and where in the CRM?" : "Write a reply"}
+            placeholder={
+              image
+                ? "Add a caption (optional)"
+                : creating
+                  ? "What happened, and where in the CRM?"
+                  : "Write a reply"
+            }
             maxLength={4000}
             rows={creating ? 5 : 2}
             className={cn("resize-none", !creating && "min-h-12")}
@@ -557,7 +587,9 @@ export default function SupportInbox({
             size={creating ? "sm" : "icon"}
             aria-label={creating ? undefined : sending ? "Sending reply" : "Send reply"}
             title={creating ? undefined : "Send reply"}
-            disabled={mutation.isPending || !body.trim() || (creating && !subject.trim())}
+            disabled={
+              mutation.isPending || (!body.trim() && !image) || (creating && !subject.trim())
+            }
           >
             {sending ? <LoadingSpinner /> : <Send aria-hidden="true" />}
             {creating && (sending ? "Sending…" : "Send request")}

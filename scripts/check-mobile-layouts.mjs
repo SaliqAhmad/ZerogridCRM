@@ -7,6 +7,7 @@ import { chromium } from "../tmp/mobile-qa/node_modules/playwright-core/index.mj
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { resolve, basename } from "node:path";
 import assert from "node:assert/strict";
+import { gzipSync } from "node:zlib";
 const root = resolve("tmp/mobile-qa-generated");
 mkdirSync(root, { recursive: true });
 const session = {
@@ -66,6 +67,7 @@ const explorerParcels = ["Gas", "Oil", "Unknown", "Shop"].map((label, index) => 
     propertyId: "test-" + index,
     assessedValue: 250000,
     yearBuilt: 1940,
+    ...(index === 0 ? { owner: "QA Recorded Owner", mailingAddress: "22 Test Lane" } : {}),
     lotSize: 0.25,
     lotUnits: "A",
     units: 1,
@@ -247,12 +249,12 @@ const plugin = {
   },
   load(id) {
     if (id === "\0qa-map")
-      return `import React,{useEffect} from 'react'; export default function MapFixture(props){useEffect(()=>{props.onViewport([-71.36,42.59,-71.34,42.61],16);window.qaPanExplorer=()=>props.onViewport([-71.35,42.59,-71.33,42.61],16)},[props.onViewport,props.focusRequest]); return React.createElement('div',{'data-testid':'explorer-map','data-route':props.fieldRoute?.coordinates.length,'data-visible':props.collection.features.map(f=>f.properties.address).join('|'),'data-colors':JSON.stringify(props.parcelColors||{}),'data-filter-bounds':JSON.stringify(props.filterBounds),'data-focus-key':props.focus?.properties.key,style:{height:'100%'}});}`;
+      return `import React,{useEffect} from 'react'; import 'mapbox-gl/dist/mapbox-gl.css'; export default function MapFixture(props){useEffect(()=>{props.onViewport([-71.36,42.59,-71.34,42.61],16);window.qaPanExplorer=()=>props.onViewport([-71.35,42.59,-71.33,42.61],16)},[props.onViewport,props.focusRequest]);window.qaPickExplorerHome=(index=0)=>props.onPoint(-71.349+index*0.002,42.60,"footprint-"+index); return React.createElement('div',{'data-testid':'explorer-map',onDragStart:props.onUserMove,'data-route':props.fieldRoute?.coordinates.length,'data-visible':props.collection.features.map(f=>f.properties.address).join('|'),'data-colors':JSON.stringify(props.parcelColors||{}),'data-filter-bounds':JSON.stringify(props.filterBounds),'data-focus-request':props.focusRequest,'data-focus-key':props.focus?.properties.key,className:'property-map-canvas relative',style:{height:'100%'}},React.createElement('div',{className:'mapboxgl-ctrl-bottom-left'},React.createElement('a',{className:'mapboxgl-ctrl-logo',href:'#mapbox-credits','aria-label':'Mapbox logo'})),React.createElement('div',{className:'mapboxgl-ctrl-bottom-right'},React.createElement('div',{className:'mapboxgl-ctrl mapboxgl-ctrl-attrib mapboxgl-compact'},React.createElement('button',{className:'mapboxgl-ctrl-attrib-button','aria-label':'Toggle attribution'}))));}`;
     if (id === "\0qa-start") return "export const useServerFn = fn => fn;";
     if (id === "\0qa-router")
       return `import React from 'react'; export const Link=({to,search,params,state,preload,...props})=>React.createElement('a',{...props,href:to+(search?'?'+new URLSearchParams(search):'')});export const createFileRoute=()=>options=>({...options,useSearch:()=>({view:new URLSearchParams(location.search).get('view')??(location.search.includes('mode=inquiries')?'inquiries':undefined)})});export const useNavigate=()=>()=>{};export const useRouter=()=>({});export const useLocation=()=>({state:{}});export const useRouterState=({select})=>select({location:{pathname:'/leads'}});`;
     if (id === "\0qa-supabase")
-      return `const channel={on(){return this},subscribe(){return this}};export const supabase={channel:()=>channel,removeChannel(){},auth:{signOut:async()=>{},refreshSession:async()=>{window.refreshCount=(window.refreshCount??0)+1;return {data:{session:{}},error:null}}},storage:{from:()=>({getPublicUrl:()=>({data:{publicUrl:''}})})}};`;
+      return `const channel={on(){return this},subscribe(){return this}};export const supabase={from(){return {select(){return this},eq(){return this},abortSignal(){return this},single:async()=>({data:{image_jpeg:window.qaSupport.image}})}},channel:()=>channel,removeChannel(){},auth:{signOut:async()=>{},refreshSession:async()=>{window.refreshCount=(window.refreshCount??0)+1;return {data:{session:{}},error:null}}},storage:{from:()=>({getPublicUrl:()=>({data:{publicUrl:''}})})}};`;
     if (id.startsWith("\0qa-functions:")) {
       const file = resolve("src/lib", basename(id) + ".ts");
       const names = [
@@ -262,6 +264,17 @@ const plugin = {
         `const values=${JSON.stringify(values)};` +
         names
           .map((n) => {
+            if (n === "NOTIFICATION_PAGE_SIZE") return "export const NOTIFICATION_PAGE_SIZE=30;";
+            if (n === "listWorkspaceNotifications")
+              return `export const listWorkspaceNotifications=async({data})=>{
+                if(!location.search.includes('notifications-fixture')) return values.listWorkspaceNotifications;
+                const when="2026-12-18T16:36:00Z";
+                const rows=Array.from({length:32},(_,i)=>({kind:i%2===0?"mention":"task",target_id:"sample-"+i,occurred_at:when,read_at:(window.qaNotificationsRead||i>1)?when:null,title:i%2===0?"Chat mention":"Follow up with homeowner",detail:i%2===0?"General":"Confirm site visit",lead_id:null,room_id:null}));
+                const filtered=data.unreadOnly?rows.filter(r=>!r.read_at):rows;
+                return {notifications:filtered.slice((data.page-1)*30,data.page*30),unread:rows.filter(r=>!r.read_at).length,total:filtered.length,through:when,unavailable:false};
+              };`;
+            if (n === "markWorkspaceNotificationsRead")
+              return "export const markWorkspaceNotificationsRead=async()=>{window.qaNotificationsRead=true;return {ok:true};};";
             if (n === "previewStreetAssignment")
               return `export const ${n}=async({data,signal})=>{ window.qaStreetRequest=data; if(data.objectId && !window.qaPreviewReady) { window.qaPreviewSignal=signal; await new Promise((_,reject)=>{window.qaTimeoutPreview=()=>reject(new Error('The operation was aborted due to timeout')); signal.addEventListener('abort',()=>reject(signal.reason),{once:true});}); } return values.previewStreetAssignment; };`;
             if (n === "assignStreetHouseholds")
@@ -269,7 +282,7 @@ const plugin = {
             if (n === "assignSalesHouseholds")
               return "export const assignSalesHouseholds=async({data})=>{ window.qaAssignment=data; return {ok:true}; };";
             if (n === "getPropertyAssignments")
-              return "export const getPropertyAssignments=async()=>window.qaAssignment ? [{id:'qa-household',property_unit:'single',is_prelead:true,status:'new',assigned_to:window.qaAssignment.owners[0],owner:{name:'Salesperson '+window.qaAssignment.owners[0],avatarPath:null}}] : [];";
+              return "export const getPropertyAssignments=async()=>window.qaHouseOwnerFixture ? [{id:'qa-details',property_unit:'single',is_prelead:true,status:'new',assigned_to:'qa-rep',owner:{name:'QA Sales Rep',avatarPath:null}}] : window.qaAssignment ? [{id:'qa-household',property_unit:'single',is_prelead:true,status:'new',assigned_to:window.qaAssignment.owners[0],owner:{name:'Salesperson '+window.qaAssignment.owners[0],avatarPath:null}}] : [];";
             if (n === "getPropertyCardTowns")
               return 'export const getPropertyCardTowns=async()=>[{id:56,name:"Chelmsford"}];';
             if (n === "getPropertyCards")
@@ -281,10 +294,21 @@ const plugin = {
             if (n === "getPropertyCardParcel")
               return "export const getPropertyCardParcel=async({data})=>values.queryParcels.collection.features.find(p=>p.properties.objectId===data.objectId);";
             if (n === "getHouseholdPropertyDetails")
-              return 'export const getHouseholdPropertyDetails=async()=>({lead:{name:"Sample contact",is_prelead:true,status:"new"},parcel:values.queryParcels.collection.features[0]});';
+              return 'export const getHouseholdPropertyDetails=async()=>{if(window.qaHoldDetails) await new Promise(resolve=>window.qaReleaseDetails=resolve); return {lead:{name:"Sample contact",is_prelead:true,status:"new"},parcel:values.queryParcels.collection.features[0]};};';
             if (n === "listSalesHouseholds")
               return `export const listSalesHouseholds=async({data})=>{
                 (window.qaHouseholdReads??=[]).push(data.search);
+                if(new URLSearchParams(location.search).has('householdsQA')) {
+                  const sales=location.search.includes('mode=preleads-sales');
+                  const own=sales?'33333333-3333-4333-8333-333333333333':'qa-user';
+                  const common={is_prelead:true,status:'new',created_at:'2026-12-19T17:00:00Z',owner:{name:'Alex Rivers'}};
+                  const rows=[
+                    {...common,id:'house-a',name:'4 Otis St',address:'4 OTIS ST',outreach_status:'not_contacted',assigned_to:sales?own:'assigned-rep',property_key:'qa-0'},
+                    {...common,id:'house-b',name:'Marion Test with an unusually long household name',address:'18 Cedar Street Court',outreach_status:'contacted',assigned_to:own,property_key:'qa-1',notes:'Call after 4 PM.'},
+                    ...(!sales ? [{...common,id:'house-c',name:'16 Miller St',address:'16 MILLER ST',outreach_status:'not_contacted',assigned_to:null,property_key:'qa-2'}] : [])
+                  ].filter(row=>(!data.search || row.address.toLowerCase().includes(data.search.toLowerCase())) && (!data.status || row.outreach_status===data.status) && (!data.owner || (data.owner==='unassigned'? !row.assigned_to:row.assigned_to===data.owner)));
+                  return {rows,total:rows.length};
+                }
                 if(!data.search) return values.listSalesHouseholds;
                 return {total:1,rows:[{id:"test-household",name:"Sample contact",address:"24 Main St",property_key:"qa-24",is_prelead:true,status:"new",outreach_status:"not_contacted",owner:{name:"Unassigned"},created_at:"2026-12-01T17:00:00Z"}]};
               };`;
@@ -300,18 +324,51 @@ const plugin = {
               return "export const syncDoorVisit=async({data})=>{window.qaVisit=data;return 'saved';};";
             if (n === "shareSalesLocation")
               return "export const shareSalesLocation=async({data})=>{if(window.qaSharingFails)throw new Error('offline');window.qaShared=data;return {unavailable:false};};";
+            if (n === "writeSupport")
+              return "export const writeSupport=async({data})=>{window.qaSupport=data;return {id:'thread'}}";
+            if (n === "readSupport")
+              return "export const readSupport=async()=>({threads:[{id:'thread',subject:'Help',requester_id:'qa-user'}],agentIds:[],people:{},messages:window.qaSupport?[{id:1,sender_id:'qa-user',body:'Image attached',has_image:true,created_at:new Date().toISOString()}]:[]})";
+            if (n === "updateTask")
+              return "export const updateTask=async({data})=>{window.qaTask=data;return {ok:true}}";
+            if (n === "createTask")
+              return "export const createTask=async({data})=>{window.qaTask=data;return {ok:true}}";
+            if (n === "listTaskTargets")
+              return "export const listTaskTargets=async()=>[{id:'lead1',name:'Sample project'}]";
             if (n === "getSessionSummary")
-              return "export const getSessionSummary=async()=>{ const fault=await window.sessionFault?.(); if(fault)return fault; const session=values.getSessionSummary; if(location.search.includes('superAdmin=true')) return {...session,memberships:session.memberships.map(m=>({...m,custom_role:'super_admin'}))}; return /mode=(new-lead|explorer-sales|preleads-sales)/.test(location.search)?{...session,userId:'33333333-3333-4333-8333-333333333333',memberships:session.memberships.map(m=>({...m,role:'sales'}))}:session; };";
+              return "export const getSessionSummary=async()=>{ const fault=await window.sessionFault?.(); if(fault)return fault; const session=values.getSessionSummary; if(location.search.includes('superAdmin=true')) return {...session,memberships:session.memberships.map(m=>({...m,custom_role:'super_admin'}))}; if(location.search.includes('householdsQA=readonly')) return {...session,memberships:session.memberships.map(m=>({...m,role:'member',permissions:['inbox.view','leads.view']}))}; if(location.search.includes('householdsQA=sales')) return {...session,userId:'33333333-3333-4333-8333-333333333333',memberships:session.memberships.map(m=>({...m,role:'sales',permissions:['inbox.view','leads.view','leads.edit']}))}; return /mode=(new-lead|explorer-sales|preleads-sales)/.test(location.search)?{...session,userId:'33333333-3333-4333-8333-333333333333',memberships:session.memberships.map(m=>({...m,role:'sales'}))}:session; };";
             if (n === "filterMapPropertyAssignments")
               return "export const filterMapPropertyAssignments=async({data})=>{ window.qaCrmFilter=data;const assignments={'qa-0':['A','prelead'],'qa-1':['B','lead']};const owner=data.owner==='mine'?'A':data.owner;return {keys:data.keys.filter(k=>{const row=assignments[k];return row?(owner==='all'||owner===row[0])&&(data.stage==='all'||data.stage===row[1]):owner==='unassigned'&&data.stage==='all';})}; };";
+            if (n === "listSalesLocations")
+              return "export const listSalesLocations=async()=>window.qaLocationsOffline?{unavailable:false,locations:[]}:values.listSalesLocations;";
             if (n === "getSalesPerformance")
-              return "export const getSalesPerformance=async()=>({rows:[],total:0,canViewTeam:true,trainingUnavailable:false})";
+              return `export const getSalesPerformance=async({data})=>{
+                const mode=new URLSearchParams(location.search).get('performanceQA');
+                if(!mode) return {rows:[],total:0,canViewTeam:true,trainingUnavailable:false};
+                if(mode==='error') throw new Error('Could not load sales performance.');
+                const courseId='masssave-2026-residential-rebates';
+                const all=Array.from({length: mode==='large'?28:3},(_,i)=>{
+                  const name=['Avery Chen','Jordan Lee','Sam Rivera'][i]??('Sales Rep '+String(i+1).padStart(2,'0'));
+                  return {user_id:'qa-perf-'+i,profile:{name,avatarPath:null},
+                    assigned:i===0?17:4,contacted:i===0?6:1,visited:3,hits:2,followups:i===0?2:0,interested:1,converted:i===0?2:0,
+                    timing:i===0?{contacted:5400,follow_up:86400,conversion:172800}:i===1?{}:null,
+                    training:i<2?{totalCourses:2,certifiedCourses:i===0?1:0,totalAttempts:i===0?1:0,totalPasses:i===0?1:0,recentAttempts:[],
+                      courses:{[courseId]:{courseId,modulesCompleted:i===0?5:2,modulesTotal:5,reviewRequired:false,attemptsCount:i===0?1:0,passesCount:i===0?1:0,bestScorePercent:i===0?90:null,latestScorePercent:i===0?90:null,lastSubmittedAt:null,passed:i===0}}}:null
+                  };
+                });
+                const source=mode==='personal'?all.slice(0,1):mode==='empty'?[]:all;
+                const matching=source.filter(row=>row.profile.name.toLowerCase().includes(data.search.toLowerCase()));
+                return {rows:matching.slice((data.page-1)*data.size,data.page*data.size),total:matching.length,canViewTeam:mode!=='personal',trainingUnavailable:mode==='training-unavailable'};
+              };`;
             if (n === "listAssignedMapProperties")
               return "export const listAssignedMapProperties=async({data})=>{window.qaAssignmentRequest=data;const gas=values.queryParcels.collection.features[0];const remote={...gas,properties:{...gas.properties,key:'qa-remote',footprint:'remote',objectId:44,address:'Remote Test Property'},geometry:{...gas.geometry,coordinates:gas.geometry.coordinates.map(r=>r.map(([x,y])=>[x-1,y]))}};return data.stage==='lead'?{parcels:[],records:[],geometryUnavailable:false}:{parcels:[gas,remote],records:[{id:'remote',name:'Remote assignment',address:'Remote Test Property',directKey:'qa-remote',outcome:'not_contacted',isPrelead:true,followupDue:true,parcelKeys:['qa-remote']},{id:'gas',name:'Local assignment',address:'Gas Test Street',directKey:'qa-0',observedUpdate:window.qaObservedUpdate??=new Date(Date.now()+60000).toISOString(),outcome:'contacted',isPrelead:true,followupDue:false,parcelKeys:['qa-0']},{id:'unmapped',name:'Unmapped assignment',isPrelead:true,followupDue:false,parcelKeys:[]}],geometryUnavailable:false};};";
+            if (n === "getCompactMunicipalities")
+              return `export const getCompactMunicipalities=async()=>{window.qaDirectoryReads=(window.qaDirectoryReads||0)+1;if(window.qaMapFails)throw new Error('QA directory failure');return ${JSON.stringify(gzipSync("[]").toString("base64"))}};`;
             if (n === "getNearbyParcels")
               return "import {packViewport} from '@/lib/parcel-viewport';export const getNearbyParcels=async()=>{window.qaNearbyReads=(window.qaNearbyReads||0)+1;if(location.search.includes('hold=true')) await new Promise(resolve=>(window.pendingAreas??=[]).push(resolve));return packViewport(values.queryParcels)};";
             if (n === "queryParcels")
-              return "export const queryParcels=async({data})=>data.query.mode==='search'?{...values.queryParcels,scope:{kind:'street',label:'QA Street, Chelmsford',footprints:values.queryParcels.collection.features.map(f=>f.properties.footprint)}}:values.queryParcels;";
+              return "export const queryParcels=async({data})=>data.query.mode==='point'?{...values.queryParcels,collection:{...values.queryParcels.collection,features:values.queryParcels.collection.features.filter((f,i)=>i===(data.query.longitude>-71.348?1:0))}}:data.query.mode==='search'?{...values.queryParcels,scope:{kind:'street',label:'QA Street, Chelmsford',footprints:values.queryParcels.collection.features.map(f=>f.properties.footprint)}}:values.queryParcels;";
+            if (n === "suggestParcelAddresses")
+              return "export const suggestParcelAddresses=async({data})=>data.search.text.toLowerCase()==='lowell'?[{text:'Lowell, MA',magicKey:'town:160',kind:'town'},{text:'22 Lowell St, Lowell',magicKey:'qa-address'}]:[];";
             if (n === "getExactPropertyParcel")
               return "export const getExactPropertyParcel=async({data})=>values.queryParcels.collection.features.find(({properties})=>properties.address===data.text)??null;";
             if (n === "createLead")
@@ -345,13 +402,17 @@ import {IncomeQualification} from '@/components/app/income-qualification';
 import {ChatWorkspace} from '@/components/app/chat';
 import {DashboardOverviewMetrics} from '@/components/app/dashboard-overview-metrics';
 import {Route as InboxRoute} from '@/routes/_authenticated/inbox';
+import {EditTaskDialog,CreateTaskDialogContent} from '@/components/app/tasks-ui';
+import SupportInbox from '@/components/app/support-inbox';
+import {inboxView} from '@/lib/support-navigation';
+function SupportFixture(){const [view,set]=React.useState({...inboxView,creating:true});return <div className="flex flex-col h-[70dvh]"><SupportInbox open userId="qa-user" orgId="qa-org" view={view} updateView={changes=>set(v=>({...v,...changes}))}/></div>}
 import {NewLeadDialog} from '@/components/app/leads-ui';
 const mode=new URLSearchParams(location.search).get('mode');
 function ContextProbe(){useWorkspace();window.__crmContextRenders=(window.__crmContextRenders||0)+1;return null;}
 function PropertyActions(){const [basket,setBasket]=React.useState([]);return <AssignExplorerHousehold property={{key:"qa-parcel",objectId:1,address:"10 Pilot Street",street:"PILOT ST",town:"CHELMSFORD",townId:56,footprint:"qa-footprint",category:"residential",units:1,useDescription:"Single Family"}} basket={basket} setBasket={setBasket}/>;}
-const client=new QueryClient();
+const client=new QueryClient();window.qaClient=client;
 window.refreshSessionSummary=()=>client.refetchQueries({queryKey:["session-summary"]});
-function App(){return <QueryClientProvider client={client}><WorkspaceShell><ContextProbe/>{mode==='new-lead'?<NewLeadDialog orgId="qa-org"/>:(mode==='inquiries'||mode?.startsWith('preleads'))?<InboxRoute.component/>:mode?.startsWith('explorer')?<div className="flex flex-col" style={{height:"calc(100dvh - 80px)"}}><SalesMapGate><PropertyExplorer/></SalesMapGate></div>:mode==='chat'?<ChatWorkspace orgId="qa-org" userId="qa-user" initialRoom="qa-general-room"/>:<>
+function App(){return <QueryClientProvider client={client}><WorkspaceShell><ContextProbe/>{mode==='support'?<SupportFixture/>:mode==='task-edit'?<EditTaskDialog orgId="qa-org" task={{id:'task1',title:"Older task",status:'open',assignee_ids:['qa-user']}} onClose={()=>{}} onReturnFocus={()=>{}}/>:mode==='task'?<Dialog defaultOpen><CreateTaskDialogContent orgId="qa-org" fixedLeadId={location.search.includes("fixed")?"lead1":undefined}/></Dialog>:mode==='new-lead'?<NewLeadDialog orgId="qa-org"/>:(mode==='inquiries'||mode?.startsWith('preleads'))?<InboxRoute.component/>:mode?.startsWith('explorer')?<div className="flex flex-col" style={{height:"calc(100dvh - 80px)"}}><SalesMapGate><PropertyExplorer/></SalesMapGate></div>:mode==='chat'?<ChatWorkspace orgId="qa-org" userId="qa-user" initialRoom="qa-general-room"/>:<>
 <PageHeader title="Households and property estimates" description="Synthetic mobile layout checks" action={<><Button>Assign household</Button><Button variant="outline">Archive selected</Button></>}/>
 <div className="space-y-4 p-4 md:p-8">
 {mode==='dashboard'?<DashboardOverviewMetrics totals={{pipelineValue:12345678,wonValue:3456,leads:123,open:120,won:2,lost:1,newLast30:22,winRate:67,avgDealValue:1728}}/>:<>
@@ -374,7 +435,13 @@ const server = await createServer({
   publicDir: resolve("public"),
   plugins: [plugin, react(), tailwind()],
   resolve: { alias: { "@": resolve("src") } },
-  server: { host: "127.0.0.1", port: 5187, strictPort: true, fs: { allow: [resolve(".")] } },
+  server: {
+    hmr: false,
+    host: "127.0.0.1",
+    port: 5187,
+    strictPort: true,
+    fs: { allow: [resolve(".")] },
+  },
   cacheDir: resolve("node_modules/.vite/mobile-qa"),
   // The fixture root has its own optional QA install, so refresh inherited app dependencies.
   optimizeDeps: { force: true },
@@ -388,6 +455,56 @@ try {
     headless: true,
   });
   const page = await browser.newPage();
+  const touch = await page.context().newCDPSession(page);
+  async function swipeHandle(label, distance = 145) {
+    const handle = page.getByRole("button", { name: label, exact: true });
+    await handle.waitFor();
+    await handle.evaluate((el) =>
+      Promise.all(
+        el
+          .closest("[data-map-sheet]")
+          .getAnimations()
+          .map((animation) => animation.finished.catch(() => {})),
+      ),
+    );
+    const box = await handle.boundingBox();
+    assert(box, "Swipe handle must be visible");
+    const x = Math.round(box.x + box.width / 2);
+    const y = Math.round(box.y + box.height / 2);
+    await page.evaluate(() => {
+      window.qaTouchLog = [];
+      window.qaLogTouch = (e) =>
+        window.qaTouchLog.push([
+          e.type,
+          e.clientY,
+          e.target.closest("button")?.getAttribute("aria-label"),
+          e.isPrimary,
+          e.button,
+        ]);
+      for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "click"])
+        document.addEventListener(type, window.qaLogTouch, true);
+    });
+    try {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      for (let step = 1; step <= 6; step++)
+        await touch.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [
+            {
+              x,
+              y: Math.min(page.viewportSize().height - 2, y + Math.round((distance * step) / 6)),
+            },
+          ],
+        });
+    } finally {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    }
+    return page.evaluate(() => {
+      for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "click"])
+        document.removeEventListener(type, window.qaLogTouch, true);
+      return window.qaTouchLog;
+    });
+  }
   await page.route("**/*", (route) =>
     new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort(),
   );
@@ -458,7 +575,170 @@ try {
     [1024, 768],
     [1440, 900],
   ];
-  const newLeadOnly = Boolean(process.env.CRM_QA_NEW_LEAD_ONLY);
+  if (process.env.CRM_QA_NOTIFICATIONS_ONLY) {
+    for (const [width, height] of [
+      [320, 568],
+      [390, 844],
+      [1440, 900],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await page.goto("http://127.0.0.1:5187/?mode=preleads&view=properties&notifications-fixture");
+      await page.getByTestId("explorer-map").waitFor();
+      const trigger = page.getByRole("button", { name: /^Notifications(?:,|$)/ });
+      await trigger.click();
+      const popup = page.getByRole("dialog", { name: "Notifications" });
+      const close = popup.getByRole("button", { name: "Close notifications" });
+      const mark = popup.getByRole("button", { name: "Mark all read" });
+      const filters = popup.getByRole("group", { name: "Filter notifications" });
+      const unread = filters.getByRole("button", { name: "Unread", exact: true });
+      const all = filters.getByRole("button", { name: "All", exact: true });
+      await popup
+        .getByRole("button", { name: /Chat mention/ })
+        .first()
+        .waitFor();
+      await popup.evaluate((el) =>
+        Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))),
+      );
+      const rect = await popup.boundingBox();
+      assert(rect.y >= 0 && rect.y + rect.height <= height + 1);
+      assert.equal(await popup.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true);
+      assert.equal(await close.isVisible(), width < 640);
+      if (width < 640) {
+        assert(
+          Math.abs(rect.x - 12) <= 2 && Math.abs(width - rect.x - rect.width - 12) <= 2,
+          JSON.stringify(rect),
+        );
+        assert((await close.boundingBox()).height >= 44);
+        assert((await unread.boundingBox()).height >= 44);
+        const first = popup.getByRole("button", { name: /Chat mention/ }).first();
+        const row = await first.boundingBox();
+        const title = await first.getByText("Chat mention", { exact: false }).last().boundingBox();
+        const detail = await first.getByText("General", { exact: true }).boundingBox();
+        const date = await first.locator("time").boundingBox();
+        assert(row.height >= 44 && row.height <= 56, JSON.stringify(row));
+        assert(title.y < detail.y && Math.abs(date.y - detail.y) <= 2);
+        assert(date.x > detail.x && detail.x + detail.width <= date.x);
+        assert(
+          await first
+            .locator("time")
+            .evaluate((time) => getComputedStyle(time).whiteSpace === "nowrap"),
+        );
+        assert(await popup.getByRole("list").evaluate((el) => el.scrollHeight > el.clientHeight));
+        await page.screenshot({
+          path: resolve(root, `notifications-${width}.png`),
+          animations: "disabled",
+        });
+      } else {
+        assert(Math.abs(rect.width - 400) <= 1);
+      }
+      await popup.getByRole("button", { name: "Next", exact: true }).click();
+      await popup.getByText("Page 2 of 2", { exact: true }).waitFor();
+      await unread.click();
+      assert.equal(await unread.getAttribute("aria-pressed"), "true");
+      const rows = popup.getByRole("listitem");
+      await popup.getByRole("button", { name: /Chat mention.*unread/ }).waitFor();
+      assert.equal(await rows.count(), 2);
+      await mark.click();
+      await popup.getByText("No unread notifications.", { exact: true }).waitFor();
+      if (width < 640) assert.equal(await mark.count(), 0);
+      else assert(await mark.isDisabled());
+      await all.click();
+      await popup
+        .getByRole("button", { name: /Chat mention/ })
+        .first()
+        .waitFor();
+      if (width < 640) await close.click();
+      else await page.keyboard.press("Escape");
+      await popup.waitFor({ state: "hidden" });
+      await trigger.and(page.locator(":focus")).waitFor();
+      console.log("PASS notifications, filters, read-state, paging and dismiss", width);
+    }
+    assert.deepEqual(errors, []);
+  }
+  if (process.env.CRM_QA_SUPPORT_ONLY) {
+    for (const width of [360, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("http://127.0.0.1:5187/?mode=support");
+      await page.getByPlaceholder("Summarize the issue").fill("Help");
+      const photo = { name: "photo.png", mimeType: "image/png", buffer: await page.screenshot() };
+      const input = page.locator("main input[type=file]").first();
+      await input.setInputFiles(photo);
+      await page.getByRole("button", { name: "Remove image" }).click();
+      const send = page.getByRole("button", { name: "Send request" });
+      assert(await send.isDisabled());
+      await input.setInputFiles(photo);
+      await send.click();
+      await page.getByRole("button", { name: "View image" }).click();
+      await page.waitForFunction(
+        () => document.querySelector('img[alt="Support attachment"]')?.naturalWidth > 0,
+      );
+      await page.keyboard.press("Escape");
+      await input.setInputFiles(photo);
+      await page.getByLabel("Support message").fill("Another screenshot");
+      await page.getByRole("button", { name: "Send reply" }).click();
+      await page.waitForFunction(
+        () => window.qaSupport?.action === "reply" && window.qaSupport.image.startsWith("/9j/"),
+      );
+      console.log("PASS support attachments", width);
+    }
+    assert.deepEqual(errors, []);
+  }
+  if (process.env.CRM_QA_TASK_ONLY) {
+    for (const [width, height] of [
+      [320, 568],
+      [390, 844],
+      [1440, 900],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await page.goto("http://127.0.0.1:5187/?mode=task" + (width === 320 ? "&fixed" : ""));
+      const form = page.getByRole("dialog");
+      await form.getByLabel("Task title").fill("Confirm installation date");
+      await form.getByLabel("Description").fill("Call homeowner first.");
+      const submit = form.getByRole("button", { name: "Create task" });
+      if (width === 390) {
+        await form.getByRole("button", { name: "Lead or project" }).click();
+        assert(await submit.isDisabled());
+        await form.getByRole("button", { name: "Sample project" }).click();
+      }
+      await form.evaluate((el) =>
+        Promise.all(el.getAnimations().map((animation) => animation.finished)),
+      );
+      assert(await submit.evaluate((el) => el.classList.contains("rounded-md")));
+      assert(
+        await form.evaluate(
+          (el) =>
+            el.scrollWidth <= el.clientWidth + 1 &&
+            el.getBoundingClientRect().bottom <= innerHeight + 1,
+        ),
+      );
+      assert(await submit.evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight + 1));
+      await page.screenshot({ path: resolve(root, "task-" + width + ".png") });
+      await submit.click();
+      await page.waitForFunction(() => window.qaTask);
+      const data = await page.evaluate(() => window.qaTask);
+      assert.equal(data.task.description, "Call homeowner first.");
+      assert.equal(data.leadId, width === 1440 ? null : "lead1");
+      await page.goto("http://127.0.0.1:5187/?mode=task-edit");
+      const notes = form.getByLabel("Description");
+      assert.equal(await notes.inputValue(), "");
+      assert.match(await notes.getAttribute("placeholder"), /^Example/);
+      await notes.fill("New notes for older task");
+      await form.getByRole("button", { name: "Save", exact: true }).click();
+      await page.waitForFunction(
+        () => window.qaTask?.task.description === "New notes for older task",
+      );
+      console.log("PASS task form", width);
+    }
+    assert.deepEqual(errors, []);
+  }
+  const newLeadOnly = Boolean(
+    process.env.CRM_QA_PERFORMANCE_ONLY ||
+    process.env.CRM_QA_HOUSEHOLDS_ONLY ||
+    process.env.CRM_QA_NEW_LEAD_ONLY ||
+    process.env.CRM_QA_NOTIFICATIONS_ONLY ||
+    process.env.CRM_QA_TASK_ONLY ||
+    process.env.CRM_QA_SUPPORT_ONLY,
+  );
   for (const [width, height] of newLeadOnly ||
   process.env.CRM_QA_EXPLORER_ONLY ||
   process.env.CRM_QA_INQUIRIES_ONLY
@@ -736,8 +1016,20 @@ try {
     await panel.waitFor({ state: "hidden" });
     const legend = page.locator('summary[aria-label="Map legend"]');
     await legend.click();
-    assert.equal(await page.getByLabel("Map colors").isDisabled(), true);
-    assert.equal(await page.getByLabel("Map colors").inputValue(), "fuel");
+    if (width < 640) {
+      const colors = page.getByRole("group", { name: "Map colors", exact: true });
+      assert(await colors.getByRole("button", { name: "Default", exact: true }).isDisabled());
+      assert.equal(
+        await colors
+          .getByRole("button", { name: "Heating fuel", exact: true })
+          .getAttribute("aria-pressed"),
+        "true",
+      );
+    } else {
+      const colors = page.locator("[data-map-legend] select");
+      assert.equal(await colors.isDisabled(), true);
+      assert.equal(await colors.inputValue(), "fuel");
+    }
     await legend.click();
     assert.equal(await map.getAttribute("data-visible"), "Gas Test Street");
     assert.equal(await map.getAttribute("data-filter-bounds"), gasBounds);
@@ -745,6 +1037,7 @@ try {
     await page.getByRole("button", { name: "Filters (1)" }).click();
     await openFuels();
     await page.getByRole("checkbox", { name: "Gas", exact: true }).uncheck();
+    if (width < 640) await page.getByRole("button", { name: "More fuel options" }).click();
     await page.getByRole("checkbox", { name: "Unknown", exact: true }).check();
     await page.keyboard.press("Escape");
     await page.waitForFunction(
@@ -852,7 +1145,7 @@ try {
     });
     assert.deepEqual(refresh, { calls: 3, retained: true });
     console.log("PASS Mobile map stays mounted through a session timeout and connection failure");
-    await page.getByRole("button", { name: "Open live tracking" }).click();
+    await page.getByRole("switch", { name: "Live sales tracking" }).click();
     const live = page.getByRole("complementary", { name: "Live sales tracking" });
     await live.getByRole("button", { name: /Gas Test Street/ }).click();
     await live.getByText("Viewing home").waitFor();
@@ -939,6 +1232,10 @@ try {
       const panel = page.getByRole("complementary", { name: "Property details and results" });
       await panel.getByRole("heading", { name: "Remote Test Property" }).waitFor();
       assert.equal(await page.evaluate(() => window.qaAssignmentRequest.owner), "mine");
+      if (width < 640) {
+        await swipeHandle("Dismiss property details and results");
+        await panel.waitFor({ state: "hidden" });
+      }
       await page.getByRole("button", { name: "Next household" }).click();
       await panel.getByRole("heading", { name: "Gas Test Street" }).waitFor();
       await panel.getByRole("button", { name: "Start tracking" }).click();
@@ -949,6 +1246,13 @@ try {
       await page.waitForTimeout(500);
       assert.equal(await page.locator("[data-property-loading]").count(), 0);
       assert.equal(await sheet.getByRole("combobox").inputValue(), "gas");
+      if (width < 640) {
+        await swipeHandle("Dismiss household navigation", 145);
+        await sheet.getByRole("button", { name: "Open household navigation" }).waitFor();
+        await sheet.getByRole("combobox").waitFor({ state: "hidden" });
+        await sheet.getByRole("button", { name: "Open household navigation" }).click();
+        assert.equal(await sheet.getByRole("combobox").inputValue(), "gas");
+      }
       assert.equal(await page.evaluate(() => Boolean(window.qaShared)), false);
       await sheet.getByRole("button", { name: "Visit & details" }).click();
       await panel.getByText("Log a visit", { exact: true }).waitFor();
@@ -982,6 +1286,10 @@ try {
       const panel = page.getByRole("complementary", { name: "Property details and results" });
       const sheet = page.getByRole("region", { name: "Household navigation" });
       await panel.getByRole("heading", { name: "Remote Test Property" }).waitFor();
+      if (width < 640) {
+        await swipeHandle("Dismiss property details and results");
+        await panel.waitFor({ state: "hidden" });
+      }
       await page.getByRole("button", { name: "Next household" }).click();
       await panel.getByRole("heading", { name: "Gas Test Street" }).waitFor();
       await panel.getByRole("button", { name: "Start tracking" }).click();
@@ -1093,20 +1401,486 @@ try {
     );
     console.log("PASS Sales Explorer scope and lead-stage filter");
   }
-  for (const width of newLeadOnly || process.env.CRM_QA_EXPLORER_ONLY ? [] : [320, 390, 1440]) {
+  if (process.env.CRM_QA_PERFORMANCE_ONLY) {
+    const base = "http://127.0.0.1:5187/?mode=preleads&view=performance&performanceQA=";
+    for (const [width, mode] of [
+      [320, "small"],
+      [390, "large"],
+      [390, "training-unavailable"],
+      [390, "empty"],
+      [390, "error"],
+      [1440, "small"],
+    ]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(base + mode + (mode === "large" ? "&superAdmin=true" : ""));
+      if (mode === "error") {
+        await page.getByRole("alert").getByText("Could not load sales performance.").waitFor();
+        assert(await page.getByRole("button", { name: "Try again" }).isVisible());
+        continue;
+      }
+      const mobile = page.locator("[data-mobile-performance]");
+      if (width === 1440) {
+        await page.getByRole("table").first().waitFor();
+        assert(!(await mobile.isVisible()));
+        assert(await page.getByRole("searchbox", { name: "Search salespeople" }).isVisible());
+        assert(
+          await page.getByRole("columnheader", { name: "Avg. to lead", exact: true }).isVisible(),
+        );
+        assert(
+          await page.getByRole("heading", { name: "Sales training & certifications" }).isVisible(),
+        );
+        console.log("PASS Performance desktop retains the two tables");
+        continue;
+      }
+      await mobile.getByRole("heading", { name: "Household outreach" }).waitFor();
+      const overview = mobile.getByRole("region", { name: "Outreach overview" });
+      const team = mobile.getByRole("region", { name: "Salespeople", exact: true });
+      assert(
+        await page
+          .locator("#workspace-content")
+          .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      );
+      if (mode === "empty") {
+        assert(await mobile.getByText("No salespeople have joined yet.").isVisible());
+        continue;
+      }
+      const avery = team.getByRole("button", { name: "Outreach for Avery Chen" });
+      await avery.waitFor();
+      const roster = team.locator("[data-outreach-roster]");
+      assert.equal(await roster.locator("[data-outreach-column]").count(), 4);
+      assert(
+        await roster
+          .locator("[data-outreach-column]")
+          .evaluateAll((labels) =>
+            labels.every((label) => label.scrollWidth <= label.clientWidth + 1),
+          ),
+      );
+      const rowBox = await avery.boundingBox();
+      assert(rowBox.height >= 44 && rowBox.height < 70, JSON.stringify(rowBox));
+      for (const key of ["assigned", "followups", "interested", "converted"]) {
+        const header = await roster.locator('[data-outreach-column="' + key + '"]').boundingBox();
+        const value = await avery.locator('[data-outreach-value="' + key + '"]').boundingBox();
+        assert(Math.abs(header.x + header.width / 2 - value.x - value.width / 2) < 1.5);
+      }
+      assert.equal(await avery.getAttribute("aria-expanded"), "false");
+      assert(!(await team.getByRole("heading", { name: "Average time per status" }).isVisible()));
+      assert.equal(
+        await team.getByRole("button", { name: "Find a salesperson" }).isVisible(),
+        mode === "large",
+      );
+      await avery.click();
+      assert.equal(await avery.getAttribute("aria-expanded"), "true");
+      assert(await team.getByRole("heading", { name: "Average time per status" }).isVisible());
+      assert(await team.getByText("1h 30m", { exact: true }).isVisible());
+      assert(await team.getByRole("link", { name: "View assigned households" }).isVisible());
+      await team.getByRole("button", { name: "Outreach for Jordan Lee" }).click();
+      assert.equal(await avery.getAttribute("aria-expanded"), "false");
+      assert(await team.getByText("No completed status intervals yet.").isVisible());
+      await mobile.getByRole("button", { name: "Training", exact: true }).click();
+      if (mode === "training-unavailable") {
+        assert(
+          await mobile.getByText("Training results are unavailable in this workspace.").isVisible(),
+        );
+        continue;
+      }
+      const training = mobile.getByRole("button", { name: "Training for Avery Chen" });
+      assert(await training.getByText("1 of 2 courses certified").isVisible());
+      assert(await mobile.getByText("2 of 5 modules complete").isVisible());
+      await training.click();
+      const inspect = page.getByRole("dialog", { name: "Avery Chen" });
+      await inspect.getByText("Passed (90%)").waitFor();
+      await page.keyboard.press("Escape");
+      await inspect.waitFor({ state: "hidden" });
+      await mobile.getByRole("button", { name: "Outreach", exact: true }).click();
+      if (mode === "large") {
+        assert(await overview.getByText("Totals for this page").isVisible());
+        const pager = mobile.getByRole("navigation", { name: "Salesperson pages" });
+        await pager.getByRole("button", { name: "Next", exact: true }).click();
+        await team.getByRole("button", { name: "Outreach for Sales Rep 28" }).waitFor();
+        assert(await pager.getByText("Page 2 of 2").isVisible());
+        assert(await pager.getByRole("button", { name: "Next", exact: true }).isDisabled());
+        await team.getByRole("button", { name: "Find a salesperson" }).click();
+        const search = team.getByRole("searchbox", { name: "Search salespeople" });
+        await search.fill("Jordan");
+        await team.getByText("1 matching salesperson", { exact: true }).waitFor();
+        assert.equal(await team.getByRole("button", { name: /^Outreach for/ }).count(), 1);
+        await search.fill("No matching person");
+        await mobile.getByText("No salespeople match your search.").waitFor();
+        await mobile.getByRole("button", { name: "Clear search" }).click();
+        await avery.waitFor();
+      }
+      await page.screenshot({
+        path: resolve(root, "performance-" + mode + "-" + width + ".png"),
+        animations: "disabled",
+      });
+      console.log("PASS Mobile Performance scope, compact rows, timing and training", mode, width);
+    }
+    await page.context().grantPermissions(["geolocation"], { origin: "http://127.0.0.1:5187" });
+    await page.context().setGeolocation({ longitude: -71.344, latitude: 42.6 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(base.replace("mode=preleads", "mode=preleads-sales") + "personal");
+    await page.getByRole("heading", { name: "My household outreach" }).waitFor();
+    assert(!(await page.locator("[data-mobile-performance]").isVisible()));
+    assert(
+      !(await page
+        .getByRole("navigation", { name: "Pre-Leads workspace" })
+        .getByRole("link", { name: "Performance" })
+        .isVisible()),
+    );
+    console.log("PASS Sales view does not gain team Performance access");
+    assert.deepEqual(errors, []);
+  }
+  if (process.env.CRM_QA_HOUSEHOLDS_ONLY) {
+    await page.context().grantPermissions(["geolocation"], { origin: "http://127.0.0.1:5187" });
+    await page.context().setGeolocation({ longitude: -71.344, latitude: 42.6 });
+    for (const [width, mode] of [
+      [320, "admin"],
+      [390, "super"],
+      [320, "sales"],
+      [390, "sales"],
+      [390, "readonly"],
+      [1440, "admin"],
+    ]) {
+      await page.setViewportSize({ width, height: 820 });
+      const url =
+        "http://127.0.0.1:5187/?mode=" +
+        (mode === "sales" ? "preleads-sales" : "preleads") +
+        "&view=assigned&householdsQA=" +
+        mode +
+        (mode === "super" ? "&superAdmin=true" : "");
+      await page.goto(url);
+      const table = page.locator(".household-list-table");
+      const first = table.locator("tbody tr").first();
+      await first.getByText("4 Otis St", { exact: true }).waitFor();
+      const own = table.locator("tbody tr").nth(1);
+      const details = first.locator(".household-name-action");
+      const canManage = mode === "admin" || mode === "super";
+      const filterOwner = page.getByRole("button", { name: "Filter by owner" });
+      assert.equal(await filterOwner.isVisible(), canManage);
+      if (width < 640) {
+        const ownerAvatar = first.getByRole("button", { name: "Owner, Alex Rivers. View names" });
+        assert.equal(await ownerAvatar.isVisible(), mode !== "sales");
+        assert(!(await table.getByText("Assigned to", { exact: true }).isVisible()));
+        if (canManage) {
+          const ownerBox = await ownerAvatar.boundingBox();
+          assert(ownerBox.width >= 44 && ownerBox.height >= 44);
+          await ownerAvatar.click();
+          const ownerPopover = page.getByRole("dialog", { name: "Owner", exact: true });
+          await ownerPopover
+            .getByText("Alex Rivers", { exact: true })
+            .filter({ visible: true })
+            .waitFor();
+          const compact = await ownerPopover.evaluate((el) => ({
+            text: el.innerText.trim(),
+            width: el.offsetWidth,
+            height: el.offsetHeight,
+            hasList: Array.from(el.querySelectorAll("ul")).some((list) => list.offsetHeight > 0),
+          }));
+          assert.equal(compact.text, "Alex Rivers");
+          assert.equal(await ownerPopover.getAttribute("data-side"), "left");
+          const bubble = await ownerPopover.boundingBox();
+          const actions = await first.locator(".household-actions").boundingBox();
+          assert(bubble.y + bubble.height <= actions.y + 1);
+          assert(
+            !compact.hasList && compact.width <= 192 && compact.height <= 36,
+            JSON.stringify(compact),
+          );
+          if (width === 390) {
+            await page.screenshot({
+              path: resolve(root, "households-assignee-name-390.png"),
+              animations: "disabled",
+            });
+          }
+          await page.keyboard.press("Escape");
+          await ownerPopover.waitFor({ state: "hidden" });
+          assert(await table.getByText("Unassigned", { exact: true }).isVisible());
+        }
+        const moreList = page.getByRole("button", { name: "More household list actions" });
+        const filterStatus = page.getByRole("button", { name: "Filter by status" });
+        const statusBox = await filterStatus.boundingBox();
+        const moreBox = await moreList.boundingBox();
+        assert(statusBox.height >= 44 && moreBox.height >= 44);
+        assert(Math.abs(statusBox.y - moreBox.y) < 2 && statusBox.x < moreBox.x);
+        if (canManage) {
+          const assigneeBox = await filterOwner.boundingBox();
+          assert(Math.abs(assigneeBox.y - statusBox.y) < 2 && assigneeBox.x < moreBox.x);
+        }
+        await moreList.click();
+        const listMenu = page.getByRole("menu");
+        await listMenu.getByText("List actions", { exact: true }).waitFor();
+        assert(
+          await listMenu.getByRole("menuitem", { name: "Export CSV", exact: true }).isVisible(),
+        );
+        assert.equal(
+          await listMenu.getByRole("menuitem", { name: "Import CSV", exact: true }).isVisible(),
+          canManage,
+        );
+        assert.equal(
+          await listMenu.getByRole("menuitem", { name: "Archive", exact: true }).isVisible(),
+          canManage,
+        );
+        await page.keyboard.press("Escape");
+        await listMenu.waitFor({ state: "hidden" });
+        assert(!(await page.getByRole("button", { name: "Clear filters" }).isVisible()));
+
+        assert.equal(await first.getByText("Details", { exact: true }).count(), 2);
+        assert(await details.getByText("Details", { exact: true }).isVisible());
+        assert.equal(
+          await first.getByText("4 OTIS ST", { exact: true }).filter({ visible: true }).count(),
+          0,
+        );
+        assert.equal(await first.locator("button:visible .lucide-eye").count(), 0);
+        assert(!(await page.getByRole("button", { name: "Previous", exact: true }).isVisible()));
+        assert(await page.locator(".household-list-count").isVisible());
+        assert((await details.boundingBox()).height >= 44);
+        assert(
+          await page
+            .locator("#workspace-content")
+            .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+        );
+        assert(
+          await own
+            .getByText("18 Cedar Street Court", { exact: true })
+            .filter({ visible: true })
+            .isVisible(),
+        );
+        if (mode === "sales" || canManage) {
+          assert(
+            await own
+              .getByRole("link", { name: "Start tracking to 18 Cedar Street Court" })
+              .isVisible(),
+          );
+          assert(await first.getByRole("button", { name: "Log contact" }).isVisible());
+          await first.getByRole("button", { name: "Log contact" }).click();
+          const dialog = page.getByRole("dialog", { name: "Log contact" });
+          await dialog.waitFor();
+          await page.keyboard.press("Escape");
+          await dialog.waitFor({ state: "hidden" });
+        } else {
+          assert(!(await first.getByRole("button", { name: "Log contact" }).isVisible()));
+          assert(
+            !(await own
+              .getByRole("link", { name: "Start tracking to 18 Cedar Street Court" })
+              .isVisible()),
+          );
+        }
+        if (canManage) {
+          assert(
+            !(await first.getByRole("link", { name: "Start tracking to 4 OTIS ST" }).isVisible()),
+          );
+          const more = first.getByRole("button", { name: "More actions for 4 Otis St" });
+          await more.click();
+          const menu = page.getByRole("menu");
+          assert(
+            await menu.getByRole("menuitem", { name: "Change assignee", exact: true }).isVisible(),
+          );
+          assert(await menu.getByRole("menuitem", { name: "Archive", exact: true }).isVisible());
+          await menu.getByRole("menuitem", { name: "Select household", exact: true }).click();
+          assert(await page.getByText("1 selected", { exact: true }).isVisible());
+          await page.getByRole("button", { name: "Clear selection", exact: true }).click();
+          assert(await table.getByRole("button", { name: "Assign", exact: true }).isVisible());
+        } else {
+          assert(
+            !(await first.getByRole("button", { name: "More actions for 4 Otis St" }).isVisible()),
+          );
+          await own.getByRole("button", { name: /More actions/ }).click();
+          const menu = page.getByRole("menu");
+          assert(await menu.getByRole("menuitem", { name: "View details and notes" }).isVisible());
+          assert.equal(await menu.getByRole("menuitem", { name: "Archive" }).count(), 0);
+          await page.keyboard.press("Escape");
+        }
+        if (mode === "admin")
+          await page.evaluate(() => {
+            window.qaHoldDetails = true;
+          });
+        await details.click();
+        const panel = page.getByRole("dialog");
+        const handle = panel.getByRole("button", { name: "Dismiss household details" });
+        await handle.waitFor();
+        assert.equal(await panel.locator(".mobile-form-drag-handle").count(), 0);
+        await panel.getByRole("heading", { name: "4 OTIS ST", exact: true }).waitFor();
+        if (mode === "admin") {
+          await panel.locator(".household-details-loading").waitFor();
+          await page.waitForFunction(() => typeof window.qaReleaseDetails === "function");
+          await page.evaluate(() => window.qaReleaseDetails());
+        }
+        await panel.getByRole("heading", { name: "Property details", exact: true }).waitFor();
+        await panel
+          .getByText("Recorded owner", { exact: true })
+          .filter({ visible: true })
+          .waitFor();
+        await panel.getByText("Dec 19, 2026", { exact: true }).waitFor();
+        const bounds = await panel.evaluate(async (el) => {
+          await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {})));
+          const rect = el.getBoundingClientRect();
+          return {
+            x: rect.x,
+            w: rect.width,
+            y: rect.y,
+            bottom: rect.bottom,
+            innerHeight: window.innerHeight,
+          };
+        });
+        assert(
+          bounds.x === 0 &&
+            bounds.w === width &&
+            bounds.y > 0 &&
+            bounds.bottom === bounds.innerHeight,
+          JSON.stringify(bounds),
+        );
+        if (mode === "sales" && width === 390) {
+          await page.screenshot({
+            path: resolve(root, "households-details-390.png"),
+            animations: "disabled",
+          });
+          await swipeHandle("Dismiss household details", 145);
+        } else {
+          await page.keyboard.press("Escape");
+        }
+        await panel.waitFor({ state: "hidden" });
+        await page.waitForFunction(() =>
+          document.activeElement?.classList.contains("household-name-action"),
+        );
+        await filterStatus.click();
+        const statusMenu = page.getByRole("menu");
+        await statusMenu.getByText("Filter by status", { exact: true }).waitFor();
+        assert(await statusMenu.getByText(/Show households by contact outcome/).isVisible());
+        const allStatuses = statusMenu.getByRole("menuitemradio", {
+          name: "All statuses",
+          checked: true,
+        });
+        assert(await allStatuses.isVisible());
+        assert(await allStatuses.locator(".household-filter-option-check").isVisible());
+        const firstStatus = statusMenu.getByRole("menuitemradio", {
+          name: "Contacted",
+          exact: true,
+        });
+        assert((await firstStatus.evaluate((el) => el.offsetHeight)) >= 44);
+        assert(
+          await statusMenu.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight + 1;
+          }),
+        );
+        if (mode === "sales" && width === 390) {
+          await page.screenshot({
+            path: resolve(root, "households-status-menu-390.png"),
+            animations: "disabled",
+          });
+        }
+        await firstStatus.click();
+        await table
+          .locator("tbody tr")
+          .first()
+          .getByText("Marion Test with an unusually long household name", { exact: true })
+          .waitFor();
+        assert.equal(await filterStatus.getAttribute("data-filter-active"), "true");
+        await filterStatus.click();
+        assert(
+          await statusMenu
+            .getByRole("menuitemradio", { name: "Contacted", exact: true, checked: true })
+            .isVisible(),
+        );
+        await page.keyboard.press("Escape");
+        await statusMenu.waitFor({ state: "hidden" });
+        if (canManage) {
+          await filterOwner.click();
+          const assigneeMenu = page.getByRole("menu");
+          await assigneeMenu.getByText("Filter by assignee", { exact: true }).waitFor();
+          assert(
+            await assigneeMenu.getByText(/Show households assigned to a team member/).isVisible(),
+          );
+          assert(
+            await assigneeMenu
+              .getByRole("menuitemradio", { name: "All households", checked: true })
+              .isVisible(),
+          );
+          assert(
+            await assigneeMenu
+              .getByRole("menuitemradio", { name: "Unassigned", exact: true })
+              .isVisible(),
+          );
+          assert(await assigneeMenu.getByText("Team members", { exact: true }).isVisible());
+          if (width === 320) {
+            await page.screenshot({
+              path: resolve(root, "households-assignee-menu-320.png"),
+              animations: "disabled",
+            });
+          }
+          await assigneeMenu
+            .getByRole("menuitemradio", { name: "My assignments", exact: true })
+            .click();
+          assert.equal(await filterOwner.getAttribute("data-filter-active"), "true");
+        }
+        const clearFilters = page.getByRole("button", { name: "Clear filters" });
+        await clearFilters.click();
+        await first.getByText("4 Otis St", { exact: true }).waitFor();
+        assert(!(await clearFilters.isVisible()));
+        assert.equal(await filterStatus.getAttribute("data-filter-active"), null);
+        if (canManage) assert.equal(await filterOwner.getAttribute("data-filter-active"), null);
+      } else {
+        assert(await table.getByRole("columnheader", { name: "Owner", exact: true }).isVisible());
+        const desktopAvatar = first.getByRole("button", { name: "Owner, Alex Rivers. View names" });
+        await desktopAvatar.click();
+        const desktopOwnerPopover = page.getByRole("dialog", { name: "Owner", exact: true });
+        await desktopOwnerPopover
+          .getByRole("listitem")
+          .getByText("Alex Rivers", { exact: true })
+          .waitFor();
+        assert(await desktopOwnerPopover.getByText("Owner", { exact: true }).isVisible());
+        await page.keyboard.press("Escape");
+        await desktopOwnerPopover.waitFor({ state: "hidden" });
+        assert(await first.getByRole("button", { name: "Details for 4 Otis St" }).isVisible());
+        assert(!(await details.getByText("Details", { exact: true }).isVisible()));
+        assert(
+          !(await page.getByRole("button", { name: "More household list actions" }).isVisible()),
+        );
+        assert(!(await page.getByRole("button", { name: "Clear filters" }).isVisible()));
+        assert(await page.getByRole("button", { name: "Previous", exact: true }).isVisible());
+        await filterOwner.click();
+        const desktopMenu = page.getByRole("menu");
+        await desktopMenu.getByText("Owner", { exact: true }).waitFor();
+        assert(
+          await desktopMenu
+            .getByRole("menuitemradio", { name: "All owners", exact: true })
+            .isVisible(),
+        );
+        assert(
+          !(await desktopMenu.getByText(/Show households assigned to a team member/).isVisible()),
+        );
+        await page.keyboard.press("Escape");
+        await desktopMenu.waitFor({ state: "hidden" });
+      }
+      await first.getByText("4 Otis St", { exact: true }).waitFor();
+      await page.screenshot({
+        path: resolve(root, "households-" + mode + "-" + width + ".png"),
+        animations: "disabled",
+      });
+      console.log("PASS Households list, actions and permission scope", mode, width);
+    }
+    assert.deepEqual(errors, []);
+  }
+  for (const width of newLeadOnly || process.env.CRM_QA_EXPLORER_ONLY
+    ? []
+    : process.env.CRM_QA_WIDTH
+      ? [Number(process.env.CRM_QA_WIDTH)]
+      : [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("http://127.0.0.1:5187/?mode=inquiries");
     const workspace = page.getByRole("main");
     await workspace.getByText(/No households yet/).waitFor();
     assert.equal(await workspace.getByRole("heading", { name: "Incoming inquiries" }).count(), 0);
     assert(await workspace.evaluate((element) => element.scrollWidth <= element.clientWidth + 1));
-    const mapLink = workspace.getByRole("link", { name: "My assignments", exact: true });
+    const mapLink = workspace.getByRole("link", { name: "Map", exact: true });
     await mapLink.hover();
     await mapLink.focus();
     const search = workspace.getByRole("textbox", { name: "Search households" });
     await search.pressSequentially("Main", { delay: 20 });
-    await workspace.getByRole("button", { name: "Details for Sample contact" }).first().waitFor();
-    await workspace.getByRole("button", { name: "Details for Sample contact" }).first().click();
+    const householdDetails =
+      width < 640
+        ? workspace.locator(".household-name-action").filter({ hasText: "Sample contact" })
+        : workspace.getByRole("button", { name: "Details for Sample contact" });
+    await householdDetails.click();
     const crm = page.getByRole("dialog");
     const checkDrawer = async (dialog) => {
       const facts = dialog.getByRole("heading", { name: "Property details", exact: true });
@@ -1125,7 +1899,7 @@ try {
       assert(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
       return rect.width;
     };
-    const crmWidth = await checkDrawer(crm);
+    await checkDrawer(crm);
     await crm.getByText("Recent outreach").click();
     await crm.getByRole("button", { name: "View on map" }).click();
     const checkOutline = async (container, address) => {
@@ -1150,7 +1924,7 @@ try {
     assert.deepEqual(await page.evaluate(() => window.qaParcelReads ?? []), []);
     console.log("PASS Debounced search, cached clear, no owner or map prefetch at", width);
     const base = "http://127.0.0.1:5187/?mode=preleads";
-    await page.goto(base);
+    await page.goto(base + "&view=assigned");
     await workspace.getByText(/No households yet/).waitFor();
     const checkBar = async () => {
       const bar = workspace.getByRole("navigation", { name: "Pre-Leads workspace" });
@@ -1171,42 +1945,721 @@ try {
     };
     const householdBar = await checkBar();
     assert.equal(await page.getByTestId("explorer-map").count(), 0);
-    await workspace.getByRole("link", { name: "Discover Properties" }).waitFor();
-    await page.goto(base + "&view=discover&superAdmin=" + (width === 1440));
-    const town = workspace.getByRole("combobox", { name: "Massachusetts town" });
-    await town.waitFor();
-    assert.deepEqual(await checkBar(), householdBar);
-    assert.equal(await page.evaluate(() => window.qaCatalog?.length ?? 0), 0);
-    await town.selectOption("56");
-    await workspace.getByRole("button", { name: /Gas Test Street/ }).waitFor();
-    assert.equal(await page.evaluate(() => window.qaCatalog[0].summaryOnly), true);
-    assert.deepEqual(await page.evaluate(() => window.qaParcelReads ?? []), []);
-    await workspace.getByRole("button", { name: "Next", exact: true }).click();
-    const oil = workspace.getByRole("button", { name: /Oil Test Street/ });
-    await oil.click();
-    const sheet = page.getByRole("dialog");
-    await sheet.getByRole("button", { name: "Assign owner", exact: true }).waitFor();
-    assert.equal(await page.getByTestId("explorer-map").count(), 0);
-    assert.equal(await checkDrawer(sheet), crmWidth);
-    await sheet.getByRole("button", { name: "View on map" }).click();
-    await checkOutline(sheet, "Oil Test Street");
-    assert(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
-    await page.keyboard.press("Escape");
-    await sheet.waitFor({ state: "hidden" });
-    await oil.waitFor();
-    assert(await workspace.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
-    await page.goto(base + "&view=properties");
+    assert.equal(await workspace.getByRole("link", { name: "Discover Properties" }).count(), 0);
+    await page.goto(base + "&superAdmin=" + (width !== 320));
     await page.getByTestId("explorer-map").waitFor();
-    assert.deepEqual(await checkBar(), householdBar);
-    assert.equal(
-      await page.getByRole("button", { name: "All households", exact: true }).count(),
-      0,
-    );
-    await (
-      width < 640
-        ? page.getByRole("button", { name: "Open live tracking" })
-        : page.getByRole("switch", { name: "Live sales tracking" })
-    ).waitFor();
+    const checkMapControls = async () => {
+      const isSales = page.url().includes("-sales");
+      const checkBottomControls = async () => {
+        const legendButton = page.locator('summary[aria-label="Map legend"]');
+        const legendFrame = page.locator("[data-map-legend]");
+        const dock = isSales
+          ? page.getByRole("navigation", { name: "Assigned household navigation" })
+          : page.getByRole("group", { name: "Sales tracking controls" });
+        await dock.waitFor();
+        const legendBox = await legendFrame.boundingBox();
+        const dockBox = await dock.boundingBox();
+        assert(
+          legendBox &&
+            dockBox &&
+            Math.abs(legendBox.y - dockBox.y) <= 1 &&
+            Math.abs(legendBox.height - dockBox.height) <= 1,
+          JSON.stringify({ legendBox, dockBox, isSales, width }),
+        );
+        assert(legendBox.x + legendBox.width + 8 <= dockBox.x);
+        assert((await legendButton.boundingBox()).height >= 44);
+        const logo = page.getByRole("link", { name: "Mapbox logo" });
+        const credits = page.getByRole("button", { name: "Toggle attribution" });
+        assert(dockBox.y + dockBox.height + 4 <= (await credits.boundingBox()).y);
+        assert(legendBox.y + legendBox.height + 4 <= (await logo.boundingBox()).y);
+        await legendButton.click();
+        const colors = legendFrame.getByRole("group", { name: "Map colors", exact: true });
+        const heating = colors.getByRole("button", { name: "Heating fuel", exact: true });
+        const standard = colors.getByRole("button", { name: "Default", exact: true });
+        await colors.waitFor();
+        await legendFrame.evaluate((el) =>
+          Promise.all(el.getAnimations().map((motion) => motion.finished.catch(() => {}))),
+        );
+        const opened = await legendFrame.boundingBox();
+        assert(
+          opened.y >= 0 &&
+            opened.x + opened.width <= width &&
+            opened.y + opened.height + 4 <= dockBox.y,
+        );
+        assert(await legendFrame.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+        await heating.click();
+        assert.equal(await heating.getAttribute("aria-pressed"), "true");
+        await standard.click();
+        const doNotKnock = legendFrame.getByRole("button", { name: /^Do Not Knock/ });
+        assert.equal(await doNotKnock.isVisible(), false);
+        await legendFrame.getByRole("button", { name: "Show all", exact: true }).click();
+        await doNotKnock.click();
+        assert.equal(await doNotKnock.getAttribute("aria-pressed"), "true");
+        await legendFrame.getByRole("button", { name: "Clear highlight", exact: true }).click();
+        assert.equal(await doNotKnock.getAttribute("aria-pressed"), "false");
+        await legendFrame.getByRole("button", { name: "Show in view", exact: true }).click();
+        assert.equal(await doNotKnock.isVisible(), false);
+        const wasExpanded = Boolean(await page.locator('[data-explorer="expanded"]').count());
+        await page.screenshot({
+          path: resolve(
+            root,
+            "map-layers-" +
+              width +
+              (isSales ? "-sales" : "") +
+              (wasExpanded ? "-expanded" : "") +
+              ".png",
+          ),
+          animations: "disabled",
+        });
+        assert.equal(await legendFrame.locator(".map-sheet-handle").count(), 0);
+        if (wasExpanded) await legendButton.press("Escape");
+        else await legendButton.click();
+        await colors.waitFor({ state: "hidden" });
+        assert.equal(
+          Boolean(await page.locator('[data-explorer="expanded"]').count()),
+          wasExpanded,
+        );
+        if (!isSales) {
+          const trackingSwitch = dock.getByRole("switch", { name: "Live sales tracking" });
+          if ((await trackingSwitch.getAttribute("aria-checked")) === "false") {
+            await dock.getByText("Team locations", { exact: true }).click();
+            assert(await dock.getByText("Tracking off", { exact: true }).isVisible());
+            assert.equal(await trackingSwitch.getAttribute("aria-checked"), "false");
+            assert.equal(
+              await dock.getByRole("button", { name: "Open live tracking", exact: true }).count(),
+              0,
+            );
+            assert.equal(await trackingSwitch.locator(".lucide-map-pin").count(), 1);
+            const touchTarget = await trackingSwitch.boundingBox();
+            assert(touchTarget.height >= 44 && touchTarget.width >= 44);
+            await trackingSwitch.click();
+          } else {
+            await dock.getByRole("button", { name: "Open live tracking" }).click();
+          }
+          const tracking = page.getByRole("complementary", { name: "Live sales tracking" });
+          await tracking.waitFor();
+          await dock.getByRole("button", { name: "Close team locations" }).waitFor();
+          await tracking.getByText("Salesperson", { exact: true }).waitFor();
+          assert(await tracking.getByRole("button", { name: "Center on rep" }).isVisible());
+          if (width === 390 && !wasExpanded) {
+            await page.screenshot({
+              path: resolve(root, "map-team-locations-390.png"),
+              animations: "disabled",
+            });
+          }
+          const openCredits = await credits.boundingBox();
+          const openDock = await dock.boundingBox();
+          const sharing = await dock.getByText("1 live", { exact: true }).boundingBox();
+          assert(
+            sharing.y + sharing.height <= openDock.y + openDock.height - 2,
+            JSON.stringify({ openDock, sharing }),
+          );
+          assert(
+            openCredits.y + openCredits.height <= openDock.y + 1,
+            JSON.stringify({ openCredits, openDock }),
+          );
+          if (width === 390 && !wasExpanded) {
+            await page.evaluate(async () => {
+              window.qaLocationsOffline = true;
+              await window.qaClient.invalidateQueries({ queryKey: ["team-locations"] });
+            });
+            await dock.getByText("No one sharing", { exact: true }).waitFor();
+            await tracking.getByText("Not sharing", { exact: true }).waitFor();
+            assert(await tracking.getByRole("button", { name: "Center on rep" }).isDisabled());
+            await page.screenshot({
+              path: resolve(root, "map-team-offline-390.png"),
+              animations: "disabled",
+            });
+            await page.evaluate(async () => {
+              window.qaLocationsOffline = false;
+              await window.qaClient.invalidateQueries({ queryKey: ["team-locations"] });
+            });
+            await dock.getByText("1 live", { exact: true }).waitFor();
+          }
+          await swipeHandle(wasExpanded ? "Collapse live tracking" : "Dismiss live tracking");
+          await tracking.waitFor({ state: "hidden" });
+          const openTeam = page.getByRole("button", { name: "Open live tracking" });
+          await openTeam.waitFor();
+          assert(await openTeam.getByText("View team", { exact: true }).isVisible());
+          assert(await openTeam.getByText("Tracking on", { exact: true }).isVisible());
+          const dockColor = await openTeam.evaluate((el) => getComputedStyle(el).backgroundColor);
+          const chatColor = await page
+            .locator("[data-workspace-support-trigger]")
+            .evaluate((el) => getComputedStyle(el).backgroundColor);
+          assert.notEqual(dockColor, chatColor, "View team must not use the full bright accent");
+          assert((await openTeam.boundingBox()).height >= 44);
+          assert.equal(await dock.getByRole("button", { name: "Centre salesperson" }).count(), 0);
+          assert.equal(await trackingSwitch.getAttribute("aria-checked"), "true");
+          if (wasExpanded) {
+            await openTeam.click();
+            await tracking.waitFor();
+            await dock.getByRole("button", { name: "Close team locations" }).click();
+            await tracking.waitFor({ state: "hidden" });
+            await openTeam.waitFor();
+            assert.equal(await trackingSwitch.getAttribute("aria-checked"), "true");
+            await trackingSwitch.click();
+            assert.equal(await trackingSwitch.getAttribute("aria-checked"), "false");
+            assert.equal(
+              await dock.getByRole("button", { name: "Open live tracking", exact: true }).count(),
+              0,
+            );
+          }
+        } else {
+          assert(
+            await dock.getByRole("button", { name: "Previous assigned household" }).isDisabled(),
+          );
+          assert(await dock.getByRole("button", { name: "Start review" }).isEnabled());
+        }
+        await page.screenshot({
+          path: resolve(
+            root,
+            "map-bottom-" +
+              width +
+              (isSales ? "-sales" : "") +
+              ((await page.locator('[data-explorer="expanded"]').count()) ? "-expanded" : "") +
+              ".png",
+          ),
+          animations: "disabled",
+        });
+      };
+      const searchForm = page.getByRole("search", { name: "Find a property" });
+      const searchButton = searchForm.getByRole("button", { name: "Search properties" });
+      const styleOf = (locator) =>
+        locator.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return [
+            style.backgroundColor,
+            style.color,
+            style.borderRadius,
+            style.width,
+            style.height,
+          ];
+        });
+      const ctrlStyles = () =>
+        Promise.all([
+          styleOf(searchButton),
+          styleOf(page.locator(".map-tools").getByRole("button", { name: "Filters", exact: true })),
+          // A results button can be selected in one mode but not the other.
+          styleOf(
+            page.locator(".map-results").getByRole("button", { name: "Results", exact: true }),
+          ).then((style) => style.slice(2)),
+        ]);
+      let embeddedControls;
+      let embeddedSearch;
+      const checkSearch = async (expanded) => {
+        await searchButton.click();
+        const input = searchForm.getByRole("combobox");
+        await input.fill("Lowell");
+        const suggestion = searchForm.getByRole("option", { name: /Massachusetts town/ });
+        await suggestion.waitFor();
+        await searchForm.getByRole("option", { name: /22 Lowell St.*Address/ }).waitFor();
+        const clear = searchForm.getByRole("button", { name: /Clear search/ });
+        const clearBox = await clear.boundingBox();
+        const submitBox = await searchButton.boundingBox();
+        assert.equal(clearBox.x + clearBox.width, submitBox.x);
+        assert(await suggestion.evaluate((element) => element.offsetHeight >= 48));
+        await page.locator(".map-results").waitFor({ state: "hidden" });
+        const size = await searchForm.boundingBox();
+        assert(size.width >= width - 40);
+        const metrics = await Promise.all([styleOf(input), styleOf(suggestion)]);
+        await page.screenshot({
+          path: resolve(
+            root,
+            "map-search-" +
+              width +
+              (expanded ? "-expanded" : "") +
+              (page.url().includes("-sales") ? "-sales" : "") +
+              ".png",
+          ),
+          animations: "disabled",
+        });
+        await clear.click();
+        assert.equal(await input.inputValue(), "");
+        if (expanded) await input.press("Escape");
+        else await searchForm.getByRole("button", { name: "Close property search" }).click();
+        await input.waitFor({ state: "hidden" });
+        await page.waitForFunction(
+          () => document.activeElement?.getAttribute("aria-label") === "Search properties",
+        );
+        return metrics;
+      };
+      if (width < 640) {
+        const map = page.getByTestId("explorer-map");
+        await page
+          .getByRole("navigation", { name: "Pre-Leads workspace" })
+          .waitFor({ state: "hidden" });
+        const controls = await page
+          .locator(".map-actions button:visible, .map-results button:visible")
+          .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()));
+        assert.equal(controls.length, page.url().includes("-sales") ? 5 : 6);
+        assert(
+          controls.every((box) => Math.abs(box.top - controls[0].top) < 1),
+          "All mobile map controls should share one row",
+        );
+        if (!isSales) {
+          const group = page.locator(".map-results");
+          assert.equal(
+            await group.getByRole("button", { name: "Show my assignments", exact: true }).count(),
+            1,
+          );
+          assert.equal(
+            await group.getByRole("button", { name: "Results", exact: true }).count(),
+            1,
+          );
+          assert.equal(await group.getByRole("button", { name: /^Saved properties/ }).count(), 1);
+        }
+        for (const [index, box] of controls.entries()) {
+          assert(box.width >= 44 && box.height >= 44 && box.left >= 0 && box.right <= width);
+          for (const other of controls.slice(index + 1))
+            assert(
+              box.right <= other.left ||
+                other.right <= box.left ||
+                box.bottom <= other.top ||
+                other.bottom <= box.top,
+              "Overlapping map controls",
+            );
+        }
+        await page.screenshot({
+          path: resolve(
+            root,
+            "compact-" + width + (page.url().includes("-sales") ? "-sales" : "") + ".png",
+          ),
+        });
+        embeddedControls = await ctrlStyles();
+        embeddedSearch = await checkSearch(false);
+        await checkBottomControls();
+        if (!isSales) {
+          const track = page.getByRole("switch", { name: "Live sales tracking" });
+          if ((await track.getAttribute("aria-checked")) === "true") await track.click();
+          const initialFit = await map.getAttribute("data-focus-request");
+          const initialBounds = await map.getAttribute("data-filter-bounds");
+          const fullPanel = page.getByRole("complementary", {
+            name: "Property details and results",
+          });
+          await page.evaluate(() => {
+            window.qaHouseOwnerFixture = true;
+            window.qaPickExplorerHome();
+          });
+          await fullPanel.getByRole("heading", { name: "Gas Test Street" }).waitFor();
+          assert.equal(
+            await fullPanel.getByRole("button", { name: "Open details", exact: true }).count(),
+            0,
+          );
+          const ownership = fullPanel.getByRole("region", { name: "Recorded owner" });
+          await ownership.getByText("QA Recorded Owner", { exact: true }).waitFor();
+          await ownership.getByText("1,200 sq ft", { exact: true }).waitFor();
+          const assignment = fullPanel.getByRole("region", { name: "CRM status and assignment" });
+          await assignment.getByText("QA Sales Rep", { exact: true }).waitFor();
+          await assignment.getByRole("button", { name: "Reassign", exact: true }).waitFor();
+          assert.equal(
+            await assignment.getByRole("button", { name: "Change owner", exact: true }).count(),
+            0,
+          );
+          await fullPanel.evaluate((el) =>
+            Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))),
+          );
+          const screen = await map.boundingBox();
+          const pane = await fullPanel.boundingBox();
+          const owner = await ownership.boundingBox();
+          assert(
+            pane.height >= screen.height * 0.71 && pane.height <= screen.height * 0.8,
+            JSON.stringify({ pane, screen }),
+          );
+          assert(owner.y + owner.height < pane.y + pane.height);
+          assert.equal(
+            await fullPanel.locator("[data-household-scroll]").evaluate((el) => el.scrollTop),
+            0,
+          );
+          await page.screenshot({
+            path: resolve(root, `map-household-details-${width}.png`),
+            animations: "disabled",
+          });
+          if (width === 320) await swipeHandle("Dismiss property details and results");
+          else await fullPanel.getByRole("button", { name: "Map", exact: true }).click();
+          await fullPanel.waitFor({ state: "hidden" });
+          assert.equal(await map.getAttribute("data-focus-request"), initialFit);
+          assert.equal(await map.getAttribute("data-filter-bounds"), initialBounds);
+          await page.evaluate(() => {
+            window.qaHouseOwnerFixture = false;
+            window.qaPickExplorerHome(1);
+          });
+          await fullPanel.getByRole("heading", { name: "Oil Test Street" }).waitFor();
+          await fullPanel
+            .getByRole("region", { name: "Recorded owner" })
+            .getByText("Not recorded", { exact: true })
+            .first()
+            .waitFor();
+          await fullPanel.getByRole("button", { name: "Close property details" }).click();
+          await fullPanel.waitFor({ state: "hidden" });
+        }
+        if (!isSales && width === 390) {
+          await page.evaluate(() => {
+            window.qaMapFails = true;
+            window.qaPanExplorer();
+          });
+          await page.waitForFunction(() => window.qaDirectoryReads > 0);
+          await page.evaluate(() =>
+            window.qaClient.invalidateQueries({ queryKey: ["parcel-municipalities"] }),
+          );
+          const feedback = page.locator("[data-mobile-map-feedback]");
+          await feedback.getByRole("button", { name: "Retry", exact: true }).waitFor();
+          await page.screenshot({
+            path: resolve(root, "map-retry-390.png"),
+            animations: "disabled",
+          });
+          const reads = await page.evaluate(() => window.qaDirectoryReads);
+          await page.evaluate(() => {
+            window.qaMapFails = false;
+          });
+          await feedback.getByRole("button", { name: "Retry", exact: true }).click();
+          await page.waitForFunction((previous) => window.qaDirectoryReads > previous, reads);
+          await feedback
+            .getByRole("button", { name: "Retry", exact: true })
+            .waitFor({ state: "hidden" });
+        }
+        const results = page.getByRole("complementary", { name: "Property details and results" });
+        for (const name of [/^Results$/, /^Saved properties/]) {
+          await page.locator(".map-results").getByRole("button", { name }).click();
+          await results.waitFor();
+          const collapsedDock = isSales
+            ? page.getByRole("navigation", { name: "Assigned household navigation" })
+            : page.getByRole("switch", { name: "Live sales tracking" });
+          assert.equal(await collapsedDock.count(), 0, "The sheet must cover the dock");
+          assert(
+            await page.evaluate(() =>
+              [...document.querySelectorAll("[data-map-dock-control]")].every(
+                (control) =>
+                  getComputedStyle(control).visibility === "hidden" ||
+                  getComputedStyle(control).display === "none",
+              ),
+            ),
+          );
+          if (name.source === "^Results$") {
+            await swipeHandle("Dismiss property details and results", 15);
+            assert(await results.isVisible(), "A short drag must leave the sheet open");
+          }
+          const log = await swipeHandle("Dismiss property details and results");
+          try {
+            await results.waitFor({ state: "hidden" });
+            await collapsedDock.waitFor();
+          } catch (error) {
+            console.error("Swipe did not dismiss", String(name), log);
+            throw error;
+          }
+        }
+        await map.dispatchEvent("dragstart");
+        await page.evaluate(
+          () =>
+            new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        );
+        assert(await page.locator(".workspace-topbar").isVisible());
+        assert(await page.locator(".map-nav-trigger").isVisible());
+      }
+      if (width >= 640 && !isSales) {
+        await page.evaluate(() => window.qaPickExplorerHome());
+        const details = page.getByRole("complementary", { name: "Property details and results" });
+        await details.getByRole("heading", { name: "Gas Test Street" }).waitFor();
+        assert.equal(await details.getByRole("region", { name: "Recorded owner" }).count(), 0);
+        assert(await details.getByRole("heading", { name: "CRM status and owner" }).isVisible());
+        assert(
+          await details
+            .getByRole("definition")
+            .filter({ hasText: "QA Recorded Owner" })
+            .isVisible(),
+        );
+        await details.getByRole("button", { name: "Close property details" }).click();
+        await details.waitFor({ state: "hidden" });
+      }
+      const expand = page.getByRole("button", { name: "Expand map", exact: true });
+      await expand.click();
+      const bounds = await page.locator('[data-explorer="expanded"]').boundingBox();
+      assert.deepEqual(bounds, { x: 0, y: 0, ...page.viewportSize() });
+      if (width < 640) {
+        const expandedScope = page.locator(".map-results").getByRole("button", {
+          name: "Show my assignments",
+          exact: true,
+        });
+        if (isSales) {
+          assert.equal(await expandedScope.count(), 0);
+        } else {
+          assert.equal(await expandedScope.getAttribute("aria-pressed"), "false");
+          await expandedScope.click();
+          await page.getByRole("status").filter({ hasText: "Showing my assignments" }).waitFor();
+          assert.equal(await expandedScope.getAttribute("aria-pressed"), "true");
+          assert(await page.locator('[data-explorer="expanded"]').isVisible());
+          await page.getByRole("button", { name: "Exit expanded map", exact: true }).click();
+          assert.equal(await expandedScope.getAttribute("aria-pressed"), "true");
+          await expand.click();
+          await expandedScope.press("Space");
+          assert.equal(await expandedScope.getAttribute("aria-pressed"), "false");
+          assert(await page.locator('[data-explorer="expanded"]').isVisible());
+          const row = await page
+            .locator(".map-actions button:visible, .map-results button:visible")
+            .evaluateAll((buttons) =>
+              buttons.map((button) => button.getBoundingClientRect().toJSON()),
+            );
+          assert.equal(row.length, 6);
+          assert(
+            row.every(
+              (rect) =>
+                rect.left >= 0 && rect.right <= width && Math.abs(rect.top - row[0].top) < 1,
+            ),
+          );
+          await page.screenshot({
+            path: resolve(root, "map-scope-expanded-" + width + ".png"),
+            animations: "disabled",
+          });
+        }
+        assert.deepEqual(await ctrlStyles(), embeddedControls);
+        assert.deepEqual(await checkSearch(true), embeddedSearch);
+        await checkBottomControls();
+        assert(await page.getByRole("button", { name: "Exit expanded map" }).isVisible());
+      }
+      const trigger = page.getByRole("button", { name: "Filters", exact: true });
+      const filters = page.getByRole("dialog", { name: "Property filters" });
+      const sheet = page.getByTestId("mobile-property-filters");
+      const visibleButtons = () =>
+        page
+          .locator(".map-actions button:visible, .map-results button:visible")
+          .evaluateAll((buttons) =>
+            buttons.map((button) => {
+              const { x, y, width, height } = button.getBoundingClientRect();
+              return [x, y, width, height];
+            }),
+          );
+      const checkFilterCount = async (count, initialButtons) => {
+        const badge = page.getByRole("button", { name: `Filters (${count})`, exact: true });
+        assert.equal(await badge.textContent(), String(count));
+        assert.equal(await page.getByRole("button", { name: /^Remove .+ filter$/ }).count(), 0);
+        assert.equal(
+          await page.getByRole("button", { name: "Clear filters", exact: true }).count(),
+          0,
+        );
+        assert.deepEqual(
+          await visibleButtons(),
+          initialButtons,
+          "The count must not move the toolbar buttons",
+        );
+        const bounds = await badge.boundingBox();
+        const number = await badge.locator("span").boundingBox();
+        assert(number.x >= bounds.x && number.x + number.width <= bounds.x + bounds.width);
+      };
+      const expandedButtons = width < 640 ? await visibleButtons() : [];
+      await trigger.click();
+      await filters.waitFor();
+      const expandedMap = page.locator('[data-explorer="expanded"]');
+      const activeTrigger = page.getByRole("button", { name: "Filters (1)", exact: true });
+      const stage = filters.getByLabel("CRM stage", { exact: true });
+      if (width < 640) {
+        assert.equal(await sheet.count(), 1, "Expanded mobile must open the same Filters sheet");
+        assert.equal(
+          await filters.getByLabel("Sales owner", { exact: true }).count(),
+          page.url().includes("-sales") ? 0 : 1,
+        );
+        await stage.selectOption("prelead");
+        assert.equal(await filters.getByRole("status").textContent(), "1 active");
+        await page.screenshot({
+          path: resolve(
+            root,
+            "map-filters-expanded-" +
+              width +
+              (page.url().includes("-sales") ? "-sales" : "") +
+              ".png",
+          ),
+          animations: "disabled",
+        });
+        await swipeHandle("Dismiss filters");
+        await filters.waitFor({ state: "hidden" });
+        assert(await expandedMap.isVisible());
+        await checkFilterCount(1, expandedButtons);
+        await page.waitForFunction(
+          () => document.activeElement?.getAttribute("aria-label") === "Filters (1)",
+        );
+        await activeTrigger.click();
+      } else {
+        assert.equal(await sheet.count(), 0, "Expanded desktop must keep the existing popover");
+        assert(await filters.getByRole("button", { name: "Streets", exact: true }).isVisible());
+      }
+      await page.keyboard.press("Escape");
+      await filters.waitFor({ state: "hidden" });
+      assert(await expandedMap.isVisible());
+      await page.getByRole("button", { name: "Exit expanded map", exact: true }).click();
+      if (width < 640) {
+        await activeTrigger.click();
+        assert.equal(await stage.inputValue(), "prelead", "Filters are shared across map modes");
+        await filters.getByRole("button", { name: "Reset", exact: true }).click();
+        await filters.getByRole("button", { name: "Done", exact: true }).click();
+        await filters.waitFor({ state: "hidden" });
+      }
+      const embeddedButtons = width < 640 ? await visibleButtons() : [];
+      await trigger.click();
+      await filters.waitFor();
+      const streets = filters.getByRole("button", { name: "Streets", exact: true });
+      if (width < 640) {
+        assert.equal(await sheet.count(), 1);
+        assert.equal(
+          await filters.getByLabel("Sales owner").count(),
+          page.url().includes("-sales") ? 0 : 1,
+        );
+        await streets.click();
+        assert.equal(await streets.getAttribute("aria-pressed"), "true");
+        if (width === 390) {
+          await filters.getByRole("button", { name: "About CRM stage" }).click();
+          const help = page.getByRole("dialog", { name: "CRM stage", exact: true });
+          await help.waitFor();
+          await page.keyboard.press("Escape");
+          await help.waitFor({ state: "hidden" });
+          assert(await filters.isVisible());
+        }
+        const done = filters.getByRole("button", { name: "Done", exact: true });
+        const reset = filters.getByRole("button", { name: "Reset", exact: true });
+        assert(await reset.isDisabled());
+        await filters.getByLabel("CRM stage", { exact: true }).selectOption("prelead");
+        const gas = filters.getByRole("checkbox", { name: "Gas", exact: true });
+        await gas.check();
+        assert.equal(await filters.getByRole("status").textContent(), "2 active");
+        for (const name of ["Oil", "Electricity"])
+          await filters.getByRole("checkbox", { name, exact: true }).check();
+        assert.equal(await filters.getByRole("status").textContent(), "4 active");
+        assert(
+          await gas.evaluate((el) => el.closest("label").getBoundingClientRect().height >= 44),
+        );
+        await page.screenshot({
+          path: resolve(
+            root,
+            "map-filters-" + width + (page.url().includes("-sales") ? "-sales" : "") + ".png",
+          ),
+          animations: "disabled",
+        });
+        await page.setViewportSize({ width, height: 360 });
+        try {
+          await page.waitForFunction(() => window.innerHeight === 360);
+          await sheet.evaluate(
+            () =>
+              new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+          );
+          const layout = await sheet.evaluate((el) => {
+            const scroll = el.querySelector("[data-filter-scroll]");
+            scroll.scrollTop = scroll.scrollHeight;
+            const bounds = el.getBoundingClientRect();
+            const footer = el.querySelector("footer").getBoundingClientRect();
+            return {
+              diagnostic: [
+                getComputedStyle(el).maxHeight,
+                bounds.y,
+                bounds.height,
+                scroll.clientHeight,
+                scroll.scrollHeight,
+                window.innerHeight,
+              ],
+              scrolls: scroll.scrollTop > 0,
+              noOverflow:
+                el.scrollWidth <= el.clientWidth && scroll.scrollWidth <= scroll.clientWidth,
+              fits:
+                bounds.top >= 0 &&
+                bounds.bottom <= window.innerHeight &&
+                footer.bottom <= window.innerHeight,
+            };
+          });
+          const { diagnostic, ...checks } = layout;
+          assert.deepEqual(
+            checks,
+            { scrolls: true, noOverflow: true, fits: true },
+            String(diagnostic),
+          );
+          assert((await done.boundingBox()).height >= 44);
+          await done.click();
+          await filters.waitFor({ state: "hidden" });
+          await checkFilterCount(4, embeddedButtons);
+          const activeTrigger = page.getByRole("button", { name: "Filters (4)", exact: true });
+          await page.waitForFunction(
+            () => document.activeElement?.getAttribute("aria-label") === "Filters (4)",
+          );
+          await activeTrigger.click();
+          assert(await gas.isChecked());
+          await reset.click();
+          assert(await reset.isDisabled());
+          assert(!(await gas.isChecked()));
+          assert.equal(await filters.getByLabel("CRM stage", { exact: true }).inputValue(), "all");
+          assert.equal(await streets.getAttribute("aria-pressed"), "true");
+          await page.keyboard.press("Escape");
+          await filters.waitFor({ state: "hidden" });
+          assert(await trigger.isVisible());
+        } finally {
+          await page.setViewportSize({ width, height: 800 });
+        }
+      } else {
+        assert.equal(await sheet.count(), 0, "Desktop must keep the existing popover");
+        assert.equal(await streets.count(), 0);
+        await page.keyboard.press("Escape");
+        await filters.waitFor({ state: "hidden" });
+      }
+    };
+    if (width >= 640) assert.deepEqual(await checkBar(), householdBar);
+    else {
+      await page.getByRole("button", { name: "Pre-Leads", exact: true }).click();
+      const mobileMapMenu = page.getByRole("navigation", { name: "Pre-Leads workspace" });
+      await mobileMapMenu.waitFor();
+      assert.equal(
+        await mobileMapMenu.locator("..").getByText("Search workspace", { exact: true }).count(),
+        0,
+      );
+      await page.keyboard.press("Escape");
+      const supportSpacing = await page
+        .locator("[data-workspace-support-trigger]")
+        .evaluate((button) => {
+          const top = button.closest(".workspace-topbar").getBoundingClientRect();
+          const box = button.getBoundingClientRect();
+          return {
+            top: box.top - top.top,
+            bottom: top.bottom - box.bottom,
+            right: top.right - box.right,
+            width: box.width,
+          };
+        });
+      assert(supportSpacing.top >= 3 && supportSpacing.width >= 44);
+      assert(Math.abs(supportSpacing.top - supportSpacing.bottom) <= 1);
+      assert(Math.abs(supportSpacing.top - supportSpacing.right) <= 1);
+      const scope = page.getByRole("button", { name: "Show my assignments", exact: true });
+      assert.equal(await scope.textContent(), "");
+      assert.equal(await scope.getAttribute("aria-pressed"), "false");
+      assert.equal(await scope.locator(".lucide-clipboard-list").count(), 1);
+      const inactiveColor = await scope.evaluate((el) => getComputedStyle(el).backgroundColor);
+      assert((await scope.boundingBox()).width >= 44 && (await scope.boundingBox()).height >= 44);
+      await scope.click();
+      await page
+        .getByRole("button", { name: "Show my assignments", pressed: true, exact: true })
+        .waitFor();
+      assert.equal(await scope.locator(".lucide-clipboard-list").count(), 1);
+      assert.notEqual(
+        await scope.evaluate((el) => getComputedStyle(el).backgroundColor),
+        inactiveColor,
+      );
+      assert.equal(await page.getByRole("menu").count(), 0);
+      await page.screenshot({
+        path: resolve(root, "map-scope-toggle-" + width + ".png"),
+        animations: "disabled",
+      });
+      await scope.press("Space");
+      await page
+        .getByRole("button", { name: "Show my assignments", pressed: false, exact: true })
+        .waitFor();
+      assert.equal(await scope.locator(".lucide-clipboard-list").count(), 1);
+      assert.equal(
+        await scope.evaluate((el) => getComputedStyle(el).backgroundColor),
+        inactiveColor,
+      );
+    }
+    await checkMapControls();
+    if (width >= 640)
+      assert.equal(
+        await page
+          .getByRole("button", { name: "All households", exact: true })
+          .getAttribute("aria-pressed"),
+        "true",
+      );
+    assert.deepEqual(await page.evaluate(() => window.qaHouseholdReads ?? []), []);
+    await page.getByRole("switch", { name: "Live sales tracking" }).waitFor();
     if (width === 1440) {
       for (const view of ["evaluations", "performance"]) {
         await page.goto(base + "&view=" + view);
@@ -1220,7 +2673,7 @@ try {
           .waitFor();
       }
     }
-    await page.goto(base + "-sales&view=discover");
+    await page.goto(base + "-sales");
     const prompt = page.getByRole("dialog", { name: "Enable Sales location" });
     await prompt
       .or(workspace.getByRole("link", { name: "Map", exact: true }))
@@ -1231,13 +2684,23 @@ try {
     assert.equal(await workspace.getByRole("link", { name: "Discover Properties" }).count(), 0);
     await workspace.getByRole("link", { name: "Map", exact: true }).waitFor();
     await checkBar();
+    await page.context().grantPermissions(["geolocation"]);
+    await page.context().setGeolocation({ longitude: -71.344, latitude: 42.6 });
+    await page.goto(base + "-sales&view=properties");
+    await page.getByTestId("explorer-map").waitFor();
+    await checkMapControls();
     console.log(
-      "PASS Admin default list, discovery, single map, tracking access and Sales scope",
+      "PASS Admin default map, tracking access, household drawer and Sales default list",
       width,
     );
     console.log("PASS Legacy inquiries link opens the Households view at", width);
   }
-  if (!process.env.CRM_QA_EXPLORER_ONLY && !process.env.CRM_QA_INQUIRIES_ONLY) {
+  if (
+    !process.env.CRM_QA_SUPPORT_ONLY &&
+    !process.env.CRM_QA_TASK_ONLY &&
+    !process.env.CRM_QA_EXPLORER_ONLY &&
+    !process.env.CRM_QA_INQUIRIES_ONLY
+  ) {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.context().grantPermissions(["geolocation"]);
     await page.context().setGeolocation({ longitude: -71.344, latitude: 42.6 });

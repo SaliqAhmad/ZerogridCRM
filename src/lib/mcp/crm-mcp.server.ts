@@ -8,9 +8,11 @@ import {
   filterPersonalTasks,
   filterTasksByAssignee,
   missingTaskAssignees,
+  readTaskRows,
   taskAssignees,
   taskAssignmentError,
 } from "@/lib/tasks.functions";
+import { taskDescriptionSchema } from "@/lib/schemas";
 import { crmUuid } from "@/lib/validation";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -285,13 +287,13 @@ export function createCrmMcpServer(
         const canViewTeam = seesAllHouseholds(access);
         const effectiveScope = scope === "team" && canViewTeam ? "team" : "mine";
 
-        const runQuery = (multi: boolean) => {
+        const runQuery = (multi: boolean, extra: string) => {
           const cols =
             "id, lead_id, title, due_date, assigned_to, status, completed_at, leads(name)" +
             (multi ? ", assignee_ids" : "");
           let q = supabase
             .from("lead_tasks")
-            .select(cols)
+            .select(cols + extra)
             .eq("org_id", orgId)
             .order("due_date", { ascending: true })
             .limit(limit);
@@ -306,10 +308,7 @@ export function createCrmMcpServer(
           return q;
         };
 
-        let result = await runQuery(true);
-        if (missingTaskAssignees(result.error)) {
-          result = await runQuery(false);
-        }
+        const result = await readTaskRows(runQuery);
         if (result.error) {
           throw new Error("Could not load tasks.");
         }
@@ -320,6 +319,7 @@ export function createCrmMcpServer(
           return {
             task_id: row["id"],
             title: row["title"],
+            description: row["description"] ?? null,
             due_date: row["due_date"],
             status: row["status"],
             completed_at: row["completed_at"] ?? null,
@@ -351,7 +351,10 @@ export function createCrmMcpServer(
           .trim()
           .min(1)
           .max(200)
-          .describe("Short task description, e.g. 'Call the Smiths'"),
+          .describe("Short task title, e.g. 'Call the Smiths'"),
+        description: taskDescriptionSchema.describe(
+          "Optional task instructions, up to 4000 characters",
+        ),
         due_date: z
           .string()
           .regex(DATE_RE, "due_date must be YYYY-MM-DD")
@@ -363,7 +366,7 @@ export function createCrmMcpServer(
           .describe("Workspace ID (optional if the user has only one workspace)"),
       },
     },
-    async ({ title, due_date, lead_id, org_id, assignee_ids }) => {
+    async ({ title, description, due_date, lead_id, org_id, assignee_ids }) => {
       try {
         const orgId = await resolveOrgId(supabase, userId, org_id);
         await requireOrgMembership(supabase, userId, orgId, "leads.edit");
@@ -392,6 +395,7 @@ export function createCrmMcpServer(
               org_id: orgId,
               lead_id: lead_id ?? null,
               title,
+              ...(description ? { description } : {}),
               due_date,
               ...(multi ? { assignee_ids: assignees } : { assigned_to: assignees[0] }),
               created_by: userId,
@@ -436,7 +440,7 @@ export function createCrmMcpServer(
     {
       title: "Update Task",
       description:
-        "Complete or reopen a task you created or were assigned. Only the task creator or a workspace admin can edit the title, due date, or assignees. Use IDs from list_task_assignees and include everyone who should remain assigned.",
+        "Complete or reopen a task you created or were assigned. Only the task creator or a workspace admin can edit the title, description, due date, or assignees. Use IDs from list_task_assignees and include everyone who should remain assigned.",
       inputSchema: {
         task_id: crmUuid().describe("The task_id to update (from list_tasks)"),
         status: z
@@ -444,6 +448,9 @@ export function createCrmMcpServer(
           .optional()
           .describe("Set to 'done' to complete or 'open' to reopen"),
         title: z.string().trim().min(1).max(200).optional().describe("Updated task title"),
+        description: taskDescriptionSchema.describe(
+          "Optional task instructions, up to 4000 characters",
+        ),
         due_date: z
           .string()
           .regex(DATE_RE, "due_date must be YYYY-MM-DD")
@@ -455,15 +462,18 @@ export function createCrmMcpServer(
           .describe("Workspace ID (optional if the user has only one workspace)"),
       },
     },
-    async ({ task_id, status, title, due_date, org_id, assignee_ids }) => {
+    async ({ task_id, status, title, description, due_date, org_id, assignee_ids }) => {
       try {
         if (
           status === undefined &&
           title === undefined &&
+          description === undefined &&
           due_date === undefined &&
           assignee_ids === undefined
         ) {
-          throw new Error("Provide status, title, due_date, or assignee_ids to update.");
+          throw new Error(
+            "Provide status, title, description, due_date, or assignee_ids to update.",
+          );
         }
 
         const orgId = await resolveOrgId(supabase, userId, org_id);
@@ -471,10 +481,14 @@ export function createCrmMcpServer(
         const canManageTeam = seesAllHouseholds(access);
         const assignees = assignee_ids && [...new Set(assignee_ids)];
         const updatesDetails =
-          title !== undefined || due_date !== undefined || assignees !== undefined;
+          title !== undefined ||
+          description !== undefined ||
+          due_date !== undefined ||
+          assignees !== undefined;
         if (assignees) await requireActiveTaskAssignees(supabase, orgId, assignees);
 
         const updates: Record<string, unknown> = {};
+        if (description !== undefined) updates["description"] = description || null;
         if (title !== undefined) updates["title"] = title;
         if (due_date !== undefined) updates["due_date"] = due_date;
         if (status !== undefined) {
