@@ -106,6 +106,8 @@ The CRM UI calls exported Start functions, so use the function and its validator
 
 ## 9. Current status
 
+**December 22 - Mobile Household card taps (dev).** Tapping any non-control area of a Household card on a phone opens its single details sheet. Explicit action buttons, keyboard focus, long-press selection and desktop behavior remain unchanged. Browser checks at 320 and 390 px, TypeScript, lint and 854 tests passed. No migration is needed. Retest a card tap in the hosted dev preview on a phone before merging to master.
+
 **December 22 - Mobile Map, Household details and startup (dev batch).** On phones, crowded street-level household dots fan out into address labels with unit details and compact connectors; no intermediate list sheet. Opening a home focuses the map and leaves only its parcel outlined after the details close, without adding another dot. Existing overview clusters and desktop behavior remain unchanged. The mobile Households details sheet no longer replays the desktop entrance. CRM entry uses one protected route check and retries an early temporary authentication-read failure once within the existing deadline.
 
 Verification: 854 automated tests, TypeScript, production build, public asset checks and the authentication inventory passed. Synthetic browser fixtures covered Dashboard, Pre-Leads conversion and mobile Map selection at 320 and 390 px, Household opening across roles, keyboard dismissal, desktop parity and clean local entry routes. The original intermittent production startup error was not reproduced. Test the exact hosted dev deployment with fresh and returning signed-in sessions on a physical phone before merging to master. Installer work and migration 0073 are excluded; this batch needs no migration.
