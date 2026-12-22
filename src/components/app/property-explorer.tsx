@@ -751,7 +751,7 @@ export default function PropertyExplorer({
         },
         signal,
       }),
-    enabled: townId !== null,
+    enabled: townId !== null || view === "saved",
     staleTime: 60_000,
     retry: false,
   });
@@ -1929,6 +1929,9 @@ export default function PropertyExplorer({
   const showMapFocus = Boolean(activeScope || zoomedIn);
   const townLoadError = townId !== null && !mapReady && boundariesError;
   const loadingTown = townId !== null && !mapReady && !locatingTown && !townLoadError;
+  const waitingForResultsTown = view === "area" && loadingTown;
+  const resultsTownError = view === "area" && townLoadError;
+  const resultsPanelPending = listPending || waitingForResultsTown;
   const searchNotice =
     view === "search" && !searching
       ? results.isError
@@ -1955,7 +1958,8 @@ export default function PropertyExplorer({
           : "");
   const statusError = Boolean(searchError || results.isError || townLoadError);
   const showResultsCount =
-    !listPending &&
+    !resultsPanelPending &&
+    !resultsTownError &&
     !listError &&
     !automaticMatch &&
     (view === "saved"
@@ -2355,24 +2359,34 @@ export default function PropertyExplorer({
             (!activeAssignment && stop.record.parcelKeys.includes(p.key!)),
         )
       : [];
-  const trackingActions = detailTrackingStops.length > 0 && (
-    <div className="contents">
-      {detailTrackingStops.map(({ record }) => (
-        <Button
-          key={record.id}
-          size="sm"
-          className="min-h-11 sm:min-h-9"
-          onClick={() => startTrackingTo(record.id)}
-        >
-          <Navigation className="size-4" />{" "}
-          {field.destination === record.id ? "Resume route" : "Start tracking"}
-          {detailTrackingStops.length > 1 &&
-            record.unit?.startsWith("unit:") &&
-            ` · ${record.unit.slice(5)}`}
-        </Button>
-      ))}
-    </div>
-  );
+  const renderTrackingActions = (mobile = false, hideOnMobile = false) =>
+    detailTrackingStops.length > 0 && (
+      <div
+        className={
+          mobile ? "grid gap-2 sm:hidden" : hideOnMobile ? "hidden sm:contents" : "contents"
+        }
+        role={mobile ? "group" : undefined}
+        aria-label={mobile ? "Tracking for this household" : undefined}
+      >
+        {detailTrackingStops.map(({ record }) => (
+          <Button
+            key={record.id}
+            size="sm"
+            className={cn(
+              "min-h-11 sm:min-h-9",
+              mobile && "h-auto w-full whitespace-normal px-3 py-2 text-sm",
+            )}
+            onClick={() => startTrackingTo(record.id)}
+          >
+            <Navigation className="size-4 shrink-0" aria-hidden="true" />{" "}
+            {field.destination === record.id ? "Resume route" : "Start tracking"}
+            {detailTrackingStops.length > 1 &&
+              record.unit?.startsWith("unit:") &&
+              ` · ${record.unit.slice(5)}`}
+          </Button>
+        ))}
+      </div>
+    );
   const queueActions = queueRecord && (
     <div className="space-y-2">
       {(queueRecord.unit?.startsWith("unit:") || !p || !markerByFootprint.has(p.footprint)) && (
@@ -2386,7 +2400,7 @@ export default function PropertyExplorer({
         </div>
       )}
       <div className="grid grid-cols-2 items-stretch gap-2 [&>button]:w-full [&>button]:min-h-11 [&>p]:col-span-full [&>p]:order-last [&>a]:col-span-full">
-        {trackingActions}
+        {renderTrackingActions(false, Boolean(p && selected))}
         <HouseholdRecordActions
           key={queueRecord.id}
           record={{
@@ -2498,7 +2512,7 @@ export default function PropertyExplorer({
     setPersonal(mine);
   }
   const showMapScopeToggle = isAdmin && hasPermission("inbox.view");
-  const mobileResults = (mapReady || showMapScopeToggle) && (
+  const mobileResults = (
     <div className="map-results pointer-events-auto flex shrink-0 items-center rounded-xl border border-border bg-card p-1 shadow-sm sm:hidden">
       {showMapScopeToggle && (
         <button
@@ -2524,7 +2538,7 @@ export default function PropertyExplorer({
           <ClipboardList className="size-[1.125rem]" aria-hidden="true" />
         </button>
       )}
-      {mapReady && renderResultsTabs(false, true)}
+      {renderResultsTabs(false, true)}
     </div>
   );
   return (
@@ -2724,69 +2738,67 @@ export default function PropertyExplorer({
                     </Button>
                   </div>
                 </form>
-                {mapReady && (
-                  <div
-                    className="flex shrink-0 items-center max-sm:order-1 lg:gap-1 lg:[&>button]:h-11"
-                    role="group"
-                    aria-label="Property search filters"
+                <div
+                  className="flex shrink-0 items-center max-sm:order-1 lg:gap-1 lg:[&>button]:h-11"
+                  role="group"
+                  aria-label="Property search filters"
+                >
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-9 lg:w-auto lg:gap-1.5 lg:px-2.5"
+                    title={field.expanded ? "Exit expanded map" : "Expand map"}
+                    aria-label={field.expanded ? "Exit expanded map" : "Expand map"}
+                    onClick={() => field.setExpanded(!field.expanded)}
                   >
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="size-9 lg:w-auto lg:gap-1.5 lg:px-2.5"
-                      title={field.expanded ? "Exit expanded map" : "Expand map"}
-                      aria-label={field.expanded ? "Exit expanded map" : "Expand map"}
-                      onClick={() => field.setExpanded(!field.expanded)}
-                    >
-                      {field.expanded ? (
-                        <Minimize2 aria-hidden="true" />
-                      ) : (
-                        <Maximize2 aria-hidden="true" />
-                      )}
-                      <span className="hidden text-xs lg:inline">
-                        {field.expanded ? "Exit expanded" : "Expand"}
-                      </span>
-                    </Button>
-                    <ExplorerPropertyFilters
-                      basemap={basemap}
-                      expanded={field.expanded}
-                      onBasemapChange={setBasemap}
-                      fuels={activeFuels}
-                      onFuels={(next) => {
-                        filterFocusRequested.current = next.length > 0;
-                        setFuelMatchFootprint(null);
-                        setNeighborhoodFuelMatches(null);
-                        setActiveFuels(next);
-                      }}
-                      owner={owner}
-                      onOwner={(next) => {
-                        filterFocusRequested.current = true;
-                        setOwnerFilter(next);
-                        setFuelMatchFootprint(null);
-                        setNeighborhoodFuelMatches(null);
-                        setSelected(null);
-                        setFocus(null);
-                        if (next !== "all" && next !== "unassigned") setPanelOpen(true);
-                      }}
-                      stage={stage}
-                      onStage={(next) => {
-                        filterFocusRequested.current = true;
-                        setStageFilter(next);
-                        setFuelMatchFootprint(null);
-                        setNeighborhoodFuelMatches(null);
-                      }}
-                      management={management}
-                      canViewLeads={canViewLeads}
-                      owners={(members.data ?? []).map((member) => ({
-                        id: member.user_id,
-                        name: member.full_name ?? member.email,
-                      }))}
-                    />
-                  </div>
-                )}
+                    {field.expanded ? (
+                      <Minimize2 aria-hidden="true" />
+                    ) : (
+                      <Maximize2 aria-hidden="true" />
+                    )}
+                    <span className="hidden text-xs lg:inline">
+                      {field.expanded ? "Exit expanded" : "Expand"}
+                    </span>
+                  </Button>
+                  <ExplorerPropertyFilters
+                    basemap={basemap}
+                    expanded={field.expanded}
+                    onBasemapChange={setBasemap}
+                    fuels={activeFuels}
+                    onFuels={(next) => {
+                      filterFocusRequested.current = next.length > 0;
+                      setFuelMatchFootprint(null);
+                      setNeighborhoodFuelMatches(null);
+                      setActiveFuels(next);
+                    }}
+                    owner={owner}
+                    onOwner={(next) => {
+                      filterFocusRequested.current = true;
+                      setOwnerFilter(next);
+                      setFuelMatchFootprint(null);
+                      setNeighborhoodFuelMatches(null);
+                      setSelected(null);
+                      setFocus(null);
+                      if (next !== "all" && next !== "unassigned") setPanelOpen(true);
+                    }}
+                    stage={stage}
+                    onStage={(next) => {
+                      filterFocusRequested.current = true;
+                      setStageFilter(next);
+                      setFuelMatchFootprint(null);
+                      setNeighborhoodFuelMatches(null);
+                    }}
+                    management={management}
+                    canViewLeads={canViewLeads}
+                    owners={(members.data ?? []).map((member) => ({
+                      id: member.user_id,
+                      name: member.full_name ?? member.email,
+                    }))}
+                  />
+                </div>
               </div>
-              {mapReady && filterChips.length > 0 && (
+              {filterChips.length > 0 && (
                 <div
                   className="mt-1 hidden flex-wrap items-center gap-x-1 gap-y-1 border-t px-1 pt-1 sm:flex"
                   aria-label="Active filters"
@@ -2826,10 +2838,10 @@ export default function PropertyExplorer({
               )}
             </div>
             {!showMapScopeToggle && mobileResults}
-            {mapReady && (!panelVisible || team.open) && (
+            {(!panelVisible || team.open) && (
               <div className="pointer-events-auto hidden h-[46px] shrink-0 items-center self-start rounded-xl border border-border bg-card p-1 shadow-sm sm:flex lg:h-[54px]">
                 {renderResultsTabs(false)}
-                {team.button && (
+                {mapReady && team.button && (
                   <div
                     className="inline-flex items-center"
                     onClick={() => {
@@ -3059,21 +3071,21 @@ export default function PropertyExplorer({
             </p>
           )}
         </div>
-        {loadingTown && !showMap && (
+        {loadingTown && !showMap && !panelVisible && (
           <div className="grid flex-1 place-items-center text-sm text-muted-foreground">
             <span className="flex items-center gap-2">
               <LoadingSpinner /> Loading map…
             </span>
           </div>
         )}
-        {showMap && (
+        {(showMap || panelVisible) && (
           <div className="relative grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden">
             <div
-              className={
-                navigationVisible
-                  ? "relative min-h-0 overflow-hidden lg:mr-[var(--property-panel-width)]"
-                  : "relative min-h-0 overflow-hidden"
-              }
+              className={cn(
+                "relative min-h-0 overflow-hidden",
+                navigationVisible && "lg:mr-[var(--property-panel-width)]",
+                !showMap && "hidden",
+              )}
             >
               <Suspense
                 fallback={
@@ -3087,7 +3099,7 @@ export default function PropertyExplorer({
                   </div>
                 }
               >
-                {useMapbox ? (
+                {!showMap ? null : useMapbox ? (
                   <MapboxPropertyMap
                     outlines={
                       !reviewingQueue &&
@@ -3622,7 +3634,7 @@ export default function PropertyExplorer({
                 </div>
               )}
               {p && selected && (
-                <header className="shrink-0 space-y-2.5 border-b border-border bg-card px-4 pb-3.5 pt-2.5 max-sm:space-y-1 max-sm:pb-3 max-sm:pt-0 sm:px-5">
+                <header className="shrink-0 space-y-2.5 border-b border-border bg-card px-4 pb-3.5 pt-2.5 max-sm:space-y-0 max-sm:pb-2.5 max-sm:pt-0 sm:px-5">
                   <div className="flex items-center justify-between gap-2">
                     <Button
                       size="sm"
@@ -3665,18 +3677,20 @@ export default function PropertyExplorer({
                       <X className="size-4" aria-hidden="true" />
                     </Button>
                   </div>
-                  <div>
+                  <div className="max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-start max-sm:gap-x-2">
                     {markerByFootprint.get(p.footprint) && (
-                      <StatusLabel status={markerByFootprint.get(p.footprint)!} />
+                      <span className="max-sm:col-start-2 max-sm:row-start-1 max-sm:inline-flex max-sm:max-w-32 max-sm:self-center max-sm:justify-self-end max-sm:rounded-full max-sm:border max-sm:border-border/70 max-sm:bg-muted/40 max-sm:px-2 max-sm:py-1 max-sm:[&>span]:gap-1 max-sm:[&>span]:leading-tight max-sm:[&>span>span]:size-4 max-sm:[&_svg]:size-2.5">
+                        <StatusLabel status={markerByFootprint.get(p.footprint)!} />
+                      </span>
                     )}
                     <h2
                       ref={detailHeading}
                       tabIndex={-1}
-                      className="break-words font-display text-xl font-semibold leading-tight tracking-tight sm:text-2xl"
+                      className="break-words font-display text-xl font-semibold leading-tight tracking-tight max-sm:col-start-1 max-sm:row-start-1 max-sm:[overflow-wrap:anywhere] sm:text-2xl"
                     >
                       {p.address ? mapLabel(p.address) : "Address not recorded"}
                     </h2>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
+                    <p className="mt-0.5 text-xs text-muted-foreground max-sm:col-span-full">
                       {mapLabel(p.town.trim())}, MA {p.zip} ·{" "}
                       {p.useDescription || p.useCode || "Unclassified"}
                     </p>
@@ -3716,51 +3730,15 @@ export default function PropertyExplorer({
                 <div
                   key={p.key ?? p.objectId}
                   data-household-scroll
-                  className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-muted/20 px-4 py-3.5 pb-6 max-sm:bg-card max-sm:pt-3 max-sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-5"
+                  className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-muted/20 px-4 py-3.5 pb-6 max-sm:space-y-2.5 max-sm:bg-card max-sm:pt-2.5 max-sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-5"
                 >
-                  <section
-                    aria-labelledby={`${resultsId}-ownership`}
-                    className="rounded-xl border border-border bg-muted/35 px-3 py-2.5 sm:hidden"
-                  >
-                    <h3
-                      id={`${resultsId}-ownership`}
-                      className="text-xs font-medium text-muted-foreground"
-                    >
-                      Recorded owner
-                    </h3>
-                    <p className="mt-0.5 text-base font-semibold leading-snug [overflow-wrap:anywhere]">
-                      {p.owner?.trim() ||
-                        (savedSelection.isFetching
-                          ? "Checking property records…"
-                          : savedSelection.isError
-                            ? "Owner not available"
-                            : "Not recorded")}
-                    </p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      From the property assessment
-                    </p>
-                    <dl className="mt-2 grid grid-cols-2 gap-2 border-t border-border/70 pt-2 text-sm">
-                      <Detail
-                        label="Year built"
-                        value={
-                          p.yearBuilt && p.yearBuilt > 0 ? String(p.yearBuilt) : "Not recorded"
-                        }
-                      />
-                      <Detail
-                        label="Residential area"
-                        value={
-                          p.residentialArea && p.residentialArea > 0
-                            ? `${number(p.residentialArea)} sq ft`
-                            : "Not recorded"
-                        }
-                      />
-                    </dl>
-                  </section>
-                  {!queueRecord && trackingActions}
+                  {renderTrackingActions(true)}
+                  {!queueRecord && renderTrackingActions(false, true)}
                   {queueActions}
                   {fieldPanel(p)}
                   <AssignExplorerHousehold
                     mobileDetail
+                    mobileHeaderStatus={markerByFootprint.get(p.footprint)}
                     property={p}
                     activeAssignment={activeAssignment}
                     saveAction={
@@ -3775,11 +3753,16 @@ export default function PropertyExplorer({
                                   className={cn(
                                     "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-positive/35 bg-positive-soft text-xs font-medium text-positive dark:border-positive/40 dark:bg-positive/20 dark:text-emerald-300",
                                     isAdmin && householdAssignmentEligibility(p) ? "w-9" : "px-3",
+                                    "max-sm:h-7 max-sm:w-auto max-sm:rounded-full max-sm:px-2.5",
                                   )}
                                 >
-                                  <Bookmark className="size-4 fill-current" aria-hidden="true" />
+                                  <span className="sm:hidden">Saved</span>
+                                  <Bookmark
+                                    className="size-4 fill-current max-sm:hidden"
+                                    aria-hidden="true"
+                                  />
                                   {!(isAdmin && householdAssignmentEligibility(p)) && (
-                                    <span>Saved prospect</span>
+                                    <span className="max-sm:hidden">Saved prospect</span>
                                   )}
                                 </span>
                               ) : (
@@ -3791,6 +3774,7 @@ export default function PropertyExplorer({
                                   className={cn(
                                     "h-9 shrink-0 border-positive/35 bg-positive-soft/70 text-xs font-medium text-positive hover:bg-positive-soft hover:text-positive dark:border-positive/40 dark:bg-positive/15 dark:text-emerald-300",
                                     isAdmin && householdAssignmentEligibility(p) ? "w-9" : "px-3",
+                                    "max-sm:min-h-11 max-sm:w-auto max-sm:rounded-lg max-sm:px-2.5 max-sm:[&>svg]:size-4",
                                   )}
                                   aria-label={
                                     saveMutation.isPending
@@ -3819,8 +3803,9 @@ export default function PropertyExplorer({
                                     }
                                   >
                                     <Bookmark className="size-4" aria-hidden="true" />
+                                    <span className="sm:hidden">Save</span>
                                     {!(isAdmin && householdAssignmentEligibility(p)) && (
-                                      <span>Save prospect</span>
+                                      <span className="max-sm:hidden">Save prospect</span>
                                     )}
                                   </PendingLabel>
                                 </Button>
@@ -3866,6 +3851,42 @@ export default function PropertyExplorer({
                       </Button>
                     </div>
                   )}
+                  <section
+                    aria-labelledby={`${resultsId}-ownership`}
+                    className="rounded-xl border border-border bg-muted/35 px-3 py-2.5 sm:hidden"
+                  >
+                    <h3 id={`${resultsId}-ownership`} className="text-sm font-semibold">
+                      Assessment summary
+                    </h3>
+                    <p className="mt-1.5 text-xs font-medium text-muted-foreground">
+                      Recorded owner
+                    </p>
+                    <p className="mt-0.5 text-base font-semibold leading-snug [overflow-wrap:anywhere]">
+                      {p.owner?.trim() ||
+                        (savedSelection.isFetching
+                          ? "Checking property records…"
+                          : savedSelection.isError
+                            ? "Owner not available"
+                            : "Not recorded")}
+                    </p>
+                    <p className="sr-only">From the property assessment</p>
+                    <dl className="mt-2 grid grid-cols-2 gap-2 border-t border-border/70 pt-2 text-sm">
+                      <Detail
+                        label="Year built"
+                        value={
+                          p.yearBuilt && p.yearBuilt > 0 ? String(p.yearBuilt) : "Not recorded"
+                        }
+                      />
+                      <Detail
+                        label="Residential area"
+                        value={
+                          p.residentialArea && p.residentialArea > 0
+                            ? `${number(p.residentialArea)} sq ft`
+                            : "Not recorded"
+                        }
+                      />
+                    </dl>
+                  </section>
                   <section
                     aria-labelledby={`${resultsId}-property-details`}
                     className="overflow-hidden rounded-xl border border-border bg-card shadow-xs"
@@ -3966,7 +3987,7 @@ export default function PropertyExplorer({
                         asChild
                         size="sm"
                         variant="outline"
-                        className="h-9 bg-card px-3 text-xs shadow-xs"
+                        className="h-9 bg-card px-3 text-xs shadow-xs max-sm:min-h-11"
                       >
                         <a
                           href={`https://www.google.com/maps/search/?${new URLSearchParams({
@@ -3989,7 +4010,7 @@ export default function PropertyExplorer({
                         asChild
                         size="sm"
                         variant="outline"
-                        className="h-9 bg-card px-3 text-xs shadow-xs"
+                        className="h-9 bg-card px-3 text-xs shadow-xs max-sm:min-h-11"
                       >
                         <a
                           href={`https://www.google.com/maps/@?${new URLSearchParams({
@@ -4116,7 +4137,7 @@ export default function PropertyExplorer({
                         Saving prospects is not enabled for this workspace yet.
                       </p>
                     )}
-                    {(listPending || automaticMatch) && (
+                    {(resultsPanelPending || automaticMatch) && (
                       <p
                         role="status"
                         className="flex items-center gap-2 p-5 text-sm text-muted-foreground"
@@ -4130,6 +4151,19 @@ export default function PropertyExplorer({
                               ? "Updating properties…"
                               : "Loading properties…"}
                       </p>
+                    )}
+                    {resultsTownError && (
+                      <div role="alert" className="space-y-3 p-5 text-sm">
+                        <p>Could not load the town map.</p>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="min-h-11"
+                          onClick={() => void boundaries.refetch()}
+                        >
+                          Try again
+                        </Button>
+                      </div>
                     )}
                     {listError && (
                       <div role="alert" className="space-y-3 p-5 text-xs">
@@ -4165,7 +4199,8 @@ export default function PropertyExplorer({
                         CRM filter results are unavailable. Reopen Filters to change the selection.
                       </p>
                     )}
-                    {(listPending && !hasCachedAreaResults) ||
+                    {(resultsPanelPending && !hasCachedAreaResults) ||
+                    resultsTownError ||
                     listError ||
                     crm.error ||
                     automaticMatch ||
@@ -4396,7 +4431,8 @@ export default function PropertyExplorer({
                         );
                       })
                     )}
-                    {!listPending &&
+                    {!resultsPanelPending &&
+                      !resultsTownError &&
                       !listError &&
                       !automaticMatch &&
                       !crm.error &&

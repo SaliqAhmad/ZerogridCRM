@@ -73,15 +73,18 @@ export function RolesManager({ orgId }: { orgId: string }) {
   });
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+    <div className="space-y-6 max-sm:space-y-3">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 max-sm:gap-2">
         <div>
           <h2 className="text-lg font-semibold tracking-tight">Organization Roles</h2>
           <p className="text-sm text-muted-foreground">
             Configure system and custom roles with fine-grained functional permissions.
           </p>
         </div>
-        <Button onClick={() => setCreateDialogOpen(true)} className="gap-2">
+        <Button
+          onClick={() => setCreateDialogOpen(true)}
+          className="gap-2 max-sm:min-h-11 max-sm:w-full"
+        >
           <Plus className="h-4 w-4" />
           Create Custom Role
         </Button>
@@ -97,13 +100,13 @@ export function RolesManager({ orgId }: { orgId: string }) {
       ) : isLoading || !roles ? (
         <ListSkeleton rows={4} />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-sm:gap-3">
           {roles.map((role) => (
             <Card key={role.id} className="relative overflow-hidden flex flex-col justify-between">
-              <CardHeader className="pb-3">
-                <div className="flex items-start justify-between gap-2">
+              <CardHeader className="pb-3 max-sm:p-3">
+                <div className="flex items-start justify-between gap-2 max-sm:flex-wrap">
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 max-sm:flex-wrap max-sm:[overflow-wrap:anywhere]">
                       <CardTitle className="text-base">{role.name}</CardTitle>
                       {role.isSystem ? (
                         <Badge variant="outline" className="text-xs font-normal border-border">
@@ -125,7 +128,7 @@ export function RolesManager({ orgId }: { orgId: string }) {
                   </Badge>
                 </div>
               </CardHeader>
-              <CardContent className="pt-0 space-y-4">
+              <CardContent className="pt-0 space-y-4 max-sm:space-y-2 max-sm:px-3 max-sm:pb-3">
                 <div className="rounded-md bg-muted/50 p-2.5 text-xs space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-3 text-muted-foreground font-medium">
                     <span>Permissions</span>
@@ -156,7 +159,7 @@ export function RolesManager({ orgId }: { orgId: string }) {
                   <Button
                     variant="outline"
                     size="sm"
-                    className="gap-1.5 text-xs"
+                    className="gap-1.5 text-xs max-sm:min-h-11"
                     disabled={role.id === "super_admin"}
                     onClick={() => setEditingRole(role)}
                   >
@@ -168,7 +171,7 @@ export function RolesManager({ orgId }: { orgId: string }) {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="gap-1.5 text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
+                      className="gap-1.5 text-xs text-destructive hover:text-destructive hover:bg-destructive/10 max-sm:min-h-11"
                       disabled={role.memberCount > 0 || deleteMutation.isPending}
                       title={
                         role.memberCount > 0
@@ -272,7 +275,7 @@ function CreateRoleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto">
+      <DialogContent className="max-w-2xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto max-sm:px-3 max-sm:[&_input]:min-h-11 max-sm:[&_input]:text-base max-sm:[&_textarea]:text-base">
         <DialogHeader>
           <DialogTitle>Create Custom Role</DialogTitle>
           <DialogDescription>
@@ -316,7 +319,7 @@ function CreateRoleDialog({
               </span>
             </div>
 
-            <div className="space-y-4 rounded-lg border border-border p-4 bg-card">
+            <div className="space-y-4 rounded-lg border border-border p-4 bg-card max-sm:p-2.5">
               {ROLE_EDITOR_MODULES.map((module) => {
                 const moduleKeys = module.permissions.map((p) => p.key as PermissionKey);
                 const allSelected = moduleKeys.every((k) => selectedPermissions.includes(k));
@@ -334,7 +337,7 @@ function CreateRoleDialog({
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="h-6 text-[11px] px-2 text-muted-foreground"
+                        className="h-6 text-[11px] px-2 text-muted-foreground max-sm:min-h-11"
                         onClick={() => toggleModule(moduleKeys)}
                       >
                         {allSelected ? "Deselect module" : "Select all"}
@@ -347,7 +350,7 @@ function CreateRoleDialog({
                         return (
                           <div
                             key={perm.key}
-                            className={`flex items-start space-x-2 rounded-md p-2 border transition-colors cursor-pointer ${
+                            className={`flex items-start space-x-2 rounded-md p-2 border transition-colors cursor-pointer max-sm:min-h-11 ${
                               checked
                                 ? "border-primary/40 bg-primary/5"
                                 : "border-border/60 hover:bg-muted/30"
@@ -378,7 +381,7 @@ function CreateRoleDialog({
           </div>
         </div>
 
-        <DialogFooter className="gap-2">
+        <DialogFooter className="gap-2 max-sm:[&_button]:min-h-11">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
@@ -471,7 +474,7 @@ function EditRoleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto">
+      <DialogContent className="max-w-2xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto max-sm:px-3 max-sm:[&_input]:min-h-11 max-sm:[&_input]:text-base max-sm:[&_textarea]:text-base">
         <DialogHeader>
           <div className="flex items-center gap-2">
             <DialogTitle>Edit Role: {role.name}</DialogTitle>
@@ -519,7 +522,7 @@ function EditRoleDialog({
               </span>
             </div>
 
-            <div className="space-y-4 rounded-lg border border-border p-4 bg-card">
+            <div className="space-y-4 rounded-lg border border-border p-4 bg-card max-sm:p-2.5">
               {ROLE_EDITOR_MODULES.map((module) => {
                 const moduleKeys = module.permissions.map((p) => p.key as PermissionKey);
                 const allSelected = moduleKeys.every((k) => selectedPermissions.includes(k));
@@ -537,7 +540,7 @@ function EditRoleDialog({
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="h-6 text-[11px] px-2 text-muted-foreground"
+                        className="h-6 text-[11px] px-2 text-muted-foreground max-sm:min-h-11"
                         onClick={() => toggleModule(moduleKeys)}
                       >
                         {allSelected ? "Deselect module" : "Select all"}
@@ -556,7 +559,7 @@ function EditRoleDialog({
                         return (
                           <div
                             key={perm.key}
-                            className={`flex items-start space-x-2 rounded-md p-2 border transition-colors cursor-pointer ${
+                            className={`flex items-start space-x-2 rounded-md p-2 border transition-colors cursor-pointer max-sm:min-h-11 ${
                               checked
                                 ? "border-primary/40 bg-primary/5"
                                 : "border-border/60 hover:bg-muted/30"
@@ -593,7 +596,7 @@ function EditRoleDialog({
           </div>
         </div>
 
-        <DialogFooter className="gap-2">
+        <DialogFooter className="gap-2 max-sm:[&_button]:min-h-11">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>

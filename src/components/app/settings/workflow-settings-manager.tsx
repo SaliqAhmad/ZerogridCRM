@@ -73,7 +73,10 @@ function ColorPresetSelector({
     <Select value={current.id} onValueChange={onChange}>
       <SelectTrigger
         id={id}
-        className={cn("h-8 text-xs font-medium w-44 bg-background", className)}
+        className={cn(
+          "h-8 text-xs font-medium w-44 bg-background max-sm:h-11 max-sm:min-w-0 max-sm:text-sm",
+          className,
+        )}
       >
         <div className="flex items-center gap-2 truncate">
           <span className={cn("h-3 w-3 rounded-full shrink-0 shadow-xs", current.previewBg)} />
@@ -82,7 +85,11 @@ function ColorPresetSelector({
       </SelectTrigger>
       <SelectContent>
         {COLOR_PRESETS.map((preset) => (
-          <SelectItem key={preset.id} value={preset.id} className="text-xs">
+          <SelectItem
+            key={preset.id}
+            value={preset.id}
+            className="text-xs max-sm:min-h-11 max-sm:text-sm"
+          >
             <div className="flex items-center gap-2">
               <span className={cn("h-3 w-3 rounded-full shrink-0 shadow-xs", preset.previewBg)} />
               <span>{preset.name}</span>
@@ -189,6 +196,17 @@ export function WorkflowSettingsManager({
     normalColor,
   };
 
+  const baselineDeadlines = { ...DEFAULT_WORKFLOW_CONFIG.deadlines, ...savedDeadlines };
+  const dirty =
+    section === "stages"
+      ? stagePreferences.length > 0
+      : section === "statuses"
+        ? JSON.stringify(leadStatuses) !==
+          JSON.stringify(savedStatuses?.length ? savedStatuses : DEFAULT_LEAD_STATUSES)
+        : (Object.keys(deadlineRules) as (keyof DeadlineRulesConfig)[]).some(
+            (key) => deadlineRules[key] !== baselineDeadlines[key],
+          );
+
   const saveMutation = useMutation({
     mutationFn: async (activeSection: "stages" | "statuses" | "deadlines") => {
       return saveSettings({
@@ -278,6 +296,22 @@ export function WorkflowSettingsManager({
     toast.info("Reset to standard defaults (unsaved)");
   };
 
+  const discardMobileDraft = () => {
+    if (section === "stages") {
+      setStagePreferences([]);
+    } else if (section === "statuses") {
+      setLeadStatuses(savedStatuses?.length ? savedStatuses : DEFAULT_LEAD_STATUSES);
+    } else {
+      setEnabled(baselineDeadlines.enabled);
+      setWarningDays(baselineDeadlines.warningThresholdDays);
+      setSevereDays(baselineDeadlines.severeThresholdDays);
+      setWarningColor(baselineDeadlines.warningColor);
+      setOverdueColor(baselineDeadlines.overdueColor);
+      setSevereColor(baselineDeadlines.severeColor);
+      setNormalColor(baselineDeadlines.normalColor);
+    }
+  };
+
   if (isLoading && !config) {
     return <ListSkeleton rows={6} />;
   }
@@ -292,10 +326,18 @@ export function WorkflowSettingsManager({
       </div>
     );
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border/80 bg-card p-5 shadow-xs">
+    <div
+      className={cn(
+        "space-y-4 max-sm:space-y-3 max-sm:[&>[data-settings-section-intro]:not([data-settings-section-intro=stages])]:hidden",
+        (dirty || saveMutation.isPending) && "max-sm:pb-28",
+      )}
+    >
+      <div
+        className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border/80 bg-card p-5 shadow-xs max-sm:border-0 max-sm:bg-transparent max-sm:px-1 max-sm:py-0 max-sm:shadow-none"
+        data-settings-section-intro={section}
+      >
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 max-sm:sr-only">
             <Sliders className="h-5 w-5 text-primary" />
             <h3 className="font-semibold text-base text-foreground">
               {section === "stages"
@@ -305,14 +347,14 @@ export function WorkflowSettingsManager({
                   : "Deadlines & alerts"}
             </h3>
           </div>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground max-sm:leading-relaxed">
             {section === "stages"
               ? "View the existing stages and adjust their colors and target durations."
               : "Changes apply to this section."}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="hidden flex-wrap items-center gap-2 sm:flex">
           <Button
             variant="outline"
             size="sm"
@@ -339,15 +381,56 @@ export function WorkflowSettingsManager({
         </div>
       </div>
 
+      {section !== "stages" && (
+        <div className="flex justify-end sm:hidden">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="min-h-11"
+            onClick={handleResetToDefaults}
+            disabled={saveMutation.isPending}
+          >
+            Reset defaults
+          </Button>
+        </div>
+      )}
+      {(dirty || saveMutation.isPending) && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-card px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-3px_12px_#0001] sm:hidden">
+          <p role="status" className="mb-1.5 text-xs font-medium text-muted-foreground">
+            {saveMutation.isPending ? "Saving settings…" : "Unsaved changes"}
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="min-h-11"
+              onClick={discardMobileDraft}
+              disabled={saveMutation.isPending}
+            >
+              Discard changes
+            </Button>
+            <Button
+              size="sm"
+              className="min-h-11"
+              onClick={() => saveMutation.mutate(section)}
+              disabled={saveMutation.isPending}
+            >
+              Save settings
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* 1. Stage Deadline & Highlighting Rules */}
       <Card hidden={section !== "deadlines"}>
-        <CardHeader>
+        <CardHeader className="max-sm:p-3">
           <div className="flex flex-wrap items-center justify-between gap-3 gap-2">
             <CardTitle className="text-base flex items-center gap-2">
               <Clock className="h-4 w-4 text-primary" />
-              Stage Deadline & Highlighting Rules
+              <span className="hidden sm:inline">Stage Deadline &amp; Highlighting Rules</span>
+              <span className="sm:hidden">Deadline rules</span>
             </CardTitle>
-            <Badge variant="outline" className="text-xs font-normal">
+            <Badge variant="outline" className="text-xs font-normal max-sm:hidden">
               Automated Highlighting
             </Badge>
           </div>
@@ -356,21 +439,24 @@ export function WorkflowSettingsManager({
             overdue row highlights across your Leads pipeline.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-5">
-          <div className="flex items-center space-x-2">
+        <CardContent className="space-y-5 max-sm:space-y-3 max-sm:px-3">
+          <div className="flex items-center space-x-2 max-sm:min-h-11 max-sm:rounded-lg max-sm:bg-muted/45 max-sm:px-3">
             <Checkbox
               id="deadlines-enabled"
               checked={enabled}
               onCheckedChange={(c) => setEnabled(Boolean(c))}
             />
-            <Label htmlFor="deadlines-enabled" className="text-sm font-medium cursor-pointer">
+            <Label
+              htmlFor="deadlines-enabled"
+              className="text-sm font-medium cursor-pointer max-sm:flex max-sm:min-h-11 max-sm:flex-1 max-sm:items-center"
+            >
               Enable automated deadline tracking and row highlighting in Leads pipeline
             </Label>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 pt-2">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 pt-2 max-sm:gap-2.5 max-sm:pt-0">
             {/* Warning rule */}
-            <div className="space-y-3 rounded-lg border p-4 bg-muted/20">
+            <div className="space-y-3 rounded-lg border p-4 bg-muted/20 max-sm:p-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-1.5 font-semibold text-xs text-foreground">
                   <Clock className="h-4 w-4 text-primary" />
@@ -393,7 +479,7 @@ export function WorkflowSettingsManager({
                     type="number"
                     min={0}
                     max={30}
-                    className="w-20 font-bold h-8"
+                    className="w-20 font-bold h-8 max-sm:h-11 max-sm:text-base"
                     value={warningDays}
                     onChange={(e) => setWarningDays(Number(e.target.value))}
                   />
@@ -413,7 +499,7 @@ export function WorkflowSettingsManager({
             </div>
 
             {/* Overdue rule */}
-            <div className="space-y-3 rounded-lg border p-4 bg-muted/20">
+            <div className="space-y-3 rounded-lg border p-4 bg-muted/20 max-sm:p-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-1.5 font-semibold text-xs text-foreground">
                   <AlertTriangle className="h-4 w-4 text-primary" />
@@ -447,7 +533,7 @@ export function WorkflowSettingsManager({
             </div>
 
             {/* Critical rule */}
-            <div className="space-y-3 rounded-lg border p-4 bg-muted/20">
+            <div className="space-y-3 rounded-lg border p-4 bg-muted/20 max-sm:p-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-1.5 font-semibold text-xs text-foreground">
                   <AlertTriangle className="h-4 w-4 text-destructive" />
@@ -474,7 +560,7 @@ export function WorkflowSettingsManager({
                     type="number"
                     min={1}
                     max={60}
-                    className="w-20 font-bold h-8"
+                    className="w-20 font-bold h-8 max-sm:h-11 max-sm:text-base"
                     value={severeDays}
                     onChange={(e) => setSevereDays(Number(e.target.value))}
                   />
@@ -498,38 +584,45 @@ export function WorkflowSettingsManager({
 
       {/* 2. Commercial Lead Statuses & Color Codes */}
       <Card hidden={section !== "statuses"}>
-        <CardHeader>
+        <CardHeader className="max-sm:p-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-1">
               <CardTitle className="text-base flex items-center gap-2">
                 <Tag className="h-4 w-4 text-primary" />
-                Commercial Lead Statuses & Color Codes
+                <span className="hidden sm:inline">Commercial Lead Statuses &amp; Color Codes</span>
+                <span className="sm:hidden">Status details</span>
               </CardTitle>
               <CardDescription>
                 Customize pipeline status display names, badge color codes, and descriptions. These
                 colors are reflected on lead cards and badges.
               </CardDescription>
             </div>
-            <Button size="sm" variant="outline" onClick={() => setNewStatusOpen(true)}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="max-sm:min-h-11 max-sm:w-full"
+              onClick={() => setNewStatusOpen(true)}
+            >
               <Plus className="mr-1.5 h-3.5 w-3.5" /> Add Status
             </Button>
           </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="max-sm:px-3">
           <div className="divide-y divide-border rounded-lg border overflow-hidden">
             {leadStatuses.map((st) => {
               const currentPreset = getColorPreset(st.color);
               return (
                 <div
                   key={st.id}
-                  className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-muted/30 transition-colors"
+                  className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-muted/30 transition-colors max-sm:gap-2 max-sm:p-2.5"
                 >
                   <div className="space-y-1.5 flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2.5">
                       <Input
                         value={st.name}
                         onChange={(e) => handleStatusChange(st.id, "name", e.target.value)}
-                        className="h-8 text-sm font-semibold max-w-[200px]"
+                        aria-label="Status name"
+                        className="h-8 text-sm font-semibold max-w-[200px] max-sm:h-11 max-sm:max-w-none max-sm:text-base"
                       />
                       <Badge
                         variant="outline"
@@ -557,32 +650,45 @@ export function WorkflowSettingsManager({
                         </Badge>
                       ) : null}
                     </div>
+                    <Textarea
+                      value={st.description}
+                      onChange={(e) => handleStatusChange(st.id, "description", e.target.value)}
+                      placeholder="Status description or criteria..."
+                      aria-label="Status description"
+                      rows={2}
+                      className="min-h-14 resize-y text-base text-muted-foreground shadow-none sm:hidden"
+                    />
                     <Input
                       value={st.description}
                       onChange={(e) => handleStatusChange(st.id, "description", e.target.value)}
                       placeholder="Status description or criteria..."
-                      className="h-7 text-xs text-muted-foreground"
+                      aria-label="Status description"
+                      className="hidden h-7 text-xs text-muted-foreground sm:block"
                     />
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-4 shrink-0">
-                    <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-4 shrink-0 max-sm:flex-nowrap max-sm:gap-2">
+                    <div className="space-y-1 max-sm:min-w-0 max-sm:flex-1">
                       <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
                         <Palette className="h-3 w-3" /> Badge Color:
                       </Label>
                       <ColorPresetSelector
                         value={currentPreset.id}
+                        className="max-sm:w-full max-sm:shadow-none"
                         onChange={(colId) => handleStatusChange(st.id, "color", colId)}
                       />
                     </div>
 
-                    <div className="flex items-center gap-2 pt-4">
+                    <div className="flex items-center gap-2 pt-4 max-sm:min-w-0">
                       <Checkbox
                         id={`active-${st.id}`}
                         checked={st.isActive}
                         onCheckedChange={(c) => handleStatusChange(st.id, "isActive", Boolean(c))}
                       />
-                      <Label htmlFor={`active-${st.id}`} className="text-xs cursor-pointer">
+                      <Label
+                        htmlFor={`active-${st.id}`}
+                        className="text-xs cursor-pointer max-sm:flex max-sm:min-h-11 max-sm:items-center"
+                      >
                         Active
                       </Label>
                     </div>
@@ -595,16 +701,19 @@ export function WorkflowSettingsManager({
       </Card>
 
       <Card hidden={section !== "stages"}>
-        <CardContent className="space-y-4 pt-5">
+        <CardContent className="space-y-4 pt-5 max-sm:space-y-3 max-sm:p-3">
           <div className="space-y-1.5">
             <Label htmlFor="installation-workflow">Workflow</Label>
             <Select value={track} onValueChange={(value) => setTrack(value as typeof track)}>
-              <SelectTrigger id="installation-workflow" className="w-full sm:w-64">
+              <SelectTrigger
+                id="installation-workflow"
+                className="w-full sm:w-64 max-sm:h-11 max-sm:shadow-none"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {choices.map((option) => (
-                  <SelectItem key={option.id} value={option.id}>
+                  <SelectItem key={option.id} value={option.id} className="max-sm:min-h-11">
                     {option.name}
                   </SelectItem>
                 ))}
@@ -612,7 +721,7 @@ export function WorkflowSettingsManager({
             </Select>
           </div>
           <fieldset disabled={saveMutation.isPending} className="min-w-0">
-            <ol className="divide-y divide-border rounded-lg border">
+            <ol className="divide-y divide-border rounded-lg border max-sm:border-x-0 max-sm:border-b-0 max-sm:rounded-none">
               {selectedStages.map((stage, index) => {
                 const draft = selectedPreferences.get(stage.id);
                 const color = draft?.color ?? stage.color;
@@ -620,7 +729,7 @@ export function WorkflowSettingsManager({
                 return (
                   <li
                     key={stage.id}
-                    className="flex flex-wrap items-center justify-between gap-4 p-4"
+                    className="flex flex-wrap items-center justify-between gap-4 p-4 max-sm:grid max-sm:gap-2 max-sm:px-0 max-sm:py-3"
                   >
                     <div className="flex min-w-0 flex-1 basis-52 items-start gap-2.5">
                       <span
@@ -640,7 +749,7 @@ export function WorkflowSettingsManager({
                         {stage.name}
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-start gap-4">
+                    <div className="flex flex-wrap items-start gap-4 max-sm:grid max-sm:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] max-sm:gap-3">
                       <div className="space-y-1">
                         <Label
                           className="text-xs text-muted-foreground"
@@ -651,6 +760,7 @@ export function WorkflowSettingsManager({
                         <ColorPresetSelector
                           id={`color-${stage.id}`}
                           value={color}
+                          className="max-sm:w-full max-sm:shadow-none"
                           onChange={(value) =>
                             editStage(stage.id, { color: getColorPreset(value).badgeClass })
                           }
@@ -664,7 +774,7 @@ export function WorkflowSettingsManager({
                           Target duration
                         </Label>
                         {fixedDuration ? (
-                          <p className="flex h-8 items-center text-xs text-muted-foreground">
+                          <p className="flex h-8 items-center text-xs text-muted-foreground max-sm:h-11">
                             No target duration
                           </p>
                         ) : (
@@ -684,7 +794,7 @@ export function WorkflowSettingsManager({
                                   ),
                                 })
                               }
-                              className="h-8 w-20"
+                              className="h-8 w-20 max-sm:h-11 max-sm:w-full max-sm:min-w-0 max-sm:text-base max-sm:shadow-none"
                             />
                             <span className="text-xs text-muted-foreground">days</span>
                           </div>
@@ -701,7 +811,7 @@ export function WorkflowSettingsManager({
 
       {/* 4. Live Visual Highlighting Preview */}
       <Card hidden={section === "stages"}>
-        <CardHeader>
+        <CardHeader className="max-sm:p-3">
           <CardTitle className="text-base flex items-center gap-2">
             <Eye className="h-4 w-4 text-primary" />
             Live Table Row Highlighting & Status Preview
@@ -711,7 +821,7 @@ export function WorkflowSettingsManager({
             and deadline thresholds.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 max-sm:space-y-2.5 max-sm:px-3">
           {/* Status badges strip preview */}
           <div className="rounded-lg border p-3.5 bg-muted/10 space-y-2">
             <span className="text-xs font-semibold text-muted-foreground block">

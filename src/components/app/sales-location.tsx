@@ -11,6 +11,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { shareSalesLocation } from "@/lib/live-location.functions";
 import { isValidMassachusettsPosition, type MapRoute } from "@/lib/field-route";
 import type { Position } from "@/lib/canvassing";
+import { MapPin, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
@@ -36,6 +37,7 @@ export function SalesLocation({ orgId, children }: { orgId: string; children: Re
   const [blocked, setBlocked] = useState(false);
   const [running, setRunning] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const promptHeading = useRef<HTMLHeadingElement>(null);
   const route = useRef<MapRoute | null>(null);
   const setRoute = useCallback((next: MapRoute | null) => {
     route.current = next;
@@ -194,19 +196,66 @@ export function SalesLocation({ orgId, children }: { orgId: string; children: Re
     <Context.Provider value={{ permitted, point, notice, request, setRoute }}>
       {children}
       <Dialog open={prompt} onOpenChange={setPrompt}>
-        <DialogContent>
-          <DialogTitle>Enable Sales location</DialogTitle>
+        <DialogContent
+          className="max-sm:gap-3 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]"
+          onOpenAutoFocus={(event) => {
+            if (window.matchMedia("(max-width: 639px)").matches && promptHeading.current) {
+              event.preventDefault();
+              promptHeading.current.focus();
+            }
+          }}
+        >
+          <div className="contents max-sm:flex max-sm:items-center max-sm:gap-3 max-sm:pr-11">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground sm:hidden">
+              <MapPin className="size-5" aria-hidden="true" />
+            </span>
+            <DialogTitle
+              ref={promptHeading}
+              tabIndex={-1}
+              className="max-sm:text-lg max-sm:leading-snug max-sm:outline-none"
+            >
+              <span className="sm:hidden">
+                {blocked ? "Location is blocked" : "Enable Sales map"}
+              </span>
+              <span className="max-sm:hidden">Enable Sales location</span>
+            </DialogTitle>
+          </div>
           <DialogDescription>
-            Allow location to open your assigned-household map. CRM automatically shares your
-            location and destination with Admin and Super Admin while the app is open. Phone
-            browsers may pause tracking when locked or closed.
+            <span className="sm:hidden">
+              {blocked
+                ? "Allow location for this site in your browser settings, then tap Retry location."
+                : "See your assigned households and get directions."}
+            </span>
+            <span className="max-sm:hidden">
+              Allow location to open your assigned-household map. CRM automatically shares your
+              location and destination with Admin and Super Admin while the app is open. Phone
+              browsers may pause tracking when locked or closed.
+            </span>
           </DialogDescription>
+          <div className="flex items-start gap-2.5 rounded-xl border bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground sm:hidden">
+            <Shield className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <p>
+              <strong className="font-semibold text-foreground">Who can see it?</strong> Workspace
+              admins can see your live location and active route while the CRM is visible.
+            </p>
+          </div>
           {blocked && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-sm text-destructive max-sm:hidden">
               {notice}
             </p>
           )}
-          <Button onClick={request}>{blocked ? "Retry location" : "Allow location"}</Button>
+          <div className="contents max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-2">
+            <Button onClick={request} className="max-sm:min-h-11">
+              {blocked ? "Retry location" : "Allow location"}
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => setPrompt(false)}
+              className="min-h-11 px-4 sm:hidden"
+            >
+              Not now
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </Context.Provider>

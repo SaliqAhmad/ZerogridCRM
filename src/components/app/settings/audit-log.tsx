@@ -39,11 +39,11 @@ export function AuditLog({ orgId }: { orgId: string }) {
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="max-sm:p-3">
         <CardTitle className="text-base">Audit log</CardTitle>
         <CardDescription>Security, team, API key and lead status changes.</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-4 max-sm:space-y-3 max-sm:px-3 max-sm:pb-3">
         {isError && !data ? (
           <p role="alert">
             Could not load the audit log.{" "}
@@ -58,10 +58,13 @@ export function AuditLog({ orgId }: { orgId: string }) {
         ) : (
           <ul className="divide-y divide-border">
             {data.entries.map((e) => (
-              <li key={e.id} className="flex items-start justify-between gap-4 py-2.5 text-sm">
-                <span>
+              <li
+                key={e.id}
+                className="flex items-start justify-between gap-4 py-2.5 text-sm max-sm:grid max-sm:gap-1 max-sm:py-3 max-sm:[overflow-wrap:anywhere]"
+              >
+                <span className="max-sm:font-medium">
                   {describe(e)}
-                  <span className="ml-2 inline-flex items-center gap-1 align-middle text-xs text-muted-foreground">
+                  <span className="ml-2 inline-flex items-center gap-1 align-middle text-xs text-muted-foreground max-sm:mt-1 max-sm:ml-0 max-sm:flex max-sm:font-normal">
                     <ProfileAvatar name={e.actor} path={e.avatarPath} className="size-4 text-xs" />{" "}
                     by {e.actor}
                   </span>
@@ -73,10 +76,17 @@ export function AuditLog({ orgId }: { orgId: string }) {
             ))}
           </ul>
         )}
-        <div className="flex gap-2">
+        <div className="flex gap-2 max-sm:items-center max-sm:justify-between">
+          <span
+            className="hidden max-sm:inline text-xs font-medium text-muted-foreground"
+            aria-live="polite"
+          >
+            Page {page}
+          </span>
           <Button
             variant="outline"
             size="sm"
+            className="max-sm:min-h-11"
             disabled={page <= 1}
             onClick={() => setPage((p) => p - 1)}
           >
@@ -85,6 +95,7 @@ export function AuditLog({ orgId }: { orgId: string }) {
           <Button
             variant="outline"
             size="sm"
+            className="max-sm:min-h-11"
             disabled={!data?.hasMore}
             onClick={() => setPage((p) => p + 1)}
           >

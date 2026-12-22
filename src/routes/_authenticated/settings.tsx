@@ -6,6 +6,14 @@ import { RolesManager } from "@/components/app/settings/roles-manager";
 import { AuditLog } from "@/components/app/settings/audit-log";
 import { WorkflowSettingsManager } from "@/components/app/settings/workflow-settings-manager";
 import { SectionSelect } from "@/components/ui/section-select";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+} from "@/components/ui/select";
 
 const sections = [
   { id: "stages", label: "Installation workflows", icon: Layers, group: "Pipeline" },
@@ -67,14 +75,65 @@ function SettingsPage() {
   const selected = visible.find((s) => s.id === search.section) ?? visible[0];
   return (
     <>
-      <PageHeader title="Settings" description={activeOrg.name} />
+      <div className="hidden sm:contents">
+        <PageHeader title="Settings" description={activeOrg.name} />
+      </div>
+      <header className="border-b bg-card px-3 py-2.5 sm:hidden">
+        <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
+        <p className="mt-0.5 text-xs [overflow-wrap:anywhere] text-muted-foreground">
+          {activeOrg.name}
+        </p>
+      </header>
       {selected ? (
-        <div className="mx-auto grid w-full max-w-[1440px] items-start gap-5 px-4 py-5 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8 lg:px-8">
+        <div className="mx-auto grid w-full max-w-[1440px] items-start gap-5 px-4 py-5 max-sm:gap-3 max-sm:px-3 max-sm:py-3 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8 lg:px-8">
+          <nav aria-label="Mobile settings" className="min-w-0 sm:hidden">
+            <Select
+              value={selected.id}
+              onValueChange={(section) =>
+                void navigate({ search: { section: section as Section } })
+              }
+            >
+              <SelectTrigger
+                aria-label="Settings sections"
+                className="h-auto min-h-12 rounded-xl bg-card px-3 text-left shadow-none"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-foreground">
+                    <selected.icon className="size-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block text-xs text-muted-foreground">Settings section</span>
+                    <span className="block truncate text-sm font-semibold">{selected.label}</span>
+                  </div>
+                </div>
+              </SelectTrigger>
+              <SelectContent className="sm:hidden">
+                {(["Pipeline", "Administration"] as const).map((group) => {
+                  const items = visible.filter((item) => item.group === group);
+                  return items.length ? (
+                    <SelectGroup key={group}>
+                      <SelectLabel className="px-2 text-xs text-muted-foreground">
+                        {group}
+                      </SelectLabel>
+                      {items.map(({ id, label, icon: Icon }) => (
+                        <SelectItem key={id} value={id} textValue={label} className="min-h-11">
+                          <span className="flex items-center gap-2">
+                            <Icon className="size-4 shrink-0" aria-hidden="true" />
+                            {label}
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ) : null;
+                })}
+              </SelectContent>
+            </Select>
+          </nav>
           <SectionSelect
             label="Settings sections"
             value={selected.id}
             onChange={(section) => void navigate({ search: { section: section as Section } })}
-            className="lg:hidden"
+            className="hidden sm:block lg:hidden"
           >
             {visible.map(({ id, label }) => (
               <option key={id} value={id}>

@@ -348,7 +348,7 @@ export function DashboardCalendar({
   const filters = (
     <TooltipProvider delayDuration={150}>
       <div
-        className="flex shrink-0 items-center gap-1.5"
+        className="flex shrink-0 items-center gap-1.5 max-[374px]:justify-between"
         role="group"
         aria-label="Calendar filters"
       >
@@ -371,7 +371,7 @@ export function DashboardCalendar({
                   variant="ghost"
                   size="icon"
                   className={cn(
-                    "size-9 rounded-[9px] sm:size-10 sm:rounded-md",
+                    "size-9 rounded-[9px] max-[374px]:size-11 sm:size-10 sm:rounded-md",
                     kind === value
                       ? "bg-brand-soft text-foreground shadow-xs hover:bg-brand-soft sm:bg-card sm:ring-1 sm:ring-border sm:hover:bg-card"
                       : "text-muted-foreground hover:bg-muted/60 hover:text-foreground sm:hover:bg-accent",
@@ -495,7 +495,7 @@ export function DashboardCalendar({
           className="dashboard-panel @container min-w-0 overflow-hidden @min-[54rem]:col-start-1 @min-[54rem]:row-start-1"
           aria-labelledby="dashboard-calendar-title"
         >
-          <CardHeader className="flex-row items-center justify-between gap-2 space-y-0 border-b px-3 py-2 sm:px-4">
+          <CardHeader className="flex-row items-center justify-between gap-2 space-y-0 border-b px-3 py-2 max-[374px]:flex-col max-[374px]:items-stretch sm:px-4">
             <div className="flex min-w-0 items-center gap-2">
               <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-primary">
                 <CalendarDays className="size-4" aria-hidden="true" />

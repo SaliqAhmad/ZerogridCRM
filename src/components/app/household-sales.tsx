@@ -144,6 +144,7 @@ import {
   householdMarker,
   householdLabels,
   type Lifecycle,
+  type HouseholdMarker,
   HOUSEHOLD_MAP_STATUS,
   isInquiryLead,
   OUTREACH_STATUSES,
@@ -383,11 +384,13 @@ export function AssignExplorerHousehold({
   saveAction,
   activeAssignment,
   mobileDetail = false,
+  mobileHeaderStatus,
 }: {
   property: ParcelProperties;
   saveAction?: ReactNode;
   activeAssignment?: string | null;
   mobileDetail?: boolean;
+  mobileHeaderStatus?: HouseholdMarker | undefined;
 }) {
   const { isAdmin, activeOrg, hasPermission, session } = useWorkspace();
   const headingId = useId();
@@ -432,9 +435,10 @@ export function AssignExplorerHousehold({
     property.town?.trim() &&
     property.townId,
   );
-  const hasFooterActions = Boolean(
-    (isAdmin && eligibility) || hasStreetAction || saveAction || (canEstimate && eligibility),
+  const hasAssignmentActions = Boolean(
+    (isAdmin && eligibility) || hasStreetAction || (canEstimate && eligibility),
   );
+  const hasFooterActions = hasAssignmentActions || Boolean(saveAction);
   return (
     <section
       aria-labelledby={headingId}
@@ -444,12 +448,15 @@ export function AssignExplorerHousehold({
         <div className="flex items-center justify-between gap-2">
           <h3 id={headingId} className="text-sm font-semibold">
             <span className={mobileDetail ? "max-sm:hidden" : undefined}>CRM status and owner</span>
-            {mobileDetail && <span className="sm:hidden">CRM status and assignment</span>}
+            {mobileDetail && <span className="sm:hidden">CRM assignment</span>}
           </h3>
           {visibleHouseholds.length === 0 && !assignments.isPending && !assignments.isError && (
             <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
               Unassigned
             </span>
+          )}
+          {mobileDetail && saveAction && (
+            <div className="ml-auto shrink-0 sm:hidden">{saveAction}</div>
           )}
         </div>
         <div aria-live="polite" className="space-y-2 text-xs text-muted-foreground">
@@ -517,7 +524,17 @@ export function AssignExplorerHousehold({
                       </div>
                     )}
                   </div>
-                  <HouseholdStatus record={row} />
+                  <span
+                    className={
+                      mobileDetail &&
+                      visibleHouseholds.length === 1 &&
+                      mobileHeaderStatus === householdMarker(row)
+                        ? "contents max-sm:hidden"
+                        : "contents"
+                    }
+                  >
+                    <HouseholdStatus record={row} />
+                  </span>
                 </div>
               ))}
             </div>
@@ -534,7 +551,12 @@ export function AssignExplorerHousehold({
         </p>
       )}
       {hasFooterActions && (
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-3">
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-3",
+            mobileDetail && !hasAssignmentActions && "max-sm:hidden",
+          )}
+        >
           {eligibility && (
             <AssignHouseholds
               properties={[{ ...selection, wholeBuilding: multifamily }]}
@@ -568,7 +590,7 @@ export function AssignExplorerHousehold({
               className="h-9 min-h-9 px-2.5 text-xs"
             />
           )}
-          {saveAction}
+          {mobileDetail ? <div className="hidden sm:contents">{saveAction}</div> : saveAction}
           {canEstimate && eligibility && (
             <Button
               size="sm"
