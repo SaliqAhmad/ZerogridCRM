@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { TownMapMarkers } from "@/lib/town-map-overview";
-import { compactMobileOverview, resolveMobileTap } from "./mobile-map-markers";
+import {
+  compactMobileOverview,
+  groupStreetMapPoints,
+  resolveMobileTap,
+} from "./mobile-map-markers";
 
 const marker = (
   footprint: string,
@@ -77,7 +81,26 @@ describe("mobile household taps", () => {
   it("doesn't guess between equidistant neighbors or pick a distant marker", () => {
     expect(resolveMobileTap([candidate("a", 8, true), candidate("b", 9, true)])).toEqual({
       ambiguous: true,
+      choices: ["a", "b"],
     });
     expect(resolveMobileTap([candidate("a", 18)])).toEqual({});
+  });
+});
+
+describe("street-level phone spacing", () => {
+  const point = (footprint: string, x: number, y = 0) => ({ footprint, x, y });
+  it("groups neighbors across cell edges but leaves a clear target alone", () => {
+    const points = [point("far", 110), point("east", 45), point("west", 40), point("east", 45)];
+    expect(groupStreetMapPoints(points).map((m) => m.map((p) => p.footprint))).toEqual([
+      ["west", "east"],
+    ]);
+  });
+  it("keeps groups local rather than chaining an entire street", () => {
+    expect(
+      groupStreetMapPoints([point("a", 0), point("b", 30), point("c", 60), point("d", 90)]).map(
+        (m) => m.length,
+      ),
+    ).toEqual([2, 2]);
+    expect(groupStreetMapPoints([point("a", 0), point("b", 44)])).toEqual([]);
   });
 });

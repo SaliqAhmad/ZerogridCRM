@@ -26,9 +26,10 @@ writeFileSync(
     'const marker=(footprint,longitude,latitude,count)=>({type:"Feature",geometry:{type:"Point",coordinates:[longitude,latitude]},properties:{footprint,fill:"#74a890",outline:"#234638",count}});',
     'const dense={...empty,features:Array.from({length:121},(_,i)=>marker("cell-"+i,x+(i%11-5)*0.0025,y+(Math.floor(i/11)-5)*0.0025,120+i))};',
     "const degreePerPixel=360/(512*2**17);",
-    'const homes={...empty,features:[marker("west",x-4*degreePerPixel,y,1),marker("east",x+4*degreePerPixel,y,1)].map(m=>({...m,properties:{...m.properties,status:"not_contacted"}}))};',
+    'const homes={...empty,features:[marker("west",x-4*degreePerPixel,y,1),marker("east",x+4*degreePerPixel,y,1),marker("solo",x+70*degreePerPixel,y,1)].map(m=>({...m,properties:{...m.properties,status:"not_contacted"}}))};',
+    'const parcels={...empty, features:homes.features.map((f,i)=>({type:"Feature",geometry:{type:"Polygon",coordinates:[[[-2,-3],[2,-3],[2,3],[-2,3],[-2,-3]].map(([a,b])=>[f.geometry.coordinates[0]+a*degreePerPixel,f.geometry.coordinates[1]+b*degreePerPixel*0.74])]},properties:{footprint:f.properties.footprint,address:["18 CEDAR STREET","20 CEDAR STREET, UNIT B","36 Birch Avenue"][i],town:"Westford",category:"residential"}}))};',
     "window.hits=[];",
-    'function App(){const [close,setClose]=useState(false);window.showHomes=()=>{setClose(true);window.qaMap.jumpTo({center:[x,y],zoom:17});};return <div style={{position:"fixed",inset:0}}><PropertyMap territory={null} fieldRoute={null} drawTerritory={undefined} fieldActive={false} position={null} token="pk.fixture" basemap="satellite" collection={empty} matchingParcels={empty} overviewMarkers={close?empty:dense} outreachMarkers={close?homes:empty} outreachColors={{}} stageColor={undefined} estimateStatus={{}} parcelColors={undefined} selectedFootprint={undefined} activeMatch={undefined} streetOutline={undefined} viewBounds={null} detailBounds={null} filterBounds={null} wholeTown={false} showParcelZoom={false} mobileMarkerPreview focusRequest={0} onViewport={()=>{}} onPoint={(_x,_y,id)=>window.hits.push(id)} onHoverParcel={()=>{}} crmPreview={undefined} hoverPointProperty={undefined} hoverPointPending={false} onUnavailable={()=>window.unavailable=true}/></div>;}',
+    'function App(){const [close,setClose]=useState(false);const [focus,setFocus]=useState(null);const [panel,setPanel]=useState(false);window.showHomes=()=>{setClose(true);setPanel(false);setFocus(null);window.qaMap.jumpTo({center:[x,y],zoom:17});};return <div style={{position:"fixed",inset:0}}><PropertyMap territory={null} fieldRoute={null} drawTerritory={undefined} fieldActive={false} position={null} token="pk.fixture" basemap="satellite" collection={close?parcels:empty} matchingParcels={empty} overviewMarkers={close?empty:dense} outreachMarkers={close?homes:empty} outreachColors={{}} stageColor={undefined} estimateStatus={{}} parcelColors={undefined} selectedFootprint={undefined} activeMatch={undefined} streetOutline={undefined} viewBounds={null} detailBounds={null} filterBounds={null} wholeTown={false} showParcelZoom={false} mobileMarkerPreview mobileHouseholdFocus={focus} panelOpen={panel} preservePanelCamera={panel} focusRequest={0} onViewport={()=>{}} onPoint={(lng,lat,id)=>{window.hits.push(id);if(id&&matchMedia("(max-width: 639px)").matches){setFocus({footprint:id,position:[lng,lat]});setPanel(true);}}} onHoverParcel={()=>{}} crmPreview={undefined} hoverPointProperty={undefined} hoverPointPending={false} onUnavailable={()=>window.unavailable=true}/>{panel&&<div aria-label="Household fixture sheet" style={{position:"absolute",bottom:0,background:"white",height:"76%",width:"100%",zIndex:20}}><button onClick={()=>setPanel(false)}>Close details</button></div>}</div>;}',
     'createRoot(document.querySelector("#app")).render(<App/>);',
   ].join("\n"),
 );
@@ -53,7 +54,10 @@ const server = await createServer({
   root: process.cwd(),
   plugins: [offlineMap, react(), tailwind()],
   resolve: { alias: { "@": resolve("src") } },
-  optimizeDeps: { include: ["mapbox-gl/dist/mapbox-gl.js"] },
+  cacheDir: fixture(".vite"),
+  optimizeDeps: {
+    include: ["react", "react-dom/client", "@radix-ui/react-dialog", "mapbox-gl/dist/mapbox-gl.js"],
+  },
   server: { host: "127.0.0.1", port: 5197, strictPort: true, hmr: false },
 });
 await server.listen();
@@ -63,7 +67,7 @@ try {
     executablePath:
       process.env.CRM_QA_BROWSER || "C:/Program Files/Google/Chrome/Application/chrome.exe",
     headless: true,
-    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+    args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
   });
   const page = await browser.newPage({ viewport: { width: 390, height: 640 } });
   await page.route("**/*", (route) => {
@@ -91,7 +95,9 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(15000);
-  await page.goto("http://127.0.0.1:5197/tmp/mobile-marker-browser/index.html");
+  await page.goto("http://127.0.0.1:5197/tmp/mobile-marker-browser/index.html", {
+    timeout: 60000,
+  });
   const settled = () =>
     page.waitForFunction(
       () =>
@@ -154,64 +160,150 @@ try {
   await page.waitForFunction(() => window.qaMap.getZoom() > 13.2 && !window.qaMap.isMoving());
   assert.deepEqual(await page.evaluate(() => window.hits), []);
   await page.evaluate(() => window.showHomes());
-  await page.waitForFunction(
-    () =>
-      window.qaMap.getZoom() === 17 &&
-      !window.qaMap.isMoving() &&
-      window.qaMap.loaded() &&
-      window.qaMap.queryRenderedFeatures({ layers: ["property-outreach-dots"] }).length >= 2,
-  );
+  const group = page.getByRole("button", { name: "Spread 2 nearby household pins" });
+  await group.waitFor();
+  const badge = await group.boundingBox();
+  assert(badge && badge.width >= 44 && badge.height >= 44, JSON.stringify(badge));
+  await page.waitForFunction(() => {
+    const m = window.qaMap;
+    if (m.getZoom() !== 17 || m.isMoving() || !m.loaded()) return false;
+    const footprints = m
+      .queryRenderedFeatures({ layers: ["property-outreach-dots"] })
+      .map((feature) => feature.properties.footprint);
+    return (
+      footprints.includes("solo") && !footprints.includes("west") && !footprints.includes("east")
+    );
+  });
   await page.screenshot({ path: fixture("mobile-closeup.png") });
-  const west = await page.evaluate(() => {
-    const { x, y } = window.qaMap.project([-71.31 - (4 * 360) / 512 / 2 ** 17, 42.65]);
+  await group.focus();
+  await page.keyboard.press("Enter");
+  const spread = page.getByRole("group", { name: "Nearby household pins" });
+  await spread.waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  const westPin = spread.getByRole("button", { name: /Open 18 Cedar Street/ });
+  const eastPin = spread.getByRole("button", { name: /Open 20 Cedar Street, Unit B/ });
+  await westPin.waitFor();
+  await eastPin.getByText("Unit B", { exact: true }).waitFor();
+  const leaders = await spread
+    .locator("path[data-pin-leader]")
+    .evaluateAll((paths) => paths.map((path) => path.getAttribute("d")));
+  assert.equal(leaders.length, 2);
+  assert(leaders.every((path) => / C/.test(path)));
+  const westBox = await westPin.boundingBox();
+  const eastBox = await eastPin.boundingBox();
+  assert(
+    westBox &&
+      eastBox &&
+      westBox.height >= 44 &&
+      eastBox.height >= 44 &&
+      eastBox.x - westBox.x >= westBox.width,
+  );
+  await page.screenshot({ path: fixture("mobile-pin-spread.png") });
+  await page.keyboard.press("Escape");
+  await spread.waitFor({ state: "hidden" });
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute("aria-label") === "Spread 2 nearby household pins",
+  );
+  assert.deepEqual(await page.evaluate(() => window.hits), []);
+  await group.click();
+  await eastPin.click();
+  await spread.waitFor({ state: "hidden" });
+  assert.deepEqual(await page.evaluate(() => window.hits), ["east"]);
+  const selectedHome = page.locator("[data-mobile-selected-home]");
+  const waitForOutline = () =>
+    page.waitForFunction(() => {
+      const m = window.qaMap;
+      if (!m?.getLayer("property-mobile-focus-outline") || m.isMoving() || m.getZoom() < 18.5)
+        return false;
+      const ids = new Set(
+        m
+          .queryRenderedFeatures({ layers: ["property-mobile-focus-outline"] })
+          .map((f) => f.properties?.footprint),
+      );
+      return ids.size === 1 && ids.has("east");
+    });
+  await waitForOutline();
+  assert.equal(await selectedHome.count(), 0);
+  const sheet = await page.getByLabel("Household fixture sheet").boundingBox();
+  const pinY = await page.evaluate(
+    () => window.qaMap.project([-71.31 + (4 * 360) / 512 / 2 ** 17, 42.65]).y,
+  );
+  assert(sheet && pinY < sheet.y);
+  await page.getByRole("button", { name: "Close details" }).click();
+  await page.waitForFunction(() => {
+    const m = window.qaMap;
+    if (m.isMoving() || m.getZoom() < 18.5) return false;
+    const c = m.getCenter();
+    return (
+      Math.abs(c.lng - (-71.31 + (4 * 360) / 512 / 2 ** 17)) < 0.000002 &&
+      Math.abs(c.lat - 42.65) < 0.000002
+    );
+  });
+  await waitForOutline();
+  assert.equal(await selectedHome.count(), 0);
+  await page.screenshot({ path: fixture("mobile-selected-home.png") });
+  await page.evaluate(() => window.showHomes());
+  await page.waitForFunction(
+    () => window.qaMap.getZoom() === 17 && !window.qaMap.isMoving() && window.qaMap.loaded(),
+  );
+  const solo = await page.evaluate(() => {
+    const { x, y } = window.qaMap.project([-71.31 + (70 * 360) / 512 / 2 ** 17, 42.65]);
     return [x, y];
   });
+  await page.mouse.click(...solo);
+  assert.deepEqual(await page.evaluate(() => window.hits), ["east", "solo"]);
+  await page.getByRole("button", { name: "Close details" }).click();
   await page.evaluate(() => {
-    const m = window.qaMap;
-    m.doubleClickZoom.disable();
-    m.on("click", ({ point }) => {
-      window.lastMarkerTap = {
-        zoom: m.getZoom(),
-        point: [point.x, point.y],
-        features: m
-          .queryRenderedFeatures(
-            [
-              [point.x - 9, point.y - 9],
-              [point.x + 9, point.y + 9],
-            ],
-            { layers: ["property-outreach-dots"] },
-          )
-          .map((f) => ({ id: f.properties.footprint, point: m.project(f.geometry.coordinates) })),
-      };
-    });
+    window.showHomes();
+    window.qaMap.jumpTo({ zoom: 20 });
   });
-  await page.mouse.click(...west);
-  try {
-    await page.waitForFunction(() => window.hits.length > 0, undefined, { timeout: 3500 });
-  } catch (error) {
-    console.error(
-      "West tap",
-      west,
-      await page.evaluate(() => ({
-        tap: window.lastMarkerTap,
-        hits: window.hits,
-        zoom: window.qaMap.getZoom(),
-      })),
-      errors,
+  await group.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => {
+    const m = window.qaMap;
+    const ids = new Set(
+      m
+        .queryRenderedFeatures({ layers: ["property-outreach-dots"] })
+        .map((f) => f.properties.footprint),
     );
-    throw error;
-  }
-  assert.deepEqual(await page.evaluate(() => window.hits), ["west"]);
-  const center = await page.evaluate(() => {
+    return ids.has("east") && ids.has("west");
+  });
+  await page.setViewportSize({ width: 1100, height: 640 });
+  await page.evaluate(() => window.qaMap.jumpTo({ zoom: 17 }));
+  await page.waitForFunction(() => {
+    const m = window.qaMap;
+    const ids = new Set(
+      m
+        .queryRenderedFeatures({ layers: ["property-outreach-dots"] })
+        .map((f) => f.properties.footprint),
+    );
+    return ids.size === 3;
+  });
+  assert.equal(await group.count(), 0);
+  assert.equal(await selectedHome.count(), 0);
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.qaMap.queryRenderedFeatures({ layers: ["property-mobile-focus-outline"] }).length,
+    ),
+    0,
+  );
+  const desktopCenter = await page.evaluate(() => {
     const { x, y } = window.qaMap.project([-71.31, 42.65]);
     return [x, y];
   });
-  await page.mouse.click(...center);
-  await page.waitForFunction(() => window.qaMap.getZoom() > 17.7);
-  assert.deepEqual(await page.evaluate(() => window.hits), ["west"]);
+  await page.mouse.click(...desktopCenter);
+  await page.waitForFunction(() => window.hits.length === 3);
+  assert.equal(await spread.count(), 0);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => window.qaMap.jumpTo({ center: [-71.31, 42.65], zoom: 17 }));
+  await group.click();
+  for (const pin of [westPin, eastPin]) {
+    const r = await pin.boundingBox();
+    assert(r && r.x >= 0 && r.x + r.width <= 320 && r.height >= 44, JSON.stringify(r));
+  }
   assert.deepEqual(errors, []);
   console.log(
-    "PASS actual WebGL marker layers: mobile counts, desktop parity, group zoom, exact and ambiguous taps",
+    "PASS actual WebGL marker layers: overview zoom, in-map pin separation, split-on-zoom and desktop parity",
     { mobile: mobile.dots, desktop: desktop.dots },
   );
 } finally {

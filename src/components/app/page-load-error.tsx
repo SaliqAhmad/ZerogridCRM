@@ -1,6 +1,7 @@
 import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useStartup } from "./startup-context";
+import { EntrySessionUnavailable } from "@/lib/entry-session";
 
 const assetLoadError =
   /^(Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS)/i;
@@ -40,7 +41,9 @@ export function PageLoadError({
         <p className="mt-2 text-sm text-muted-foreground">
           {isEnvError
             ? "The CRM couldn’t connect to its data service. Contact a workspace admin if this persists."
-            : "Try loading this page again. If the problem continues, return to the dashboard."}
+            : error instanceof EntrySessionUnavailable
+              ? "The CRM couldn’t check your sign-in. Try again; you don’t need to sign out."
+              : "Try loading this page again. If the problem continues, return to the dashboard."}
         </p>
 
         <div className="mt-6 flex flex-wrap justify-center gap-2">

@@ -2052,6 +2052,25 @@ export function AssignedHouseholds({
                       <TableRow
                         key={row.id}
                         {...holdSelection(row.id)}
+                        onClick={(event) => {
+                          const target = event.target;
+                          if (
+                            !phoneLayout ||
+                            event.defaultPrevented ||
+                            !(target instanceof Element) ||
+                            !event.currentTarget.contains(target) ||
+                            target.closest(
+                              "a, button, input, select, textarea, label, summary, [role=button], [role=menuitem], [role=checkbox], [contenteditable]",
+                            )
+                          )
+                            return;
+                          // Keep the name button as the keyboard and return-focus target.
+                          mobileDetailsTrigger.current =
+                            event.currentTarget.querySelector<HTMLButtonElement>(
+                              ".household-name-action",
+                            );
+                          setDetailsTarget(row);
+                        }}
                         data-mobile-selected={selected.includes(row.id) || undefined}
                         data-mobile-actions={
                           hasPrimaryActions || canTrack || hasMobileMenu || undefined
