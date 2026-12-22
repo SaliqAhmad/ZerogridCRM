@@ -385,10 +385,13 @@ function syncOverviewPresentation(map: mapboxgl.Map, mobile: boolean) {
 
 function syncStreetPresentation(map: mapboxgl.Map, props: Props) {
   if (!map.getLayer(parcelFill)) return;
-  const footprints =
-    props.selection?.features
-      .filter((feature) => props.selection?.selected.includes(feature.properties.key ?? ""))
-      .map((feature) => feature.properties.footprint) ?? [];
+  const footprints: string[] = [];
+  if (props.selection?.selected.length) {
+    const selectedKeys = new Set(props.selection.selected);
+    for (const { properties } of props.selection.features) {
+      if (selectedKeys.has(properties.key ?? "")) footprints.push(properties.footprint);
+    }
+  }
   const outreachFootprints = props.outreachMarkers.features
     .map((feature) => feature.properties?.["footprint"])
     .filter((value): value is string => typeof value === "string");
