@@ -12,6 +12,7 @@ import { householdListOptions } from "@/lib/household-list-query";
 import { MobileMapSheetHandle } from "./property-explorer/mobile-map-sheet";
 import { finishMobileMapSheetMotion } from "./property-explorer/mobile-map-sheet-motion";
 import { MobileSalesPerformance } from "./mobile-sales-performance";
+import { MobilePersonalSalesPerformance } from "./mobile-personal-sales-performance";
 import { StatusIcon } from "./property-explorer/status-marker";
 import { useHoldSelection } from "@/hooks/use-hold-selection";
 import { outreachRollback, suggestedOutreachStatus, OUTREACH_HELP } from "@/lib/household-sales";
@@ -787,6 +788,11 @@ function WorkspaceSalesPerformance({
     );
   const { canViewTeam, trainingUnavailable } = report.data;
   const showTiming = full && canViewTeam;
+  const personalMobile = full && !canViewTeam && activeOrg.role === "sales";
+  const personalRow = personalMobile
+    ? report.data.rows.find((row) => row.user_id === session.userId)
+    : undefined;
+  const personalTraining = personalRow?.training;
   const { rows, total } = report.data;
   const metrics = !showTiming
     ? activityMetrics
@@ -798,6 +804,23 @@ function WorkspaceSalesPerformance({
   const updating = report.isPlaceholderData || term.trim() !== search;
   return (
     <div className="space-y-5">
+      {personalMobile && (
+        <MobilePersonalSalesPerformance
+          counts={personalRow}
+          training={personalTraining}
+          trainingUnavailable={trainingUnavailable}
+          onTrainingDetails={
+            personalRow && personalTraining
+              ? () =>
+                  setInspectMember({
+                    name: personalRow.profile.name,
+                    subtitle: "Salesperson training progress",
+                    summary: personalTraining,
+                  })
+              : undefined
+          }
+        />
+      )}
       {showTiming && (
         <MobileSalesPerformance
           rows={rows}
@@ -817,7 +840,7 @@ function WorkspaceSalesPerformance({
         className={cn(
           "min-w-0 space-y-4 rounded-xl border bg-card p-3 sm:p-5",
           dashboardMobile && "space-y-2.5",
-          showTiming && "hidden sm:block",
+          (showTiming || personalMobile) && "hidden sm:block",
         )}
       >
         <div
@@ -1204,7 +1227,7 @@ function WorkspaceSalesPerformance({
         <section
           className={cn(
             "min-w-0 space-y-3 rounded-xl border bg-card p-4",
-            showTiming && "hidden sm:block",
+            (showTiming || personalMobile) && "hidden sm:block",
           )}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2288,7 +2311,7 @@ export function AssignedHouseholds({
                                       setMoveTarget({ record: row, direct: !interested })
                                     }
                                   >
-                                    Convert
+                                    Convert to Lead
                                   </Button>
                                 )}
                                 {canTrack && (
@@ -2700,12 +2723,12 @@ export function HouseholdRecordActions({
       )}
       {canMove && (
         <Button size="sm" className="min-h-11 sm:min-h-9" onClick={() => setAction("move")}>
-          Convert
+          Convert to Lead
         </Button>
       )}
       {record.is_prelead && hasPermission("inbox.qualify") && !canMove && (
         <p className="basis-full self-center text-xs text-muted-foreground">
-          Mark Interested to move to Leads.
+          Mark as Interested in Log contact to unlock conversion.
         </p>
       )}
       {action === "outreach" && (
@@ -2782,7 +2805,7 @@ function MoveHouseholdDialog({
     onSuccess: () => {
       onClose();
       refresh(orgId, target.id);
-      toast.success("Household moved to Leads.", {
+      toast.success("Moved to Leads as Qualified.", {
         action: {
           label: "View lead",
           onClick: () => void navigate({ to: "/leads/$leadId", params: { leadId: target.id } }),
@@ -2801,9 +2824,10 @@ function MoveHouseholdDialog({
     >
       <DialogContent className="max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:max-h-[92dvh] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:data-[state=open]:slide-in-from-bottom-4 max-sm:data-[state=closed]:slide-out-to-bottom-4 max-sm:data-[state=open]:zoom-in-100 max-sm:data-[state=closed]:zoom-out-100">
         <DialogHeader>
-          <DialogTitle>Convert</DialogTitle>
+          <DialogTitle>Convert to Lead</DialogTitle>
           <DialogDescription>
-            {target.name} will enter the selected workflow as Qualified.
+            {target.name} will move to Leads as Qualified and start at the first step of this
+            workflow.
           </DialogDescription>
         </DialogHeader>
         {preview.isPending ? (
@@ -2853,6 +2877,11 @@ function MoveHouseholdDialog({
                 ))}
               </select>
             </label>
+            {!selected && (
+              <p role="alert" className="text-sm text-muted-foreground">
+                No workflow is available. Ask an admin to configure one before converting.
+              </p>
+            )}
             {direct && (
               <div className="space-y-1.5">
                 <Label htmlFor="household-qual-note">Qualification notes (optional)</Label>
@@ -2898,7 +2927,7 @@ function MoveHouseholdDialog({
               </Button>
               <Button type="submit" disabled={!selected || move.isPending}>
                 <PendingLabel pending={move.isPending} label="Moving to Leads…">
-                  Convert
+                  Convert to Lead
                 </PendingLabel>
               </Button>
             </DialogFooter>
@@ -3338,7 +3367,7 @@ function PreLeadDetailsDialog({
           )}
           {onMove && (
             <Button type="button" size="sm" className="min-h-11" onClick={onMove}>
-              Convert
+              Convert to Lead
             </Button>
           )}
           {!target.is_prelead && (
@@ -3570,7 +3599,7 @@ function HouseholdOutreachDialog({
               disabled={mutation.isPending || (activity !== "status" && !outcome)}
               onClick={() => submitUpdate(true)}
             >
-              Continue to Leads <ArrowRight className="size-4" />
+              Save & continue <ArrowRight className="size-4" />
             </Button>
           )}
           <Button

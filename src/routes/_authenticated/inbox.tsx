@@ -51,7 +51,6 @@ import { PropertyEvaluationList } from "@/components/app/property-evaluation-lis
 import { ArchivedLeads } from "@/components/app/archived-leads";
 import { BulkActions } from "@/components/app/bulk-actions";
 import { listLeads, qualifyWebsiteLead, rejectWebsiteLead, type Lead } from "@/lib/leads.functions";
-import { getActiveEvaluationCount } from "@/lib/property-evaluation.functions";
 import {
   WORKFLOW_TYPES,
   workflowOptions,
@@ -169,18 +168,9 @@ function PreLeadsPage() {
   const view = requestedView === "inquiries" ? "assigned" : requestedView;
   const management = isAdmin || activeOrg.custom_role === "manager";
   const canView = hasPermission("inbox.view");
-  const canViewEvaluations = hasPermission("proposals.view");
   const orgId = activeOrg.org_id;
   const queryClient = useQueryClient();
   const readMunicipality = useServerFn(getParcelMunicipalities);
-  const loadEvaluations = useServerFn(getActiveEvaluationCount);
-  const evaluations = useQuery({
-    queryKey: ["property-evaluations", orgId, "active-count"],
-    queryFn: () => loadEvaluations({ data: { orgId } }),
-    enabled: canView && canViewEvaluations,
-    refetchInterval: 30_000,
-    retry: false,
-  });
   const warmMap = useCallback(() => {
     if (!canView) return;
     warmMapModules();
@@ -207,24 +197,12 @@ function PreLeadsPage() {
       {!management && householdLink}
       <PreLeadsNavLink view="properties" current={view} label="Map" icon={Map} />
       {management && householdLink}
-      {canViewEvaluations && (
-        <PreLeadsNavLink
-          view="evaluations"
-          current={view}
-          label="Estimates"
-          icon={ClipboardList}
-          count={evaluations.data?.count}
-          countLabel="Active estimates"
-        />
-      )}
-      {management && (
-        <PreLeadsNavLink
-          view="performance"
-          current={view}
-          label="Performance"
-          icon={ClipboardList}
-        />
-      )}
+      <PreLeadsNavLink
+        view="performance"
+        current={view}
+        label={management ? "Performance" : "My Performance"}
+        icon={ClipboardList}
+      />
     </>
   );
   const workspaceNavigation = (
@@ -311,15 +289,11 @@ function PreLeadsNavLink({
   current,
   label,
   icon: Icon,
-  count,
-  countLabel: meaning,
 }: {
   view: "properties" | "inquiries" | "evaluations" | "assigned" | "performance";
   current: "properties" | "inquiries" | "evaluations" | "assigned" | "performance";
   label: string;
   icon: typeof Map;
-  count?: number | null | undefined;
-  countLabel?: string;
 }) {
   const link = (
     <Link
@@ -339,18 +313,6 @@ function PreLeadsNavLink({
     >
       <Icon className="size-3.5 shrink-0 sm:size-4" aria-hidden="true" />
       <span>{label}</span>
-      {count != null && (
-        <span
-          title={meaning}
-          className={cn(
-            "absolute right-1 top-0 rounded-full px-1 py-0.5 text-[10px] tabular-nums sm:static sm:px-1.5 sm:text-[11px]",
-            count > 0 ? "bg-brand-soft text-brand" : "bg-muted text-muted-foreground",
-          )}
-        >
-          <span className="sr-only">{meaning}: </span>
-          {count.toLocaleString()}
-        </span>
-      )}
     </Link>
   );
   return link;
@@ -779,7 +741,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                   }}
                 >
                   <CheckCircle2 aria-hidden="true" />
-                  Convert
+                  Convert to Lead
                 </Button>
               );
               const estimateAction = canEstimate && (
@@ -952,6 +914,11 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                       )}
                     </div>
 
+                    {canQualify && !eligibleToMove && (
+                      <p className="text-xs text-muted-foreground">
+                        Add an email or phone to convert.
+                      </p>
+                    )}
                     {(canAssign || canQualify || lead.phone || lead.email) && (
                       <div className="flex flex-wrap items-center gap-2 border-t pt-2 sm:hidden">
                         {assignFirst && assignAction}
@@ -986,7 +953,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                     <div className="hidden flex-wrap items-center gap-2 border-t border-border pt-3 sm:flex lg:max-w-64 lg:justify-end lg:border-t-0 lg:pt-0">
                       {assignAction}
                       {estimateAction}
-                      {canQualify && moveAction(false)}
+                      {eligibleToMove && moveAction(false)}
                       {rejectAction}
 
                       <Link
@@ -1058,16 +1025,15 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
           }}
         >
           <DialogHeader>
-            <DialogTitle>Qualify Pre-Lead</DialogTitle>
+            <DialogTitle>Convert to Lead</DialogTitle>
             <DialogDescription>
-              Accept <strong>{qualifyLead?.name}</strong> and transition into the active leads
-              pipeline.
+              <strong>{qualifyLead?.name}</strong> will move to Leads as Qualified.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">
-              <Label htmlFor="workflow-type">Pre-lead type</Label>
+              <Label htmlFor="workflow-type">Installation workflow</Label>
               <Select
                 value={workflowType}
                 onValueChange={(value) => setWorkflowType(value as WorkflowType)}
@@ -1096,9 +1062,6 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                 </p>
               )}
             </div>
-            <p className="text-sm text-muted-foreground">
-              This inquiry will enter Leads as Qualified.
-            </p>
 
             {/* Estimated Value */}
             <div className="space-y-1.5">
@@ -1177,7 +1140,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
               aria-busy={qualifyMutation.isPending}
             >
               <PendingLabel pending={qualifyMutation.isPending} label="Moving to Leads…">
-                {qualifyMutation.isError ? "Try again" : "Qualify & Move to Pipeline"}
+                {qualifyMutation.isError ? "Try again" : "Convert to Lead"}
               </PendingLabel>
             </Button>
           </DialogFooter>
