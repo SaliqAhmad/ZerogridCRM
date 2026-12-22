@@ -423,6 +423,10 @@ export default function PropertyExplorer({
   const [point, setPoint] = useState<ParcelQuery | null>(null);
   const [pointTownHint, setPointTownHint] = useState<typeof LOWELL_PARCEL_TOWN_ID>();
   const [pointFootprint, setPointFootprint] = useState<string>();
+  const [mobileHouseholdFocus, setMobileHouseholdFocus] = useState<{
+    footprint: string;
+    position: [number, number];
+  } | null>(null);
   const [term, setTerm] = useState("");
   const [pickedAddress, setPickedAddress] = useState<AddressSuggestion | null>(null);
   const [searchRevision, setSearchRevision] = useState(0);
@@ -501,9 +505,12 @@ export default function PropertyExplorer({
     (longitude: number, latitude: number, footprint?: string) => {
       if (!useMapbox) return;
       setDetailOrigin("map");
-      setMobileMarkerEntry(
-        Boolean(footprint) && !field.active && window.matchMedia("(max-width: 639px)").matches,
-      );
+      const mobileMarker =
+        footprint && !field.active && window.matchMedia("(max-width: 639px)").matches
+          ? { footprint, position: [longitude, latitude] as [number, number] }
+          : null;
+      setMobileMarkerEntry(Boolean(mobileMarker));
+      setMobileHouseholdFocus(mobileMarker);
       setPointTownHint(snapshotHint(longitude, latitude));
       setPointFootprint(footprint);
       setHoverParcel(null);
@@ -1525,6 +1532,7 @@ export default function PropertyExplorer({
     : (saved.data?.prospects.find((p) => p.parcel_key === selected?.properties.key) ??
       selectedSaved);
   const choose = (feature: ParcelFeature, fromSaved?: PropertyProspect, moveFocus = true) => {
+    setMobileHouseholdFocus(null);
     setDetailOrigin(view === "point" ? "map" : "results");
     openedQueue.current = true;
     setActiveAssignment(null);
@@ -1583,6 +1591,7 @@ export default function PropertyExplorer({
       const record = queue.data?.records[index];
       if (!record) return;
       assignmentIndex.current = index;
+      setMobileHouseholdFocus(null);
       const parcel = record.parcelKeys
         .map((key) => queue.data?.parcels.find((feature) => feature.properties.key === key))
         .find(Boolean);
@@ -1702,6 +1711,7 @@ export default function PropertyExplorer({
     setTerm("");
     setPickedAddress(null);
     setView("area");
+    setMobileHouseholdFocus(null);
     setTownId(nextTownId);
     setMapTownFocus(center ? [center[0], center[1], center[0], center[1]] : null);
     setShowWholeTown(false);
@@ -1715,6 +1725,7 @@ export default function PropertyExplorer({
   const searchRequest = useRef(0);
   const [findingExactParcel, setFindingExactParcel] = useState(false);
   const clearSearch = () => {
+    setMobileHouseholdFocus(null);
     searchRequest.current += 1;
     setFindingExactParcel(false);
     setActiveAssignment(null);
@@ -1755,6 +1766,7 @@ export default function PropertyExplorer({
     setActiveAssignment(null);
     openedQueue.current = true;
     setSearchError("");
+    setMobileHouseholdFocus(null);
     setHoverParcel(null);
     setEntryParcel(null);
     setFuelMatchFootprint(null);
@@ -3196,6 +3208,9 @@ export default function PropertyExplorer({
                     panelOpen={panelVisible}
                     mobileMarkerPreview={!team.enabled && !field.active}
                     preservePanelCamera={markerOwnsPanel}
+                    mobileHouseholdFocus={
+                      team.enabled || field.active ? null : mobileHouseholdFocus
+                    }
                     trackingPanelOpen={
                       team.open || (!panelVisible && field.active && field.panelOpen)
                     }

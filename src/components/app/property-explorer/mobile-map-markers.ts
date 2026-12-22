@@ -82,6 +82,48 @@ export function compactMobileOverview(markers: TownMapMarkers, zoom: number): To
   };
 }
 
+export type StreetMapPoint = { footprint: string; x: number; y: number };
+
+/** Keep separated pins at their real location; only merge targets that would overlap on a phone. */
+export function groupStreetMapPoints<T extends StreetMapPoint>(points: T[], spacing = 44): T[][] {
+  const cells = new Map<string, T[][]>();
+  const groups: T[][] = [];
+  const ordered = [...points].sort(
+    (a, b) => a.x - b.x || a.y - b.y || a.footprint.localeCompare(b.footprint),
+  );
+  const seen = new Set<string>();
+  for (const point of ordered) {
+    if (seen.has(point.footprint)) continue;
+    seen.add(point.footprint);
+    const col = Math.floor(point.x / spacing);
+    const row = Math.floor(point.y / spacing);
+    let closest: T[] | undefined;
+    let distance = spacing;
+    for (let x = col - 1; x <= col + 1; x++) {
+      for (let y = row - 1; y <= row + 1; y++) {
+        for (const group of cells.get(x + ":" + y) ?? []) {
+          const anchor = group[0]!;
+          const separation = Math.hypot(point.x - anchor.x, point.y - anchor.y);
+          if (separation >= distance) continue;
+          closest = group;
+          distance = separation;
+        }
+      }
+    }
+    if (closest) {
+      closest.push(point);
+    } else {
+      const group = [point];
+      groups.push(group);
+      const key = col + ":" + row;
+      const local = cells.get(key) ?? [];
+      local.push(group);
+      cells.set(key, local);
+    }
+  }
+  return groups.filter((members) => members.length > 1);
+}
+
 export type MobileTapCandidate<T> = {
   target: T;
   id: string;
@@ -93,7 +135,7 @@ export type MobileTapCandidate<T> = {
 export function resolveMobileTap<T>(
   candidates: MobileTapCandidate<T>[],
   parcel?: { target: T; id: string },
-): { target?: T; ambiguous?: boolean } {
+): { target?: T; ambiguous?: boolean; choices?: T[] } {
   const unique = new Map<string, MobileTapCandidate<T>>();
   for (const candidate of candidates) {
     const previous = unique.get(candidate.id);
@@ -108,5 +150,8 @@ export function resolveMobileTap<T>(
   if (first.direct && first.distance <= 7 && clearLead) return { target: first.target };
   if (parcel) return { target: parcel.target };
   if (clearLead) return { target: first.target };
-  return { ambiguous: true };
+  return {
+    ambiguous: true,
+    choices: ordered.filter(({ distance }) => distance <= 16).map(({ target }) => target),
+  };
 }

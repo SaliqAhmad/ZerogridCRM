@@ -114,8 +114,20 @@ export const getSessionSummary = createServerFn({ method: "GET" })
     };
     const [memberships, { data: adminRow }, { data: profile }] = await Promise.all([
       loadMemberships(),
-      supabase.from("platform_admins").select("id").eq("user_id", userId).maybeSingle(),
-      supabase.from("profiles").select("full_name, avatar_url").eq("id", userId).maybeSingle(),
+      // These reads already fall back to no badge and the email. Do not hold up
+      // verified memberships while PostgREST backs off and retries an optional read.
+      supabase
+        .from("platform_admins")
+        .select("id")
+        .eq("user_id", userId)
+        .maybeSingle()
+        .retry(false),
+      supabase
+        .from("profiles")
+        .select("full_name, avatar_url")
+        .eq("id", userId)
+        .maybeSingle()
+        .retry(false),
     ]);
 
     return {

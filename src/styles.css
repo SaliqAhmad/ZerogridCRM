@@ -1282,6 +1282,11 @@ input[type="number"]::-webkit-outer-spin-button {
     border-radius: 1.125rem 1.125rem 0 0;
     transition-property: none;
   }
+  /* The Household details sheet already entered from the bottom.
+     Do not let the dialog/sidebar default entrance replay afterward. */
+  .household-list-details-sheet[data-map-sheet-entered][data-state="open"] {
+    animation: none;
+  }
   .household-list-details-sheet > button:last-child {
     top: 1.625rem;
   }

@@ -1,6 +1,4 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { supabase } from "@/integrations/supabase/client";
-import { readWithDeadline } from "@/lib/read-deadline";
 
 export const Route = createFileRoute("/")({
   ssr: false,
@@ -22,12 +20,8 @@ export const Route = createFileRoute("/")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  beforeLoad: async ({ abortController }) => {
-    const { data, error } = await readWithDeadline(
-      () => supabase.auth.getSession(),
-      abortController.signal,
-    );
-    if (error && error.name !== "AuthSessionMissingError") throw error;
-    throw redirect({ to: data.session ? "/dashboard" : "/auth", replace: true });
+  beforeLoad: () => {
+    // The protected route checks the session and sends signed-out visitors to sign-in.
+    throw redirect({ to: "/dashboard", replace: true });
   },
 });
