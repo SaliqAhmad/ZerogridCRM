@@ -55,6 +55,7 @@ export function useViewportTowns(
     limited: visible.length > MAX_VISIBLE,
     pending: !!bounds && directory.isPending,
     failed: !!bounds && directory.isError,
+    retry: directory.refetch,
     schedule,
   };
 }
@@ -108,6 +109,9 @@ export function useBorderParcels(
       features: results.flatMap((r) => r.data?.collection.features ?? []),
       pending: results.some((r) => r.isPending),
       incomplete: results.some((r) => r.isError || r.data?.truncated),
+      failed: results.some((r) => r.isError),
+      retrying: results.some((r) => r.isFetching),
+      retry: () => Promise.all(results.filter((r) => r.isError).map((r) => r.refetch())),
     }),
   });
 }
@@ -165,6 +169,9 @@ export function useBorderMarkers(
       // A refresh does not make cached markers unavailable.
       pending: results.some((r) => r.isFetching && !r.data),
       incomplete: results.some((r) => r.isError || (wide && !r.data?.matches?.complete)),
+      failed: results.some((r) => r.isError),
+      retrying: results.some((r) => r.isFetching && r.isError),
+      retry: () => Promise.all(results.filter((r) => r.isError).map((r) => r.refetch())),
       matches: results.flatMap((r) => r.data?.matches ?? []),
       outreach: results.flatMap((r) => r.data?.outreach ?? []),
     }),

@@ -91,6 +91,8 @@ The December 16 app shares automatically while the Sales workspace is visible an
 | `0068_restrict_legacy_conversion.sql` | **Wait until every deployment sharing the database uses 0067**, including dev and production. Revokes the service role's direct access to the old conversion function. Older builds cannot convert after this step. | Pending | Pending |
 | `0069_household_outreach.sql` | Apply after 0067 and before deploying Phase 2. Independent of 0068. Saves contact and status together, checks current assignment and status, and reconciles generated follow-up tasks. | Applied and verified December 17 on shared Supabase | Pending |
 | `0070_admin_field_visits.sql` | After 0069. Enables Admin and Super Admin offline visit replay on personally assigned pre-leads. The app falls back to online visits before application. Independent of 0068. | Applied and verified December 17 on shared Supabase | Pending |
+| `0071_task_descriptions.sql` | Optional task instructions with the existing creator and admin edit rules from 0060. No backfill. | Pending | Pending |
+| `0072_support_images.sql` | Optional private image on support requests and replies. Requires 0033 and 0034. | Pending | Pending |
 
 ## Updating This Ledger
 

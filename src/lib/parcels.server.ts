@@ -1,5 +1,10 @@
 import { requestReadSignal } from "./server-timing.server";
-import { savedParcelOwner, withSavedParcelAssessment } from "./parcel-fuel.server";
+import {
+  prepareHouseholdDetails,
+  type readParcelFuels,
+  savedParcelOwner,
+  withSavedParcelAssessment,
+} from "./parcel-fuel.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requireOrgMembershipWithTheme } from "./org.server";
@@ -288,13 +293,17 @@ export async function fetchUniqueParcelsByKeys(keys: readonly string[]) {
 
 export async function savedAssignmentParcels(
   keys: readonly string[],
-  details: boolean | "owner" = false,
+  details: boolean | "owner" | { fuel: ReturnType<typeof readParcelFuels> } = false,
 ) {
   const uniqueKeys = [...new Set(keys)];
   const saved = await Promise.all(
     uniqueKeys.map(async (key) => {
       const identity = readParcelIdentity(key);
       if (!identity) return null;
+      const prepared =
+        typeof details === "object" && uniqueKeys.length === 1
+          ? prepareHouseholdDetails(identity[0], key, details.fuel)
+          : undefined;
       const match = await readStoredAssessmentByKey(identity[0], key).catch(() => null);
       if (match?.feature.properties.key !== key) return null;
       if (details === "owner") {
@@ -306,9 +315,12 @@ export async function savedAssignmentParcels(
         ] as const;
       }
       const feature = details
-        ? await withSavedParcelAssessment(match.feature, match.version, match.chunk).catch(
-            () => match.feature,
-          )
+        ? await withSavedParcelAssessment(
+            match.feature,
+            match.version,
+            match.chunk,
+            prepared,
+          ).catch(() => match.feature)
         : match.feature;
       return [key, feature] as const;
     }),
@@ -318,7 +330,7 @@ export async function savedAssignmentParcels(
 
 export async function resolveHouseholdAssignmentParcels(
   keys: readonly string[],
-  details: boolean | "owner" = false,
+  details: boolean | "owner" | { fuel: ReturnType<typeof readParcelFuels> } = false,
 ) {
   const uniqueKeys = [...new Set(keys)];
   const parcels = await savedAssignmentParcels(uniqueKeys, details);

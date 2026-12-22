@@ -179,7 +179,7 @@ function PropertyEvaluationPage() {
       ) : !locator ? (
         <section className="space-y-3 rounded-xl border bg-card p-4">
           <p className="text-sm text-muted-foreground">
-            Open a household in Property Explorer or Households, or reopen a saved estimate.
+            Choose a household or reopen a saved estimate.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button asChild className="min-h-11">

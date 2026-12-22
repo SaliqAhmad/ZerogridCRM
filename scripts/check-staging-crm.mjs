@@ -54,7 +54,7 @@ try {
     const samples = [];
     for (let i = 0; i < 3; i++) {
       await open("/inbox?view=properties");
-      await page.locator("canvas.mapboxgl-canvas, canvas.maplibregl-canvas").first().waitFor();
+      await page.locator("canvas.mapboxgl-canvas").first().waitFor();
       const canvasMs = await page.evaluate(() => Math.round(performance.now()));
       await page
         .locator('[data-parcel-state="ready"], [data-parcel-state="error"]')
@@ -63,18 +63,16 @@ try {
       samples.push(
         await page.evaluate((canvasMs) => {
           const explorer = document.querySelector("[data-parcel-state]");
-          const canvas = document.querySelector("canvas.mapboxgl-canvas, canvas.maplibregl-canvas");
+          const canvas = document.querySelector("canvas.mapboxgl-canvas");
           return {
             canvasMs,
             observedMs: Math.round(performance.now()),
             parcelState: explorer.dataset.parcelState,
             visibleFootprints: Number(explorer.dataset.parcelCount),
-            provider: canvas?.classList.contains("mapboxgl-canvas") ? "Mapbox" : "OpenFreeMap",
+            provider: canvas ? "Mapbox" : null,
             assets: performance
               .getEntriesByType("resource")
-              .filter((entry) =>
-                /mapbox-property-map|property-street-map|maplibre-gl-worker/.test(entry.name),
-              )
+              .filter((entry) => /mapbox-property-map|mapbox-engine/.test(entry.name))
               .map((entry) => ({
                 file: new URL(entry.name).pathname.split("/").at(-1),
                 encodedBytes: entry.encodedBodySize,

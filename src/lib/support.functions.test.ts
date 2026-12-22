@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { loadActivityProfiles } from "./activity-actors.server";
-import { readSupport } from "./support.functions";
+import { readSupport, writeSupport } from "./support.functions";
 
 vi.mock("@tanstack/react-start", () => ({
   createServerFn: () => {
@@ -111,4 +111,54 @@ it("keeps the existing inbox limit and ordering for requests without a selected 
     "id",
   ]);
   expect(inbox.limit).toHaveBeenCalledWith(100);
+});
+
+it("reads text on older installations and never requests image bytes while polling", async () => {
+  const { messages, context } = fixture();
+  messages.limit.mockResolvedValueOnce({ error: { code: "42703", message: "missing has_image" } });
+  const result = await read({ data: { orgId: "org-id", threadId: thread.id }, context });
+  expect(result.messages).toEqual([message]);
+  expect(messages.select.mock.calls.map(([cols]) => cols)).toEqual([
+    "id,sender_id,body,created_at,has_image",
+    "id,sender_id,body,created_at",
+  ]);
+});
+
+it.each(["create", "reply"])("uses one atomic image write for %s", async (action) => {
+  const rpc = vi.fn().mockResolvedValue({ data: thread.id });
+  const write = writeSupport as unknown as (args: unknown) => Promise<unknown>;
+  const image = "/9j/AA==";
+  await write({
+    data: {
+      action,
+      orgId: "org-id",
+      body: "",
+      image,
+      ...(action === "create" ? { subject: "Help" } : { threadId: thread.id }),
+    },
+    context: { supabase: { rpc } },
+  });
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(rpc).toHaveBeenCalledWith(
+    "write_support_image",
+    expect.objectContaining({ p_action: action, p_image: image, p_body: "Image attached" }),
+  );
+});
+
+it("does not resend a failed attachment as text", async () => {
+  const rpc = vi.fn().mockResolvedValue({ error: { code: "PGRST202" } });
+  const write = writeSupport as unknown as (args: unknown) => Promise<unknown>;
+  await expect(
+    write({
+      data: {
+        action: "reply",
+        orgId: "org-id",
+        threadId: thread.id,
+        body: "Details",
+        image: "/9j/AA==",
+      },
+      context: { supabase: { rpc } },
+    }),
+  ).rejects.toThrow("0072");
+  expect(rpc).toHaveBeenCalledTimes(1);
 });

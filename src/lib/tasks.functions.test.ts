@@ -405,3 +405,50 @@ it("reports the deadline migration requirement without inventing a deadline", as
     "migration 0057",
   );
 });
+
+it("trims instructions, preserves newlines and rejects oversized descriptions", async () => {
+  const { supabase, queries } = client([{ error: null }]);
+  await call(
+    createTask,
+    { orgId, leadId: null, task: { ...task, description: "  Call first.\nConfirm date. " } },
+    supabase,
+  );
+  expect(queries[0]!["insert"]).toHaveBeenCalledWith(
+    expect.objectContaining({ description: "Call first.\nConfirm date." }),
+  );
+  expect(taskInputSchema.safeParse({ ...task, description: "a".repeat(4001) }).success).toBe(false);
+});
+
+it("keeps legacy tasks readable without changing Sales visibility", async () => {
+  asSales();
+  const { supabase, queries } = client([
+    { error: { code: "42703", message: "column lead_tasks.description does not exist" } },
+    { data: [{ ...task, id: taskId }] },
+  ]);
+  await expect(call(listLeadTasks, { orgId, leadId: taskId }, supabase)).resolves.toMatchObject({
+    tasks: [{ description: null }],
+  });
+  expect(queries[1]!["or"]).toHaveBeenCalledWith(
+    `created_by.eq.${userId},assignee_ids.cs.{${userId}}`,
+  );
+});
+
+it("never drops a description silently before migration", async () => {
+  const { supabase, queries } = client([
+    { error: { code: "PGRST204", message: "Missing description column" } },
+  ]);
+  await expect(
+    call(createTask, { orgId, leadId: null, task: { ...task, description: "Call" } }, supabase),
+  ).rejects.toThrow("0071");
+  expect(queries).toHaveLength(1);
+});
+
+it("preserves omitted descriptions and clears explicit nulls", async () => {
+  const { supabase, queries } = client([{ data: { lead_id: null } }, { data: { lead_id: null } }]);
+  await call(updateTask, { orgId, taskId, task }, supabase);
+  await call(updateTask, { orgId, taskId, task: { ...task, description: null } }, supabase);
+  expect(queries[0]!["update"]!.mock.calls[0]![0]).not.toHaveProperty("description");
+  expect(queries[1]!["update"]).toHaveBeenCalledWith(
+    expect.objectContaining({ description: null }),
+  );
+});

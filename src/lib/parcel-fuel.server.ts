@@ -79,6 +79,7 @@ export async function savedParcelOwner(townId: number, key: string) {
 export async function withPropertyCardDetails(
   pageOrRequest: PropertyCardPage | Promise<PropertyCardPage | null>,
   townId: number,
+  fuelRead?: ReturnType<typeof readParcelFuels>,
 ) {
   const supplements = Promise.all([
     savedCardSupplement("owners", townId),
@@ -92,7 +93,7 @@ export async function withPropertyCardDetails(
   ];
   if (!keys.length) return page;
   const [stored, [owners, liveHeating, bulkHeating]] = await Promise.all([
-    readParcelFuels(keys).catch(() => null),
+    (fuelRead ?? readParcelFuels(keys)).catch(() => null),
     supplements,
   ]);
   const rows = new Map(stored?.rows.map((row) => [row.parcel_key, row]));
@@ -132,18 +133,30 @@ export async function withPropertyCardDetails(
     }),
   };
 }
+// Only start these reads once the caller has authorized this specific CRM row.
+export function prepareHouseholdDetails(
+  townId: number,
+  key: string,
+  fuel: ReturnType<typeof readParcelFuels>,
+) {
+  for (const kind of ["owners", "heating", "heating-bulk"] as const)
+    void savedCardSupplement(kind, townId);
+  return { fuel, municipal: readMunicipalAssessment(key).catch(() => null) };
+}
+
 export async function withSavedParcelAssessment(
   feature: ParcelFeature,
   version: string,
   chunk: number,
+  prepared?: ReturnType<typeof prepareHouseholdDetails>,
 ) {
   const { properties } = feature;
   const { key, townId } = properties;
   if (!key || townId === null) return feature;
   const [page, massGis, municipal] = await Promise.all([
-    withPropertyCardDetails({ cards: [{ properties }], next: null }, townId),
+    withPropertyCardDetails({ cards: [{ properties }], next: null }, townId, prepared?.fuel),
     readMassGisAssessmentChunk(townId, version, chunk).catch(() => null),
-    readMunicipalAssessment(key).catch(() => null),
+    prepared?.municipal ?? readMunicipalAssessment(key).catch(() => null),
   ]);
   const summary = page.cards[0]!;
   const fields = massGis?.records[key];

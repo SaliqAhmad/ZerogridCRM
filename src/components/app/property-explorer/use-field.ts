@@ -197,13 +197,13 @@ export function useField(
       setCameraMode("free");
       setPanelOpen(true);
     },
-    endDirections() {
+    endDirections({ keepExpanded = false } = {}) {
       route.clear();
       setDestination(null);
       setLocationNotice("");
       updateGps("off");
       setPosition(null);
-      setExpanded(false);
+      if (!keepExpanded) setExpanded(false);
       setActive(false);
     },
   };

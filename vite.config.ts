@@ -11,8 +11,7 @@ export default defineConfig({
     server: { entry: "server" },
   },
   vite: {
-    // Cache each rendering engine independently of the CRM components that use it.
-    // Match only the browser SDKs. Leave CSS and the separate MapLibre worker alone.
+    // Cache the browser SDK separately from the CRM map components.
     environments: {
       client: {
         build: {
@@ -23,11 +22,6 @@ export default defineConfig({
                   {
                     name: "mapbox-engine",
                     test: /[\\/]node_modules[\\/]mapbox-gl[\\/]dist[\\/]mapbox-gl\.js$/,
-                    includeDependenciesRecursively: false,
-                  },
-                  {
-                    name: "maplibre-engine",
-                    test: /[\\/]node_modules[\\/]maplibre-gl[\\/]dist[\\/]maplibre-gl(?:-shared)?\.mjs$/,
                     includeDependenciesRecursively: false,
                   },
                 ],
@@ -48,7 +42,6 @@ export default defineConfig({
       include: [
         "cmdk",
         "jspdf",
-        "maplibre-gl",
         "@turf/boolean-point-in-polygon",
         "@turf/union",
         "@turf/difference",

@@ -10,12 +10,15 @@ export function AssigneeAvatars({
   people,
   label = "Assignees",
   maxVisible = 4,
+  compactMobileName = false,
 }: {
   people: AssigneeIdentity[];
   label?: string;
   maxVisible?: number;
+  compactMobileName?: boolean;
 }) {
   if (!people.length) return null;
+  const nameOnly = compactMobileName && people.length === 1;
   const visible = people.slice(0, maxVisible);
   const remaining = people.length - visible.length;
   const description =
@@ -65,23 +68,35 @@ export function AssigneeAvatars({
           )}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" aria-label={label} className="z-[75] w-60 p-2">
-        <p className="px-2 py-1 text-xs font-semibold text-muted-foreground">{label}</p>
-        <ul
-          tabIndex={0}
-          className="max-h-56 overflow-y-auto overscroll-contain rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {people.map((person) => (
-            <li key={person.id} className="flex min-h-9 items-center gap-2 px-2 py-1 text-sm">
-              <ProfileAvatar
-                name={person.name}
-                path={person.avatarPath}
-                className="size-6 shrink-0 text-xs"
-              />
-              <span className="min-w-0 break-words">{person.name}</span>
-            </li>
-          ))}
-        </ul>
+      <PopoverContent
+        align={nameOnly ? "center" : "start"}
+        side={nameOnly ? "left" : "bottom"}
+        sideOffset={nameOnly ? 2 : 4}
+        aria-label={label}
+        className={cn("z-[75] w-60 p-2", nameOnly && "assignee-name-popover")}
+        onOpenAutoFocus={(event) => {
+          if (nameOnly && window.matchMedia("(max-width: 639px)").matches) event.preventDefault();
+        }}
+      >
+        {nameOnly && <p className="sm:hidden">{description}</p>}
+        <div className={nameOnly ? "hidden sm:contents" : "contents"}>
+          <p className="px-2 py-1 text-xs font-semibold text-muted-foreground">{label}</p>
+          <ul
+            tabIndex={0}
+            className="max-h-56 overflow-y-auto overscroll-contain rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {people.map((person) => (
+              <li key={person.id} className="flex min-h-9 items-center gap-2 px-2 py-1 text-sm">
+                <ProfileAvatar
+                  name={person.name}
+                  path={person.avatarPath}
+                  className="size-6 shrink-0 text-xs"
+                />
+                <span className="min-w-0 break-words">{person.name}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       </PopoverContent>
     </Popover>
   );

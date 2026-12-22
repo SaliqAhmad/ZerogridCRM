@@ -57,6 +57,11 @@ function AuthPage() {
   }, [start, finish, navigate]);
 
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("reauth") === "1") {
+      setServerError("Your session expired. Please sign in again.");
+      finish();
+      return;
+    }
     const controller = new AbortController();
     void readWithDeadline(() => supabase.auth.getSession(), controller.signal).then(
       ({ data }) => {

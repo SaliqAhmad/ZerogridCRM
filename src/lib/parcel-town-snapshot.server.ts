@@ -12,11 +12,12 @@ import {
 } from "./parcels";
 import { townMapOverviewPath, townMapParcel, type TownMapParcel } from "./town-map-overview";
 import {
-  isResidentialPropertyCard,
+  catalogPreviewPath,
+  readCatalogPreview,
+  propertyCatalogPage,
   propertyCatalogPath,
   propertyCatalogRows,
   type PropertyCatalogRow,
-  searchPropertyCatalog,
 } from "./property-card-catalog";
 import {
   TOWN_PARCEL_BUCKET,
@@ -204,26 +205,51 @@ async function readCatalogAssessmentMatch(
   return feature && feature.properties.key === expectedKey ? { feature, version, chunk } : null;
 }
 
+// Versioned first pages contain only public property catalog rows. Never cache CRM data.
+const previews = new Map<string, Promise<PropertyCatalogRow[] | null>>();
+async function firstResidentialPage(townId: number) {
+  const town = await storedTownVersion(townId);
+  if (!town || catalogs.has(propertyCatalogPath(townId, town.version))) return null;
+  const path = catalogPreviewPath(townId, town.version, PROPERTY_CARD_PAGE_SIZE);
+  let pending = previews.get(path);
+  if (!pending) {
+    pending = storedJson(path)
+      .then((raw) => readCatalogPreview(raw, townId, town.version, PROPERTY_CARD_PAGE_SIZE))
+      .catch(() => null);
+    if (previews.size >= 64) previews.delete(previews.keys().next().value!);
+    previews.set(path, pending);
+  }
+  const rows = await pending;
+  if (!rows || rows.some((row) => row[6] >= town.chunk_count)) {
+    if (previews.get(path) === pending) previews.delete(path);
+    return null;
+  }
+  return { rows, version: town.version };
+}
+
 export async function readStoredPropertyCardPage(
   townId: number,
   text: string,
   offset: number,
   residentialOnly = false,
 ): Promise<PropertyCardPage | null> {
-  const catalog = await readStoredPropertyCatalog(townId);
+  const preview =
+    residentialOnly && offset === 0 && !text.trim() ? await firstResidentialPage(townId) : null;
+  const catalog = preview ?? (await readStoredPropertyCatalog(townId));
   if (!catalog) return null;
   const { version, rows } = catalog;
-  const matchingAddresses = searchPropertyCatalog(rows, text);
-  const matches = residentialOnly
-    ? matchingAddresses.filter(isResidentialPropertyCard)
-    : matchingAddresses;
-  const cards = matches
-    .slice(offset, offset + PROPERTY_CARD_PAGE_SIZE)
-    .map(([objectId, key, address, , useDescription, category, chunk]) => ({
-      properties: { objectId, key, address, useDescription, category },
-      snapshot: { version, chunk },
-    }));
-  return { cards, next: offset + cards.length < matches.length ? offset + cards.length : null };
+  const { page, next } = propertyCatalogPage(
+    rows,
+    text,
+    offset,
+    PROPERTY_CARD_PAGE_SIZE,
+    residentialOnly,
+  );
+  const cards = page.map(([objectId, key, address, , useDescription, category, chunk]) => ({
+    properties: { objectId, key, address, useDescription, category },
+    snapshot: { version, chunk },
+  }));
+  return { cards, next };
 }
 
 export async function readStoredCardParcel(

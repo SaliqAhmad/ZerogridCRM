@@ -2,6 +2,8 @@ import { formatBusinessTimestamp } from "@/lib/crm-time";
 import { refreshVisits } from "../use-visit-sync";
 import { fieldDate, reviewReasons } from "@/lib/visit-outbox";
 import { useState, useRef, useMemo } from "react";
+import { MobileMapSheetHandle } from "./mobile-map-sheet";
+import { finishMobileMapSheetMotion, useMobileMapSheetPresence } from "./mobile-map-sheet-motion";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -151,17 +153,18 @@ export function FieldBar({
     close();
     f.goTo(id);
   };
+  const directionsPresent = useMobileMapSheetPresence(f.panelOpen);
   if (!f.active) return null;
   return (
     <section
       aria-label="Household navigation"
-      className="absolute inset-x-0 bottom-0 z-40 flex max-h-[45%] flex-col overflow-hidden rounded-t-2xl border bg-card shadow-xl lg:left-auto lg:w-[var(--property-panel-width)]"
+      className="absolute inset-x-0 bottom-0 z-40 flex max-h-[45%] flex-col overflow-hidden rounded-t-2xl border bg-card shadow-xl lg:inset-y-0 lg:left-auto lg:max-h-none lg:w-[var(--property-panel-width)] lg:rounded-none lg:border-0 lg:border-l lg:shadow-lg"
     >
       <button
         type="button"
         aria-expanded={f.panelOpen}
         aria-label={f.panelOpen ? "Collapse household navigation" : "Open household navigation"}
-        className="flex min-h-16 shrink-0 items-center gap-3 px-4 py-3 text-left text-base font-semibold focus-visible:outline-2 focus-visible:outline-ring"
+        className="flex min-h-16 shrink-0 items-center gap-3 px-4 py-3 text-left text-base font-semibold focus-visible:outline-2 focus-visible:outline-ring lg:hidden"
         onClick={() => f.setPanelOpen(!f.panelOpen)}
       >
         {f.panelOpen ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
@@ -178,130 +181,149 @@ export function FieldBar({
               : "Directions"}
         </span>
       </button>
-      {f.panelOpen && (
-        <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <VisitStatus field={f} assignmentError={queueError} />
-          {f.destinations.length > 0 ? (
-            <div className="flex min-w-0 items-center gap-1 rounded-xl border bg-muted/30 p-1">
-              <Button
-                size="icon"
-                variant="ghost"
-                className="size-11 shrink-0"
-                aria-label="Previous household"
-                disabled={index <= 0}
-                onClick={() => select(f.destinations[index - 1]!.record.id)}
-              >
-                <ChevronLeft className="size-4" />
-              </Button>
-              <select
-                aria-label="Go to assigned household"
-                className="h-11 min-w-0 flex-1 truncate rounded-lg bg-transparent px-1 text-sm font-semibold"
-                value={id ?? ""}
-                onChange={(event) => select(event.target.value)}
-              >
-                <option value="" disabled>
-                  Choose a household
-                </option>
-                {f.destinations.map(({ record }) => (
-                  <option key={record.id} value={record.id}>
-                    {stopAddressLabel(record)}
-                  </option>
-                ))}
-              </select>
-              <Button
-                size="icon"
-                variant="ghost"
-                className="size-11 shrink-0"
-                aria-label="Next household"
-                disabled={index >= f.destinations.length - 1}
-                onClick={() => select(f.destinations[index + 1]!.record.id)}
-              >
-                <ChevronRight className="size-4" />
-              </Button>
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              No eligible assigned households available.
-            </p>
-          )}
-          {destination && (
-            <>
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <HouseholdStatus
-                  record={{ is_prelead: true, outreach_status: destination.record.outcome }}
-                />
-                <span className="text-muted-foreground">
-                  {index + 1} / {f.destinations.length}
-                </span>
-              </div>
-              <div className="grid grid-cols-1 items-stretch gap-2 min-[360px]:grid-cols-2 [&>button]:w-full [&>button]:min-h-11 [&>p]:order-last [&>p]:col-span-full [&>p]:pt-1">
-                <HouseholdRecordActions
-                  key={destination.record.id}
-                  record={{
-                    ...destination.record,
-                    is_prelead: true,
-                    outreach_status: destination.record.outcome,
-                  }}
-                />
-                <Button size="sm" variant="ghost" onClick={() => open(destination.record.id)}>
-                  Visit &amp; details
-                </Button>
-              </div>
-            </>
-          )}
-          {route.data && remaining && (
-            <p className="text-xs text-muted-foreground">
-              {distanceLabel(remaining.distanceMeters)} remaining
-              {route.data.mode === "fallback" && " · Estimated straight-line route"}
-            </p>
-          )}
-          {route.error && (
-            <p role="status" className="text-xs text-destructive">
-              {route.error}
-            </p>
-          )}
-          {f.locationNotice && (
-            <p
-              role="status"
-              className="rounded-lg bg-muted/50 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
+      <div className="hidden shrink-0 items-center justify-between gap-2 p-4 lg:flex">
+        <h2 className="text-base font-semibold">Assigned households</h2>
+        <span className="text-xs text-muted-foreground">
+          {route.pending
+            ? "Routing…"
+            : remaining
+              ? formatWalkDuration(remaining.durationSeconds)
+              : null}
+        </span>
+      </div>
+      <div
+        data-map-sheet="directions"
+        onAnimationEnd={finishMobileMapSheetMotion}
+        data-map-sheet-state={f.panelOpen ? "open" : directionsPresent ? "closing" : "closed"}
+        className={`min-h-0 space-y-4 overflow-y-auto overscroll-contain border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:pt-0 ${f.panelOpen ? "" : directionsPresent ? "sm:max-lg:hidden" : "max-lg:hidden"}`}
+      >
+        {f.panelOpen && (
+          <MobileMapSheetHandle
+            label="Dismiss household navigation"
+            onDismiss={() => f.setPanelOpen(false)}
+          />
+        )}
+        <VisitStatus field={f} assignmentError={queueError} />
+        {f.destinations.length > 0 ? (
+          <div className="flex min-w-0 items-center gap-1 rounded-xl border bg-muted/30 p-1">
+            <Button
+              size="icon"
+              variant="ghost"
+              className="size-11 shrink-0"
+              aria-label="Previous household"
+              disabled={index <= 0}
+              onClick={() => select(f.destinations[index - 1]!.record.id)}
             >
-              {f.locationNotice}
-            </p>
-          )}
-          <details className="border-t pt-1 text-xs">
-            <summary className="cursor-pointer py-3 font-medium">Direction options</summary>
-            <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2 [&>button]:min-h-11">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!destination || route.pending || !f.position}
-                onClick={() => {
-                  if (destination) f.goTo(destination.record.id);
+              <ChevronLeft className="size-4" />
+            </Button>
+            <select
+              aria-label="Go to assigned household"
+              className="h-11 min-w-0 flex-1 truncate rounded-lg bg-transparent px-1 text-sm font-semibold"
+              value={id ?? ""}
+              onChange={(event) => select(event.target.value)}
+            >
+              <option value="" disabled>
+                Choose a household
+              </option>
+              {f.destinations.map(({ record }) => (
+                <option key={record.id} value={record.id}>
+                  {stopAddressLabel(record)}
+                </option>
+              ))}
+            </select>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="size-11 shrink-0"
+              aria-label="Next household"
+              disabled={index >= f.destinations.length - 1}
+              onClick={() => select(f.destinations[index + 1]!.record.id)}
+            >
+              <ChevronRight className="size-4" />
+            </Button>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No eligible assigned households available.
+          </p>
+        )}
+        {destination && (
+          <>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <HouseholdStatus
+                record={{ is_prelead: true, outreach_status: destination.record.outcome }}
+              />
+              <span className="text-muted-foreground">
+                {index + 1} / {f.destinations.length}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 items-stretch gap-2 min-[360px]:grid-cols-2 [&>button]:w-full [&>button]:min-h-11 [&>p]:order-last [&>p]:col-span-full [&>p]:pt-1">
+              <HouseholdRecordActions
+                key={destination.record.id}
+                record={{
+                  ...destination.record,
+                  is_prelead: true,
+                  outreach_status: destination.record.outcome,
                 }}
-              >
-                Update directions
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  close();
-                  f.endDirections();
-                }}
-              >
-                End directions
+              />
+              <Button size="sm" variant="ghost" onClick={() => open(destination.record.id)}>
+                Visit &amp; details
               </Button>
             </div>
-            {route.data?.steps.length ? (
-              <ol className="mt-2 space-y-2">
-                {route.data.steps.map((step, index) => (
-                  <li key={index}>{step.instruction}</li>
-                ))}
-              </ol>
-            ) : null}
-          </details>
-        </div>
-      )}
+          </>
+        )}
+        {route.data && remaining && (
+          <p className="text-xs text-muted-foreground">
+            {distanceLabel(remaining.distanceMeters)} remaining
+            {route.data.mode === "fallback" && " · Estimated straight-line route"}
+          </p>
+        )}
+        {route.error && (
+          <p role="status" className="text-xs text-destructive">
+            {route.error}
+          </p>
+        )}
+        {f.locationNotice && (
+          <p
+            role="status"
+            className="rounded-lg bg-muted/50 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
+          >
+            {f.locationNotice}
+          </p>
+        )}
+        <details className="border-t pt-1 text-xs">
+          <summary className="cursor-pointer py-3 font-medium">Direction options</summary>
+          <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2 [&>button]:min-h-11">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!destination || route.pending || !f.position}
+              onClick={() => {
+                if (destination) f.goTo(destination.record.id);
+              }}
+            >
+              Update directions
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                close();
+                f.endDirections();
+              }}
+            >
+              End directions
+            </Button>
+          </div>
+          {route.data?.steps.length ? (
+            <ol className="mt-2 space-y-2">
+              {route.data.steps.map((step, index) => (
+                <li key={index}>{step.instruction}</li>
+              ))}
+            </ol>
+          ) : null}
+        </details>
+      </div>
     </section>
   );
 }

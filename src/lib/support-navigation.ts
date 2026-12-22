@@ -5,6 +5,7 @@ export type SupportView = {
   creating: boolean;
   subject: string;
   body: string;
+  image: File | null;
   before: number | undefined;
 };
 
@@ -13,6 +14,7 @@ export const inboxView: SupportView = {
   creating: false,
   subject: "",
   body: "",
+  image: null,
   before: undefined,
 };
 

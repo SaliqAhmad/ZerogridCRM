@@ -17,6 +17,17 @@ describe("single owner team distribution", () => {
     expect(new Set(plan.groups.flatMap((g) => g.leadIds)).size).toBe(11);
     expect(salesAssignmentPlan([...rows].reverse(), ["a", "b", "c"])).toEqual(plan);
   });
+  it("assigns addresses in numeric order with stable identity tie breaks", () => {
+    const { groups } = salesAssignmentPlan(
+      [
+        { leadId: "c", address: "10 Main" },
+        { leadId: "b", address: "2 Main" },
+        { leadId: "a", address: "2 Main" },
+      ],
+      ["first", "second"],
+    );
+    expect(groups.map((group) => group.leadIds)).toEqual([["a", "c"], ["b"]]);
+  });
   it("keeps per-RPC batches bounded and preserves separate multifamily units", () => {
     const targets: SalesAssignmentTarget[] = Array.from({ length: 500 }, (_, i) => ({
       address: `${i} Main`,

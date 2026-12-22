@@ -8,7 +8,12 @@ const dir = new URL("../.vercel/output/static/assets/", import.meta.url);
 const files = readdirSync(dir);
 const assets = new Map();
 function asset(prefix, extension) {
-  const name = files.find((file) => file.startsWith(prefix + "-") && file.endsWith(extension));
+  const name = files.find(
+    (file) =>
+      file.startsWith(prefix + "-") &&
+      !file.startsWith(prefix + "-data-") &&
+      file.endsWith(extension),
+  );
   assert(name, `Build the CRM before profiling ${prefix}.`);
   const body = readFileSync(new URL(name, dir));
   assets.set("/" + name, { rawBytes: body.length, gzip: gzipSync(body), extension });
@@ -16,11 +21,10 @@ function asset(prefix, extension) {
 }
 
 const providers = {
-  Mapbox: [asset("mapbox-property-map", ".js"), asset("mapbox-property-map", ".css")],
-  OpenFreeMap: [
-    asset("property-street-map", ".js"),
-    asset("property-street-map", ".css"),
-    asset("maplibre-gl-worker", ".js"),
+  Mapbox: [
+    asset("mapbox-engine", ".js"),
+    asset("mapbox-property-map", ".js"),
+    asset("mapbox-gl", ".css"),
   ],
 };
 const server = createServer((req, res) => {

@@ -1,3 +1,5 @@
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ChevronDown as MenuArrow } from "lucide-react";
 import { loadExplorer, warmMapModules } from "@/components/app/property-explorer/map-modules";
 import { SalesMapGate } from "@/components/app/sales-location";
 import { preLeadEstimateGenerationEnabled } from "@/lib/prelead-estimates";
@@ -12,11 +14,9 @@ import {
 } from "@/components/app/mobile-list-controls";
 import {
   explorerStart,
-  initialParcelBounds,
   startupMunicipalityOptions,
-  startupParcelOptions,
 } from "@/components/app/property-explorer/startup";
-import { getParcelMunicipalities, getNearbyParcels } from "@/lib/parcels.functions";
+import { getParcelMunicipalities } from "@/lib/parcels.functions";
 import {
   SalesPerformance,
   AssignHouseholds,
@@ -51,7 +51,6 @@ import { PropertyEvaluationList } from "@/components/app/property-evaluation-lis
 import { ArchivedLeads } from "@/components/app/archived-leads";
 import { BulkActions } from "@/components/app/bulk-actions";
 import { listLeads, qualifyWebsiteLead, rejectWebsiteLead, type Lead } from "@/lib/leads.functions";
-import { getActiveEvaluationCount } from "@/lib/property-evaluation.functions";
 import {
   WORKFLOW_TYPES,
   workflowOptions,
@@ -63,12 +62,7 @@ import {
 import { parseInquiryDetails } from "@/lib/household-sales";
 import { countLabel } from "@/lib/count-label";
 import { LEADS_PAGE_SIZE } from "@/lib/schemas";
-import {
-  useWorkspace,
-  EmptyState,
-  ListSkeleton,
-  StickyPageHeader,
-} from "@/components/app/workspace";
+import { useWorkspace, EmptyState, ListSkeleton } from "@/components/app/workspace";
 import { memberName, useOrgMembers } from "@/components/app/use-org-members";
 import { LeadOwnerAvatar, StatusBadge } from "@/components/app/leads-ui";
 import { ImportLeadsDialog, ExportLeadsButton } from "@/components/app/lead-csv";
@@ -174,19 +168,9 @@ function PreLeadsPage() {
   const view = requestedView === "inquiries" ? "assigned" : requestedView;
   const management = isAdmin || activeOrg.custom_role === "manager";
   const canView = hasPermission("inbox.view");
-  const canViewEvaluations = hasPermission("proposals.view");
   const orgId = activeOrg.org_id;
   const queryClient = useQueryClient();
   const readMunicipality = useServerFn(getParcelMunicipalities);
-  const readNearbyParcels = useServerFn(getNearbyParcels);
-  const loadEvaluations = useServerFn(getActiveEvaluationCount);
-  const evaluations = useQuery({
-    queryKey: ["property-evaluations", orgId, "active-count"],
-    queryFn: () => loadEvaluations({ data: { orgId } }),
-    enabled: canView && canViewEvaluations,
-    refetchInterval: 30_000,
-    retry: false,
-  });
   const warmMap = useCallback(() => {
     if (!canView) return;
     warmMapModules();
@@ -194,131 +178,70 @@ function PreLeadsPage() {
     void queryClient.prefetchQuery(
       startupMunicipalityOptions(readMunicipality, orgId, start.townId),
     );
-    void queryClient.prefetchQuery(
-      startupParcelOptions(
-        readNearbyParcels,
-        orgId,
-        start.townId,
-        initialParcelBounds(start.focus),
-        session.userId,
-        queryClient,
-      ),
-    );
-  }, [canView, orgId, queryClient, readMunicipality, readNearbyParcels, session.userId]);
+  }, [canView, orgId, queryClient, readMunicipality, session.userId]);
   useEffect(() => {
     if (view === "properties") warmMap();
   }, [view, warmMap]);
+  const [navOpen, setNavOpen] = useState(false);
   if (!canView)
     return (
       <p className="p-8 text-sm text-muted-foreground">
         You do not have permission to view Pre-Leads.
       </p>
     );
-  const renderNavigationLinks = (presentation: PreLeadsNavPresentation) => (
+  const householdLink = (
+    <PreLeadsNavLink view="assigned" current={view} label="Households" icon={UserCheck} />
+  );
+  const navigationLinks = (
     <>
-      {!management && (
-        <PreLeadsNavLink
-          presentation={presentation}
-          view="assigned"
-          current={view}
-          label="Households"
-          icon={UserCheck}
-        />
-      )}
+      {!management && householdLink}
+      <PreLeadsNavLink view="properties" current={view} label="Map" icon={Map} />
+      {management && householdLink}
       <PreLeadsNavLink
-        presentation={presentation}
-        view="properties"
-        onIntent={warmMap}
+        view="performance"
         current={view}
-        label="Map"
-        icon={Map}
+        label={management ? "Performance" : "My Performance"}
+        icon={ClipboardList}
       />
-      {management && (
-        <PreLeadsNavLink
-          presentation={presentation}
-          view="assigned"
-          current={view}
-          label="Households"
-          icon={UserCheck}
-        />
-      )}
-      {canViewEvaluations && (
-        <PreLeadsNavLink
-          presentation={presentation}
-          view="evaluations"
-          current={view}
-          label="Estimates"
-          icon={ClipboardList}
-          count={evaluations.data?.count}
-          countLabel="Active estimates"
-        />
-      )}
-      {management && (
-        <PreLeadsNavLink
-          presentation={presentation}
-          view="performance"
-          current={view}
-          label="Performance"
-          icon={ClipboardList}
-        />
-      )}
     </>
   );
-  const sectionNavigation = (
-    <nav
-      className="relative flex min-w-0 max-w-full items-center justify-around gap-1 overflow-x-auto overscroll-x-contain"
-      aria-label="Pre-Leads workspace"
-      ref={(nav) => {
-        const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
-        if (nav && active) {
-          nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
-        }
-      }}
-    >
-      {renderNavigationLinks("map")}
-    </nav>
-  );
-  const mapNavigation = view === "properties" && (
-    <>
+  const workspaceNavigation = (
+    <div className="preleads-tabs @container sticky top-0 z-30 min-w-0 shrink-0 border-b bg-card px-3 py-1">
+      {view === "properties" && (
+        <Popover open={navOpen} onOpenChange={setNavOpen}>
+          <PopoverTrigger className="map-nav-trigger hidden h-11 items-center gap-2 px-2 text-sm font-semibold">
+            Pre-Leads
+            <MenuArrow className="size-4 text-muted-foreground" />
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-56 rounded-xl p-1.5 sm:hidden">
+            <nav
+              onClick={() => setNavOpen(false)}
+              aria-label="Pre-Leads workspace"
+              className="grid gap-1 [&>a]:flex-row [&>a]:justify-start [&>a]:gap-3 [&>a]:px-3 [&>a]:text-sm"
+            >
+              {navigationLinks}
+            </nav>
+          </PopoverContent>
+        </Popover>
+      )}
       <nav
-        className="hidden shrink-0 items-center gap-1 overflow-x-auto border-b bg-card px-3 py-1 @min-[48rem]:flex"
+        className="relative flex min-w-0 max-w-full items-center justify-around gap-1 overflow-x-auto overscroll-x-contain @min-[48rem]:justify-start"
         aria-label="Pre-Leads workspace"
+        ref={(nav) => {
+          const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+          if (nav && active) {
+            nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
+          }
+        }}
       >
-        {renderNavigationLinks("map")}
+        {navigationLinks}
       </nav>
-      <div className="hidden min-w-0 shrink-0 border-b bg-card px-3 py-2 sm:block @min-[48rem]:hidden">
-        {sectionNavigation}
-      </div>
-    </>
+    </div>
   );
   return (
     <div className={view === "properties" ? "flex h-full min-h-[26rem] flex-col" : ""}>
-      <div className="sticky top-0 z-30 min-w-0 shrink-0 border-b border-border bg-card px-3 py-1 sm:hidden">
-        {view !== "properties" && <h1 className="sr-only">Pre-Leads</h1>}
-        {sectionNavigation}
-      </div>
-      {view === "properties" ? (
-        <h1 className="sr-only">Pre-Leads</h1>
-      ) : (
-        <StickyPageHeader className="hidden shrink-0 px-3 pt-3 sm:block md:px-5">
-          <h1 className="sr-only text-xl font-semibold tracking-tight sm:not-sr-only">Pre-Leads</h1>
-          <p className="mt-1 hidden text-xs text-muted-foreground sm:block">
-            {view === "assigned"
-              ? management
-                ? "Review the households your team is working on."
-                : "Follow up with the households assigned to you."
-              : view === "evaluations"
-                ? "Reopen or manage saved property estimates."
-                : "Review your team’s household outreach."}
-          </p>
-          <nav
-            className="mt-2 hidden flex-wrap gap-x-5 border-b border-border sm:flex"
-            aria-label="Pre-Leads workspace"
-          >
-            {renderNavigationLinks("tabs")}
-          </nav>
-        </StickyPageHeader>
-      )}
+      <h1 className="sr-only">Pre-Leads</h1>
+      {view !== "properties" && workspaceNavigation}
       {view === "performance" ? (
         <div className="p-4 md:p-5">
           <SalesPerformance full />
@@ -335,17 +258,17 @@ function PreLeadsPage() {
         <Suspense
           fallback={
             <div className="@container flex min-h-0 flex-1 flex-col bg-muted">
-              {mapNavigation}
+              {workspaceNavigation}
               <div className="grid flex-1 place-items-center p-4">
                 <PreLeadLoading title="Loading Property Explorer…" />
               </div>
             </div>
           }
         >
-          <SalesMapGate navigation={mapNavigation}>
+          <SalesMapGate navigation={workspaceNavigation}>
             <PropertyExplorer
               key={`${orgId}:${session.userId}:${record ?? ""}`}
-              navigation={mapNavigation}
+              navigation={workspaceNavigation}
               destinationId={record}
             />
           </SalesMapGate>
@@ -361,65 +284,35 @@ function PreLeadsPage() {
   );
 }
 
-type PreLeadsNavPresentation = "tabs" | "map";
-
 function PreLeadsNavLink({
-  presentation,
   view,
   current,
   label,
   icon: Icon,
-  count,
-  countLabel: meaning,
-  onIntent,
 }: {
-  presentation: PreLeadsNavPresentation;
   view: "properties" | "inquiries" | "evaluations" | "assigned" | "performance";
   current: "properties" | "inquiries" | "evaluations" | "assigned" | "performance";
   label: string;
   icon: typeof Map;
-  count?: number | null | undefined;
-  countLabel?: string;
-  onIntent?: () => void;
 }) {
   const link = (
     <Link
       to="/inbox"
       search={{ view }}
-      onPointerEnter={onIntent}
-      onFocus={onIntent}
+      preload={view === "properties" ? false : "intent"}
       aria-current={view === current ? "page" : undefined}
       className={cn(
         "preleads-nav-item relative inline-flex min-h-11 min-w-0 flex-none flex-col justify-center items-center gap-0.5 whitespace-normal text-center text-[10px] leading-tight font-medium sm:min-h-11 sm:flex-none sm:flex-row sm:gap-1.5 sm:whitespace-nowrap sm:text-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-        presentation === "tabs"
-          ? cn(
-              "border-b-2 px-1.5 sm:gap-2 sm:px-2 sm:text-sm",
-              view === current
-                ? "border-brand text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
-            )
-          : cn(
-              "min-w-12 rounded-lg border-0 px-2 py-1 sm:px-2.5",
-              view === current
-                ? "font-semibold text-foreground sm:bg-brand-soft"
-                : "text-muted-foreground hover:text-foreground sm:hover:bg-muted",
-            ),
+        cn(
+          "min-w-12 rounded-lg border-0 px-2 py-1 sm:px-2.5",
+          view === current
+            ? "font-semibold text-foreground sm:bg-brand-soft"
+            : "font-semibold text-muted-foreground hover:text-foreground sm:font-medium sm:hover:bg-muted",
+        ),
       )}
     >
       <Icon className="size-3.5 shrink-0 sm:size-4" aria-hidden="true" />
       <span>{label}</span>
-      {count != null && (
-        <span
-          title={meaning}
-          className={cn(
-            "absolute right-1 top-0 rounded-full px-1 py-0.5 text-[10px] tabular-nums sm:static sm:px-1.5 sm:text-[11px]",
-            count > 0 ? "bg-brand-soft text-brand" : "bg-muted text-muted-foreground",
-          )}
-        >
-          <span className="sr-only">{meaning}: </span>
-          {count.toLocaleString()}
-        </span>
-      )}
     </Link>
   );
   return link;
@@ -848,7 +741,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                   }}
                 >
                   <CheckCircle2 aria-hidden="true" />
-                  Convert
+                  Convert to Lead
                 </Button>
               );
               const estimateAction = canEstimate && (
@@ -1021,6 +914,11 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                       )}
                     </div>
 
+                    {canQualify && !eligibleToMove && (
+                      <p className="text-xs text-muted-foreground">
+                        Add an email or phone to convert.
+                      </p>
+                    )}
                     {(canAssign || canQualify || lead.phone || lead.email) && (
                       <div className="flex flex-wrap items-center gap-2 border-t pt-2 sm:hidden">
                         {assignFirst && assignAction}
@@ -1055,7 +953,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                     <div className="hidden flex-wrap items-center gap-2 border-t border-border pt-3 sm:flex lg:max-w-64 lg:justify-end lg:border-t-0 lg:pt-0">
                       {assignAction}
                       {estimateAction}
-                      {canQualify && moveAction(false)}
+                      {eligibleToMove && moveAction(false)}
                       {rejectAction}
 
                       <Link
@@ -1127,16 +1025,15 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
           }}
         >
           <DialogHeader>
-            <DialogTitle>Qualify Pre-Lead</DialogTitle>
+            <DialogTitle>Convert to Lead</DialogTitle>
             <DialogDescription>
-              Accept <strong>{qualifyLead?.name}</strong> and transition into the active leads
-              pipeline.
+              <strong>{qualifyLead?.name}</strong> will move to Leads as Qualified.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">
-              <Label htmlFor="workflow-type">Pre-lead type</Label>
+              <Label htmlFor="workflow-type">Installation workflow</Label>
               <Select
                 value={workflowType}
                 onValueChange={(value) => setWorkflowType(value as WorkflowType)}
@@ -1165,9 +1062,6 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
                 </p>
               )}
             </div>
-            <p className="text-sm text-muted-foreground">
-              This inquiry will enter Leads as Qualified.
-            </p>
 
             {/* Estimated Value */}
             <div className="space-y-1.5">
@@ -1246,7 +1140,7 @@ function InboxPage({ initialRecord }: { initialRecord: string | undefined }) {
               aria-busy={qualifyMutation.isPending}
             >
               <PendingLabel pending={qualifyMutation.isPending} label="Moving to Leads…">
-                {qualifyMutation.isError ? "Try again" : "Qualify & Move to Pipeline"}
+                {qualifyMutation.isError ? "Try again" : "Convert to Lead"}
               </PendingLabel>
             </Button>
           </DialogFooter>

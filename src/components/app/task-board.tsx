@@ -44,7 +44,7 @@ import {
   useTaskPermissions,
   useToggleTask,
 } from "@/components/app/task-hooks";
-import { ConfirmTaskDoneDialog, EditTaskDialog } from "./tasks-ui";
+import { ConfirmTaskDoneDialog, EditTaskDialog, TaskDescription } from "./tasks-ui";
 
 type Column = "overdue" | "today" | "upcoming" | "unscheduled" | "completed";
 type DeadlineChoice = "today" | "upcoming" | "unscheduled";
@@ -388,6 +388,11 @@ function BoardCard({
           </DropdownMenu>
         )}
       </div>
+      {task.description && (
+        <div className="pl-6">
+          <TaskDescription text={task.description} />
+        </div>
+      )}
       {(task.lead_id || task.unread_assigned_at) && (
         <div className="mt-0.5 flex items-center gap-1.5 pl-6 text-xs leading-5 text-muted-foreground">
           {task.unread_assigned_at && (

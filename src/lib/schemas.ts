@@ -142,7 +142,10 @@ export const orgSettingsSchema = z.object({
   theme: orgThemeSchema,
 });
 
+export const taskDescriptionSchema = z.string().trim().max(4000).nullish();
+
 export const taskUpdateInputSchema = z.object({
+  description: taskDescriptionSchema,
   title: z.string().trim().min(1, "Title is required").max(200),
   due_date: z.iso
     .date()

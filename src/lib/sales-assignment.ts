@@ -21,6 +21,8 @@ export function canAssignPreLeadTo(
   return owner.baseRole === "sales" && Boolean(owner.permissions?.includes("leads.edit"));
 }
 
+const compareAddress = new Intl.Collator("en", { numeric: true }).compare;
+
 /** Stable, even distribution; a household always has one accountable owner. */
 export function salesAssignmentPlan(targets: SalesAssignmentTarget[], owners: string[]) {
   const team = [...new Set(owners)];
@@ -35,11 +37,10 @@ export function salesAssignmentPlan(targets: SalesAssignmentTarget[], owners: st
     if (!identity) throw new Error("Household identity is missing.");
     unique.set(identity, target);
   }
+  if (!unique.size || unique.size > 500) throw new Error("Select 1–500 households.");
   const households = [...unique.entries()].sort(
-    ([a, x], [b, y]) =>
-      x.address.localeCompare(y.address, "en", { numeric: true }) || a.localeCompare(b),
+    ([a, x], [b, y]) => compareAddress(x.address, y.address) || a.localeCompare(b),
   );
-  if (!households.length || households.length > 500) throw new Error("Select 1–500 households.");
   const groups: {
     owner: string;
     leadIds: string[];

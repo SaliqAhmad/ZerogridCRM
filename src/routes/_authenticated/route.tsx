@@ -8,9 +8,10 @@ import { readWithDeadline } from "@/lib/read-deadline";
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
   beforeLoad: async ({ abortController, location, context, preload }) => {
-    const openingMap =
-      location.pathname === "/inbox" &&
-      new URLSearchParams(location.searchStr).get("view") === "properties";
+    const inbox = location.pathname === "/inbox" && !preload;
+    const params = new URLSearchParams(location.searchStr);
+    const openingMap = inbox && params.get("view") === "properties";
+    const openingList = inbox && params.size === 1 && params.get("view") === "assigned";
     if (openingMap) warmMapModules();
     const { data, error } = await readWithDeadline(
       () => supabase.auth.getSession(),
@@ -19,9 +20,19 @@ export const Route = createFileRoute("/_authenticated")({
     if (error && error.name !== "AuthSessionMissingError") throw error;
     if (!data.session?.user) throw redirect({ to: "/auth" });
     const userId = data.session.user.id;
-    const orgId = openingMap && !preload ? readStoredOrgId() : null;
-    if (orgId) {
-      // A stored workspace is a hint only. Both reads verify the current user's access.
+    const orgId = openingMap || openingList ? readStoredOrgId() : null;
+    // Overlap the default page with session-summary. The server checks membership
+    // and assignment scope independently. Never block navigation on this hint.
+    if (orgId && openingList) {
+      void import("@/lib/household-list-query")
+        .then(({ householdListOptions }) => {
+          if (abortController.signal.aborted || orgId !== readStoredOrgId()) return;
+          return context.queryClient.prefetchQuery(householdListOptions(orgId, userId));
+        })
+        .catch(() => {});
+    }
+    if (orgId && openingMap) {
+      // A stored workspace is a hint only. The boundary read verifies the current user's access.
       void Promise.all([
         import("@/components/app/property-explorer/startup"),
         import("@/lib/parcels.functions"),
@@ -32,16 +43,6 @@ export const Route = createFileRoute("/_authenticated")({
           const client = context.queryClient;
           void client.prefetchQuery(
             map.startupMunicipalityOptions(api.getParcelMunicipalities, orgId, start.townId),
-          );
-          void client.prefetchQuery(
-            map.startupParcelOptions(
-              api.getNearbyParcels,
-              orgId,
-              start.townId,
-              map.initialParcelBounds(start.focus),
-              userId,
-              client,
-            ),
           );
         })
         .catch(() => {});
