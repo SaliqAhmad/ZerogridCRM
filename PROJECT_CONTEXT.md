@@ -279,7 +279,13 @@ Verification: isolated candidate with 862 automated tests, TypeScript, changed-f
 
 **December 24 - Production release approval and signed-in dev acceptance.** Dev commit 4832816 includes the December 24 Resources A-Z directory, grouped Households and address-range correction, plus the approved mobile Tasks and team Performance refinements. The exact Vercel preview passed ten signed-out mobile route checks and the signed-in Developer walkthrough at 320px and 390px: A-Z Quick Links and return-to-top, one Household details sheet, all five task statuses and New task dialog, labeled Performance metrics and Training, plus Dashboard, Map and Leads. 862 local tests, typecheck, lint, build, public asset/credential checks and auth inventory passed. Read-only walkthrough, no CRM records or database migrations changed. Client's overdue Lead styling remains unchanged. Merge dev to master as approved; verify exact production deployment and sign-in smoke.
 
+**December 24 - Resources and Pre-Leads map (master merge of dev 233ac8e).** Resources opens to Quick links when available. Quick links use a continuous alphabetical list with a first-letter filter, and Library holds the category filter. Admin and Super Admin town searches keep map dots within the selected municipality through pans and zooms. Clearing the search restores nearby towns. Sales assignment rules are unchanged. No migration is needed.
+
+Verification: Local Resources fixtures passed at 320, 390 and 1440 px. Signed-in Admin and Super Admin role previews passed Lowell desktop and Woburn phone-width search, zoom, pan and reset checks. Sales showed an empty assignment list and the location prompt. Live Sales map verification with assigned households remains deferred. 294 focused tests passed. Hosted verification remains pending.
+
 ## 10. Next tasks and dependencies
+
+**Pre-Leads ZIP filter (deferred).** Confirm with Mohsin whether admins need to narrow a selected town to specific ZIP codes before implementing this optional filter. Keep Sales limited to assigned households.
 
 Confirm the production alias and sign-in after release. Follow up with street selection highlights, currency display and device checks.
 

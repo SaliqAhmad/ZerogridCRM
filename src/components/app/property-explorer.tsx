@@ -5,7 +5,7 @@ import {
   useBorderParcels,
   useBorderMarkers,
 } from "./property-explorer/use-viewport-towns";
-import { clipArea } from "@/lib/visible-towns";
+import { clipArea, townSearchCoverage } from "@/lib/visible-towns";
 import { useAssignedQueue } from "./property-explorer/use-assigned-queue";
 import { useParcelOwners } from "./use-parcel-owners";
 import { useTeamLocations } from "./property-explorer/live-locations";
@@ -414,10 +414,13 @@ export default function PropertyExplorer({
     () => (viewport ? mapBoundsCenter(viewport.bounds) : null),
     [viewport],
   );
+  const [searchedTownId, setSearchedTownId] = useState<number | null>(null);
+  const lockedTownId = management && searchedTownId === townId ? searchedTownId : null;
   const outsideCenter = useMemo<[number, number] | undefined>(() => {
-    if (!viewportCenter || !town || booleanPointInPolygon(viewportCenter, town)) return undefined;
+    if (lockedTownId || !viewportCenter || !town || booleanPointInPolygon(viewportCenter, town))
+      return undefined;
     return [Number(viewportCenter[0].toFixed(3)), Number(viewportCenter[1].toFixed(3))];
-  }, [viewportCenter, town]);
+  }, [viewportCenter, town, lockedTownId]);
   const [searchQuery, setSearchQuery] = useState<ParcelQuery | null>(null);
   const [searchPropertyTown, setSearchPropertyTown] = useState<number | null>(null);
   const [point, setPoint] = useState<ParcelQuery | null>(null);
@@ -543,7 +546,7 @@ export default function PropertyExplorer({
   const coverage = useViewportTowns(
     orgId,
     session.userId,
-    roaming ? (areaView?.bounds ?? null) : null,
+    townSearchCoverage(roaming ? (areaView?.bounds ?? null) : null, lockedTownId),
     town,
   );
   const areaTownId = coverage.primary?.id ?? townId;
@@ -654,9 +657,11 @@ export default function PropertyExplorer({
     if (reviewingQueue) return queue.data?.parcels.filter(isResidentialParcel) ?? empty.features;
     const primary = nearby.data?.collection.features ?? empty.features;
     return (border.features.length ? primary.concat(border.features) : primary).filter(
-      isResidentialParcel,
+      (feature) =>
+        (!lockedTownId || feature.properties.townId === lockedTownId) &&
+        isResidentialParcel(feature),
     );
-  }, [nearby.data, border.features, reviewingQueue, queue.data?.parcels]);
+  }, [nearby.data, border.features, reviewingQueue, queue.data?.parcels, lockedTownId]);
   const townFeatures = useMemo(
     () =>
       entryParcel &&
@@ -678,14 +683,25 @@ export default function PropertyExplorer({
   }, [visibleBounds, townFeatures, neighborhoodBounds]);
   const activeQuery = view === "search" ? searchQuery : view === "point" ? point : null;
   const pointHint = activeQuery?.mode === "point" ? pointTownHint : undefined;
-  const queryTown = activeQuery?.mode === "property" ? searchPropertyTown : null;
+  const queryTown =
+    activeQuery?.mode === "property"
+      ? searchPropertyTown
+      : activeQuery?.mode === "point"
+        ? lockedTownId
+        : null;
   const selectResidentialResult = useCallback(
     (result: ParcelResult) =>
       residentialExplorerResult(result, view === "point" ? pointFootprint : undefined),
     [view, pointFootprint],
   );
   const results = useQuery({
-    ...parcelSearchOptions(fetchParcels, orgId, activeQuery, queryTown, pointHint),
+    ...parcelSearchOptions(
+      fetchParcels,
+      orgId,
+      activeQuery,
+      queryTown,
+      queryTown ? undefined : pointHint,
+    ),
     select: selectResidentialResult,
     enabled: Boolean(activeQuery),
   });
@@ -707,6 +723,10 @@ export default function PropertyExplorer({
       setLockedResult(result);
       setMapTownFocus(null);
       if (searchQuery.mode === "town" && !result.scope && !result.collection.features.length) {
+        if (management) {
+          setSearchedTownId(matchedTown);
+          setSearchQuery(null);
+        }
         setShowWholeTown(false);
         setSearchScope("area");
         setFocusRequest((n) => n + 1);
@@ -714,6 +734,7 @@ export default function PropertyExplorer({
         setView("area");
         setPanelOpen(false);
       } else {
+        if (matchedTown !== townId) setSearchedTownId(null);
         setShowWholeTown(!result.scope);
         if (result.scope?.kind === "street") setPanelOpen(false);
         else if (result.collection.features.length > 0) setPanelOpen(true);
@@ -735,6 +756,7 @@ export default function PropertyExplorer({
     results.isFetching,
     view,
     searchRevision,
+    management,
     searchQuery,
     townId,
   ]);
@@ -890,8 +912,8 @@ export default function PropertyExplorer({
       fetchParcels,
       orgId,
       hoverPointQuery,
-      null,
-      hoverLocation ? snapshotHint(...hoverLocation.coordinates) : undefined,
+      lockedTownId,
+      hoverLocation && !lockedTownId ? snapshotHint(...hoverLocation.coordinates) : undefined,
     ),
     enabled: hoverPointQuery !== null,
     select: residentialExplorerResult,
@@ -1540,6 +1562,7 @@ export default function PropertyExplorer({
       setReturnToSaved(true);
       setPendingSaved(null);
       setLockedResult(null);
+      setSearchedTownId(null);
       setTownId(feature.properties.townId);
       setShowWholeTown(false);
       setMapTownFocus(parcelBounds(feature));
@@ -1725,6 +1748,7 @@ export default function PropertyExplorer({
   const searchRequest = useRef(0);
   const [findingExactParcel, setFindingExactParcel] = useState(false);
   const clearSearch = () => {
+    setSearchedTownId(null);
     setMobileHouseholdFocus(null);
     searchRequest.current += 1;
     setFindingExactParcel(false);
@@ -1818,6 +1842,10 @@ export default function PropertyExplorer({
     ) {
       setSearchScope("area");
       browseTown(suggestedTown);
+      if (management) {
+        setSearchedTownId(suggestedTown);
+        setTerm(input);
+      }
       return;
     }
     const location = searchLocation(input);
@@ -1847,6 +1875,7 @@ export default function PropertyExplorer({
           return;
         }
         if (parcel?.properties.townId) {
+          if (parcel.properties.townId !== townId) setSearchedTownId(null);
           browseTown(parcel.properties.townId);
           setEntryParcel(parcel);
           setMapTownFocus(parcelBounds(parcel));
@@ -2707,7 +2736,7 @@ export default function PropertyExplorer({
                         town={term.includes(",") || outsideCenter ? "" : townName}
                         center={term.includes(",") ? undefined : outsideCenter}
                         value={term}
-                        onClear={term || activeScope ? clearSearch : undefined}
+                        onClear={term || activeScope || lockedTownId ? clearSearch : undefined}
                         invalid={Boolean(searchError)}
                         descriptionId={searchError ? "parcel-search-error" : undefined}
                         onChange={(value) => {
