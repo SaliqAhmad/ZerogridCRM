@@ -1,9 +1,16 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState, useSyncExternalStore } from "react";
 import type { Task } from "@/lib/tasks.functions";
 import { countLabel } from "@/lib/count-label";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { TaskBoard } from "./task-board";
 import { TaskRows } from "./tasks-ui";
 
@@ -23,6 +30,16 @@ const statusColors = {
   unscheduled: "[--task-color:var(--color-slate-600)]",
   completed: "[--task-color:var(--color-emerald-700)]",
 } satisfies Record<keyof TaskGroups, string>;
+
+// Keep the existing tablet rail and desktop board; only replace the clipped phone rail.
+const phoneQuery = "(max-width: 639px)";
+const subscribePhone = (onChange: () => void) => {
+  const query = window.matchMedia(phoneQuery);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+};
+const phoneSnapshot = () => window.matchMedia(phoneQuery).matches;
+const serverSnapshot = () => false;
 
 export function TaskQueue({
   data,
@@ -44,6 +61,8 @@ export function TaskQueue({
   const [selection, setSelection] = useState<{ group: string; term: string }>();
   const queue = useRef<HTMLElement>(null);
   const tabBar = useRef<HTMLDivElement>(null);
+  const statusId = useId();
+  const phone = useSyncExternalStore(subscribePhone, phoneSnapshot, serverSnapshot);
   const term = search.trim().toLocaleLowerCase();
   const matches = (task: Task) =>
     !term ||
@@ -84,6 +103,84 @@ export function TaskQueue({
   const linkedGroup = taskId && filtered.find(({ tasks }) => tasks.some(({ id }) => id === taskId));
   const initialGroup = linkedGroup || firstMatch;
   const activeGroup = selection?.term === term ? selection.group : (initialGroup?.key ?? "overdue");
+  const selectedGroup = filtered.find(({ key }) => key === activeGroup) ?? filtered[0]!;
+  const groupLabel = (group: (typeof filtered)[number]) =>
+    `${group.title} · ${group.tasks.length} ${countLabel(group.tasks.length, "task")}`;
+
+  if (phone) {
+    return (
+      <section ref={queue} aria-label="Task queue" className="min-w-0">
+        <div ref={tabBar} className="sticky top-0 z-10 flex items-center gap-3 bg-background pb-2">
+          <label htmlFor={statusId} className="shrink-0 text-sm font-medium text-muted-foreground">
+            Status
+          </label>
+          <Select
+            value={selectedGroup.key}
+            onValueChange={(group) => {
+              setSelection({ group, term });
+              const section = queue.current;
+              const content = section?.closest<HTMLElement>("#workspace-content");
+              if (
+                section &&
+                content &&
+                tabBar.current &&
+                section.getBoundingClientRect().top < tabBar.current.getBoundingClientRect().top
+              ) {
+                // Do not scroll the fixed workspace shell when changing a long list.
+                content.scrollTop = Math.max(
+                  0,
+                  content.scrollTop +
+                    section.getBoundingClientRect().top -
+                    content.getBoundingClientRect().top,
+                );
+              }
+            }}
+          >
+            <SelectTrigger
+              id={statusId}
+              aria-label="Task status"
+              className={cn(
+                statusColors[selectedGroup.key],
+                "min-h-11 min-w-0 flex-1 bg-card font-medium text-(--task-color) shadow-none",
+              )}
+            >
+              <SelectValue>{groupLabel(selectedGroup)}</SelectValue>
+            </SelectTrigger>
+            <SelectContent className="rounded-lg">
+              {filtered.map((group) => (
+                <SelectItem
+                  key={group.key}
+                  value={group.key}
+                  textValue={group.title}
+                  className={cn(statusColors[group.key], "min-h-11 text-(--task-color)")}
+                >
+                  {groupLabel(group)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className={cn("mt-1", statusColors[selectedGroup.key])} aria-label={selectedGroup.title}>
+          {noMatches ? (
+            emptySearch
+          ) : selectedGroup.tasks.length ? (
+            <ul className="space-y-2 [&_.task-row]:scroll-mt-16">
+              <TaskRows
+                tasks={selectedGroup.tasks}
+                orgId={orgId}
+                isOverdue={() => selectedGroup.key === "overdue"}
+                layout="mobile"
+              />
+            </ul>
+          ) : (
+            <p role="status" className="rounded-lg border bg-card px-4 py-5 text-sm text-muted-foreground">
+              {term ? "No matching tasks in this group." : selectedGroup.empty}
+            </p>
+          )}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section ref={queue} aria-label="Task queue" className="min-w-0">

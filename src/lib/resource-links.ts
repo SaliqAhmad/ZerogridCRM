@@ -52,6 +52,19 @@ export const resourceLink = z
 
 export type ResourceLink = z.infer<typeof resourceLink>;
 
+const quickLinkTitleOrder = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+
+/** Sort only CRM quick-link display positions, without changing saved/public website order. */
+export function alphabetizeDirectoryQuickLinks<T extends Pick<ResourceLink, "placement" | "title">>(
+  links: readonly T[],
+): T[] {
+  const quickLinks = links
+    .filter((link) => link.placement === "quick-links")
+    .sort((a, b) => quickLinkTitleOrder.compare(a.title, b.title));
+  let index = 0;
+  return links.map((link) => (link.placement === "quick-links" ? quickLinks[index++]! : link));
+}
+
 export function resourceCategoryOptions(links: ResourceLink[]) {
   const categories = new Map(
     ["General", "Tools", "Guides", "Incentives"].map((label) => [label.toLowerCase(), label]),

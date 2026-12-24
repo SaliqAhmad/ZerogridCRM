@@ -262,10 +262,10 @@ function WorkspaceTasks({
                   <Button
                     aria-label="New task"
                     onClick={() => setInitialDue("")}
-                    className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 size-14 shrink-0 rounded-full p-0 shadow-lg md:static md:z-auto md:h-11 md:w-auto md:rounded-md md:px-3 md:shadow"
+                    className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 size-14 shrink-0 rounded-full p-0 shadow-lg max-sm:static max-sm:z-auto max-sm:h-11 max-sm:w-auto max-sm:rounded-md max-sm:px-3 max-sm:shadow-sm md:static md:z-auto md:h-11 md:w-auto md:rounded-md md:px-3 md:shadow"
                   >
-                    <Plus aria-hidden="true" className="max-md:size-6" />
-                    <span className="hidden md:inline">New task</span>
+                    <Plus aria-hidden="true" className="max-sm:size-4 sm:max-md:size-6" />
+                    <span className="hidden max-sm:inline md:inline">New task</span>
                   </Button>
                 </DialogTrigger>
                 <CreateTaskDialogContent
@@ -278,7 +278,7 @@ function WorkspaceTasks({
           </div>
         </div>
       </StickyPageHeader>
-      <div className="mx-auto w-full min-w-0 max-w-[112rem] px-4 pt-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] max-md:space-y-3 md:flex md:min-h-0 md:flex-1 md:flex-col md:gap-2 md:px-5 md:pb-4 xl:px-6">
+      <div className="mx-auto w-full min-w-0 max-w-[112rem] px-4 pt-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] max-sm:pb-4 max-md:space-y-3 md:flex md:min-h-0 md:flex-1 md:flex-col md:gap-2 md:px-5 md:pb-4 xl:px-6">
         {((mobile && teamAccess) || unread.length > 0) && (
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             {mobile && filters}
