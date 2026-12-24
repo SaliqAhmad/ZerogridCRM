@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import {
   alphabetizeDirectoryQuickLinks,
+  quickLinkInitial,
   resourceCategoryOptions,
   resourceLink,
   websiteResourceLinks,
@@ -86,4 +87,10 @@ it("alphabetizes quick links case-insensitively and naturally, without moving ot
   expect(websiteResourceLinks([...links])).toEqual(saved);
   expect(alphabetizeDirectoryQuickLinks([])).toEqual([]);
   expect(alphabetizeDirectoryQuickLinks([links[1], links[3]])).toEqual([links[1], links[3]]);
+});
+
+it("matches quick links by initial regardless of case, accents or leading spaces", () => {
+  expect(
+    ["  energy", "Energy", "\u00c9lectric", "2026 forms", "$ rebates"].map(quickLinkInitial),
+  ).toEqual(["E", "E", "E", "#", "#"]);
 });

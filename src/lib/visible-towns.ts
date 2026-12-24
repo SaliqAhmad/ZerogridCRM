@@ -47,6 +47,12 @@ function crosses(town: MunicipalityFeature, [w, s, e, n]: MapBounds) {
   );
 }
 
+// A null viewport disables neighboring towns and the statewide grid. The selected
+// municipality still receives its own viewport, overview and status queries.
+export function townSearchCoverage(bounds: MapBounds | null, lockedTownId: number | null) {
+  return lockedTownId === null ? bounds : null;
+}
+
 export function withinTown(town: MunicipalityFeature, bounds: MapBounds) {
   return booleanPointInPolygon(mapBoundsCenter(bounds), town) && !crosses(town, bounds);
 }

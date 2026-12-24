@@ -1,6 +1,12 @@
 import { groupTownMapPoints, type TownMapPoint } from "./town-map-overview";
 import { expect, it, vi } from "vitest";
-import { indexTowns, visibleTowns, withinTown, backgroundQueue } from "./visible-towns";
+import {
+  indexTowns,
+  townSearchCoverage,
+  visibleTowns,
+  withinTown,
+  backgroundQueue,
+} from "./visible-towns";
 import type { MunicipalityFeature } from "./parcels";
 
 function town(id: number, left: number, right: number): MunicipalityFeature {
@@ -21,6 +27,18 @@ function town(id: number, left: number, right: number): MunicipalityFeature {
     },
   };
 }
+
+it("keeps town searches local through border pans and wide zooms until cleared", () => {
+  const towns = indexTowns([town(1, 0, 1), town(2, 1, 2)]);
+  for (const bounds of [
+    [0.9, 0.5, 1.5, 0.8],
+    [1.3, 1, 1.5, 1.1],
+    [-1, -1, 4, 4],
+  ] as [number, number, number, number][]) {
+    expect(townSearchCoverage(bounds, 1)).toBeNull();
+    expect(visibleTowns(towns, townSearchCoverage(bounds, null)!).map((t) => t.id)).toContain(2);
+  }
+});
 
 it("changes primary town and keeps border reads clipped", () => {
   const towns = indexTowns([town(1, 0, 1), town(2, 1, 2), town(3, 2, 3)]);

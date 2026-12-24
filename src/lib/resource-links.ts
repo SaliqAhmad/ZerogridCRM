@@ -52,6 +52,11 @@ export const resourceLink = z
 
 export type ResourceLink = z.infer<typeof resourceLink>;
 
+export function quickLinkInitial(title: string) {
+  const first = title.normalize("NFD").replace(/\p{M}/gu, "").trim().charAt(0).toUpperCase();
+  return /^[A-Z]$/.test(first) ? first : "#";
+}
+
 const quickLinkTitleOrder = new Intl.Collator("en", { sensitivity: "base", numeric: true });
 
 /** Sort only CRM quick-link display positions, without changing saved/public website order. */

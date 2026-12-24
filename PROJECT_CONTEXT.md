@@ -271,7 +271,13 @@ Verification: local 861 automated tests, TypeScript, changed-file lint, auth inv
 
 Verification: isolated candidate with 862 automated tests, TypeScript, changed-file lint, authentication inventory, final production build and 155 public-asset checks passed. Synthetic phone-width checks covered pagination, filters, street groups, details, task status navigation and team metrics; desktop and personal performance regressions passed. Prior signed-in local Developer review confirmed the Resource return control and single Household details sheet. Before master, verify exact hosted dev and review the latest mobile Tasks, Performance, Households and Resources on a signed-in phone. Production remains outside this dev push.
 
+**December 24 - Resources and Pre-Leads map (dev).** Resources opens to Quick links when available. Quick links use a continuous alphabetical list with a first-letter filter, and Library holds the category filter. Admin and Super Admin town searches keep map dots within the selected municipality through pans and zooms. Clearing the search restores nearby towns. Sales assignment rules are unchanged. No migration is needed.
+
+Verification: Local Resources fixtures passed at 320, 390 and 1440 px. Signed-in Admin and Super Admin role previews passed Lowell desktop and Woburn phone-width search, zoom, pan and reset checks. Sales showed an empty assignment list and the location prompt. Live Sales map verification with assigned households remains deferred. Recheck the hosted dev preview before merging to master.
+
 ## 10. Next tasks and dependencies
+
+**Pre-Leads ZIP filter (deferred).** Confirm with Mohsin whether admins need to narrow a selected town to specific ZIP codes before implementing this optional filter. Keep Sales limited to assigned households.
 
 Before merging dev into master, verify street selection highlights, assignment order and displayed currency on dev alongside mobile Sales performance and hidden Estimates navigation.
 
