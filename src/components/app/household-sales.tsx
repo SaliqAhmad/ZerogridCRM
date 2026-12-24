@@ -2031,7 +2031,11 @@ export function AssignedHouseholds({
 
           {!!rows.length && (
             <div className="household-list-surface overflow-hidden rounded-lg border border-border bg-card">
-              <Table mobileLayout="cards" className="household-list-table">
+              <Table
+                mobileLayout="cards"
+                className="household-list-table"
+                data-household-order={order}
+              >
                 <TableHeader>
                   <TableRow>
                     {canBulk && (
@@ -2100,6 +2104,8 @@ export function AssignedHouseholds({
                     const streetGroup = order === "street" ? row.streetGroup : null;
                     const showStreet =
                       streetGroup && rows[index - 1]?.streetGroup?.key !== streetGroup.key;
+                    const endsStreet =
+                      streetGroup && rows[index + 1]?.streetGroup?.key !== streetGroup.key;
                     const streetPageCount = streetGroup
                       ? (pageStreetCounts.get(streetGroup.key) ?? 0)
                       : 0;
@@ -2112,18 +2118,18 @@ export function AssignedHouseholds({
                             >
                               <TableCell
                                 colSpan={canBulk ? 7 : 6}
-                                className="household-street-heading-cell px-3 py-2"
+                                className="household-street-heading-cell px-3 py-2.5"
                               >
-                                <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                                  <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                                    <h3 className="break-words text-sm font-semibold">
+                                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                                  <div className="household-street-title flex min-w-0 flex-wrap items-baseline gap-x-2">
+                                    <h3 className="min-w-0 break-words text-base font-semibold leading-tight text-foreground [overflow-wrap:anywhere]">
                                       {streetGroup.street}
                                     </h3>
                                     <span className="text-xs text-muted-foreground">
                                       {streetGroup.town}
                                     </span>
                                   </div>
-                                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                                  <span className="household-street-count shrink-0 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-semibold tabular-nums text-foreground">
                                     {streetPageCount < streetGroup.total
                                       ? streetPageCount + " of "
                                       : ""}
@@ -2156,6 +2162,7 @@ export function AssignedHouseholds({
                             );
                           setDetailsTarget(row);
                         }}
+                        data-street-row={streetGroup ? (endsStreet ? "last" : "middle") : undefined}
                         data-mobile-selected={selected.includes(row.id) || undefined}
                         data-mobile-actions={
                           hasPrimaryActions || canTrack || hasMobileMenu || undefined
@@ -2217,7 +2224,8 @@ export function AssignedHouseholds({
                                   )}
                                 </span>
                                 <span className="household-details-cue sm:hidden">
-                                  Details <ChevronRight className="size-3.5" aria-hidden="true" />
+                                  <span className="sr-only">Details</span>
+                                  <ChevronRight className="size-4" aria-hidden="true" />
                                 </span>
                               </button>
                             </div>
@@ -2468,7 +2476,7 @@ export function AssignedHouseholds({
                                       aria-label={`More actions for ${row.name}`}
                                     >
                                       <MoreHorizontal className="size-4" aria-hidden="true" />
-                                      <span className="sm:hidden">More</span>
+                                      <span className="sr-only">More</span>
                                     </Button>
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent

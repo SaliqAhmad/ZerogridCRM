@@ -42,8 +42,6 @@ const results = [
 ] as const;
 const outcomeLabel = (value: number) => value.toLocaleString();
 const pageSize = 25;
-const outreachColumns =
-  "grid grid-cols-[minmax(0,1.9fr)_repeat(4,minmax(0,1fr))_0.75rem] items-center gap-x-0.5 px-2.5";
 
 export function MobileSalesPerformance({
   rows,
@@ -192,30 +190,12 @@ export function MobileSalesPerformance({
                   ? outcomeLabel(first) + "–" + outcomeLabel(last) + " of " + teamCount
                   : panel === "training"
                     ? "Course completion and quiz results"
-                    : "Tap a name to see outreach and timing."}
+                    : "Tap a salesperson to view outreach and timing."}
           </p>
         </div>
 
         {panel === "outreach" && rows.length > 0 && (
           <div className="border-t" data-outreach-roster>
-            <div
-              aria-hidden="true"
-              className={cn(
-                outreachColumns,
-                "min-h-9 border-b bg-muted/40 py-1.5 text-[0.625rem] leading-tight font-medium text-muted-foreground",
-              )}
-            >
-              <span className="pl-0.5">Salesperson</span>
-              {results.map(([key, label]) => (
-                <span
-                  key={key}
-                  data-outreach-column={key}
-                  className="whitespace-nowrap text-center max-[369px]:text-[0.5625rem] max-[369px]:tracking-tight"
-                >
-                  {label}
-                </span>
-              ))}
-            </div>
             <ul className="divide-y">
               {rows.map((row) => (
                 <li key={row.user_id}>
@@ -333,29 +313,38 @@ function MobileOutreachRow({
         aria-describedby={metricsId}
         onClick={onToggle}
         className={cn(
-          outreachColumns,
-          "min-h-12 w-full py-2 text-left hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-          open && "bg-muted/50",
+          "flex w-full min-w-0 flex-col gap-2 px-3 py-2.5 text-left hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          open && "bg-muted/40",
         )}
       >
-        <span className="flex min-w-0 items-center gap-1.5 pr-1">
+        <span className="flex min-w-0 items-center gap-2">
           <ProfileAvatar
             name={row.profile.name}
             path={row.profile.avatarPath}
-            className="hidden size-6 shrink-0 min-[370px]:inline-flex"
+            className="size-7 shrink-0"
           />
-          <span className="min-w-0 text-xs leading-snug font-semibold [overflow-wrap:anywhere]">
+          <span className="min-w-0 flex-1 text-sm leading-snug font-semibold [overflow-wrap:anywhere]">
             {row.profile.name}
           </span>
+          <ChevronDown
+            aria-hidden="true"
+            className={cn("size-4 shrink-0 text-muted-foreground", open && "rotate-180")}
+          />
         </span>
-        <span id={metricsId} className="contents">
+        <span id={metricsId} className="grid grid-cols-4 divide-x">
           {results.map(([key, label]) => (
-            <span key={key} data-outreach-value={key} className="min-w-0 text-center">
-              <span className="sr-only">{label}: </span>
+            <span
+              key={key}
+              data-outreach-value={key}
+              className="flex min-w-0 flex-col items-start gap-0.5 pl-1 pr-0.5 first:pl-0 last:pr-0"
+            >
+              <span className="text-[11px] leading-tight text-muted-foreground [overflow-wrap:anywhere]">
+                {label}
+              </span>
               <span
                 className={cn(
-                  "inline-block rounded-md px-0.5 py-0.5 text-xs leading-tight tabular-nums [overflow-wrap:anywhere]",
-                  row[key] ? "font-semibold text-foreground" : "text-muted-foreground",
+                  "max-w-full rounded-md text-sm leading-5 font-semibold tabular-nums [overflow-wrap:anywhere]",
+                  row[key] ? "text-foreground" : "text-muted-foreground",
                   key === "converted" && row[key] > 0 && "bg-brand-soft px-1.5",
                 )}
               >
@@ -364,10 +353,6 @@ function MobileOutreachRow({
             </span>
           ))}
         </span>
-        <ChevronDown
-          aria-hidden="true"
-          className={cn("size-3.5 shrink-0 text-muted-foreground", open && "rotate-180")}
-        />
       </button>
       {open && (
         <div id={detailsId} className="space-y-3 border-t bg-muted/30 px-3.5 pt-3 pb-1">

@@ -267,6 +267,10 @@ Signed-in localhost Mapbox checks used a 1280 × 800 frame, bypassing the browse
 
 Verification: local 861 automated tests, TypeScript, changed-file lint, auth inventory, production build and synthetic role/viewport browser checks passed. Before master, verify deployed dev with actual authorized Admin/Sales sessions, check long-list performance, mobile card taps and letter jumps. No production merge authorized.
 
+**December 24 - Mobile UX follow-up (dev release).** Resources has lighter rows on both screens and a mobile end-of-list return-to-top control. Households has clearer street/count headings on desktop and connected, compact street groups on phones without changing authorized scope, numeric ordering or actions. Address ranges such as 10 - 10A are parsed as a single numeric house range in the correct street (shared data correctness only). Mobile Tasks replaces the clipped status rail with a five-status selector and moves New task into the header; desktop and wider layouts retain their existing controls. Mobile team Performance presents labeled metrics and expandable rows, retaining personal Sales and desktop views. Client-requested pink overdue Leads cards remain unchanged. No migration, installer or data writes are included.
+
+Verification: isolated candidate with 862 automated tests, TypeScript, changed-file lint, authentication inventory, final production build and 155 public-asset checks passed. Synthetic phone-width checks covered pagination, filters, street groups, details, task status navigation and team metrics; desktop and personal performance regressions passed. Prior signed-in local Developer review confirmed the Resource return control and single Household details sheet. Before master, verify exact hosted dev and review the latest mobile Tasks, Performance, Households and Resources on a signed-in phone. Production remains outside this dev push.
+
 ## 10. Next tasks and dependencies
 
 Before merging dev into master, verify street selection highlights, assignment order and displayed currency on dev alongside mobile Sales performance and hidden Estimates navigation.

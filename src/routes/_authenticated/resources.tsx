@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -177,7 +177,7 @@ function ResourcesPage({ orgId }: { orgId: string }) {
       tabIndex={-1}
       className={
         "mx-auto max-w-6xl space-y-4 px-3 pb-20 pt-4 outline-none sm:space-y-5 sm:px-7 sm:pb-10 sm:pt-7" +
-        (manage ? "" : " max-sm:space-y-3 max-sm:pt-3")
+        (manage ? "" : " max-sm:space-y-3 max-sm:pb-4 max-sm:pt-3")
       }
     >
       {manage && document?.canManage ? (
@@ -392,6 +392,7 @@ function ResourceDirectory({
 }) {
   const [category, setCategory] = useState("");
   const tabList = useRef<HTMLDivElement>(null);
+  const directoryRef = useRef<HTMLDivElement>(null);
   const searching = Boolean(search.trim());
   const orderedLinks = alphabetizeDirectoryQuickLinks(links);
   const featured = orderedLinks.filter((link) => link.placement === "featured");
@@ -418,7 +419,7 @@ function ResourceDirectory({
   };
 
   return (
-    <div className="space-y-3 max-sm:space-y-2 sm:space-y-4">
+    <div ref={directoryRef} className="space-y-3 max-sm:space-y-2.5 sm:space-y-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
         <ResourceSearch value={search} onChange={setSearch} wide />
         <p
@@ -430,7 +431,7 @@ function ResourceDirectory({
         >
           {searching
             ? `${results.length} ${countLabel(results.length, "result")} across all resources`
-            : `${links.length} ${countLabel(links.length, "resource")} in this directory`}
+            : `${links.length} ${countLabel(links.length, "resource")}`}
         </p>
       </div>
       {searching ? (
@@ -674,6 +675,62 @@ function ResourceDirectory({
           </TabsContent>
         </Tabs>
       )}
+      <ResourceReturnToTop directory={directoryRef} />
+    </div>
+  );
+}
+
+// Use the existing workspace scroll surface. The mobile footer reserves a clear zone
+// so the floating control cannot cover the final resource link or its details action.
+function ResourceReturnToTop({ directory }: { directory: { current: HTMLDivElement | null } }) {
+  const footer = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const end = footer.current;
+    const content = resourceScrollContainer(end);
+    if (!end || !content) return;
+    const update = () => {
+      const safeInset = Number.parseFloat(getComputedStyle(end).paddingBottom) || 0;
+      const clearance = 44 + Math.max(12, safeInset) + 4;
+      const nearEnd =
+        end.getBoundingClientRect().top <= content.getBoundingClientRect().bottom - clearance;
+      setVisible(end.getClientRects().length > 0 && content.scrollTop > 160 && nearEnd);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(content);
+    if (directory.current) observer.observe(directory.current);
+    content.addEventListener("scroll", update, { passive: true });
+    update();
+    return () => {
+      observer.disconnect();
+      content.removeEventListener("scroll", update);
+    };
+  }, [directory]);
+
+  return (
+    <div
+      ref={footer}
+      className="box-content h-16 sm:hidden"
+      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+    >
+      {visible && (
+        <Button
+          type="button"
+          variant="outline"
+          className="fixed right-3 z-30 h-11 gap-1.5 rounded-full border-border bg-card px-3.5 text-sm font-semibold shadow-md sm:hidden"
+          style={{ bottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
+          aria-label="Jump to top of resource list"
+          onClick={() => {
+            resetResourceScroll(directory.current);
+            const first = Array.from(
+              directory.current?.querySelectorAll<HTMLElement>("[data-resource-row]") ?? [],
+            ).find((row) => row.getClientRects().length > 0);
+            (first?.querySelector("a") ?? first)?.focus({ preventScroll: true });
+          }}
+        >
+          <ArrowUp className="size-4" aria-hidden="true" /> To top
+        </Button>
+      )}
     </div>
   );
 }
@@ -711,7 +768,7 @@ function ResourceSectionLink({ children, onClick }: { children: ReactNode; onCli
   );
 }
 
-function ResourceIcon({ resource }: { resource: ResourceLink }) {
+function ResourceIcon({ resource, compact = false }: { resource: ResourceLink; compact?: boolean }) {
   const isFeatured = resource.placement === "featured";
   const Icon = isFeatured
     ? Star
@@ -726,7 +783,7 @@ function ResourceIcon({ resource }: { resource: ResourceLink }) {
             : Link2;
   return (
     <span
-      className={`grid size-9 shrink-0 place-items-center rounded-lg ${isFeatured ? "bg-primary/15 text-foreground" : "bg-muted text-muted-foreground"}`}
+      className={`grid shrink-0 place-items-center rounded-lg ${compact ? "size-8" : "size-9"} ${isFeatured ? "bg-primary/15 text-foreground" : compact ? "bg-muted/65 text-muted-foreground" : "bg-muted text-muted-foreground"}`}
     >
       <Icon className="size-4" aria-hidden="true" />
     </span>
@@ -897,12 +954,12 @@ function ResourceGroup({
       <div
         className={
           emphasis
-            ? "sticky top-[3.75rem] z-10 flex items-center gap-2.5 rounded-t-xl border-b bg-muted px-3 py-2.5 max-sm:top-12 max-sm:gap-2 max-sm:bg-card max-sm:py-1 sm:px-4 md:top-12"
+            ? "sticky top-[3.75rem] z-10 flex items-center gap-2 rounded-t-xl border-b bg-card px-3 py-2 max-sm:top-12 max-sm:py-1 sm:px-4 md:top-12"
             : "flex items-center gap-2.5 border-b px-3 py-2 sm:px-4"
         }
       >
         {emphasis && (
-          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-foreground max-sm:hidden">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-foreground max-sm:hidden">
             <Zap className="size-4" aria-hidden="true" />
           </span>
         )}
@@ -955,7 +1012,7 @@ function ResourceGroup({
           const groupBorder = group && (index - group.start) % 2 === 0;
           const content = (
             <>
-              <ResourceIcon resource={link} />
+              <ResourceIcon resource={link} compact />
               <span className="min-w-0 flex-1 space-y-0.5">
                 <span
                   className="block truncate text-sm font-semibold leading-snug"
@@ -992,21 +1049,21 @@ function ResourceGroup({
                 )}
               </span>
               <span
-                className="grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors group-hover:text-foreground"
+                className="grid size-4 shrink-0 place-items-center text-muted-foreground transition-colors group-hover:text-foreground"
                 aria-hidden="true"
               >
-                {href && <ArrowUpRight className="size-4" />}
+                {href && <ArrowUpRight className="size-3.5" />}
               </span>
             </>
           );
           const className =
-            "group flex h-full min-w-0 flex-1 items-center gap-2 px-3 py-1.5 sm:gap-2.5";
+            "group flex h-full min-w-0 flex-1 items-center gap-2 pl-3 pr-1 py-1.5 sm:gap-2.5 sm:pl-3.5";
           return (
             <Fragment key={link.id ?? index}>
               {leading && group && (
                 <li
                   role="presentation"
-                  className="col-span-full flex items-center justify-between gap-2 border-y bg-muted/50 px-3 py-1 text-xs font-semibold text-muted-foreground sm:px-4"
+                  className="col-span-full flex items-center justify-between gap-2 border-y bg-muted/35 px-3 py-1 text-xs font-semibold text-muted-foreground sm:px-4"
                 >
                   <h3 className="text-xs font-semibold">
                     {group.letter === "#" ? "Other" : group.letter}
@@ -1046,7 +1103,7 @@ function ResourceGroup({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="mr-1 size-11 shrink-0 text-muted-foreground hover:text-foreground sm:mr-2"
+                  className="mr-0.5 size-11 shrink-0 rounded-lg text-muted-foreground hover:text-foreground sm:mr-1"
                   aria-label={"Details for " + link.title}
                   title="View resource details"
                   onClick={(event) => {

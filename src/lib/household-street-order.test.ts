@@ -74,6 +74,40 @@ describe("household street order", () => {
     expect(result.page[1]?.streetGroup).toMatchObject({ town: "Lowell", total: 3 });
     expect(result.page[4]?.streetGroup).toMatchObject({ town: "Town not recorded", total: 2 });
   });
+  it("groups assessor house-number ranges by street and sorts start, end and units", () => {
+    const rows = [
+      home("20", "20 WYVERN ST, ROSLINDALE, MA 02131"),
+      home("long-range", "10 - 20 WYVERN ST, ROSLINDALE, MA 02131"),
+      home("10a", "10A WYVERN ST, ROSLINDALE, MA 02131"),
+      home("range-u10", "10-10A WYVERN ST", 35, "unit:10"),
+      home("2", "2 WYVERN ST", 35),
+      home("range-u2", "10 - 10A WYVERN ST, ROSLINDALE, MA 02131", 35, "unit:2"),
+      home("10", "10 WYVERN STREET", 35),
+      home("range-dash", "10 \u2013 12 WYVERN ST", 35),
+      home("range-slash", "10/14 WYVERN ST", 35),
+      home("numeric-street", "10 1ST ST", 35),
+      home("fraction", "10 1/2 WYVERN ST", 35),
+    ];
+    const result = streetOrderedHouseholdPage(rows, 1);
+    expect(result.page.map((row) => row.id)).toEqual([
+      "numeric-street",
+      "2",
+      "10",
+      "range-u2",
+      "range-u10",
+      "range-dash",
+      "range-slash",
+      "long-range",
+      "fraction",
+      "10a",
+      "20",
+    ]);
+    expect(result.page[0]?.streetGroup).toMatchObject({ street: "1st Street", total: 1 });
+    for (const row of result.page.slice(1)) {
+      expect(row.streetGroup).toMatchObject({ street: "Wyvern Street", town: "Boston", total: 10 });
+    }
+    expect(streetOrderedHouseholdPage([...rows].reverse(), 1)).toEqual(result);
+  });
   it("retains distinct units and deterministic ties across a page boundary", () => {
     const rows = Array.from({ length: 61 }, (_, index) =>
       home("row-" + String(index + 1).padStart(3, "0"), index + 1 + " Main St", 160),

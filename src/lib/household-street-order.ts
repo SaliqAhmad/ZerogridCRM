@@ -108,17 +108,23 @@ function addressParts(row: HouseholdAddressKey) {
         : locality;
   // A town ID, when present, is authoritative. Imported addresses are grouped only by recorded locality.
   const townKey = town.toUpperCase();
-  const match = parsed.street.match(/^(\d+[A-Z]?(?:[-/]\d+[A-Z]?)?(?:\s+\d+\/\d+)?)\s+(.+)$/i);
+  // Parse a complete house-number prefix. A range must contain an explicit separator
+  // and a second whole number/token, so an ordinary numeric street (e.g. 1ST ST) stays intact.
+  const match = parsed.street.match(
+    /^(\d+[A-Z]?)(?:(?:\s*[-\u2013\u2014]\s*|\/)(\d+[A-Z]?))?(\s+\d+\/\d+)?\s+(.+)$/i,
+  );
   const streetKey = match
-    ? normalizeStreet(match[2]!.replace(/\s+APARTMENT\b.*$/i, "")).trim()
+    ? normalizeStreet(match[4]!.replace(/\s+APARTMENT\b.*$/i, "")).trim()
     : "";
-  const houseNumber = match?.[1]?.toUpperCase() ?? "";
+  const houseNumber = match ? (match[1]! + (match[3] ?? "")).toUpperCase() : "";
+  const rangeEnd = match?.[2]?.toUpperCase() ?? "";
   const unit = row.property_unit?.startsWith("unit:") ? row.property_unit.slice(5) : parsed.unit;
 
   return {
     townKey,
     streetKey,
     houseNumber,
+    rangeEnd,
     unit,
     address: parsed.street,
     group: {
@@ -145,6 +151,7 @@ export function streetOrderedHouseholdPage<T extends HouseholdAddressKey>(
       compareKnown(a.parts.townKey, b.parts.townKey) ||
       compareKnown(a.parts.streetKey, b.parts.streetKey) ||
       compareKnown(a.parts.houseNumber, b.parts.houseNumber) ||
+      compareText(a.parts.rangeEnd, b.parts.rangeEnd) ||
       compareText(a.parts.unit, b.parts.unit) ||
       compareText(a.parts.address, b.parts.address) ||
       a.row.id.localeCompare(b.row.id),
