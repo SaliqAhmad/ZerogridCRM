@@ -22,6 +22,7 @@ it("reuses the authorized startup page only for the same user, workspace and fil
     householdListOptions("org", "user", 1, "", "unassigned"),
     householdListOptions("org", "user", 1, "", "", "converted"),
     householdListOptions("org", "user", 1, "", "", "", "record"),
+    householdListOptions("org", "user", 1, "", "", "", undefined, "newest"),
   ]) {
     expect(client.getQueryData(options.queryKey)).toBeUndefined();
   }

@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { resourceCategoryOptions, resourceLink, websiteResourceLinks } from "./resource-links";
+import {
+  alphabetizeDirectoryQuickLinks,
+  resourceCategoryOptions,
+  resourceLink,
+  websiteResourceLinks,
+} from "./resource-links";
 
 it("sends only external links with safe URLs and strips CRM visibility fields", () => {
   const link = {
@@ -53,4 +58,32 @@ it("handles existing website links and rejects unsafe destinations", () => {
     "https://name:secret@example.com",
   ])
     expect(resourceLink.safeParse({ ...link, url }).success).toBe(false);
+});
+
+it("alphabetizes quick links case-insensitively and naturally, without moving other resources or mutating saved order", () => {
+  const makeLink = (
+    title: string,
+    placement: "regular" | "featured" | "quick-links",
+    id: string,
+  ) => ({
+    ...resourceLink.parse({ id, title, placement, description: "", url: "/faq" }),
+    websitePending: id === "a2",
+  });
+  const links = Object.freeze([
+    makeLink("Zoning map", "quick-links", "z"),
+    makeLink("Featured Z", "featured", "f"),
+    makeLink("assessment 10", "quick-links", "a10"),
+    makeLink("Library B", "regular", "l"),
+    makeLink("Assessment 2", "quick-links", "a2"),
+    makeLink("assessment 2", "quick-links", "a2-copy"),
+  ] as const);
+  const saved = websiteResourceLinks([...links]);
+  const ordered = alphabetizeDirectoryQuickLinks(links);
+  expect(ordered.map((link) => link.id)).toEqual(["a2", "f", "a2-copy", "l", "a10", "z"]);
+  expect(ordered[0]).toBe(links[4]);
+  expect(ordered[0]?.websitePending).toBe(true);
+  expect(links.map((link) => link.id)).toEqual(["z", "f", "a10", "l", "a2", "a2-copy"]);
+  expect(websiteResourceLinks([...links])).toEqual(saved);
+  expect(alphabetizeDirectoryQuickLinks([])).toEqual([]);
+  expect(alphabetizeDirectoryQuickLinks([links[1], links[3]])).toEqual([links[1], links[3]]);
 });

@@ -1118,9 +1118,18 @@ input[type="number"]::-webkit-outer-spin-button {
     padding: 0.25rem 0 0;
     font-weight: 500;
   }
-  .household-clear-filters {
+  .household-list-sort {
     grid-column: 2;
     grid-row: 3;
+    justify-self: end;
+    border-color: transparent;
+    background: transparent;
+    padding-inline: 0.375rem;
+    font-size: 0.8125rem;
+  }
+  .household-clear-filters {
+    grid-column: 2;
+    grid-row: 4;
     justify-self: end;
     color: var(--muted-foreground);
   }
@@ -1142,6 +1151,16 @@ input[type="number"]::-webkit-outer-spin-button {
     border-radius: 0.875rem;
     padding: 0.625rem 0.75rem 0.5rem;
     background: var(--card);
+  }
+  .household-list-surface .household-list-table tbody tr.household-street-heading {
+    display: block;
+    border: 0;
+    border-radius: 0;
+    padding: 0.375rem 0.125rem 0;
+    background: transparent;
+  }
+  .household-list-table tbody td.household-street-heading-cell {
+    padding: 0 0 0.125rem;
   }
   .household-list-surface .household-list-table tbody tr[data-mobile-selected="true"] {
     background: var(--brand-soft);

@@ -263,6 +263,10 @@ Signed-in localhost Mapbox checks used a 1280 × 800 frame, bypassing the browse
 
 **December 16 deployed dev smoke test.** Commit `9e3df76` passed on its [Vercel preview](https://zerogrid-91x3t3ob6-saliq1.vercel.app) with both Lowell flags set for dev only. The preview connects to production Supabase. Testing used a disposable workspace with one Admin and two Sales accounts. Sales opened an assigned property after a simulated Lowell fix, started tracking and saved one No one home visit. The Admin-scoped route check showed one stop. An out-of-area fix cleared the location and the map remained ready. The other rep saw only their own household. Admin stage filters returned 2 pre-leads, 0 leads and 212 footprints after reset. One warm embedded reload reached parcel readiness in 1.44 seconds. This did not measure cold outline paint. Verified removal of the workspace, members, leads, visit activity, shared locations and accounts. No production app deployment.
 
+**December 24 - Resources and Households (dev release candidate).** Quick Links display in A-Z order on both screens without changing saved/public placement. Full lists, letter jumps, mobile category filtering, uniform resource rows and accessible full-description details preserve existing links and permissions. Households default to town/street grouping, numeric address and unit order across pages, with Newest added as an alternative. Existing role scope, owner filters, record details and field navigation are unchanged. No migration, installer work or database write in this release.
+
+Verification: local 861 automated tests, TypeScript, changed-file lint, auth inventory, production build and synthetic role/viewport browser checks passed. Before master, verify deployed dev with actual authorized Admin/Sales sessions, check long-list performance, mobile card taps and letter jumps. No production merge authorized.
+
 ## 10. Next tasks and dependencies
 
 Before merging dev into master, verify street selection highlights, assignment order and displayed currency on dev alongside mobile Sales performance and hidden Estimates navigation.

@@ -9,6 +9,7 @@ import { SinglePropertyMap } from "./single-property-map";
 import { SheetContent } from "@/components/ui/sheet";
 import { useParcelOwners } from "./use-parcel-owners";
 import { householdListOptions } from "@/lib/household-list-query";
+import type { HouseholdListOrder } from "@/lib/household-street-order";
 import { MobileMapSheetHandle } from "./property-explorer/mobile-map-sheet";
 import { finishMobileMapSheetMotion } from "./property-explorer/mobile-map-sheet-motion";
 import { MobileSalesPerformance } from "./mobile-sales-performance";
@@ -40,6 +41,7 @@ import {
 import {
   AlertTriangle,
   ArrowRight,
+  ArrowDownAZ,
   Calculator,
   Check,
   CheckCircle2,
@@ -1439,6 +1441,7 @@ export function AssignedHouseholds({
     | null
   >(null);
   const mobileDetailsTrigger = useRef<HTMLButtonElement | null>(null);
+  const householdListTop = useRef<HTMLDivElement | null>(null);
   const [archiveReason, setArchiveReason] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<HouseholdActionRecord | null>(null);
   const broad = isAdmin || activeOrg.custom_role === "manager"; // Server always enforces the effective scope.
@@ -1454,6 +1457,7 @@ export function AssignedHouseholds({
     [owner, setOwner] = useState(initialOwner ?? ""),
     [status, setStatus] = useState<HouseholdStatusFilter>(initialStatus),
     [recordId, setRecordId] = useState<string | undefined>(initialRecord);
+  const [order, setOrder] = useState<HouseholdListOrder>("street");
   const [selected, setSelected] = useState<string[]>([]);
   const [settledSearch, setSettledSearch] = useState(initialSearch);
   useEffect(() => {
@@ -1533,7 +1537,7 @@ export function AssignedHouseholds({
     (member) => member.status === "active" && (!isAdmin || member.user_id !== session.userId),
   );
   const query = useQuery({
-    ...householdListOptions(orgId, session.userId, page, search, owner, status, recordId),
+    ...householdListOptions(orgId, session.userId, page, search, owner, status, recordId, order),
     enabled: !archived && search === settledSearch,
     refetchInterval: 30_000,
   });
@@ -1640,10 +1644,18 @@ export function AssignedHouseholds({
       />
     );
   const rows = query.data?.rows ?? [];
+  const pageStreetCounts = new Map<string, number>();
+  for (const row of rows) {
+    if (row.streetGroup)
+      pageStreetCounts.set(
+        row.streetGroup.key,
+        (pageStreetCounts.get(row.streetGroup.key) ?? 0) + 1,
+      );
+  }
   const allRowsSelected = rows.length > 0 && rows.every((r) => selected.includes(r.id));
   const someRowsSelected = !allRowsSelected && rows.some((r) => selected.includes(r.id));
   return (
-    <div className="mx-auto max-w-7xl space-y-4 p-4 pb-20 md:p-5">
+    <div ref={householdListTop} className="mx-auto max-w-7xl space-y-4 p-4 pb-20 md:p-5">
       <div className="household-list-toolbar flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="max-sm:contents sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-1.5">
           <div className="household-list-search relative min-w-0 sm:w-64 lg:w-[clamp(20rem,34vw,30rem)]">
@@ -1817,6 +1829,43 @@ export function AssignedHouseholds({
               </span>
             </p>
           )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label="Sort households"
+                className="household-list-sort min-h-11 gap-1.5 px-2.5 text-xs shadow-none sm:min-h-9"
+              >
+                <ArrowDownAZ className="size-4" aria-hidden="true" />
+                <span>{order === "street" ? "Street order" : "Newest added"}</span>
+                <ChevronDown className="size-3.5 opacity-60" aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="household-filter-menu w-48">
+              <DropdownMenuLabel className="household-filter-menu-heading">
+                Sort households
+                <span className="household-filter-menu-help sm:hidden">
+                  Street order groups by town, street and house number.
+                </span>
+              </DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={order}
+                onValueChange={(value) => {
+                  setOrder(value === "newest" ? "newest" : "street");
+                  setPage(1);
+                  setSelected([]);
+                }}
+              >
+                <HouseholdFilterOption value="street" icon={<MapPin className="size-4" />}>
+                  Street order
+                </HouseholdFilterOption>
+                <HouseholdFilterOption value="newest" icon={<Clock className="size-4" />}>
+                  Newest added
+                </HouseholdFilterOption>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {(status || owner) && (
             <Button
               className="household-clear-filters sm:hidden"
@@ -2010,7 +2059,7 @@ export function AssignedHouseholds({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {rows.map((row) => {
+                  {rows.flatMap((row, index) => {
                     const displayName = fieldOwners?.[row.property_key ?? ""] || row.name;
                     const { tags, text } = parseInquiryDetails(row.notes);
                     const directInquiry = isInquiryLead(row.source);
@@ -2048,7 +2097,43 @@ export function AssignedHouseholds({
                     const hasPrimaryActions =
                       showInlineAssign || (canEdit && !interested) || canMove;
                     const hasMobileMenu = hasOverflow || hasNotes || canBulk;
-                    return (
+                    const streetGroup = order === "street" ? row.streetGroup : null;
+                    const showStreet =
+                      streetGroup && rows[index - 1]?.streetGroup?.key !== streetGroup.key;
+                    const streetPageCount = streetGroup
+                      ? (pageStreetCounts.get(streetGroup.key) ?? 0)
+                      : 0;
+                    return [
+                      ...(showStreet && streetGroup
+                        ? [
+                            <TableRow
+                              key={"street:" + streetGroup.key}
+                              className="household-street-heading bg-muted/50 hover:bg-muted/50"
+                            >
+                              <TableCell
+                                colSpan={canBulk ? 7 : 6}
+                                className="household-street-heading-cell px-3 py-2"
+                              >
+                                <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                                  <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                                    <h3 className="break-words text-sm font-semibold">
+                                      {streetGroup.street}
+                                    </h3>
+                                    <span className="text-xs text-muted-foreground">
+                                      {streetGroup.town}
+                                    </span>
+                                  </div>
+                                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                                    {streetPageCount < streetGroup.total
+                                      ? streetPageCount + " of "
+                                      : ""}
+                                    {streetGroup.total} {countLabel(streetGroup.total, "household")}
+                                  </span>
+                                </div>
+                              </TableCell>
+                            </TableRow>,
+                          ]
+                        : []),
                       <TableRow
                         key={row.id}
                         {...holdSelection(row.id)}
@@ -2485,8 +2570,8 @@ export function AssignedHouseholds({
                             </div>
                           </div>
                         </TableCell>
-                      </TableRow>
-                    );
+                      </TableRow>,
+                    ];
                   })}
                 </TableBody>
               </Table>
@@ -2504,6 +2589,9 @@ export function AssignedHouseholds({
               onClick={() => {
                 setPage((p) => p - 1);
                 setSelected([]);
+                const content =
+                  householdListTop.current?.closest<HTMLElement>("#workspace-content");
+                if (content) content.scrollTop = 0;
               }}
             >
               Previous
@@ -2517,6 +2605,9 @@ export function AssignedHouseholds({
               onClick={() => {
                 setPage((p) => p + 1);
                 setSelected([]);
+                const content =
+                  householdListTop.current?.closest<HTMLElement>("#workspace-content");
+                if (content) content.scrollTop = 0;
               }}
             >
               Next

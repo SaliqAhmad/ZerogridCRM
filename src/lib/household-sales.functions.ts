@@ -22,6 +22,8 @@ import {
   seesAllHouseholds,
 } from "./household-sales";
 import { canAssignPreLeadTo, salesAssignmentPlan } from "./sales-assignment";
+import { HOUSEHOLD_LIST_ORDERS } from "./household-street-order";
+import { householdSearchPattern, readHouseholdListPage } from "./household-list.server";
 import { loadStreetAssignment } from "./street-assignment.server";
 import {
   fetchParcelsByKeys,
@@ -120,12 +122,6 @@ async function dueHouseholdFollowups(supabase: SupabaseClient, orgId: string, ow
   }
 }
 
-function householdSearchPattern(search: string) {
-  const pattern = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
-  const quoted = `"${pattern.replace(/[\\"]/g, "\\$&")}"`;
-  return `name.ilike.${quoted},address.ilike.${quoted},email.ilike.${quoted},phone.ilike.${quoted}`;
-}
-
 export const listAssignmentNavigation = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((raw: unknown) => org.extend({ navigation: assignmentNavigationSchema }).parse(raw))
@@ -170,6 +166,7 @@ export const listSalesHouseholds = createServerFn({ method: "GET" })
         search: z.string().max(100).default(""),
         status: z.enum([...OUTREACH_STATUSES, "converted"]).optional(),
         record: crmUuid().optional(),
+        order: z.enum(HOUSEHOLD_LIST_ORDERS).default("street"),
       })
       .parse(raw),
   )
@@ -181,39 +178,20 @@ export const listSalesHouseholds = createServerFn({ method: "GET" })
       "inbox.view",
     );
     const lifecycle = lifecycleFor(theme);
-    const broad = seesAllHouseholds(access);
-    let q = context.supabase
-      .from("leads")
-      .select(
-        "id,name,address,email,phone,assigned_to,outreach_status,is_prelead,property_key,property_unit,created_at,status,source,notes",
-        { count: "exact" },
-      )
-      .eq("org_id", data.orgId)
-      .is("deleted_at", null)
-      .neq("status", "lost");
-    if (!broad) q = q.eq("assigned_to", context.userId);
-    else if (data.owner === "unassigned") q = q.is("assigned_to", null);
-    else if (data.owner) q = q.eq("assigned_to", data.owner);
-
-    if (data.record) q = q.eq("id", data.record);
-    else if (data.status === "converted") q = q.eq("is_prelead", false);
-    else if (data.status) q = q.eq("outreach_status", data.status);
-    if (data.search) q = q.or(householdSearchPattern(data.search));
-    const result = await q
-      .order("created_at", { ascending: false })
-      .order("id")
-      .range((data.page - 1) * 25, data.page * 25 - 1);
-    if (result.error?.code === "42703" || result.error?.code === "PGRST204")
-      return { unavailable: true, rows: [], total: 0 };
-    if (result.error) throw new Error("Could not load assigned households.");
+    const result = await readHouseholdListPage(context.supabase, {
+      ...data,
+      userId: context.userId,
+      broad: seesAllHouseholds(access),
+    });
+    if (result.unavailable) return { unavailable: true, rows: [], total: 0 };
     const profiles = await loadActivityProfiles(
       getSupabaseAdmin(),
-      (result.data ?? []).map((r) => r.assigned_to),
+      result.rows.map((r) => r.assigned_to),
     );
     return {
       unavailable: false,
-      total: result.count ?? 0,
-      rows: (result.data ?? []).map((r) => ({
+      total: result.total,
+      rows: result.rows.map((r) => ({
         ...r,
         ...(access.permissions.includes("leads.view") ? lifecycle(r) : {}),
         owner: activityActorProfile(profiles, r.assigned_to, "Unassigned"),
